@@ -1,125 +1,185 @@
-# Morphix — Phase 1 progress
+# Morphix — Phase 2 progress
 
 Last updated: 2026-11-15
+Branch: `phase2-core-api`
 
 ## Status
 
-The Phase 1 Android client is implemented end-to-end: subscriptions feed, search with suggestions,
-playback (foreground/background), video sections (info, description, comments + replies, related),
-channel pages, history/continue watching, subscription import/export, settings, mini player,
-fullscreen and deep links.
+Phase 2 (Core capability API) is implemented. `MorphixCore` sits in front of every query, action
+and event; `feature/home` now depends only on the contract; Room is at schema v3 with a real 2→3
+migration; history recording and autoplay are application-scoped in `core/kernel`. There is no
+intentional user-visible change.
 
-Build state: `./gradlew lint test assembleDebug` **passes**. All unit tests pass; all six Compose
-screen tests pass on an API 35 emulator. Manual feature verification was done on the physical test
-device (vivo I2401, Android 16/API 36) until it was left in airplane mode by the network-error test
-(see "Device state" at the bottom).
+Build state: `./gradlew lint test assembleDebug` **passes**. All six Compose screen tests pass on
+the physical test device (vivo I2401, Android 16/API 36). The hidden debug screen was exercised on
+that device against every source, including the network-backed ones.
 
-## What is verified and how
+## What was built
 
-### Extraction / data (`data:youtube`)
+### `core/api` — Contract 1 (pure Kotlin/JVM)
 
-Run with `./gradlew :data:youtube:testDebugUnitTest -Pnetwork=true` against live YouTube
-(6/6 tests pass):
+- `Query(source, params, filters, sort, limit)`, typed `VideoFilters` (duration, Shorts, live,
+  title terms, channel in/not-in, upload window, watch state, collection membership, collection
+  field equality), `SortSpec` with catalog defaults.
+- Sealed `Row` (`Video` with watch state/position/fields, `Channel`, `Collection` with item and
+  completed counts), `Page`, `QueryState`, `ActionResult`, `Action` (the whole §3.3 catalog),
+  `UiCommand`, `AppEvent` (the whole §3.3 event set).
+- `CapabilityCatalog.Default`: eight sources with kind, row types, required/optional params,
+  allowed filters, sorts, pagination and one-line descriptions; every action and event with
+  parameter payloads and descriptions.
+- `QueryValidator` with structured `{code, field, message, hint}` errors: missing/unknown source,
+  missing/unknown/invalid param, limit > 50, remote sort, unknown sort, filter not allowed,
+  filter on a non-video source, invalid filter values.
+- `MorphixJson` pins the `type` discriminator, encodes defaults and rejects unknown keys.
+  `SourceError` became `@Serializable` with stable serial names so `QueryState.Failed` is JSON-safe.
+
+### `data/local` — schema v3
+
+- New `videos`, `collections`, `collection_items`, `item_fields` tables and DAOs.
+- `watch_history.completedAt`; `record()` sets completion at ≥ 90 % or on end, stores the duration
+  (not position 0) on end, and never clears completion on a later progress save.
+- `feed_items.isLive` so the `isLive` filter is answered honestly instead of always failing.
+- `MIGRATION_2_3` creates the tables, adds both columns, and backfills one `videos` row per video
+  referenced by history or the feed. No user data is deleted.
+- `RoomLocalQueryExecutor` builds parameterised SQL for `feed`, `history`, `collection`,
+  `collections` and `subscriptions`, including every filter, catalog sort and opaque offset cursor.
+  Live results use Room's invalidation tracker. `LocalQueryExecutorTest` covers each filter/sort,
+  unknown-value-fails, field equality, progress counts, pagination and invalid cursors.
+
+### `core/kernel` — `MorphixCore` implementation
+
+- Local queries delegate to Room; remote sources post-filter page by page and fetch at most three
+  provider pages per call. Remote rows are enriched with watch state and, when needed, collection
+  membership.
+- Remote cursors are tokens into a 32-entry LRU that holds the stateful `PagedResult`; an evicted
+  or mismatched cursor throws `CursorExpiredException` from `loadMore`.
+- Every action in the catalog is implemented with structured rejections (`not_found`,
+  `invalid_argument`, `not_foreground`, `failed`). Navigation actions publish to a foreground-only
+  `SharedFlow<UiCommand>` and are rejected when the shell is not collecting.
+- Application-scoped playback observer: 5 s history save granularity, completion on end, progress
+  events once per video per 25/50/75/90 threshold, `playback.started/paused/completed`,
+  collection/item/subscription/feed events. Autoplay-next moved here from `AppViewModel` and
+  respects the setting while backgrounded.
+
+### Runtime consumers
+
+- `HomeViewModel` now injects only `MorphixCore`: feed, continue-watching (`watchState =
+  inProgress`) and a `limit = 1` subscriptions query for the empty state. It no longer depends on
+  `data/local` or `data/youtube`; the Home screen test is unchanged.
+- `AppViewModel` keeps settings, playback mirror, deep links and shell state only. `MorphixApp`
+  collects `UiCommand` while the activity is `RESUMED`, handles open video/channel/back/message,
+  follows autoplay via `playback.started`, and reports `screen.opened`.
+- Debug-only screen reachable from Settings in debug builds: source presets for all eight sources,
+  editable JSON query, Validate/Run/Load more, structured errors, row JSON and a live event tail
+  with a real `feed.refresh` action button.
+
+## Verification
+
+### Build and JVM tests
 
 ```
-search videos: 20+, more=true          (SearchFilter.Videos)
-search channels: 1                     (SearchFilter.Channels)
-suggestions: [newport beach, ...]      non-empty
-details: Me at the zoo | muxed=0 videoOnly=5 audio=5 captions=2 related=20
-stream check: 206 video/mp4            (range request to a generated-DASH progressive stream)
-stream check: 206 audio/mp4
-comments: 20, more=true; next page non-empty
-channel: NeW PiPe subs=3 id=UCcdz_d7x4dFbWRePzmzjYcw
-channel videos: 2; feed result: ContentUnavailable (RSS endpoint removed by YouTube)
+./gradlew lint test assembleDebug          # passes
+core/api       28 tests, 0 failures
+data/local     66 tests, 0 failures
+core/kernel    12 tests, 0 failures
+data/youtube   11 tests, 0 failures
+media           9 tests, 0 failures
+core/designsystem 9 tests, 0 failures
 ```
 
-URL parser tests cover watch/short/youtu.be/channel URLs, start times, rejects foreign hosts.
+The kernel suite includes remote three-page stopping, cursor expiry after 32 cached queries,
+progress thresholds firing once, history recording with no UI, autoplay, foreground command
+rejection, each action's happy path and rejection, and remote watch-state enrichment. The
+data/local suite applies `MIGRATION_2_3` to a real SQLite file with existing history and feed rows
+and proves the backfill.
 
-### Room / imports (`data:local`)
+### Screen tests (device I2401, Android 16)
 
-- 16 Robolectric/JUnit tests: import JSON/CSV (BOM, quotes, commas, malformed rows, unsupported
-  services), de-dupe/unresolved handles, DAO ordering/continue-watching/settings, feed policy,
-  v2 schema + 1→2 migration.
-- Live: imported a NewPipe JSON with a `/@NewPipe` handle (resolved to `UCcdz...`) and a Takeout CSV
-  (Google Developers). Subscriptions list showed 3; the handle/CSV entries both persisted.
-- Live: exported through SAF → `Download/morphix-subscriptions.json` with valid NewPipe JSON.
+```
+:feature:home:connectedDebugAndroidTest       pass (2 tests)
+:feature:search:connectedDebugAndroidTest     pass
+:feature:video:connectedDebugAndroidTest      pass
+:feature:channel:connectedDebugAndroidTest    pass
+:feature:library:connectedDebugAndroidTest    pass
+:feature:settings:connectedDebugAndroidTest   pass
+```
 
-### Playback (`media`)
+The first run failed because the physical device was locked/asleep; after waking and dismissing the
+keyguard all six passed. No test code changed.
 
-- `StreamSelector` 9 unit tests: Auto cap, explicit quality, fallback above cap, muxed vs split
-  audio, audio-only, live, codec preference, DRC avoidance, empty.
-- On device: a 15:13 video plays with video+audio merged from generated DASH manifests; seek works;
-  quality menu lists 1920/1280/960/640/428/320/214p and switching kept the position (0:55 → 1:29).
-- Background: after Home press, `dumpsys media_session` reported `state=PLAYING` and advancing
-  position; the media notification had a Pause action; audio focus paused playback when a phone call
-  arrived. With "Background playback" switched off, the same test reported `state=PAUSED`.
-- The feed backfills missing channel avatars once through `VideoSource.channel()` and persists them
-  on the subscription (verified: an imported Takeout channel went from a placeholder to its avatar
-  after a forced refresh).
-- Mini player appeared above the bottom bar with thumbnail/title/channel/progress; it stayed in sync
-  with the service. Fullscreen (landscape, immersive) and back restored the normal layout without
-  stopping playback.
-- Deep link `adb shell am start -a android.view.VIEW -d https://youtu.be/dQw4w9WgXcQ?t=42` opened the
-  video screen and started playback.
+### Debug screen against every source (physical device)
 
-### UI
+Installed over the Phase 1 database (so the 2→3 migration ran on real data):
 
-- Home: empty state → import CTA; subscription feed with avatars/durations/views; pull-to-refresh;
-  Continue watching row; resume (opened at the saved position).
-- Search: suggestions while typing, filter chips, channels+videos sections, pagination button.
-- Channel: banner/avatar/name/subscriber count, subscribe toggle, videos list.
-- Video: player controls (play/pause, ±10 s double tap, seek bar + buffered bar, speed, quality,
-  captions button when available, fullscreen), info/like count, clickable description links,
-  comments with replies (expanded 11 replies), related videos.
-- Library: history delete/clear, subscriptions unsubscribe, import/export.
-- Settings: theme light/dark/system with dynamic color, qualities, background playback, autoplay,
-  speed, clear feed cache/search history.
-- Compose UI tests: `feature/{home,search,video,channel,library,settings}` each have a happy-path
-  test; run `./gradlew :feature:<name>:connectedDebugAndroidTest`. All six passed on both the API 35
-  emulator and the physical API 36 device.
+| Source | Result |
+|---|---|
+| `feed` | 20 rows + cursor; Load more → 27 rows, cursor gone |
+| `history` | 3 rows |
+| `collection` (`debug-track`) | 2 rows with item fields |
+| `collections` | 1 row (the seeded debug track) |
+| `subscriptions` | 3 rows |
+| `search` (`kotlin`, videos) | 20 rows + cursor |
+| `channelVideos` (`@NewPipe`) | 2 rows |
+| `related` (`dQw4w9WgXcQ`) | 20 rows |
+| Events tab | `FeedRefreshed(itemCount=27)` appeared live from the Refresh feed button |
 
-## Known issues / risks
+After installing over the Phase 1 database:
 
-1. **YouTube stream access is inherently fragile.** NewPipe Extractor v0.27.1 currently needs no
-   PoToken (its `setPoTokenProvider` is a no-op until SABR support lands). Playback URLs were
-   verified with 206 range requests on 2026-11-15. If YouTube starts requiring proof-of-origin tokens,
-   wire a `PoTokenProvider` in `data/youtube`; nothing outside that module needs to change.
-2. **RSS feeds are gone** (HTTP 404 for every channel, verified by curl and the network suite). The
-   feed falls back to channel "Videos" tabs at concurrency 8 with a 20 s timeout per channel. First
-   refresh for ~50 subscriptions will likely exceed the brief's 5 s target; cached launches are
-   instant. The RSS path is kept behind a circuit breaker in case YouTube restores it.
-3. One video extraction failed once with `ParsingFailed` ("YouTube changed something") and succeeded
-   on retry. This is a transient extractor failure, surfaced with a retry button and no crash.
-4. Auto quality is capped by the shorter screen side (≤1440p on the test phone), not the literal
-   screen height; this avoids pulling 4K streams onto a phone.
-5. Background playback uses video+audio (no audio-only re-resolution), so it uses more bandwidth.
-6. Caption toggle re-prepares the stream (brief interruption). PIP is not implemented (nice-to-have).
-7. Feature test tasks with no tests used to fail Gradle 9; `failOnNoDiscoveredTests = false` is set
-   in module build files. All modules that should have tests do.
-8. `feed_items.channelAvatarUrl` was added after the first install; the app ships `MIGRATION_1_2`
-   and the DB is at version 2.
+```
+PRAGMA user_version = 3
+videos row for the just-watched video exists with its channelId
+watch_history has the new rows
+```
 
-## Device state
+### Playback / history moved to the kernel
 
-The physical device used for verification (192.168.29.11) was temporarily put in airplane mode to
-test the offline path; that also disabled its Wi-Fi ADB connection. Wi-Fi was re-enabled by a
-device-side scheduled command and airplane mode has been turned **off** again. The offline *Network*
-screen was not captured: the retry landed on the prefetched "video unavailable" result before the
-network was cut. `SourceError` mapping (Network/AgeRestricted/GeoBlocked/Captcha/Parsing/Unavailable)
-is unit-tested in `data:youtube` and every error renders through the same verified `ErrorState`.
-The unavailable-video error was verified visually with a non-existent ID (`/watch?v=aaaaaaaaaaa`).
+- Opened a video: `dumpsys media_session` reported `state=PLAYING`; `watch_history` recorded the
+  video at 42 s of 62 s with `completedAt` NULL (not completed).
+- Pressed Home and waited 8 s: playback stayed `PLAYING`, and the kernel saved 53.7 s while the app
+  was in the background. This is the application-scoped recorder working with no UI.
+- `videos` was upserted with title and `channelId` (`UC_x5XG1OV2P6uZZ5FSM9Ttw`), so collection and
+  history joins have metadata.
+
+## Known issues / deviations
+
+1. **Cursor expiry is an exception, not `Failed(Expired)`.** Contract 1's `Page` has no failure
+   variant. `loadMore` throws `CursorExpiredException`; `observe` never needs it. Recorded in
+   `docs/decisions.md`.
+2. **Home makes a third query (`subscriptions`, limit 1).** The brief named two; the empty state
+   still needs to distinguish no subscriptions from no uploads.
+3. **Home reloads the feed tail only when the first page's ids change.** It loads up to 30 pages
+   (the 1500-row retention limit) on first load. A change confined to a later page is picked up on
+   the next first-page change or manual refresh; this avoids 30 SQL queries on every 5 s history
+   write.
+4. **The debug screen is compiled into release builds** but only linked from Settings when
+   `BuildConfig.DEBUG`. No release route exists; stripping it would need a debug source set and a
+   second Hilt graph.
+5. **`collection.create` returns `Ok` without the generated id** because `ActionResult` has no
+   payload. Callers pass an id or re-query `collections`. This will be revisited if P4/P6 need a
+   returned id.
+6. **`AppViewModel` still uses `VideoSource.parseLink` for deep links.** This is shell input parsing,
+   not data access; moving it is deferred.
+7. The `data/local` debug collection (`debug-track`) and its two items were inserted directly with
+   `sqlite3` on the test device to demonstrate the collection source. They are device data, not
+   repository data.
+8. The physical device must be awake and unlocked for Compose instrumentation tests; a locked
+   screen produces "No compose hierarchies found".
 
 ## Next step
 
-Re-capture the offline error screenshot if desired (e.g. with a firewall rule that keeps ADB on
-Wi-Fi), and consider PoToken/SABR support + a faster feed path if YouTube changes or refresh time
-matters.
+Write `docs/prompts/phase3-definition-renderer.md` from `docs/v2-plan.md` §4 and §6 P3, then
+implement `runtime/definition`, `runtime/engine`, `runtime/ui`, move Home/navigation/theme into
+the default definition and delete `feature/home` only once the replacement passes the Home screen
+test.
 
 ## Commands
 
 ```bash
 # build + static checks
 ./gradlew lint test assembleDebug
+
+# contract / storage / kernel tests
+./gradlew :core:api:test :data:local:testDebugUnitTest :core:kernel:testDebugUnitTest
 
 # live extractor tests (network)
 ./gradlew :data:youtube:testDebugUnitTest -Pnetwork=true
@@ -131,3 +191,9 @@ adb shell am start -n com.morphix/.MainActivity
 # Compose screen tests (device/emulator)
 ./gradlew :feature:home:connectedDebugAndroidTest   # and search, video, channel, library, settings
 ```
+
+## Commits on this branch
+
+1. `P2: add core/api contract and local schema v3 with query execution`
+2. `P2: implement MorphixKernel with remote paging, actions, events and app-scoped playback observers`
+3. (final) `P2: re-point Home at MorphixCore, add shell command bus and debug capability screen`

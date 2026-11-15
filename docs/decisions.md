@@ -1,5 +1,57 @@
 # Decisions
 
+## Phase 2 — Core capability API
+
+- **`core/api` is a pure Kotlin/JVM module** that depends only on `core:model`. It owns the wire
+  shapes (`Query`, `Row`, `Action`, `AppEvent`, `QueryState`, `CapabilityCatalog`) and the
+  catalog-driven `QueryValidator`. `MorphixJson` pins the `type` discriminator, encodes defaults and
+  rejects unknown keys, so a query that decodes also re-encodes stably.
+- **`Row.Collection.type` and `Action.CollectionCreate.type` serialize as `collectionType`.** Both
+  are sealed polymorphic classes with a top-level `type` discriminator, and kotlinx.serialization
+  rejects a property with the same name. The catalog therefore names the action parameter
+  `collectionType`.
+- **Unknown filters are a structural error, not a validator code.** `VideoFilters` is typed, so a
+  JSON object with an unrecognised filter key fails decoding. `unknown_filter` means a known video
+  filter applied to a source whose rows are not videos; `filter_not_allowed` means a video filter
+  the source's catalog entry excludes (for example `uploadedWithinDays` on `search`). Both codes are
+  structured and tested.
+- **Opaque cursors:** local cursors encode a source + row offset in base64url and are stateless;
+  remote cursors are tokens into an in-memory 32-entry LRU that holds the stateful `PagedResult`.
+  `loadMore` has no failure variant in Contract 1, so an evicted/mismatched cursor throws
+  `CursorExpiredException` (recorded here as the smallest deviation from the plan's `Failed(Expired)`
+  wording). `observe` never needs it.
+- **Remote post-filtering fetches at most three provider pages per call.** It post-filters every
+  page, keeps leftover filtered rows in the cursor state and enriches rows with watch state (and
+  collection membership when `inCollection` is active). Unknown values fail active filters exactly
+  as the SQL does.
+- **Room v3 is Contract 1's storage.** `videos` is a metadata cache, not an authority: history and
+  collection queries `LEFT JOIN` it and `feed_items`, falling back with `COALESCE`. The 2→3
+  migration creates the new tables, adds `watch_history.completedAt`, adds
+  `feed_items.isLive INTEGER NOT NULL DEFAULT 0`, and backfills `videos` from history and the feed.
+  No existing row is deleted. `record()` completes at ≥ 90 % or when playback ends, stores the
+  duration (not position 0) on end, and never clears completion on a later progress save.
+- **`videos` writes happen on history recording and collection insertion.** Feed refreshes do not
+  need to duplicate them because query joins fall back to `feed_items`; history recording upserts
+  richer metadata (including `channelId`, now carried on `PlaybackInfo`).
+- **Home asks a third query.** The brief names `feed` and `history`; the empty-state still needs to
+  distinguish "no subscriptions" from "no recent uploads", so Home also queries `subscriptions`
+  with `limit = 1`. Home loads feed pages up to the 1500-row retention limit and reloads the tail
+  only when the first page's ids change, so live history writes cost one query rather than thirty.
+- **The debug screen lives in `app/src/main` but is only linked from Settings when
+  `BuildConfig.DEBUG`.** There is no release route to it; the code is not stripped from the release
+  APK. This avoided a debug-only source set plus a second Hilt graph for a hidden tool.
+- **`AppViewModel` keeps `VideoSource.parseLink`.** Deep-link parsing is shell input handling, not
+  data access; moving it would need a new `core/model` parser in P2 and is not worth the surface.
+  History recording and autoplay are fully gone from the ViewModel.
+- **Media exports `media3-common` as `api`.** `PlaybackController` exposes a `Player` flow, so
+  consumers (the kernel tests and later the renderer) need the Media3 type on their compile
+  classpath. This is a pre-existing leak, now explicit.
+- **`collection.create` returns `Ok` without the generated id.** Contract 1's `ActionResult` has no
+  payload. Callers that need the id query `collections` (or pass an id explicitly); the agent will
+  do the same in P6.
+- **Deleting a collection removes its items and their fields, but never `videos` or watch history**
+  (D6). Removing a collection type or screen in later phases will likewise leave data orphaned.
+
 ## Room schema
 
 The persisted tables follow the phase 1 brief with a few additions needed by the UI and refresh
@@ -22,8 +74,10 @@ logic:
   `channelId` instead of dropping the row.
 
 Schema v1 is exported to `data/local/schemas`. Version 2 adds `feed_items.channelAvatarUrl` (the
-feed card avatar) with an explicit `MIGRATION_1_2`; `RoomSchemaV1Test` validates the exported v2
-schema and applies the migration to a real SQLite database.
+feed card avatar) with an explicit `MIGRATION_1_2`. Version 3 adds `videos`, `collections`,
+`collection_items`, `item_fields`, `watch_history.completedAt` and `feed_items.isLive` with
+`MIGRATION_2_3`. `RoomSchemaV1Test` validates the exported schema and applies both migrations to
+real SQLite databases.
 
 ## Build toolchain (2026-11)
 

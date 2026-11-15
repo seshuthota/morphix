@@ -1,5 +1,6 @@
 package com.morphix.feature.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,7 @@ import com.morphix.core.model.VideoQuality
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenDebug: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -69,6 +71,7 @@ fun SettingsScreen(
         onAutoplayNext = viewModel::setAutoplayNext,
         onClearFeed = viewModel::clearFeedCache,
         onClearSearch = viewModel::clearSearchHistory,
+        onOpenDebug = onOpenDebug,
         modifier = modifier,
     )
 }
@@ -88,6 +91,7 @@ internal fun SettingsContent(
     onAutoplayNext: (Boolean) -> Unit,
     onClearFeed: () -> Unit,
     onClearSearch: () -> Unit,
+    onOpenDebug: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -184,6 +188,15 @@ internal fun SettingsContent(
                     TextButton(onClick = onClearSearch) { Text("Clear") }
                 },
             )
+            if (onOpenDebug != null) {
+                ListItem(
+                    headlineContent = { Text("Capability API debug") },
+                    supportingContent = {
+                        Text("Query every source and watch the live event tail")
+                    },
+                    modifier = Modifier.clickable(onClick = onOpenDebug),
+                )
+            }
             Text(
                 text = "Morphix 0.1.0 · Data from YouTube via NewPipe Extractor",
                 style = MaterialTheme.typography.bodySmall,

@@ -53,6 +53,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:api"))
+    implementation(project(":core:kernel"))
     implementation(project(":core:designsystem"))
     implementation(project(":data:youtube"))
     implementation(project(":data:local"))

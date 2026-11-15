@@ -23,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,10 +40,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -52,10 +57,13 @@ import com.morphix.core.designsystem.DarkMode
 
 import com.morphix.core.designsystem.MorphixTheme
 import com.morphix.core.designsystem.ThemeProps
+import com.morphix.core.api.AppEvent
+import com.morphix.core.api.UiCommand
 import com.morphix.core.designsystem.component.MiniPlayerBar
 import com.morphix.core.designsystem.component.MiniPlayerProps
 import com.morphix.core.model.ParsedLink
 import com.morphix.core.model.ThemeMode
+import com.morphix.debug.DebugScreen
 import com.morphix.feature.channel.ChannelScreen
 import com.morphix.feature.home.HomeScreen
 import com.morphix.feature.library.LibraryScreen
@@ -63,11 +71,13 @@ import com.morphix.feature.search.SearchScreen
 import com.morphix.feature.settings.SettingsScreen
 import com.morphix.feature.video.VideoScreen
 import com.morphix.navigation.ChannelDestination
+import com.morphix.navigation.DebugDestination
 import com.morphix.navigation.HomeDestination
 import com.morphix.navigation.LibraryDestination
 import com.morphix.navigation.SearchDestination
 import com.morphix.navigation.SettingsDestination
 import com.morphix.navigation.VideoDestination
+import kotlinx.coroutines.launch
 
 private enum class AppTab(
     val label: String,
@@ -122,6 +132,13 @@ fun MorphixApp(viewModel: AppViewModel) {
         }
         val current = stack.lastOrNull()
         val onVideoScreen = current is VideoDestination
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val snackbar = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
+
+        LaunchedEffect(current) {
+            current?.let { viewModel.onScreenOpened(it.screenId()) }
+        }
 
         LaunchedEffect(fullscreen) {
             val window = activity?.window ?: return@LaunchedEffect
@@ -156,10 +173,48 @@ fun MorphixApp(viewModel: AppViewModel) {
             viewModel.consumePendingLink()
         }
 
-        LaunchedEffect(stack) {
-            viewModel.autoplayRequests.collect { videoId ->
-                if (stack.lastOrNull() is VideoDestination) {
-                    stack.add(VideoDestination(videoId))
+        // Navigation actions are rejected unless the shell is resumed and collecting.
+        LaunchedEffect(lifecycleOwner, tab) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.uiCommands.collect { command ->
+                    when (command) {
+                        is UiCommand.Navigate -> when (command.screen) {
+                            "home" -> tab = AppTab.Home
+                            "search" -> tab = AppTab.Search
+                            "library" -> tab = AppTab.Library
+                        }
+
+                        is UiCommand.OpenVideo -> stack.add(
+                            VideoDestination(command.videoId, command.startMs ?: 0L),
+                        )
+
+                        is UiCommand.OpenChannel -> stack.add(ChannelDestination(command.url))
+
+                        UiCommand.Back -> if (stack.size > 1) {
+                            stack.removeAt(stack.lastIndex)
+                        } else if (tab != AppTab.Home) {
+                            tab = AppTab.Home
+                        }
+
+                        is UiCommand.ShowMessage -> scope.launch {
+                            snackbar.showSnackbar(command.text)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Autoplay keeps playing in the background; on the video screen the destination follows it.
+        LaunchedEffect(lifecycleOwner, tab) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.events.collect { event ->
+                    if (event is AppEvent.PlaybackStarted) {
+                        val top = stack.lastOrNull()
+                        if (top is VideoDestination && top.videoId != event.videoId) {
+                            stack.removeAt(stack.lastIndex)
+                            stack.add(VideoDestination(event.videoId))
+                        }
+                    }
                 }
             }
         }
@@ -168,6 +223,7 @@ fun MorphixApp(viewModel: AppViewModel) {
 
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 if (!fullscreen) {
                     Column {
@@ -243,7 +299,17 @@ fun MorphixApp(viewModel: AppViewModel) {
                             )
                         }
                         entry<SettingsDestination> {
-                            SettingsScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
+                            SettingsScreen(
+                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                onOpenDebug = if (BuildConfig.DEBUG) {
+                                    { stack.add(DebugDestination) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                        entry<DebugDestination> {
+                            DebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
                         }
                         entry<VideoDestination> { destination ->
                             VideoScreen(
@@ -283,6 +349,17 @@ private fun NotificationPermissionRequest() {
         ) == PackageManager.PERMISSION_GRANTED
         if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+}
+
+private fun NavKey.screenId(): String = when (this) {
+    HomeDestination -> "home"
+    SearchDestination -> "search"
+    LibraryDestination -> "library"
+    SettingsDestination -> "settings"
+    DebugDestination -> "debug"
+    is VideoDestination -> "video"
+    is ChannelDestination -> "channel"
+    else -> javaClass.simpleName
 }
 
 private fun Context.findActivity(): Activity? {

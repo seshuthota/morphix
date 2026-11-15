@@ -404,12 +404,24 @@ class MorphixKernel @Inject constructor(
             if (videoId != lastVideoId) {
                 lastVideoId = videoId
                 thresholdsFired.clear()
+                // A resume at 80 % must not re-announce 25/50/75 as newly crossed.
+                if (info.durationMs > 0) {
+                    val initialPercent = (info.positionMs * 100 / info.durationMs).toInt()
+                    thresholdsFired.addAll(PROGRESS_THRESHOLDS.filter { initialPercent >= it })
+                }
                 completedFor = null
                 autoplayFor = null
                 emit(AppEvent.PlaybackStarted(videoId, info.title))
             }
 
-            if (lastWasPlaying && !info.isPlaying && !info.isBuffering) {
+            // Replaying the same video (or seeking back to the start) starts a new pass.
+            if (!info.isEnded && info.positionMs < 1_000) {
+                completedFor = null
+                autoplayFor = null
+                thresholdsFired.clear()
+            }
+
+            if (lastWasPlaying && !info.isPlaying && !info.isBuffering && !info.isEnded) {
                 emit(AppEvent.PlaybackPaused(videoId))
             }
             lastWasPlaying = info.isPlaying

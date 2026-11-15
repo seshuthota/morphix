@@ -36,9 +36,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:api"))
     api(project(":core:designsystem"))
-    implementation(project(":data:youtube"))
-    implementation(project(":data:local"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

@@ -19,6 +19,10 @@ data object LibraryDestination : Destination
 @Serializable
 data object SettingsDestination : Destination
 
+/** Debug-build-only proof screen for Contract 1. */
+@Serializable
+data object DebugDestination : Destination
+
 @Serializable
 data class VideoDestination(
     val videoId: String,

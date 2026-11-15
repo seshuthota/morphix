@@ -1,8 +1,10 @@
 # Morphix
 
-An Android YouTube client built for a future runtime-configurable UI. Phase 1 delivers the working
-client: subscriptions feed, search, playback (foreground + background), channel pages, comments,
-related videos, history/continue watching, subscription import/export, settings and deep links.
+An Android YouTube client built for a runtime-configurable UI. Phase 1 delivers the working client:
+subscriptions feed, search, playback (foreground + background), channel pages, comments, related
+videos, history/continue watching, subscription import/export, settings and deep links. Phase 2 puts
+one typed capability API (`MorphixCore`) in front of every query, action and event; later phases
+build the definition runtime, renderer and agent on that contract.
 
 Data comes from [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor); playback uses
 Jetpack **Media3** in a `MediaSessionService`.
@@ -44,15 +46,17 @@ Compose screen tests (device/emulator):
 
 | Module | Responsibility |
 |---|---|
-| `app` | Hilt application, MainActivity, Nav3 host (three owned back stacks), bottom nav, mini player, deep links, watch-history recorder, autoplay |
+| `app` | Hilt application, MainActivity, Nav3 host (three owned back stacks), bottom nav, mini player, deep links, foreground `UiCommand`/event shell, debug-only capability screen |
 | `core/model` | Pure Kotlin domain models, paging, settings, playback state, `SourceError` |
+| `core/api` ★ | Contract 1: `MorphixCore`, typed `Query`/`Row`/`Action`/`AppEvent`, `CapabilityCatalog`, `QueryValidator`; pure Kotlin/JVM |
+| `core/kernel` | Implements `MorphixCore` over Room, `VideoSource` and `PlaybackController`; app-scoped history recording, autoplay, events and remote page cursors |
 | `core/designsystem` | Theme, props-driven components (`VideoCard`, `ChannelRow`, `CommentRow`, `MiniPlayerBar`, state views), formatters |
 | `data/youtube` | The only module that imports `org.schabi.newpipe.*`; implements `VideoSource`, downloader, DASH manifest generation, URL parsing, error mapping |
-| `data/local` | Room DB (subscriptions, feed cache, history, search history, settings, feed metadata), repositories, import/export + migration tests |
+| `data/local` | Room DB v3 (subscriptions, feed cache, videos, history + completion, collections, item fields, search history, settings, feed metadata), repositories, SQL query executor, import/export + migration tests |
 | `media` | `MediaSessionService`, ExoPlayer setup, stream selection, MediaSource tree, `PlaybackController` |
-| `feature/*` | Screens + ViewModels; each screen renders an ordered list of section ids |
+| `feature/*` | Screens + ViewModels; each screen renders an ordered list of section ids. `feature/home` now goes through `MorphixCore` only |
 
-## Architecture rules (phase 1 subset)
+## Architecture rules (phase 2)
 
 - NewPipe types never leave `data/youtube`.
 - Every visible building block takes an `@Immutable` `XxxProps` data class; screens keep runtime
@@ -60,11 +64,16 @@ Compose screen tests (device/emulator):
 - One ExoPlayer in the playback service; the UI observes a `MediaController` and a `StateFlow`.
 - Extraction always runs on `Dispatchers.IO`; failures become `SourceException(SourceError…)` and
   map to a friendly retry UI.
-- Room schemas are exported under `data/local/schemas`; v2 carries a real 1→2 migration.
+- Room schemas are exported under `data/local/schemas`; v3 carries real 1→2 and 2→3 migrations.
+- `core/api`, `runtime/*` (from P3) and `agent` (from P6) are pure Kotlin/JVM and never import
+  Android, Room, Media3 or `data/*`. Only `core/kernel` and native features touch `data/*`.
+- Nothing above `core/kernel` sees `org.schabi.*`, `PagedResult` or Room entities. Queries are
+  `Query` values; results are `Row` values; side effects are `Action` values; facts are `AppEvent`
+  values.
 
 See `docs/decisions.md` for the non-obvious choices (AGP 9 built-in Kotlin, Nav3 ViewModel scoping,
-RSS removal, poToken status, MediaItem extras vs tag) and `PROGRESS.md` for verified results and
-known risks.
+RSS removal, poToken status, MediaItem extras vs tag, serializer discriminator collisions, cursor
+expiry, Home's third query) and `PROGRESS.md` for verified results and known risks.
 
 ## License
 

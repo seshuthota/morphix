@@ -52,7 +52,7 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     HomeContent(
         state = state,
-        onRefresh = { viewModel.refresh(force = true) },
+        onRefresh = viewModel::refresh,
         onVideoClick = onVideoClick,
         onChannelClick = onChannelClick,
         onOpenLibrary = onOpenLibrary,
