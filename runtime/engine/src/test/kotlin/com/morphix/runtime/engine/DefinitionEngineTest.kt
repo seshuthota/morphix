@@ -1,0 +1,161 @@
+package com.morphix.runtime.engine
+
+import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.DefinitionErrorCodes
+import com.morphix.runtime.definition.DemoPatches
+import com.morphix.runtime.definition.ExperienceCodec
+import com.morphix.runtime.definition.StoredVersion
+import com.morphix.runtime.definition.ThemeMode
+import com.morphix.runtime.definition.ThemeSpec
+import com.morphix.runtime.definition.VersionSource
+import com.morphix.runtime.definition.defaultExperience
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DefinitionEngineTest {
+
+    private var ids = 0
+    private val store = FakeStore()
+    private val engine = DefinitionEngine(store, clock = { 1_000L + ids }, newId = { "v${ids++}" })
+
+    @Test
+    fun `nothing is published before start`() {
+        assertNull(engine.current)
+    }
+
+    @Test
+    fun `empty store is seeded once with the provided theme`() = runTest {
+        val report = engine.start { defaultExperience(ThemeSpec(mode = ThemeMode.Dark, dynamicColor = false)) }
+        assertIs<LoadReport.Seeded>(report)
+        assertEquals(ThemeMode.Dark, engine.current!!.theme.mode)
+        assertEquals(VersionSource.Default, store.head()!!.source)
+        assertEquals(1, store.commits)
+
+        // A second engine over the same store loads the head and never re-seeds.
+        val again = DefinitionEngine(store)
+        assertIs<LoadReport.Head>(again.start { error("must not seed") })
+        assertEquals(ThemeMode.Dark, again.current!!.theme.mode)
+        assertEquals(1, store.commits)
+    }
+
+    @Test
+    fun `start is idempotent`() = runTest {
+        val first = engine.start()
+        assertEquals(first, engine.start())
+        assertEquals(1, store.commits)
+    }
+
+    @Test
+    fun `apply commits a child of the head and publishes`() = runTest {
+        engine.start()
+        val result = assertIs<ApplyResult.Committed>(engine.apply(DemoPatches.hideShorts, summary = "Hide Shorts"))
+        assertTrue(engine.current!!.contentRules.hideShorts)
+        assertEquals(result.versionId, store.headId)
+        assertEquals("v0", store.head()!!.parentId)
+        assertEquals("Hide Shorts", engine.state.value.head!!.summary)
+        assertTrue(engine.state.value.canUndo)
+    }
+
+    @Test
+    fun `rejected patch changes nothing`() = runTest {
+        engine.start()
+        val result = assertIs<ApplyResult.Rejected>(engine.applyJson("""{"ops":[{"op":"remove","id":"home_root"}]}""", summary = "x"))
+        assertEquals(DefinitionErrorCodes.CANNOT_REMOVE_ROOT, result.errors.single().code)
+        assertEquals(1, store.commits)
+        assertEquals(defaultExperience(), engine.current)
+    }
+
+    @Test
+    fun `malformed patch json is a structured error`() = runTest {
+        engine.start()
+        val result = assertIs<ApplyResult.Rejected>(engine.applyJson("{", summary = "x"))
+        assertEquals(DefinitionErrorCodes.DECODE_FAILED, result.errors.single().code)
+    }
+
+    @Test
+    fun `a no-op patch does not create a version`() = runTest {
+        engine.start()
+        engine.apply(DemoPatches.subscriptionsFirst, summary = "a")
+        engine.apply(DemoPatches.subscriptionsFirst, summary = "b")
+        assertEquals(2, store.commits)
+    }
+
+    @Test
+    fun `undo moves the head to the parent and keeps the undone version`() = runTest {
+        engine.start()
+        engine.apply(DemoPatches.hideShorts, summary = "Hide Shorts")
+        engine.apply(DemoPatches.compactList, summary = "Compact")
+        val undone = assertIs<UndoResult.Undone>(engine.undoLast())
+        assertEquals("Compact", undone.summary)
+        assertEquals("v1", store.headId)
+        assertTrue(engine.current!!.contentRules.hideShorts)
+        assertTrue("v2" in store.versions)
+        assertIs<UndoResult.Undone>(engine.undoLast())
+        assertEquals(defaultExperience(), engine.current)
+        assertIs<UndoResult.NothingToUndo>(engine.undoLast())
+    }
+
+    @Test
+    fun `reset commits the default as an undoable version`() = runTest {
+        engine.start()
+        engine.apply(DemoPatches.theme, summary = "Theme")
+        assertIs<ApplyResult.Committed>(engine.resetToDefault())
+        assertEquals(defaultExperience(), engine.current)
+        assertEquals(VersionSource.Default, store.head()!!.source)
+        engine.undoLast()
+        assertEquals(ThemeMode.Dark, engine.current!!.theme.mode)
+    }
+
+    @Test
+    fun `invalid head falls back to the nearest valid ancestor`() = runTest {
+        val good = ExperienceCodec.encode(defaultExperience().copy(contentRules = defaultExperience().contentRules.copy(hideShorts = true)))
+        store.commit(StoredVersion("good", null, good, VersionSource.Manual, "good", null, 1))
+        store.commit(StoredVersion("bad1", "good", "{broken", VersionSource.Agent, "bad", null, 2))
+        store.commit(StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":1", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3))
+
+        val report = assertIs<LoadReport.FellBack>(engine.start())
+        assertEquals("bad2", report.brokenId)
+        assertEquals("good", report.versionId)
+        assertEquals(DefinitionErrorCodes.SCHEMA_TOO_NEW, report.errors.single().code)
+        assertEquals("good", store.headId)
+        assertTrue(engine.current!!.contentRules.hideShorts)
+    }
+
+    @Test
+    fun `no valid version falls back to the built-in default`() = runTest {
+        store.commit(StoredVersion("bad", null, """{"schemaVersion":1}""", VersionSource.Agent, "bad", null, 1))
+        val report = assertIs<LoadReport.BuiltInDefault>(engine.start())
+        assertEquals("bad", report.brokenId)
+        assertEquals(defaultExperience(), engine.current)
+        assertEquals(report.versionId, store.headId)
+    }
+
+    @Test
+    fun `a definition that decodes but fails validation also falls back`() = runTest {
+        val invalid = defaultExperience().copy(navigation = defaultExperience().navigation.copy(startScreen = "nowhere"))
+        store.commit(StoredVersion("valid", null, ExperienceCodec.encode(defaultExperience()), VersionSource.Default, "d", null, 1))
+        store.commit(StoredVersion("invalid", "valid", ExperienceCodec.encode(invalid), VersionSource.Agent, "x", null, 2))
+        val report = assertIs<LoadReport.FellBack>(engine.start())
+        assertEquals("valid", report.versionId)
+    }
+
+    @Test
+    fun `list versions newest first`() = runTest {
+        engine.start()
+        engine.apply(DemoPatches.hideShorts, summary = "one")
+        engine.apply(DemoPatches.compactList, summary = "two")
+        assertEquals(listOf("two", "one", "Default experience"), engine.listVersions().map { it.summary })
+    }
+
+    @Test
+    fun `demo sequence ends where expected`() = runTest {
+        engine.start()
+        DemoPatches.all.forEach { (name, patch) -> assertIs<ApplyResult.Committed>(engine.apply(patch, summary = name)) }
+        val home = engine.current!!.screen(DefaultIds.HOME)!!
+        assertEquals(DefaultIds.LATEST_SECTION, (home.root as com.morphix.runtime.definition.Node.Container).children.first().id)
+    }
+}

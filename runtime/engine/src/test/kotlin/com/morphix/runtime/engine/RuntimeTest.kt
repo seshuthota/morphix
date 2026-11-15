@@ -1,0 +1,274 @@
+package com.morphix.runtime.engine
+
+import com.morphix.core.api.Action
+import com.morphix.core.api.ActionResult
+import com.morphix.core.api.Query
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
+import com.morphix.runtime.definition.ActionSpec
+import com.morphix.runtime.definition.ContentRules
+import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.DemoPatches
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.NativeScreens
+import com.morphix.runtime.definition.PatchResult
+import com.morphix.runtime.definition.DefinitionPipeline
+import com.morphix.runtime.definition.defaultExperience
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class QueryRuntimeTest {
+
+    @Test
+    fun `one handle per distinct query`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val runtime = QueryRuntime(core, scope)
+        val a = runtime.handle(Query(Sources.FEED, limit = 10))
+        val b = runtime.handle(Query(Sources.FEED, limit = 10))
+        val c = runtime.handle(Query(Sources.FEED, limit = 11))
+        assertTrue(a === b)
+        assertFalse(a === c)
+        assertEquals(2, core.observed.size)
+        runtime.retain(setOf(Query(Sources.FEED, limit = 10)))
+        assertEquals(1, runtime.active().size)
+        scope.cancel()
+    }
+
+    @Test
+    fun `identical re-emissions do not change state`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val rows = core.localRows(Sources.FEED)
+        rows.value = listOf(video("a"), video("b"))
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val handle = QueryRuntime(core, scope).handle(Query(Sources.FEED, limit = 10))
+        val seen = mutableListOf<SourceState>()
+        val job = scope.launchCollect(handle.state, seen)
+        rows.value = listOf(video("a"), video("b")) // history write re-runs the query, same rows
+        assertEquals(1, seen.size)
+        job.cancel()
+        scope.cancel()
+    }
+
+    @Test
+    fun `local pagination grows the limit and keeps rows while re-observing`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.localRows(Sources.FEED).value = (1..25).map { video("v$it") }
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val handle = QueryRuntime(core, scope).handle(Query(Sources.FEED, limit = 10))
+        assertEquals(10, handle.state.value.rows.size)
+        assertTrue(handle.state.value.canLoadMore)
+
+        handle.loadMore()
+        assertEquals(20, core.observed.last().limit)
+        assertEquals(20, handle.state.value.rows.size)
+        handle.loadMore()
+        assertEquals(25, handle.state.value.rows.size)
+        assertFalse(handle.state.value.canLoadMore, "fewer rows than the limit means the end")
+        scope.cancel()
+    }
+
+    @Test
+    fun `local pagination stops at the catalog max`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.localRows(Sources.FEED).value = (1..600).map { video("v$it") }
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val handle = QueryRuntime(core, scope).handle(Query(Sources.FEED, limit = 200))
+        handle.loadMore()
+        handle.loadMore()
+        assertEquals(500, core.observed.last().limit)
+        assertFalse(handle.state.value.canLoadMore)
+        scope.cancel()
+    }
+
+    @Test
+    fun `remote pagination uses loadMore`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.remotePages[Sources.SEARCH] = listOf(listOf(video("a")), listOf(video("b")), listOf(video("c")))
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val query = Query(Sources.SEARCH, params = mapOf("text" to "k"))
+        val handle = QueryRuntime(core, scope).handle(query)
+        handle.loadMore()
+        handle.loadMore()
+        assertEquals(listOf("a", "b", "c"), handle.state.value.rows.map { (it as Row.Video).id })
+        assertFalse(handle.state.value.canLoadMore)
+        assertEquals(listOf("1", "2"), core.loadMoreCalls.map { it.second })
+        scope.cancel()
+    }
+
+    @Test
+    fun `expired cursor restarts from the first page without clearing`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.remotePages[Sources.SEARCH] = listOf(listOf(video("a")), listOf(video("b")))
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val handle = QueryRuntime(core, scope).handle(Query(Sources.SEARCH, params = mapOf("text" to "k")))
+        val seen = mutableListOf<SourceState>()
+        val job = scope.launchCollect(handle.state, seen)
+        core.expireNextCursor = true
+        handle.loadMore()
+        assertEquals(2, core.observed.size, "restarted")
+        assertTrue(seen.none { it.rows.isEmpty() && it.hasLoaded }, "list never cleared: $seen")
+        assertEquals(listOf("a"), handle.state.value.rows.map { (it as Row.Video).id })
+        assertTrue(handle.state.value.canLoadMore)
+        job.cancel()
+        scope.cancel()
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ScreenControllerTest {
+
+    private fun setup(experience: Experience = defaultExperience()) = Triple(FakeCore(), MutableStateFlow<Experience?>(experience), experience)
+
+    @Test
+    fun `binds components to effective queries and refreshes the feed once`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        core.localRows(Sources.FEED).value = listOf(video("f1"), video("s1", isShort = true))
+        core.localRows(Sources.HISTORY).value = listOf(video("h1", isShort = true))
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        val snapshot = controller.snapshot.value
+        assertTrue(snapshot.loaded)
+        assertTrue(snapshot.usesFeed)
+        assertEquals(2, snapshot.sources[DefaultIds.LATEST_LIST]!!.rows.size)
+        assertEquals<List<Action>>(listOf(Action.FeedRefresh), core.performed)
+        scope.cancel()
+    }
+
+    @Test
+    fun `hide Shorts filters the feed but never history`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow, base) = setup()
+        core.localRows(Sources.FEED).value = listOf(video("f1"), video("s1", isShort = true))
+        core.localRows(Sources.HISTORY).value = listOf(video("h1", isShort = true))
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        flow.value = (DefinitionPipeline.apply(base, DemoPatches.hideShorts) as PatchResult.Applied).experience
+        val sources = controller.snapshot.value.sources
+        assertEquals(listOf("f1"), sources[DefaultIds.LATEST_LIST]!!.rows.map { (it as Row.Video).id })
+        assertEquals(listOf("h1"), sources[DefaultIds.CONTINUE_LIST]!!.rows.map { (it as Row.Video).id })
+        assertEquals(false, core.observed.last { it.source == Sources.FEED }.filters.isShort)
+        assertEquals(null, core.observed.last { it.source == Sources.HISTORY }.filters.isShort)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a layout or theme patch does not re-observe`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow, base) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        ScreenController(core, flow, DefaultIds.HOME, scope)
+        val before = core.observed.size
+        var e = base
+        listOf(DemoPatches.compactList, DemoPatches.subscriptionsFirst, DemoPatches.theme).forEach {
+            e = (DefinitionPipeline.apply(e, it) as PatchResult.Applied).experience
+            flow.value = e
+        }
+        assertEquals(before, core.observed.size)
+        scope.cancel()
+    }
+
+    @Test
+    fun `refresh performs feed refresh and reports rejection`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        core.performResult = ActionResult.Rejected("failed", "offline")
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        assertEquals("offline", controller.snapshot.value.refreshError)
+        core.performResult = ActionResult.Ok()
+        controller.refresh()
+        assertEquals(null, controller.snapshot.value.refreshError)
+        assertEquals(2, core.performed.count { it == Action.FeedRefresh })
+        scope.cancel()
+    }
+
+    @Test
+    fun `refresh re-observes remote sources when the screen has no feed`() = runTest(UnconfinedTestDispatcher()) {
+        val search = Query(Sources.SEARCH, params = mapOf("text" to "k"))
+        val base = defaultExperience().let { e ->
+            e.copy(dataSources = mapOf(DefaultIds.LATEST_SOURCE to search, DefaultIds.CONTINUE_SOURCE to e.dataSources[DefaultIds.CONTINUE_SOURCE]!!))
+        }
+        val core = FakeCore()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, MutableStateFlow(base), DefaultIds.HOME, scope)
+        val before = core.observed.count { it.source == Sources.SEARCH }
+        controller.refresh()
+        assertEquals(before + 1, core.observed.count { it.source == Sources.SEARCH })
+        assertTrue(core.performed.isEmpty())
+        scope.cancel()
+    }
+
+    @Test
+    fun `subscriptions appearing triggers a feed refresh`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        ScreenController(core, flow, DefaultIds.HOME, scope)
+        assertEquals(1, core.performed.size)
+        core.localRows(Sources.SUBSCRIPTIONS).value = listOf(Row.Channel("UC1", "https://youtube.com/channel/UC1", "C"))
+        assertEquals(2, core.performed.size)
+        scope.cancel()
+    }
+
+    @Test
+    fun `default item click opens the video, custom click resolves refs`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow, base) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        controller.itemClick(DefaultIds.LATEST_LIST, video("abc"))
+        assertEquals(Action.OpenVideo("abc", null), core.performed.last())
+
+        val custom = ActionSpec("openChannel", buildJsonObject { put("url", buildJsonObject { put("ref", "item.channelUrl") }) })
+        assertIs<ActionResult.Ok>(controller.dispatch(custom, video("abc")))
+        assertEquals(Action.OpenChannel("https://youtube.com/@cabc"), core.performed.last())
+
+        val missing = video("x").copy(channelUrl = null)
+        assertIs<ActionResult.Rejected>(controller.dispatch(custom, missing))
+        scope.cancel()
+    }
+
+    @Test
+    fun `empty action and search navigate`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        controller.emptyAction(DefaultIds.LATEST_LIST)
+        assertEquals(Action.Navigate(NativeScreens.LIBRARY), core.performed.last())
+        controller.search("  kotlin ")
+        assertEquals(Action.Navigate(NativeScreens.SEARCH, mapOf("query" to "kotlin")), core.performed.last())
+        scope.cancel()
+    }
+
+    @Test
+    fun `missing screen yields a null screen, not a crash`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, "ghost", scope)
+        assertTrue(controller.snapshot.value.loaded)
+        assertEquals(null, controller.snapshot.value.screen)
+        scope.cancel()
+    }
+
+    @Test
+    fun `content rules from patches are visible in plans`() {
+        val rules = ContentRules(hideShorts = true)
+        val plan = ScreenController.plan(defaultExperience().copy(contentRules = rules), DefaultIds.HOME)
+        assertEquals(false, plan.bindings[DefaultIds.LATEST_LIST]!!.filters.isShort)
+        assertEquals(null, plan.bindings[DefaultIds.CONTINUE_LIST]!!.filters.isShort)
+    }
+}
+
+private fun <T> CoroutineScope.launchCollect(flow: Flow<T>, into: MutableList<T>) =
+    launch { flow.collect { into += it } }

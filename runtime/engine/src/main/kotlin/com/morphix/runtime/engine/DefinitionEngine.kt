@@ -1,0 +1,232 @@
+package com.morphix.runtime.engine
+
+import com.morphix.core.api.CapabilityCatalog
+import com.morphix.runtime.definition.DecodeResult
+import com.morphix.runtime.definition.DefinitionError
+import com.morphix.runtime.definition.DefinitionPipeline
+import com.morphix.runtime.definition.DefinitionVersionStore
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.ExperienceCodec
+import com.morphix.runtime.definition.ExperienceValidator
+import com.morphix.runtime.definition.Patch
+import com.morphix.runtime.definition.PatchCodec
+import com.morphix.runtime.definition.PatchResult
+import com.morphix.runtime.definition.StoredVersion
+import com.morphix.runtime.definition.VersionSource
+import com.morphix.runtime.definition.defaultExperience
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** How the engine obtained the definition at launch. */
+sealed interface LoadReport {
+    /** The stored head decoded and validated. */
+    data class Head(val versionId: String) : LoadReport
+
+    /** The store was empty; the seed was committed. */
+    data class Seeded(val versionId: String) : LoadReport
+
+    /** The head was invalid; the nearest valid ancestor became the head. */
+    data class FellBack(
+        val brokenId: String,
+        val versionId: String,
+        val errors: List<DefinitionError>,
+    ) : LoadReport
+
+    /** No stored version was usable; the built-in default was committed. */
+    data class BuiltInDefault(
+        val brokenId: String,
+        val versionId: String,
+        val errors: List<DefinitionError>,
+    ) : LoadReport
+}
+
+sealed interface ApplyResult {
+    data class Committed(val versionId: String, val experience: Experience) : ApplyResult
+
+    data class Rejected(val errors: List<DefinitionError>) : ApplyResult
+}
+
+sealed interface UndoResult {
+    data class Undone(val versionId: String, val summary: String) : UndoResult
+
+    data object NothingToUndo : UndoResult
+
+    data class Failed(val errors: List<DefinitionError>) : UndoResult
+}
+
+data class VersionInfo(
+    val id: String,
+    val parentId: String?,
+    val source: VersionSource,
+    val summary: String,
+    val request: String?,
+    val createdAt: Long,
+)
+
+data class EngineState(
+    val experience: Experience? = null,
+    val head: VersionInfo? = null,
+    val loadReport: LoadReport? = null,
+) {
+    val canUndo: Boolean get() = head?.parentId != null
+}
+
+/**
+ * Owns the current Experience Definition (plan §4.6): load head → apply patch → validate → commit →
+ * publish. Undo moves the head to the parent; reset commits the built-in default as a new version so
+ * it can itself be undone. A mutex serialises every mutation.
+ */
+class DefinitionEngine(
+    private val store: DefinitionVersionStore,
+    private val catalog: CapabilityCatalog = CapabilityCatalog.Default,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+) {
+    private val mutex = Mutex()
+    private val _state = MutableStateFlow(EngineState())
+    val state: StateFlow<EngineState> = _state.asStateFlow()
+
+    /** Null until [start] has loaded a definition. */
+    val current: Experience? get() = _state.value.experience
+
+    /**
+     * Loads the head, falling back to the nearest valid ancestor and then to the built-in default.
+     * [seed] is used only when the store is empty. Idempotent.
+     */
+    suspend fun start(seed: suspend () -> Experience = { defaultExperience() }): LoadReport = mutex.withLock {
+        _state.value.loadReport?.let { return it }
+        val head = store.head()
+        val report = if (head == null) {
+            val seeded = seed().takeIf { ExperienceValidator.validate(it, catalog).isEmpty() } ?: defaultExperience()
+            val version = commitLocked(seeded, parentId = null, VersionSource.Default, "Default experience", null)
+            LoadReport.Seeded(version.id)
+        } else {
+            loadWithFallback(head)
+        }
+        _state.value = _state.value.copy(loadReport = report)
+        report
+    }
+
+    private suspend fun loadWithFallback(head: StoredVersion): LoadReport {
+        val headErrors = when (val decoded = ExperienceCodec.decodeValid(head.json, catalog)) {
+            is DecodeResult.Ok -> {
+                publish(head, decoded.value)
+                return LoadReport.Head(head.id)
+            }
+            is DecodeResult.Failed -> decoded.errors
+        }
+        var cursor = head.parentId
+        var steps = 0
+        while (cursor != null && steps < DefinitionVersionStore.MAX_VERSIONS) {
+            val candidate = store.get(cursor) ?: break
+            val decoded = ExperienceCodec.decodeValid(candidate.json, catalog)
+            if (decoded is DecodeResult.Ok) {
+                store.moveHead(candidate.id)
+                publish(candidate, decoded.value)
+                return LoadReport.FellBack(head.id, candidate.id, headErrors)
+            }
+            cursor = candidate.parentId
+            steps++
+        }
+        val version = commitLocked(defaultExperience(), parentId = null, VersionSource.Default, "Recovered: built-in default", null)
+        return LoadReport.BuiltInDefault(head.id, version.id, headErrors)
+    }
+
+    /** Applies, validates and commits [patch] on top of the current head. */
+    suspend fun apply(
+        patch: Patch,
+        source: VersionSource = VersionSource.Manual,
+        summary: String,
+        request: String? = null,
+    ): ApplyResult = mutex.withLock {
+        val current = _state.value.experience ?: return notLoaded()
+        when (val result = DefinitionPipeline.apply(current, patch, catalog)) {
+            is PatchResult.Rejected -> ApplyResult.Rejected(result.errors)
+            is PatchResult.Applied -> {
+                if (result.experience == current) {
+                    ApplyResult.Committed(_state.value.head!!.id, current)
+                } else {
+                    val version = commitLocked(result.experience, _state.value.head?.id, source, summary, request)
+                    ApplyResult.Committed(version.id, result.experience)
+                }
+            }
+        }
+    }
+
+    /** Decodes and applies a hand-written patch (debug panel). */
+    suspend fun applyJson(
+        json: String,
+        source: VersionSource = VersionSource.Manual,
+        summary: String,
+        request: String? = null,
+    ): ApplyResult = when (val decoded = PatchCodec.decode(json)) {
+        is DecodeResult.Failed -> ApplyResult.Rejected(decoded.errors)
+        is DecodeResult.Ok -> apply(decoded.value, source, summary, request)
+    }
+
+    /** Validates without committing. */
+    fun dryRun(patch: Patch): PatchResult {
+        val current = _state.value.experience ?: return PatchResult.Rejected(notLoaded().errors)
+        return DefinitionPipeline.apply(current, patch, catalog)
+    }
+
+    /** Moves the head to its parent. Never touches user data (D6). */
+    suspend fun undoLast(): UndoResult = mutex.withLock {
+        val head = _state.value.head ?: return UndoResult.NothingToUndo
+        val parentId = head.parentId ?: return UndoResult.NothingToUndo
+        val parent = store.get(parentId) ?: return UndoResult.NothingToUndo
+        when (val decoded = ExperienceCodec.decodeValid(parent.json, catalog)) {
+            is DecodeResult.Failed -> UndoResult.Failed(decoded.errors)
+            is DecodeResult.Ok -> {
+                if (!store.moveHead(parent.id)) return UndoResult.NothingToUndo
+                publish(parent, decoded.value)
+                UndoResult.Undone(parent.id, head.summary)
+            }
+        }
+    }
+
+    /** Commits the built-in default as a new, undoable version. */
+    suspend fun resetToDefault(): ApplyResult = mutex.withLock {
+        _state.value.experience ?: return notLoaded()
+        val default = defaultExperience()
+        val version = commitLocked(default, _state.value.head?.id, VersionSource.Default, "Reset to default", null)
+        ApplyResult.Committed(version.id, default)
+    }
+
+    suspend fun listVersions(limit: Int = 50): List<VersionInfo> = store.list(limit).map { it.info() }
+
+    private suspend fun commitLocked(
+        experience: Experience,
+        parentId: String?,
+        source: VersionSource,
+        summary: String,
+        request: String?,
+    ): StoredVersion {
+        val version = StoredVersion(
+            id = newId(),
+            parentId = parentId,
+            json = ExperienceCodec.encode(experience),
+            source = source,
+            summary = summary,
+            request = request,
+            createdAt = clock(),
+        )
+        store.commit(version)
+        publish(version, experience)
+        return version
+    }
+
+    private fun publish(version: StoredVersion, experience: Experience) {
+        _state.value = _state.value.copy(experience = experience, head = version.info())
+    }
+
+    private fun StoredVersion.info() = VersionInfo(id, parentId, source, summary, request, createdAt)
+
+    private fun notLoaded() = ApplyResult.Rejected(
+        listOf(DefinitionError("not_loaded", "engine", "The definition has not loaded yet.", "Try again in a moment.")),
+    )
+}
