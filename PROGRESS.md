@@ -52,7 +52,10 @@ URL parser tests cover watch/short/youtu.be/channel URLs, start times, rejects f
   quality menu lists 1920/1280/960/640/428/320/214p and switching kept the position (0:55 → 1:29).
 - Background: after Home press, `dumpsys media_session` reported `state=PLAYING` and advancing
   position; the media notification had a Pause action; audio focus paused playback when a phone call
-  arrived.
+  arrived. With "Background playback" switched off, the same test reported `state=PAUSED`.
+- The feed backfills missing channel avatars once through `VideoSource.channel()` and persists them
+  on the subscription (verified: an imported Takeout channel went from a placeholder to its avatar
+  after a forced refresh).
 - Mini player appeared above the bottom bar with thumbnail/title/channel/progress; it stayed in sync
   with the service. Fullscreen (landscape, immersive) and back restored the normal layout without
   stopping playback.
@@ -72,7 +75,8 @@ URL parser tests cover watch/short/youtu.be/channel URLs, start times, rejects f
 - Settings: theme light/dark/system with dynamic color, qualities, background playback, autoplay,
   speed, clear feed cache/search history.
 - Compose UI tests: `feature/{home,search,video,channel,library,settings}` each have a happy-path
-  test; run `./gradlew :feature:<name>:connectedDebugAndroidTest` (all green on the emulator).
+  test; run `./gradlew :feature:<name>:connectedDebugAndroidTest`. All six passed on both the API 35
+  emulator and the physical API 36 device.
 
 ## Known issues / risks
 
