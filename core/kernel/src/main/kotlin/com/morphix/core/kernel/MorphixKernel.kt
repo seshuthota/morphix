@@ -475,11 +475,9 @@ class MorphixKernel @Inject constructor(
         val movedEnough = abs(info.positionMs - lastSavedPosition) >= 5_000
         val pausedElsewhere = !info.isPlaying && !info.isBuffering &&
             info.positionMs != lastSavedPosition
-        if (!(changedVideo || movedEnough || pausedElsewhere || info.isEnded) ||
-            now - lastSaveTick < 500
-        ) {
-            return null
-        }
+        if (!(changedVideo || movedEnough || pausedElsewhere || info.isEnded)) return null
+        // Completion always persists, even when the previous save was less than 500 ms ago.
+        if (!info.isEnded && now - lastSaveTick < 500) return null
 
         historyRepository.record(
             video = info.toVideoItem(),

@@ -92,8 +92,8 @@ Compose screen tests (device/emulator):
 See `docs/decisions.md` for the non-obvious choices (AGP 9 built-in Kotlin, Nav3 ViewModel scoping,
 RSS removal, poToken status, MediaItem extras vs tag, serializer discriminator collisions, cursor
 expiry, Home's third query, Shorts detection, screen state scoping, HCT seed colours, canonical
-JSON, schema v2, the 1→2 upgrade and the definition Library) and `PROGRESS.md` for verified results
-and known risks.
+JSON, schema v2/v3, the schema upgrades, the definition Library and workflow semantics) and
+`PROGRESS.md` for verified results and known risks.
 
 ## License
 

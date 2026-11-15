@@ -27,6 +27,9 @@ and the verbatim Demo 1/2/3 patches are in `docs/experience-schema.md`.
 
 ## Device verification
 
+Fresh install on an API 35 emulator: seed schema 3 with the default workflow, Room v5 with
+`workflow_runs`, and the empty Workflow runs screen.
+
 Pending: the test phone left the network during the P5 device pass. When it is back:
 
 1. install -> verify the real head upgrades 2→3 once, summary "Upgrade to schema 3", and DB 4→5

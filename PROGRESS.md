@@ -70,6 +70,9 @@ Build state: `./gradlew lint test assembleDebug` **passes** (344 JVM tests, 0 fa
 
 ## Device verification
 
+Fresh install on an API 35 emulator: the seed is schema 3 with the default autoplay workflow, Room
+is v5 with `workflow_runs`, and Settings → Workflows → Workflow runs shows the empty state.
+
 Pending: the test phone left the network during the P5 device pass. The steps are:
 
 - install the build -> 2→3 upgrade of the real head, committed once, undoable;
