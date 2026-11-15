@@ -15,6 +15,10 @@
   own pointer handler so it wins over the surface gesture.
 - **Settings are one dialog.** Speed, quality and captions live in a playback settings dialog instead
   of separate dropdowns. Picture-in-picture uses the system PiP API already declared in the manifest.
+- **Video actions stay local.** The info section has Share (the system share sheet), Save (the
+  existing add-to-collection sheet) and a More menu with Open in YouTube and Copy link. There is no
+  like/dislike button: Morphix is not signed in to YouTube, so the like count is shown but not
+  actionable. No account data is touched.
 - **Trending is a real source, not a fake feed.** `trending` reads YouTube's default kiosk through
   NewPipe, is remote and paginated in 50-row chunks, applies the same post-filters as other remote
   video sources, and takes no parameters. Personalised YouTube home needs an account, which Morphix

@@ -28,10 +28,11 @@ Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review
   personalised rows. It hides when there is no history.
 - **Clear history asks first.** Settings' Clear watch history now confirms before clearing progress
   and completion; collections and subscriptions are untouched.
+- **Video action row.** Share (system sheet), Save (add-to-collection sheet) and More (Open in
+  YouTube / Copy link). Verified the share sheet, the menu and the collection sheet on the phone.
 - **Tab icon fixed.** `AgentTools` now preserves existing tab icons when a navigation patch omits
   them, and the prompt names the icons. The Library tab uses the library icon again.
-- Next: a YouTube-style action row on the video screen (share/save), then chapters or a queue if
-  time allows; search/channel polish after that.
+- Next: chapters or a queue if time allows; search/channel polish after that.
 
 ## Phase 6 — agent (part A `f96a77c`, part B and eval fixes after it)
 
