@@ -38,7 +38,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.morphix.core.api.MorphixCore
 import com.morphix.core.api.Row
 import com.morphix.core.designsystem.component.EmptyState
 import com.morphix.core.designsystem.component.ErrorState
@@ -47,8 +46,8 @@ import com.morphix.runtime.engine.ScreenController
 import com.morphix.runtime.engine.ScreenSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -56,9 +55,7 @@ import kotlinx.coroutines.launch
  * the activity-scoped [com.morphix.runtime.engine.ScreenStateRegistry], keyed by screen and params.
  */
 @HiltViewModel
-class DynamicScreenViewModel @Inject constructor(
-    private val core: MorphixCore,
-) : ViewModel() {
+class DynamicScreenViewModel @Inject constructor() : ViewModel() {
     /** Scroll position survives tab switches; lost on process death, like any scroll. */
     val gridState: LazyGridState = LazyGridState()
 

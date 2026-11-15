@@ -47,6 +47,7 @@ object DefinitionErrorCodes {
     const val UNKNOWN_DATA_SOURCE = "unknown_data_source"
     const val INVALID_QUERY = "invalid_query"
     const val ROW_TYPE_MISMATCH = "row_type_mismatch"
+    const val WRONG_DATA_SOURCE = "wrong_data_source"
     const val UNKNOWN_SCREEN = "unknown_screen"
     const val UNKNOWN_NATIVE_SCREEN = "unknown_native_screen"
     const val UNKNOWN_ACTION = "unknown_action"

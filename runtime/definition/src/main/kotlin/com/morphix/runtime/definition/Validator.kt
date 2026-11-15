@@ -378,6 +378,14 @@ object ExperienceValidator {
                             )
                         }
                         checkQueryRefs(spec, screen, declared, dataName, add)
+                        if (node.component == ComponentNames.COLLECTION_PROGRESS && spec.source != Sources.COLLECTION) {
+                            add(
+                                Codes.WRONG_DATA_SOURCE,
+                                node.id,
+                                "CollectionProgress needs a collection source, but '$dataName' is '${spec.source}'.",
+                                "Bind a data source whose source is collection.",
+                            )
+                        }
                         if (spec.source == Sources.COLLECTION) itemRefs += Refs.ITEM_COLLECTION_ID
                     }
                 }

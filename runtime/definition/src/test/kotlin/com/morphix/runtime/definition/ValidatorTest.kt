@@ -468,5 +468,18 @@ class ValidatorTest {
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("h", ComponentNames.EMPTY_HINT, props("title" to "Hi")))).assertValid()
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("n", ComponentNames.STAT, data = "feed")), sources).assertValid()
         withHomeRoot(column(Ids.HOME_ROOT, text("t", "x", ), Node.Component("n", ComponentNames.STAT))).assertError(Codes.MISSING_DATA_SOURCE)
+
+        withHomeRoot(column(Ids.HOME_ROOT, Node.Component("p", ComponentNames.COLLECTION_PROGRESS, data = "feed")), sources)
+            .assertError(Codes.WRONG_DATA_SOURCE, "p")
+        withHomeRoot(
+            column(
+                Ids.HOME_ROOT,
+                Node.Component("t", ComponentNames.TEXT, props("text" to "x"), itemActions = listOf(ItemAction("x", ActionSpec("back")))),
+            ),
+        ).assertError(Codes.UNEXPECTED_ITEM_ACTION, "t")
+        base.copy(videoScreen = VideoScreenSpec(sections = emptyList())).assertError(Codes.INVALID_VIDEO_SCREEN)
+        base.copy(
+            screens = base.screens.map { if (it.id == Ids.HOME) it.copy(params = listOf(ScreenParam("bad name"))) else it },
+        ).assertError(Codes.INVALID_SCREEN_PARAM)
     }
 }

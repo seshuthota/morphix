@@ -46,7 +46,7 @@ data class QuerySpec(
     fun forValidation(): Query? {
         val out = LinkedHashMap<String, String>(params.size)
         params.forEach { (name, value) ->
-            val resolved = literal(value) ?: refPath(value)?.let { placeholder(name, it) } ?: return null
+            val resolved = literal(value) ?: refPath(value)?.let { placeholder(it) } ?: return null
             out[name] = resolved
         }
         return Query(source = source, params = out, filters = filters, sort = sort, limit = limit)
@@ -55,10 +55,7 @@ data class QuerySpec(
     private fun literal(value: JsonElement): String? =
         (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
-    private fun placeholder(param: String, ref: String): String = when {
-        ref.endsWith(".kind") -> "all"
-        else -> "value"
-    }
+    private fun placeholder(ref: String): String = if (ref.endsWith(".kind")) "all" else "value"
 
     companion object {
         /** Builds a template; used by the default definition and tests. */
