@@ -312,7 +312,7 @@ private fun Shell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (!fullscreen) {
+                if (!fullscreen && !onVideoScreen) {
                     Column {
                         if (playback.hasVideo && !onVideoScreen) {
                             MiniPlayerBar(

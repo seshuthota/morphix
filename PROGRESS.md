@@ -1,7 +1,23 @@
 # Morphix — progress
 
-Last updated: 2026-11-15
+Last updated: 2026-11-16
 Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
+
+## Post-P6 — making it a usable YouTube app (in progress)
+
+- **Player rebuilt** (`feature/video`): immersive video screen (bottom nav hidden), top gradient with
+  back/title/channel/captions/settings, centre play and next, bottom gradient with time, a thin
+  custom seek bar, ±10 s, picture-in-picture and fullscreen; one playback-settings dialog for speed,
+  quality and captions; double-tap seek, drag-to-seek, brightness (window-local) and volume gestures;
+  fullscreen rotates to landscape and hides the system bars; PiP is 16:9.
+- Device (vivo I2401): controls, settings, fullscreen rotation, PiP, double-tap (+10 s), drag-seek
+  (3:16 → 10:52) and the volume gesture were checked. The media volume was restored to 0 afterwards.
+- **Library tab restored** through the assistant, so History, Subscriptions and Collections are
+  reachable again. The model omitted the tab's `icon`, so it currently falls back to the Home icon;
+  the prompt/tool will be fixed to carry icons.
+- **Tutorials and Learn tabs removed** at the user's request. Their screens and data sources are still
+  in the definition and can be cleaned up later.
+- Next: history actions (remove/clear/search), a For You/Trending feed, then search/channel polish.
 
 ## Phase 6 — agent (part A `f96a77c`, part B and eval fixes after it)
 

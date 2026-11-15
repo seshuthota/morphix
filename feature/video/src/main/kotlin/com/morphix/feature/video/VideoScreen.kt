@@ -1,5 +1,9 @@
 package com.morphix.feature.video
 
+import android.app.PictureInPictureParams
+import android.content.pm.ActivityInfo
+import android.os.Build
+import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,6 +71,30 @@ fun VideoScreen(
     val player by viewModel.player.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var fullscreen by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val nextVideo = state.details?.related?.firstOrNull()
+    val playNext: (() -> Unit)? = nextVideo?.let { next -> { onVideoClick(next.id) } }
+    val enterPip: (() -> Unit)? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        {
+            context.findActivity()?.enterPictureInPictureMode(
+                PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build(),
+            )
+        }
+    } else {
+        null
+    }
+
+    DisposableEffect(fullscreen) {
+        val activity = context.findActivity()
+        activity?.requestedOrientation = if (fullscreen) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
 
     LaunchedEffect(videoId, startPositionMs) { viewModel.load(videoId, startPositionMs) }
     // The definition's default speed applies when a video opens, and when the definition changes.
@@ -108,6 +138,9 @@ fun VideoScreen(
             player = player,
             modifier = modifier.fillMaxSize(),
             doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
+            nextTitle = nextVideo?.title,
+            onPlayNext = playNext,
+            onEnterPip = enterPip,
         )
         return
     }
@@ -165,6 +198,9 @@ fun VideoScreen(
                                     player = player,
                                     modifier = Modifier.fillMaxWidth(),
                                     doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
+                                    nextTitle = nextVideo?.title,
+                                    onPlayNext = playNext,
+                                    onEnterPip = enterPip,
                                 )
                             }
 

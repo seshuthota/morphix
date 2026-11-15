@@ -1,5 +1,23 @@
 # Decisions
 
+## Post-P6 — a usable YouTube app
+
+- **The video screen is immersive.** The bottom navigation is hidden while a video is open (it is a
+  pushed screen, not a tab), and fullscreen requests landscape and hides the system bars. Back
+  leaves fullscreen first, then the video.
+- **The player keeps its own overlay.** `feature/video` draws a top gradient (back, title, channel,
+  captions, settings), centre play/next, and a bottom gradient (time, thin seek bar, ±10 s,
+  picture-in-picture, fullscreen). The native `PlayerView` still renders the surface; no new player
+  library and no vendor UI.
+- **Gestures are local to the player.** Tap toggles the controls; double tap seeks ±10 s with a
+  side hint; a horizontal drag seeks with a target-time hint; a vertical drag on the left changes the
+  window brightness (not the system setting) and on the right the media volume. The seek bar has its
+  own pointer handler so it wins over the surface gesture.
+- **Settings are one dialog.** Speed, quality and captions live in a playback settings dialog instead
+  of separate dropdowns. Picture-in-picture uses the system PiP API already declared in the manifest.
+- **Still open:** chapters, a playback queue, seek-preview thumbnails, ambient mode, lock controls and
+  a dedicated Shorts player.
+
 ## Phase 6, part B — a real model
 
 - **One OpenAI-compatible client, no SDK and no HTTP library.** `OpenAiCompatChatModel` maps the
