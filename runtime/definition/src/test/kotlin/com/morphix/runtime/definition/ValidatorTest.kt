@@ -380,6 +380,23 @@ class ValidatorTest {
         val unknownType = QuerySpec.of(Sources.COLLECTIONS, params = mapOf("type" to "missing"))
         base.copy(collectionTypes = listOf(good), dataSources = base.dataSources + ("tracks" to unknownType))
             .assertError(Codes.UNKNOWN_COLLECTION_TYPE, "tracks")
+
+        fun action(spec: ActionSpec) = withHomeRoot(
+            column(Ids.HOME_ROOT, Node.Component("l", ComponentNames.VIDEO_LIST, data = "feed", onItemClick = spec)),
+            sources,
+        ).copy(collectionTypes = listOf(good))
+        val create = ActionSpec("collection.create", buildJsonObject { put("name", "New"); put("collectionType", "missing") })
+        action(create).assertError(Codes.UNKNOWN_COLLECTION_TYPE, "l")
+        val createKnown = ActionSpec("collection.create", buildJsonObject { put("name", "New"); put("collectionType", "course") })
+        action(createKnown).assertValid()
+        fun setField(key: String, value: String) = ActionSpec(
+            "item.setField",
+            buildJsonObject { put("collectionId", "c1"); put("videoId", "v1"); put("key", key); put("value", value) },
+        )
+        action(setField("nope", "x")).assertError(Codes.UNKNOWN_COLLECTION_FIELD, "l")
+        action(setField("level", "expert")).assertError(Codes.INVALID_ARG, "l")
+        action(setField("level", "advanced")).assertValid()
+        action(setField("minutes", "not-a-number")).assertError(Codes.INVALID_ARG, "l")
     }
 
     @Test

@@ -496,6 +496,53 @@ object ExperienceValidator {
             val param = params.firstOrNull { it.name == key } ?: return@forEach
             checkArg(param, value, target, refs, add)
         }
+        checkCollectionTypedArgs(spec, target, experience, add)
+    }
+
+    /** `collection.create` and `item.setField` name collection types and typed fields. */
+    private fun checkCollectionTypedArgs(spec: ActionSpec, target: String, experience: Experience, add: Add) {
+        if (spec.action == "collection.create") {
+            val type = (spec.args["collectionType"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return
+            if (experience.collectionType(type) == null) {
+                add(
+                    Codes.UNKNOWN_COLLECTION_TYPE,
+                    target,
+                    "Collection type '$type' is not declared.",
+                    "Declare it in collectionTypes or use one of: ${experience.collectionTypes.joinToString { it.id }}.",
+                )
+            }
+            return
+        }
+        if (spec.action != "item.setField") return
+        // The type is statically known only when the definition declares exactly one.
+        val type = experience.collectionTypes.singleOrNull() ?: return
+        val key = (spec.args["key"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return
+        val field = type.fields.firstOrNull { it.key == key }
+        if (field == null) {
+            add(
+                Codes.UNKNOWN_COLLECTION_FIELD,
+                target,
+                "Collection type '${type.id}' has no field '$key'.",
+                "Fields: ${type.fields.joinToString { it.key }}.",
+            )
+            return
+        }
+        val value = (spec.args["value"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return
+        val valid = when (field.type) {
+            CollectionFieldType.Enum -> value in field.values
+            CollectionFieldType.Bool -> value == "true" || value == "false"
+            CollectionFieldType.Int -> value.toIntOrNull() != null
+            CollectionFieldType.Timestamp -> value.toLongOrNull() != null || runCatching { java.time.Instant.parse(value) }.isSuccess
+            CollectionFieldType.Text -> true
+        }
+        if (!valid) {
+            add(
+                Codes.INVALID_ARG,
+                target,
+                "Value '$value' does not fit '${type.id}.$key' (${field.type.name.lowercase()}).",
+                if (field.type == CollectionFieldType.Enum) "Use one of: ${field.values.joinToString()}." else "Use a ${field.type.name.lowercase()} value.",
+            )
+        }
     }
 
     private fun checkArg(param: ParamCapability, value: JsonElement, target: String, refs: Set<String>, add: Add) {

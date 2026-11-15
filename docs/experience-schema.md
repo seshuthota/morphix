@@ -669,9 +669,11 @@ includes the tabs that must stay.
 
 ### 6. Learning tracks
 
-Declares a Course collection type, a typed list of Course collections, and one detail screen that
-serves every track through its `collectionId` param. The list's tap passes `item.id` as that param;
-the detail screen's data source resolves `screen.param.collectionId` before the query is built.
+Declares a Course collection type, a collection list ordered by progress, and one detail screen that
+serves every track through its `collectionId` param. Existing collections appear here; the type is
+active for fields and for `collection.create` once the user creates typed collections. The list's
+tap passes `item.id` as the param; the detail screen's data source resolves
+`screen.param.collectionId` before the query is built.
 
 ```json
 {
@@ -698,9 +700,6 @@ the detail screen's data source resolves `screen.param.collectionId` before the 
       "name": "learningTracks",
       "query": {
         "source": "collections",
-        "params": {
-          "type": "course"
-        },
         "sort": {
           "field": "progress",
           "descending": true
@@ -877,6 +876,28 @@ Version history and Reset to default on every remaining screen.
             "label": "Learn",
             "icon": "list"
           }
+        ]
+      }
+    }
+  ]
+}
+```
+
+### 8. Slim video screen
+
+Demonstrates `set_video_screen`: only the player, info and description stay. Applying it while a
+video is playing changes the section list and player defaults without interrupting playback.
+
+```json
+{
+  "ops": [
+    {
+      "op": "set_video_screen",
+      "videoScreen": {
+        "sections": [
+          "player",
+          "info",
+          "description"
         ]
       }
     }

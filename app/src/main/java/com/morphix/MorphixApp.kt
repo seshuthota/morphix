@@ -82,7 +82,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.key
 import com.morphix.feature.channel.ChannelScreen
-import com.morphix.feature.library.LibraryScreen
 import com.morphix.feature.search.SearchScreen
 import com.morphix.feature.settings.SettingsScreen
 import com.morphix.feature.video.VideoScreen
@@ -90,7 +89,6 @@ import com.morphix.navigation.ChannelDestination
 import com.morphix.navigation.DebugDestination
 import com.morphix.navigation.DynamicDestination
 import com.morphix.navigation.ExperienceDebugDestination
-import com.morphix.navigation.LibraryDestination
 import com.morphix.navigation.SearchDestination
 import com.morphix.navigation.SettingsDestination
 import com.morphix.navigation.VersionHistoryDestination
@@ -377,16 +375,6 @@ private fun Shell(
                                 menu = shellMenu,
                             )
                         }
-                        entry<LibraryDestination> {
-                            LibraryScreen(
-                                onVideoClick = { videoId, startMs ->
-                                    stack.add(VideoDestination(videoId, startMs))
-                                },
-                                onChannelClick = { url -> stack.add(ChannelDestination(url)) },
-                                onOpenSettings = { stack.add(SettingsDestination) },
-                                menu = shellMenu,
-                            )
-                        }
                         entry<SettingsDestination> {
                             SettingsScreen(
                                 onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
@@ -465,7 +453,6 @@ private fun NavKey.screenId(): String = when (this) {
     is DynamicDestination -> screenId
     ExperienceDebugDestination -> "debug.experience"
     SearchDestination -> "search"
-    LibraryDestination -> "library"
     SettingsDestination -> "settings"
     VersionHistoryDestination -> "versions"
     DebugDestination -> "debug"

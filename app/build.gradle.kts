@@ -65,7 +65,6 @@ dependencies {
     implementation(project(":feature:search"))
     implementation(project(":feature:video"))
     implementation(project(":feature:channel"))
-    implementation(project(":feature:library"))
     implementation(project(":feature:settings"))
 
     implementation(platform(libs.androidx.compose.bom))

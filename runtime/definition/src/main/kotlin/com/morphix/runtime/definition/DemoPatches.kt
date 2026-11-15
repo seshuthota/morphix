@@ -112,7 +112,6 @@ object DemoPatches {
                 "learningTracks",
                 QuerySpec.of(
                     Sources.COLLECTIONS,
-                    params = mapOf("type" to "course"),
                     sort = SortSpec("progress", descending = true),
                     limit = 50,
                 ),
@@ -207,6 +206,24 @@ object DemoPatches {
         ),
     )
 
+    /**
+     * A video-screen patch: keep only the player, info and description. Applied while a video plays,
+     * it reorders the screen without recreating the activity or interrupting playback.
+     */
+    val slimVideoScreen = Patch(
+        listOf(
+            PatchOp.SetVideoScreen(
+                buildJsonObject {
+                    put("sections", buildJsonArray {
+                        add(JsonPrimitive("player"))
+                        add(JsonPrimitive("info"))
+                        add(JsonPrimitive("description"))
+                    })
+                },
+            ),
+        ),
+    )
+
     /** Home, Search, optionally Library and the named Demo 2 screens as tab specs. */
     private fun tabs(extra: List<String>, includeLibrary: Boolean = true): JsonArray {
         val specs = listOf(
@@ -252,5 +269,6 @@ object DemoPatches {
         "5. Unfinished tutorials" to unfinishedTutorials,
         "6. Learning tracks" to learningTracks,
         "7. Remove the Library tab" to removeLibraryTab,
+        "8. Slim video screen" to slimVideoScreen,
     )
 }

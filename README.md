@@ -5,8 +5,11 @@ subscriptions feed, search, playback (foreground + background), channel pages, c
 videos, history/continue watching, subscription import/export, settings and deep links. Phase 2 puts
 one typed capability API (`MorphixCore`) in front of every query, action and event. Phase 3 makes
 Home, the bottom tabs and the theme come from a versioned **Experience Definition** (JSON) that a
-runtime validates, patches, stores and renders; see `docs/experience-schema.md`. Later phases add
-the agent that writes those patches.
+runtime validates, patches, stores and renders. Phase 4 adds custom screens over the user's own
+data: screen params, typed collections, channel/collection/progress/stat/button components, a Tabs
+container, per-item actions, a configurable video screen and a Library that is itself a definition
+screen; a native shell menu keeps Settings, Undo, Version history and Reset reachable. See
+`docs/experience-schema.md`. Later phases add the agent that writes those patches.
 
 Data comes from [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor); playback uses
 Jetpack **Media3** in a `MediaSessionService`.
@@ -40,29 +43,29 @@ Live extractor integration tests (hit real YouTube; excluded from `test`):
 Compose screen tests (device/emulator):
 
 ```bash
-./gradlew :runtime:ui:connectedDebugAndroidTest   # Home equivalence (definition renderer)
+./gradlew :runtime:ui:connectedDebugAndroidTest   # Home/Library equivalence (definition renderer)
 ./gradlew :feature:search:connectedDebugAndroidTest
-# video, channel, library, settings likewise
+# video, channel, settings likewise
 ```
 
 ## Module map
 
 | Module | Responsibility |
 |---|---|
-| `app` | Hilt application, MainActivity, Nav3 host (one back stack per definition tab), bottom nav and theme from the definition, Undo snackbar, mini player, deep links, foreground `UiCommand`/event shell, debug-only capability and experience screens |
+| `app` | Hilt application, MainActivity, Nav3 host (one back stack per definition tab, pushed screens with params), bottom nav and theme from the definition, shell overflow menu (Settings/Undo/Version history/Reset), native Version history and Add-to-collection sheet, Undo snackbar, mini player, deep links, foreground `UiCommand`/event shell, debug-only capability and experience screens |
 | `core/model` | Pure Kotlin domain models, paging, settings, playback state, `SourceError` |
 | `core/api` ★ | Contract 1: `MorphixCore`, typed `Query`/`Row`/`Action`/`AppEvent`, `CapabilityCatalog`, `QueryValidator`; pure Kotlin/JVM |
 | `core/kernel` | Implements `MorphixCore` over Room, `VideoSource` and `PlaybackController`; app-scoped history recording, autoplay, events and remote page cursors |
 | `core/designsystem` | Theme, props-driven components (`VideoCard`, `ChannelRow`, `CommentRow`, `MiniPlayerBar`, state views), formatters |
 | `data/youtube` | The only module that imports `org.schabi.newpipe.*`; implements `VideoSource`, downloader, DASH manifest generation, URL parsing, error mapping |
-| `runtime/definition` ★ | Contract 2: Experience Definition model, component registry, validator, patches, codec + migrations, JSON Schema, default definition, Demo 1 patches, version-store interface; pure Kotlin/JVM |
-| `runtime/engine` | `DefinitionEngine` (load with fallback, apply/undo/reset, versions), query runtime, pagination, action resolution, `ScreenController`; pure Kotlin/JVM |
-| `runtime/ui` | Compose renderer for definition screens (`DynamicScreen`, 12-track grid layout, components, theme mapping) |
+| `runtime/definition` ★ | Contract 2, schema v2: Experience Definition model, query templates with screen-param refs, component registry (six P4 components plus VideoList/SearchBar/Text/Spacer), collection types, video screen, validator with errors and warnings, patches, codec + 1→2 migration, JSON Schema, default definition, Demo 1/2 patches, version-store interface; pure Kotlin/JVM |
+| `runtime/engine` | `DefinitionEngine` (load with fallback, schema upgrade, apply/undo/reset/restore, versions, warnings), query runtime, pagination, action resolution with item/screen refs, `ScreenController`, `ScreenStateRegistry` keyed by (screen, params); pure Kotlin/JVM |
+| `runtime/ui` | Compose renderer for definition screens (`DynamicScreen`, 12-track grid layout, all components, Tabs, card overflow menus, theme mapping) |
 | `data/local` | Room DB v4 (definition versions + head, subscriptions, feed cache, videos, history + completion, collections, item fields, search history, settings, feed metadata), repositories, SQL query executor, import/export + migration tests |
 | `media` | `MediaSessionService`, ExoPlayer setup, stream selection, MediaSource tree, `PlaybackController` |
-| `feature/*` | Native screens + ViewModels (search, video, channel, library, settings). `feature/home` was removed in P3: Home is a definition screen |
+| `feature/*` | Native screens + ViewModels (search, video, channel, settings). `feature/home` was removed in P3 and `feature/library` in P4: both are definition screens now |
 
-## Architecture rules (phases 2–3)
+## Architecture rules (phases 2–4)
 
 - NewPipe types never leave `data/youtube`.
 - Every visible building block takes an `@Immutable` `XxxProps` data class; screens keep runtime
@@ -71,8 +74,9 @@ Compose screen tests (device/emulator):
 - Extraction always runs on `Dispatchers.IO`; failures become `SourceException(SourceError…)` and
   map to a friendly retry UI.
 - Room schemas are exported under `data/local/schemas`; v4 carries real 1→2, 2→3 and 3→4 migrations.
-- The definition is the only source of theme and tabs. Every change is a validated patch that
-  becomes a new version; invalid input changes nothing and returns structured errors.
+- The definition is the only source of theme, tabs and video-screen layout. Every change is a
+  validated patch that becomes a new version; invalid input changes nothing and returns structured
+  errors. Warnings never block a commit. Definitions encode canonically (defaults omitted).
 - `core/api`, `runtime/*` (from P3) and `agent` (from P6) are pure Kotlin/JVM and never import
   Android, Room, Media3 or `data/*`. Only `core/kernel` and native features touch `data/*`.
 - Nothing above `core/kernel` sees `org.schabi.*`, `PagedResult` or Room entities. Queries are
@@ -84,7 +88,9 @@ Compose screen tests (device/emulator):
 
 See `docs/decisions.md` for the non-obvious choices (AGP 9 built-in Kotlin, Nav3 ViewModel scoping,
 RSS removal, poToken status, MediaItem extras vs tag, serializer discriminator collisions, cursor
-expiry, Home's third query, Shorts detection, screen state scoping) and `PROGRESS.md` for verified results and known risks.
+expiry, Home's third query, Shorts detection, screen state scoping, HCT seed colours, canonical
+JSON, schema v2, the 1→2 upgrade and the definition Library) and `PROGRESS.md` for verified results
+and known risks.
 
 ## License
 

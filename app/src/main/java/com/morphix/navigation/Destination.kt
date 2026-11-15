@@ -18,9 +18,6 @@ data class DynamicDestination(
 data object SearchDestination : Destination
 
 @Serializable
-data object LibraryDestination : Destination
-
-@Serializable
 data object SettingsDestination : Destination
 
 /** Native Version history: list stored definitions and restore one (committed as a new version). */

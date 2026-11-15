@@ -1,172 +1,132 @@
-# Morphix — Phase 3 progress
+# Morphix — Phase 4 progress
 
 Last updated: 2026-11-15
-Branch: `phase3-definition-renderer` (from `phase2-core-api`; not pushed or merged)
+Branch: `phase4-custom-screens` (from `phase3-definition-renderer`; not pushed or merged)
 
-The Phase 2 record is on its branch: `git show phase2-core-api:PROGRESS.md`.
+The Phase 3 record is on its branch: `git show phase3-definition-renderer:PROGRESS.md`.
 
 ## Status
 
-Phase 3 (definition engine and renderer) is implemented and **awaiting review before P4**. Home,
-the bottom tabs and the theme now come from a versioned Experience Definition. Every change is a
-validated patch that commits a new version; invalid input changes nothing and returns structured
-errors. `feature/home` is deleted: Home is a definition screen rendered by `runtime/ui`, and it
-passed the Home equivalence test on device before the old module was removed.
+Phase 4 (custom screens and user state) is implemented and **awaiting review before P5**. The
+definition can now describe screens over the user's own data: screen params, typed collection
+types, six new components plus a `tabs` container, per-item actions, a configurable video screen,
+and a Library that is itself a definition screen. A native shell overflow menu carries Settings,
+Undo, Version history and Reset, so the definition cannot lock the user out. `feature/library` is
+deleted.
 
-Demo 1 (hide Shorts → compact list → subscriptions first → dark teal theme, each undoable, all
-persisted) was run on the test phone (vivo I2401, Android 16 / API 36) over the user's real P2
-database. The exact JSON for the default definition and every patch is in
+Demo 2 was run by hand on the test phone (vivo I2401, Android 16 / API 36) over the user's real
+database: Tutorials tab, Learning tracks list, per-track detail through `collectionId`, and removal
+of the Library tab with the shell menu still reachable. The exact patches are in
 `docs/experience-schema.md`.
 
-Build state: `./gradlew lint test assembleDebug` **passes** (291 JVM tests, 0 failures).
+Build state: `./gradlew lint test assembleDebug` **passes** (324 JVM tests, 0 failures).
 
 ## What was built
 
-### `runtime/definition` — Contract 2 (pure Kotlin/JVM)
+### Opening fixes
 
-- Schema v1 model: theme, navigation (tabs over definition screens or `native.search`,
-  `native.library`, `native.settings`), content rules, named data sources (P2 `Query`), screens of
-  `column | row | grid | section` containers and `VideoList | SearchBar | Text | Spacer` components.
-  Workflows, collection types, the video screen, a `tabs` container, screen params and `event.*`
-  refs are out of the schema (R4).
-- `ComponentRegistry`: every prop with type, range/enum, default and description. The validator,
-  the renderer's prop readers and the JSON Schema generator all read it.
-- `ExperienceValidator` with stable codes (`Errors.kt`) and per-error `targetId` and `hint`;
-  limits (20 screens, 40 nodes per screen, depth 4, 30 data sources, 5 tabs, 50 ops per patch).
-- Patches: 11 ops, applied atomically; `set_theme`/`set_navigation`/`set_content_rules` merge
-  key by key with `null` resetting a key.
-- Codec with migrations, JSON Schema generation for definitions and patches, default definition,
-  the four Demo 1 patches, `DefinitionVersionStore` port (plain types, R1).
-- Content rules merged into discovery sources only (feed, search, channel videos, related) and
-  winning there (R6).
+- **Feed durations.** A feed refresh now also reads each channel's Videos tab (one request per
+  channel) and fills durations by video id; RSS still decides feed membership. Playback writes the
+  stream duration into `videos`, and feed rows read `COALESCE(v.durationSec, f.durationSec)`.
+  Unknown durations still fail duration filters. Device: 1 of 27 feed rows had a duration before,
+  20 of 27 after (every regular video; the 7 Shorts are not on the Videos tab).
+- **Validation warnings.** A second channel next to errors with the same shape; warnings never block
+  a commit and are returned with the committed version. First warning: content after a paginating
+  list. The debug panel shows warnings.
+- **HCT seed colours.** Seed schemes now come from `material-color-utilities` 6.0.0
+  (`SchemeTonalSpot` + `Hct`), replacing the HSL approximation. `SeedColorSchemeTest` checks 16
+  text/background pairs at WCAG AA (4.5:1) across 12 seeds, light and dark.
+- **Shell overflow menu.** Settings, Undo last change, Version history and Reset to default on every
+  top-level screen. The required `native.library` tab rule is gone; navigation needs at least one tab
+  and a valid `startScreen`. A native Version history screen lists versions and restores one as a
+  new, undoable version.
+- **Canonical JSON.** Definitions and patches encode without values equal to their defaults;
+  `schemaVersion` is always written; decoding accepts minimal and expanded forms. Docs and
+  `DocsSyncTest` use the canonical text.
 
-### `data/local` — schema v4
+### `runtime/definition` — schema v2
 
-- `definition_versions` and a single-row `definition_head`; `MIGRATION_3_4` creates them and
-  touches nothing else. `RoomDefinitionVersionStore` inserts a version and moves the head in one
-  transaction and prunes to 200 versions, never the head or an ancestor within the last 50 (R1).
+- `SCHEMA_VERSION = 2`. The 1→2 migration adds the default Library screen (History, Subscriptions,
+  Collections) and its per-collection detail screen with unique ids, repoints a `native.library`
+  tab, moves `navigate` targets to `native.settings`, and adds the default `videoScreen`.
+- **Screen params** (`{name, required}`) and `screen.param.*` refs in data-source query params and
+  action args. Data sources are `QuerySpec` templates resolved per screen before content rules.
+- **`navigate.params`**: literals or refs, validated against the target's declared params; a
+  non-tab screen is pushed on the current tab's back stack.
+- **Collection types** (`bool | int | text | enum | timestamp`) with field/value validation, tied to
+  `collections` queries, `collection.create` and, when unambiguous, `item.setField`.
+- **Components**: `ChannelList`, `CollectionList`, `CollectionProgress`, `Stat`, `Button`,
+  `EmptyHint`, plus `Tabs` (root-only, 2–5 sections, selected tab is screen state).
+- **`itemActions`** (≤3) on the three list components, with `item.collectionId` available inside a
+  `collection` source.
+- **`videoScreen`**: section order/visibility and player defaults. `set_video_screen` merges player
+  keys and replaces sections; Settings' speed row writes it; seeding and the upgrade copy the old
+  speed once.
+- **New ops**: `set_video_screen`, `upsert_collection_type`, `remove_collection_type`.
+- Warnings, canonical encoding, every new validation code, the JSON Schema, fuzz/property tests and
+  the schema doc are covered by tests.
 
-### `runtime/engine` (pure Kotlin/JVM)
+### `runtime/engine`
 
-- `DefinitionEngine`: load head → seed default (copying `themeMode`/`dynamicColor` once) → fall
-  back to the built-in default if the stored head does not decode or validate; `apply` /
-  `applyJson` / `dryRun`, `undoLast`, `resetToDefault` (a new version), version listing.
-- Query runtime: one handle per bound data source, rows keyed for stable diffing; local
-  pagination re-observes a larger window keeping rows, remote pagination uses `loadMore` and
-  restarts without clearing on `expired` (R8).
-- `ScreenController`: plans the screen, exposes one snapshot, runs `feed.refresh` on first show
-  and when subscriptions go from none to some, resolves item clicks/empty actions/search to core
-  actions or navigation.
+- `ScreenController` takes screen params and resolves refs before building queries/actions.
+- `ScreenStateRegistry` holds one controller per (screen id, params); the shell retains exactly the
+  keys on all back stacks, and popped or removed screens are released (scope cancelled, handles
+  closed).
+- Apply returns warnings; version restore commits as a new version; schema upgrades commit once.
+- Item actions, `Button`/`EmptyHint` actions and `screen.param.*` refs dispatch through the action
+  resolver.
 
-### `runtime/ui` and `core/designsystem`
+### `runtime/ui`
 
-- `DynamicScreen`: one lazy vertical grid with 12 tracks per screen, sections, carousels, inline
-  rows/grids, pull-to-refresh, and the paginating list's full-page loading/error/empty states.
-  Items keyed by node id and row id so patches keep the scroll position.
-- Theme mapping to `ThemeProps` (seed colour, corner radius, type scale, density spacing); the
-  design system gained theme tokens and a watched-progress bar on `VideoCard`.
+- Renderers for all ten components, Tabs (tab row + selected section flattened into the same lazy
+  grid), card overflow menus and the native "Add to collection" entry on video cards.
+- The default Library screen passed the Library equivalence test (history, subscriptions,
+  collections, all click-throughs) before `feature/library` was deleted.
 
-### App shell
+### App shell and native screens
 
-- Tabs, start screen and theme from the definition; one back stack per tab; native ids map to the
-  native screens. A one-tap Undo snackbar appears after every new version whose parent is the
-  previous head.
-- Settings theme and dynamic-colour rows write `set_theme` patches (source `manual`); settings no
-  longer own the theme (R3).
-- Debug-only Experience panel (Library → Settings → Experience debug): head and load report,
-  Undo, Reset to default, Demo 1 chips, a patch editor with structured errors, the version list
-  and the current definition JSON.
+- `DynamicDestination(screenId, params)`; the shell acquires controllers from the registry and
+  retains only live keys.
+- Shell overflow menu, native Version history (list + restore), native Add-to-collection bottom
+  sheet (pick or create), Settings import/export and Clear watch history.
+- Video screen reads `videoScreen` for section order/visibility, default speed and double-tap seek;
+  a patch during playback keeps playing.
 
-## Verification
+## Verified on device (vivo I2401, Android 16 / API 36)
 
-### Build and JVM tests
+- **1→2 upgrade of the real head.** The stored v1 head (Demo 1, dark teal) loaded as
+  `Upgraded(fromVersion=1, previousId=d3985f14…)`; a new version `f2ddd09e…`, source `default`,
+  summary "Upgrade to schema 2" became the head. Tabs point at `library`, screens are
+  home/library/collection, data sources include the library ones, `collection` declares
+  `collectionId`, the empty action now targets `native.settings`, and the head is schema 2.
+- **Library equivalence.** History, Subscriptions and Collections tabs all render live data; a
+  video/channel/collection tap opens the right destination, and a collection opens its detail
+  screen with `Watched: 0 of 2` and the collection's videos through the `collectionId` param.
+- **Demo 2 by hand.** Patches 5 (Unfinished tutorials), 6 (Learning tracks) and 7 (Remove the
+  Library tab) applied in the debug panel. Tabs became Home/Search/Tutorials/Learn; Learn listed the
+  user's collection and opened the per-track detail screen with progress and videos; after removing
+  Library, the shell menu still offered Settings, Undo last change, Version history and Reset.
+- **Video-screen patch during playback.** `set_video_screen` (player/info/description only) applied
+  while a video played: playback went from 93.8 s to 110.1 s without restarting; the video screen
+  showed only the three sections, and the mini player kept its position.
+- **Add to collection.** The native sheet from the video screen added the playing video to the
+  user's collection.
+- **Version history.** Listed stored versions; Restore created a new head ("Restore ab8dda0b"), and
+  Undo returned to the slim-video head.
 
-```
-./gradlew lint test assembleDebug   # passes
-runtime/definition 91 tests, 0 failures
-runtime/engine     30 tests, 0 failures
-runtime/ui         25 tests, 0 failures   (Robolectric renderer + layout)
-data/local         73 tests, 0 failures   (incl. 3→4 migration, version store)
-core/api           29 · core/kernel 14 · data/youtube 11 · media 9 · core/designsystem 9
-total             291 tests, 0 failures
-```
+## Known risks and limits
 
-Renderer component tests and the render fuzz run on the JVM under Robolectric (R9).
-`DocsSyncTest` keeps `docs/experience-schema.md` in step with the default definition and the
-Demo 1 patches.
+- The Tutorials demo can be empty unless the user has in-progress videos whose title contains
+  "tutorial"; that is the demo's filter, not a bug.
+- `item.setField` is type-checked only when the definition declares one collection type (the core
+  action has no type id).
+- A collection created from the native "Add to collection" sheet is untyped; typed collections are
+  created through definitions/actions.
+- Tabs selection and scroll are screen state and are lost on process death (as before).
+- Warnings are returned by apply but are not stored in the definition version; the debug panel
+  shows them for the last apply.
+- Removing a collection type or screen never touches user collections, fields or history (D6).
 
-### Device (vivo I2401, wifi adb)
+## Next
 
-- **Install over P2 data:** Room `user_version` 3 → 4; the default definition was seeded with
-  `mode: light` copied from the old setting; history (3), subscriptions (3) and the collection (1)
-  were intact.
-- **Home equivalence** (`runtime/ui` `HomeEquivalenceTest`, 2 tests) passed before `feature/home`
-  was deleted, and again on the final build.
-- **Device screen tests, final build:** `runtime/ui` 2, search 1, channel 1, video 2, library 1,
-  settings 1 — all pass. (Library first failed with Gradle's "Unknown API Level" for the wifi
-  device during the parallel multi-module run, not a test failure; it passed when rerun alone.)
-- **R7 Shorts:** 27 feed rows, 7 with `isShort = 1` (set by the channel-tab refresh). No new
-  detection was needed; see `docs/decisions.md`.
-- **Demo 1**, applied from the debug panel while scrolled into the feed:
-
-  | Step | Version | Result |
-  |---|---|---|
-  | 1. Hide Shorts | `c85736ed` | The Short ("plant rover") left the feed; first visible video kept |
-  | 2. Compact list | `0d88d09a` | Compact cards; position kept |
-  | 3. Subscriptions first | `df95dae3` | Latest above Continue watching; position kept |
-  | 4. Dark teal theme | `8b8a5dd0` | Dark, teal, large corners, applied live; position kept |
-
-  - Force-stop and relaunch: `Experience definition loaded: Head(8b8a5dd0…)`, all four changes
-    still applied.
-  - Settings → Theme → Light committed `Theme: Light` (manual) and showed the snackbar; Settings →
-    Dark then one tap on the snackbar's Undo returned to Light.
-  - Reset to default committed a `default` version whose parent is the previous head.
-  - Theme applied during playback: the video kept playing (24 s → 57 s), the mini player stayed.
-  - An earlier run confirmed the head survives force-stop plus reinstall.
-
-## Bugs found on device and fixed
-
-1. **Continue watching never appeared.** It loads after Latest; the key-anchored grid kept
-   "Latest" as the first visible item, so the section was above the viewport. Fix: a user at the
-   very top stays at the top (`ea202e7`, with a regression test that fails without it).
-2. **Switching tabs reset Home.** Navigation 3 drops a tab entry's state, so opening the debug
-   panel to apply a patch reloaded Home at the top. Fix: screen state is activity-scoped
-   (`ba9d74e`).
-
-## Known issues / deviations
-
-- "Reset to default" restores the built-in theme (`system`, dynamic colour on), not the theme the
-  seed copied from old settings.
-- A `minDurationSec` rule would hide most feed items today, because feed durations are mostly
-  unknown and unknown fails the filter.
-- After "Subscriptions first", Continue watching sits below a feed that grows to 500 rows.
-- The seed colour scheme is an HSL approximation, not Material HCT.
-- Screen scroll position is lost on process death (as before).
-
-All recorded in `docs/decisions.md`.
-
-## Next step
-
-Stop for review. P4 starts only after the P3 review.
-
-## Commands
-
-```bash
-./gradlew lint test assembleDebug
-./gradlew :runtime:definition:test :runtime:engine:test :runtime:ui:testDebugUnitTest
-./gradlew :runtime:ui:connectedDebugAndroidTest      # Home equivalence (device)
-./gradlew :feature:search:connectedDebugAndroidTest  # and channel, video, library, settings
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-## Commits on this branch
-
-1. `P3: fold the brief review into the phase 3 brief and plan §4`
-2. `P3: add runtime/definition — schema v1, registry, patches, validator, JSON Schema, store port`
-3. `P3: add schema v4 definition versions, single-row head and the Room store`
-4. `P3: add runtime/engine — definition engine with fallback, query runtime, pagination, screen controller`
-5. `P3: add runtime/ui renderer, theme mapping and design-system theme tokens`
-6. `P3: drive tabs and theme from the definition, Settings writes set_theme, debug patch panel, delete feature/home`
-7. `P3: keep a top-of-list user at the top when content loads above the first item`
-8. `P3: keep Home scroll and data handles across tab switches (activity-scoped screen state)`
-9. `P3: document the experience schema, Demo 1 run and phase 3 decisions`
+Stop for review. P5 adds workflows, triggers and the run log on top of this schema.

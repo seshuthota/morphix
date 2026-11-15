@@ -40,6 +40,5 @@ include(
     ":feature:search",
     ":feature:video",
     ":feature:channel",
-    ":feature:library",
     ":feature:settings",
 )

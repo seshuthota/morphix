@@ -20,6 +20,56 @@
   checks sixteen text/background pairs at WCAG AA (4.5:1) across twelve seeds, light and dark.
   No other new library was added.
 
+- **Validation has two channels.** Errors block a commit; warnings ride alongside the committed
+  version with the same `{code, targetId, message, hint}` shape. The first warning is
+  `content_after_paginating_list`, because a section below a list that can grow to 500 rows is
+  legal but almost never what the author meant. Warnings are stored with the apply result, not in
+  the definition JSON.
+- **Canonical JSON omits defaults.** `DefinitionJson` uses `encodeDefaults = false`, so storage,
+  docs and the agent see minimal JSON; decoding accepts both minimal and expanded forms.
+  `schemaVersion` is forced with `@EncodeDefault(ALWAYS)` because every reader needs it before
+  choosing a migration.
+- **Data sources are query templates (`QuerySpec`), not core `Query`s.** `params` values are JSON
+  strings or `{"ref": "screen.param.<name>"}`, resolved before the core query is built and before
+  content rules are applied. Only `screen.param.*` is legal in a template; `item.*` is not.
+  Static validation substitutes safe placeholders so the catalog still checks sources, filters,
+  limits and sorts.
+- **`navigate.params` is a map of strings/refs, validated against the target screen.** A tab id may
+  be used as the target; it resolves to that tab's screen for param checks. A non-tab definition
+  screen is pushed on the current tab's back stack. A required param missing at runtime leaves the
+  dependent query unbound; validation prevents this for every navigable path.
+- **Tabs is a root-only container of 2–5 sections.** Section titles are the tab labels and the
+  selected section id is screen state keyed by node id, so a patch keeps the selection. The
+  renderer draws one tab row and flattens only the selected section into the screen grid.
+- **`item.setField` type checking is exact only when one collection type exists.** The core action
+  carries no type id, so with several types the validator checks the key syntax and the value only
+  when the field's type is unambiguous. `collection.create`'s `collectionType` and a `collections`
+  query's literal `type` must always name a declared type.
+- **Item actions are capped at three and only on the three list components,** plus the native
+  "Add to collection" entry on video cards. Video rows gain `item.collectionId` only when the bound
+  source is `collection`; the resolver takes it from the effective query's `collectionId` param
+  because rows do not carry a collection id.
+- **`set_video_screen` merges `player` key by key and replaces `sections`.** A Settings speed change
+  therefore does not reset the double-tap seek. Seeding and the 1→2 upgrade copy the old speed
+  once; afterwards the definition is the authority. The video screen maps sections at render time
+  and applies the speed without recreating the activity or player.
+- **Screen state is a registry keyed by (screen id, params).** The shell retains exactly the keys on
+  all tab back stacks; popping a screen or removing it from the definition cancels its scope and
+  closes its handles. Scroll state is still an activity-scoped ViewModel keyed by the same pair.
+- **The 1→2 migration is committed as a new version.** The engine decodes the old head, runs the
+  upgrade hook, and commits source `default`, summary "Upgrade to schema 2", parent = old head, so
+  it runs once and can be undone. Added screen/source ids are suffixed if the user already used
+  them. A `native.library` tab is repointed at the new Library screen and `navigate` targets move to
+  `native.settings` (import/export now live there).
+- **Library is the default definition's `tabs` screen** (History, Subscriptions, Collections) with a
+  per-collection detail screen that takes `collectionId`. It replaced the native Library after the
+  Library equivalence test passed on device (history, subscriptions, collections, all three
+  click-throughs); `feature/library` was then deleted. Import/export and Clear watch history moved
+  to Settings.
+- **The native Add to collection sheet is shell-owned.** It observes collections and performs
+  `collection.addItem`; a new collection created there is deliberately untyped, because creating
+  typed collections is a definition/agent concern, not a one-off sheet choice.
+
 ## Phase 3 — Definition engine and renderer
 
 Review changes R1–R9 are recorded in `docs/prompts/phase3-definition-renderer.md` §7. Decisions
