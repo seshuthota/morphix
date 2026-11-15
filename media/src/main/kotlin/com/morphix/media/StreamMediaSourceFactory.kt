@@ -57,10 +57,12 @@ class StreamMediaSourceFactory(
         if (tag.getBoolean(MediaItemFactory.KEY_LIVE, false)) {
             val dash = tag.getString(MediaItemFactory.KEY_DASH_URL)
             val hls = tag.getString(MediaItemFactory.KEY_HLS_URL)
-            return when {
-                dash != null -> dashFactory.createMediaSource(mediaItem)
-                hls != null -> hlsFactory.createMediaSource(mediaItem)
-                else -> error("Live stream without a manifest URL")
+            val url = dash ?: hls ?: error("Live stream without a manifest URL")
+            val liveItem = mediaItem.buildUpon().setUri(url.toUri()).build()
+            return if (dash != null) {
+                dashFactory.createMediaSource(liveItem)
+            } else {
+                hlsFactory.createMediaSource(liveItem)
             }
         }
 

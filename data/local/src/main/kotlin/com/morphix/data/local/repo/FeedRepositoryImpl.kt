@@ -72,10 +72,23 @@ class FeedRepositoryImpl @Inject constructor(
         database.withTransaction {
             val rows = outcomes
                 .flatMap { outcome ->
-                    outcome.items.map { video -> video.toEntity(outcome.subscription, fetchedAt) }
+                    outcome.items.map { video ->
+                        video.toEntity(outcome.subscription, fetchedAt, outcome.avatarUrl)
+                    }
                 }
                 .distinctBy { it.videoId }
             if (rows.isNotEmpty()) feedDao.upsertAll(rows)
+            outcomes.forEach { outcome ->
+                val avatar = outcome.avatarUrl
+                if (avatar != null && avatar != outcome.subscription.avatarUrl) {
+                    subscriptionDao.updateDetails(
+                        channelId = outcome.subscription.channelId,
+                        url = outcome.subscription.url,
+                        name = outcome.subscription.name,
+                        avatarUrl = avatar,
+                    )
+                }
+            }
             outcomes.forEach { recordMeta(it, fetchedAt) }
             prune(fetchedAt)
         }
@@ -107,14 +120,24 @@ class FeedRepositoryImpl @Inject constructor(
             videoSource.channelFeed(subscription.channelId, subscription.name).map { it.video }
         }
         if (fromFeed is Attempt.Success<List<VideoItem>> && fromFeed.value.isNotEmpty()) {
-            return ChannelOutcome(subscription, fromFeed.value, null)
+            return ChannelOutcome(
+                subscription,
+                fromFeed.value,
+                null,
+                avatarFor(subscription, fromFeed.value),
+            )
         }
 
         val fromVideos = attempt(CHANNEL_TIMEOUT_MS) {
             videoSource.channelVideos(subscription.url).items.take(MAX_FALLBACK_ITEMS)
         }
         if (fromVideos is Attempt.Success<List<VideoItem>> && fromVideos.value.isNotEmpty()) {
-            return ChannelOutcome(subscription, fromVideos.value, null)
+            return ChannelOutcome(
+                subscription,
+                fromVideos.value,
+                null,
+                avatarFor(subscription, fromVideos.value),
+            )
         }
 
         val reasons = buildList {
@@ -126,6 +149,21 @@ class FeedRepositoryImpl @Inject constructor(
             items = emptyList(),
             error = reasons.ifEmpty { listOf("no videos returned") }.joinToString("; "),
         )
+    }
+
+    /**
+     * Channel feeds usually omit the uploader avatar. Resolve it once and persist it on the
+     * subscription so later refreshes (and every feed card) are instant.
+     */
+    private suspend fun avatarFor(
+        subscription: SubscriptionEntity,
+        items: List<VideoItem>,
+    ): String? {
+        subscription.avatarUrl?.let { return it }
+        items.firstNotNullOfOrNull { it.channelAvatarUrl }?.let { return it }
+        return attempt(AVATAR_TIMEOUT_MS) {
+            videoSource.channel(subscription.url).avatarUrl
+        }.let { (it as? Attempt.Success)?.value }
     }
 
     private suspend fun recordMeta(outcome: ChannelOutcome, fetchedAt: Long) {
@@ -151,12 +189,13 @@ class FeedRepositoryImpl @Inject constructor(
     private fun VideoItem.toEntity(
         subscription: SubscriptionEntity,
         fetchedAt: Long,
+        avatarUrl: String?,
     ): FeedItemEntity = FeedItemEntity(
         videoId = id,
         channelId = subscription.channelId,
         channelName = channelName ?: subscription.name,
         channelUrl = channelUrl ?: subscription.url,
-        channelAvatarUrl = channelAvatarUrl ?: subscription.avatarUrl,
+        channelAvatarUrl = channelAvatarUrl ?: avatarUrl ?: subscription.avatarUrl,
         title = title,
         url = url,
         thumbnailUrl = thumbnailUrl,
@@ -180,6 +219,7 @@ class FeedRepositoryImpl @Inject constructor(
         val subscription: SubscriptionEntity,
         val items: List<VideoItem>,
         val error: String?,
+        val avatarUrl: String? = null,
     )
 
     private sealed interface Attempt<out T> {
@@ -192,6 +232,7 @@ class FeedRepositoryImpl @Inject constructor(
         const val MIN_REFRESH_INTERVAL_MS = 15 * 60 * 1000L
         const val MAX_CONCURRENCY = 8
         const val CHANNEL_TIMEOUT_MS = 20_000L
+        const val AVATAR_TIMEOUT_MS = 10_000L
         const val MAX_FALLBACK_ITEMS = 30
     }
 }
