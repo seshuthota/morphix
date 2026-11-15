@@ -331,7 +331,10 @@ private fun Shell(
                     ),
                     entryProvider = entryProvider {
                         entry<DynamicDestination> { destination ->
-                            DynamicScreen(screenId = destination.screenId)
+                            DynamicScreen(
+                                screenId = destination.screenId,
+                                stateOwner = activity as? androidx.lifecycle.ViewModelStoreOwner,
+                            )
                         }
                         entry<SearchDestination> {
                             SearchScreen(

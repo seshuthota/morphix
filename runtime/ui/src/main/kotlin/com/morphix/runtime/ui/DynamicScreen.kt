@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.morphix.core.api.MorphixCore
@@ -54,6 +55,12 @@ class DynamicScreenViewModel @Inject constructor(
 ) : ViewModel() {
     private var controller: ScreenController? = null
 
+    /**
+     * Scroll position lives with the controller, not the nav entry: switching tabs (for example to
+     * the debug panel to apply a patch) must not reset it. Lost on process death, like any scroll.
+     */
+    val gridState: LazyGridState = LazyGridState()
+
     fun controller(screenId: String): ScreenController {
         controller?.takeIf { it.screenId == screenId }?.let { return it }
         return ScreenController(
@@ -72,12 +79,20 @@ class DynamicScreenViewModel @Inject constructor(
     )
 }
 
-/** A definition screen inside the app shell. */
+/**
+ * A definition screen inside the app shell. Pass the activity as [stateOwner] so the screen's data
+ * handles and scroll position survive tab switches; by default they follow the nav entry.
+ */
 @Composable
 fun DynamicScreen(
     screenId: String,
     modifier: Modifier = Modifier,
-    viewModel: DynamicScreenViewModel = hiltViewModel(key = "dynamic:$screenId"),
+    stateOwner: ViewModelStoreOwner? = null,
+    viewModel: DynamicScreenViewModel = if (stateOwner != null) {
+        hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:$screenId")
+    } else {
+        hiltViewModel(key = "dynamic:$screenId")
+    },
 ) {
     val controller = viewModel.controller(screenId)
     val snapshot by controller.snapshot.collectAsStateWithLifecycle()
@@ -87,6 +102,7 @@ fun DynamicScreen(
         onRefresh = controller::refresh,
         onLoadMore = controller::loadMore,
         modifier = modifier,
+        gridState = viewModel.gridState,
     )
 }
 
