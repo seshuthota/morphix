@@ -25,16 +25,15 @@ and the verbatim Demo 1/2/3 patches are in `docs/experience-schema.md`.
 - **Typed collections from the sheet.** Add-to-collection can choose a declared type when creating a
   collection, so Demo 3 can create a Course track without an agent.
 
-## Device verification
+## Device verification (vivo I2401, Android 16 / API 36)
 
-Fresh install on an API 35 emulator: seed schema 3 with the default workflow, Room v5 with
-`workflow_runs`, and the empty Workflow runs screen.
-
-Pending: the test phone left the network during the P5 device pass. When it is back:
-
-1. install -> verify the real head upgrades 2→3 once, summary "Upgrade to schema 3", and DB 4→5
-   keeps user data;
-2. create a Course collection with two videos through the sheet; confirm the type picker appears;
-3. apply Demo 3 patch 9; finish the first track video with the screen off; confirm the second starts,
-   the track progress changes and Workflow runs shows `ran`;
-4. re-check Demo 2 and the video-screen patch-during-playback path.
+- Real v2 head (Demo 1 + Demo 2 + slim video screen) upgraded to schema 3 once:
+  `Upgraded(fromVersion=2, previousId=9d352b02…, versionId=05f5c437…)`, summary
+  "Upgrade to schema 3"; Demo 2 state, video sections and speed were preserved and the default
+  autoplay workflow was added. Room migrated from v4 to v5.
+- Created a typed Course collection through Add to collection, added two videos, applied Demo 3
+  patch 9.
+- Finished track videos: both history rows got `completedAt`, the track reads "2 items · 2 watched",
+  and the next video started with the screen asleep. The Workflow runs screen showed three `ran`
+  entries for `track-autoplay` with the video id, collection id, "2 actions" and depth 0.
+- Demo 2's per-track screen and the slim video screen still work.

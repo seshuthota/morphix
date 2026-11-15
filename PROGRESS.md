@@ -8,8 +8,7 @@ report is `docs/phase5-report.md`.
 
 ## Status
 
-Phase 5 (workflows, run log and Demo 3) is implemented in code and awaiting the device run /
-review before P6. The definition now describes behaviour: workflows trigger on core events,
+Phase 5 (workflows, run log and Demo 3) is implemented and **awaiting review before P6**. The definition now describes behaviour: workflows trigger on core events,
 evaluate fixed conditions over the user's collections, fields, history and settings, and run core
 actions. Autoplay-next is the default workflow, not kernel code. Every attempt is logged in Room and
 shown in a native Workflow runs screen.
@@ -68,19 +67,24 @@ Build state: `./gradlew lint test assembleDebug` **passes** (344 JVM tests, 0 fa
 - Add-to-collection can choose a declared collection type for a new collection.
 - Settings’ autoplay subtitle now describes collection autoplay.
 
-## Device verification
+## Device verification (vivo I2401, Android 16 / API 36)
 
-Fresh install on an API 35 emulator: the seed is schema 3 with the default autoplay workflow, Room
-is v5 with `workflow_runs`, and Settings → Workflows → Workflow runs shows the empty state.
-
-Pending: the test phone left the network during the P5 device pass. The steps are:
-
-- install the build -> 2→3 upgrade of the real head, committed once, undoable;
-- DB 4→5 migration, log table present, user data unchanged;
-- create a Course collection with two videos through the sheet (typed creation);
-- apply Demo 3 patch 9, finish a track video with the screen off, confirm the next video starts and
-  the run log shows `ran`;
-- confirm Demo 2 and the video-screen patch still work.
+- **2→3 upgrade of the real head.** The stored schema-2 head (`9d352b02…`, Demo 1 + Demo 2 + slim
+  video screen, speed 1.5) loaded as `Upgraded(fromVersion=2, previousId=9d352b02…,
+  versionId=05f5c437…)`. The new head is schema 3, source `default`, summary "Upgrade to schema 3";
+  it kept the Demo 2 tabs and screens, the slim video sections and speed, and added the default
+  `autoplayNext` workflow. Room is v5 and `workflow_runs` exists.
+- **Fresh install also seeds schema 3 / Room v5** (checked on an API 35 emulator); Workflow runs
+  showed the empty state.
+- **Demo 3 by hand.** Created a typed Course collection "Rust Fundamentals" through Add to
+  collection (type picker), added two videos, and applied patch 9. The patch removed
+  `autoplayNext` and installed `track-autoplay`.
+- **Completion, progress and next video.** Both track videos got `completedAt`; the track shows
+  "2 items · 2 watched"; finishing the first started the second with the screen asleep
+  (`mWakefulness=Asleep` while playback continued). Workflow runs showed three `ran` entries for
+  `track-autoplay`, e.g. `videoId=vLAegkGGWrM, collectionId=89279405…; 2 actions`, depth 0.
+- **P4 still works.** Demo 2's Learn screen opened the Course track through the `collectionId`
+  param, progress updated, and the slim video screen still showed only player/info/description.
 
 ## Known limits
 
