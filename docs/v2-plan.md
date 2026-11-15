@@ -110,7 +110,8 @@ Rules the implementation must keep:
   filter on that field. `uploadedWithinDays` on `search` is rejected by the catalog.
 - `limit` ≤ 50. Cursors are opaque strings; the kernel keeps the stateful `PagedResult` behind
   them in a small LRU and returns `Failed(Expired)` when one is gone.
-- Global `contentRules` from the definition are merged into every video query by the runtime.
+- Global `contentRules` from the definition are merged by the runtime into discovery-source
+  queries only (`feed`, `search`, `channelVideos`, `related`); see §4.1.
 
 ### 3.3 Actions and events (fixed catalogs)
 
@@ -159,6 +160,22 @@ Experience(
 Node = Container(id, kind: Column | Row | Grid(cols) | Tabs | Section(title), children)
      | Component(id, type, props, data?, onItemClick?)
 ```
+
+**The schema grows by phase.** Each version of the schema defines only what the runtime of that
+phase interprets. P3 ships `schemaVersion = 1` with `theme`, `navigation`, `contentRules`,
+`dataSources` and `screens` (containers `column | row | grid | section`; components from §4.2). The
+`Tabs` container, screen `params`, `screen.param.*`/`event.*` refs, `collectionTypes`,
+`videoScreen` and `workflows` — and the ops that only touch them — are added in the phase that
+interprets them (P4/P5), each with a `schemaVersion` bump and a tested migration. Until then an
+unknown key is a decode error, not a silently ignored field.
+
+Native screens are addressable by the reserved ids `native.search`, `native.library` and
+`native.settings`. Navigation tabs and `navigate` actions may reference them; no other id may use
+the `native.` prefix.
+
+Global `contentRules` apply to discovery sources only (`feed`, `search`, `channelVideos`,
+`related`) and always win there. They never filter `history` or collection sources: a user's own
+saved Short must not vanish.
 
 - Every node, screen, data source and workflow has a stable `id`. Patches and runtime state
   (scroll position, selected tab) are keyed by it.
@@ -217,7 +234,7 @@ upsert_collection_type(type)    upsert_workflow(workflow)         remove_workflo
 
 - `definition_versions(id, parentId, json, createdAt, source: default|manual|agent|preset, summary, request)`.
 - `apply(patch)` = load head → apply → validate → Room transaction (insert, move head) → publish
-  to `StateFlow`. Undo moves head to the parent. Presets are named pointers.
+  to `StateFlow`. Undo moves head to the parent. Presets are named pointers (deferred past P3).
 - On launch, an invalid head falls back to the last valid version, then to the built-in default.
 - **Safe mode** is native and always reachable from the shell's overflow menu: "Undo last change",
   "Version history", "Reset to default experience". Settings and the assistant live in the shell,
