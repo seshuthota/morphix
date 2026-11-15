@@ -3,18 +3,71 @@
 Last updated: 2026-11-15
 Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
 
-## Phase 6, part A — agent against a scripted model (in progress, part A done)
+## Phase 6 — agent (part A `f96a77c`, part B and eval fixes after it)
 
-- New `agent` module: `ChatModel`, five tools, the agent loop (cap of 6 steps, errors fed back),
-  `PatchDescriber`, `ScriptedChatModel` and the eval harness.
-- App: "Assistant" in the shell menu opens a sheet with the conversation, example chips and change
-  cards (Apply / Discard). Applied changes are stored with source `agent` and the request text.
-- Tests: 13 in `agent` (tools, loop, 24 eval cases against the scripted model) and 4 for the
-  assistant view model. `./gradlew lint test assembleDebug` passes.
-- Device (vivo I2401): opened the sheet from Home, typed "I want bigger cards", got a change card,
-  tapped Apply (version `b5d6225b`, source `agent`), then Undo from the menu restored `4a6fcd30`.
-- Not done: a real model, provider profiles and keys, the 60-case suite, `perform_actions`
-  (see `docs/prompts/phase6-agent.md`, part B).
+Build state: `./gradlew lint test assembleDebug` **passes** (383 JVM tests, 0 failures, 1 skipped —
+the opt-in live eval).
+
+### What was built
+
+- **`agent` module** (pure Kotlin/JVM; `core/api` + `runtime/definition` only): `ChatModel`, five
+  tools (`get_definition`, `get_capabilities`, `list_user_data`, `preview_query`,
+  `propose_changes`), the loop with error feedback and an 8-step cap, `PatchDescriber`,
+  `ScriptedChatModel` and the eval harness.
+- **OpenAI-compatible client** over `HttpURLConnection` (no vendor SDK): base URL or full
+  `/chat/completions`, comma-separated keys rotated on 401/429, `Retry-After` honoured. A provider
+  that rejects the model's own tool call (HTTP 400) becomes `InvalidToolCallException`, which the
+  loop feeds back with the exact tool list.
+- **Smaller tool results.** `get_capabilities(patch)` lists ops and schema names;
+  `components` is a one-line index; `schema:<Name>` returns one schema. Tool arguments are no longer
+  marked required (the provider validated them too strictly). The prompt carries the common ops and
+  the product conventions the schema cannot express.
+- **Context policy.** The model sees the last two successful read results in full; older ones are
+  replaced with a short note. Rejected-proposal errors are always kept.
+- **App profile.** The Assistant's **Model** dialog stores endpoint and model, seals the key with an
+  AES-GCM key in the Android Keystore, excludes the preferences file from backup/transfer, and falls
+  back to the scripted model when unset. One profile for now.
+- **Live eval.** Opt-in `MORPHIX_LIVE_EVAL=1`, default definition, empty fake core, wording not
+  judged. It paces requests to ~6,000 tokens/minute, reports the provider's `prompt_tokens`, retries
+  a 429 at most twice, and writes `agent/build/live-eval.txt` plus progress to
+  `agent/build/live-eval-progress.txt`.
+
+### Live eval scores (23 shared cases)
+
+| Profile | Result | Notes |
+|---|---|---|
+| `qwen/qwen3.8-27b`, before the client/tool fixes | 5/23 | provider rejected invented tool names and missing arguments |
+| `qwen/qwen3.8-27b`, after them | 17/23 | remaining failures were one 429, two wrong readings, two loops, one ambiguity |
+| `openai/gpt-oss-120b`, full run | **21/23 (91 %)** | the two failures were a question treated as a change request and "rounded corners" mapped to medium |
+| same two cases after the final prompt fix | 2/2 | the suite is expected to be 23/23; the full run was not repeated to save provider tokens |
+
+The full per-case lines are in `docs/p6-live-eval.txt` (the run also writes `agent/build/live-eval.txt`);
+the two failures at 21/23 were `shorts, ambiguous` and `dark teal rounded`.
+
+### Device verification (vivo I2401, Android 16 / API 36)
+
+- Installed the current build and set the profile to `openai/gpt-oss-120b` on `api.groq.com`.
+- **Change card**: "I want bigger cards" asked which lists (the layout has several), then proposed
+  "Make video cards large on the Home screen" with `continue_list` and `latest_list`. Apply created
+  head `29b44829`, source `agent`, summary in the version row.
+- **Undo** from the shell menu restored head `4a6fcd30`; the cards returned to their previous size.
+- **Ambiguous**: "change the theme" asked which mode (dark, light, system) and proposed nothing.
+- **Impossible**: "let me download videos for offline" explained that Morphix has no offline
+  downloads, offered a collection as the closest thing, and proposed nothing.
+- Screen timeout was put back to 30,000 ms; "Autoplay next" is off and was not changed.
+
+### Known limits
+
+- One provider profile, entered by hand; no profile list and no capability probe. Only a cloud
+  OpenAI-compatible endpoint has been measured, not a local model.
+- The suite has 23 cases, not the plan's ~60. It covers Demo 1 well, Demo 2 partly and Demo 3 only
+  through a patch target.
+- `perform_actions` does not exist, so the agent cannot create collections or add items; Demo 2 and
+  Demo 3 by natural language are not possible yet.
+- The provider tier is ~7,000 input tokens/minute. Bursts still get 429; the app waits for
+  `Retry-After` and retries twice, then reports the limit. A long eval therefore takes ~20 minutes.
+- Conversations are in memory (survive closing the sheet, not the process); persisted conversations
+  are P7.
 
 The Phase 5 record follows.
 

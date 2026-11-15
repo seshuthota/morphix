@@ -114,6 +114,36 @@ class OpenAiCompatChatModelTest {
     }
 
     @Test
+    fun `a rate limit carries the wait and usage carries the prompt tokens`() = runTest {
+        val fromHeader = FakeHttp(mutableListOf(HttpReply(429, "{}", mapOf("retry-after" to "7"))))
+        val headerError = assertFailsWith<ModelException> {
+            OpenAiCompatChatModel(profile.copy(apiKeys = listOf("k1")), fromHeader)
+                .complete(ChatRequest(listOf(ChatMessage.User("x")), emptyList()))
+        }
+        assertEquals(7_000, headerError.retryAfterMs)
+
+        val fromBody = FakeHttp(
+            mutableListOf(HttpReply(429, """{"error":{"message":"Rate limit reached; try again in 12.5s"}}""")),
+        )
+        val bodyError = assertFailsWith<ModelException> {
+            OpenAiCompatChatModel(profile.copy(apiKeys = listOf("k1")), fromBody)
+                .complete(ChatRequest(listOf(ChatMessage.User("x")), emptyList()))
+        }
+        assertEquals(12_500, bodyError.retryAfterMs)
+
+        val withUsage = FakeHttp(
+            mutableListOf(
+                HttpReply(
+                    200,
+                    """{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":1234,"completion_tokens":5}}""",
+                ),
+            ),
+        )
+        val reply = OpenAiCompatChatModel(profile, withUsage).complete(ChatRequest(listOf(ChatMessage.User("x")), emptyList()))
+        assertEquals(1_234, reply.promptTokens)
+    }
+
+    @Test
     fun `no key sends no authorization and an empty reply has no text`() = runTest {
         val http = FakeHttp(mutableListOf(ok("""{"content":""}""")))
         val reply = OpenAiCompatChatModel(profile.copy(apiKeys = emptyList()), http)

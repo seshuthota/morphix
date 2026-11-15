@@ -20,7 +20,7 @@ data class EvalCase(
     val start: Experience = defaultExperience(),
 )
 
-data class EvalResult(val case: EvalCase, val passed: Boolean, val detail: String, val steps: Int)
+data class EvalResult(val case: EvalCase, val passed: Boolean, val detail: String, val steps: Int, val trace: List<String> = emptyList())
 
 data class EvalReport(val results: List<EvalResult>) {
     val passed: Int get() = results.count { it.passed }
@@ -52,9 +52,25 @@ object AgentEval {
             val agent = Agent(model(), AgentTools(core, { case.start }))
             val result = agent.run(case.request)
             val (passed, detail) = judge(case, result.outcome, checkWording)
-            EvalResult(case, passed, detail, result.steps.size).also(onResult)
+            EvalResult(case, passed, detail, result.steps.size, trace(result.conversation)).also(onResult)
         },
     )
+
+    /** The tool calls and any errors, for diagnosing a failed case without a debugger. */
+    private fun trace(conversation: List<ChatMessage>): List<String> = buildList {
+        conversation.forEach { message ->
+            when (message) {
+                is ChatMessage.Assistant -> message.toolCalls.forEach {
+                    add("-> ${it.name} ${it.arguments.toString().take(300)}")
+                }
+                is ChatMessage.Tool -> if (message.content.startsWith("{\"ok\":false")) {
+                    add("<- ${message.name} ERROR ${message.content.take(400)}")
+                }
+                else -> Unit
+            }
+        }
+        add("") // keeps a trailing line after the last entry
+    }
 
     private fun judge(case: EvalCase, outcome: AgentOutcome, checkWording: Boolean): Pair<Boolean, String> = when (val expect = case.expect) {
         is Expectation.Changes -> when (outcome) {

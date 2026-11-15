@@ -1,0 +1,32 @@
+Live eval — full run on openai/gpt-oss-120b, 2026-11-15
+MORPHIX_LIVE_EVAL=1 ./gradlew :agent:test --tests '*LiveEvalTest*' --rerun-tasks
+
+PASS hide shorts [1 tool calls] ok
+PASS hide shorts, casual [1 tool calls] ok
+PASS show shorts again [3 tool calls] ok
+FAIL shorts, ambiguous [2 tool calls] expected no change, got: Hide Shorts from the feed
+PASS shorts already hidden [1 tool calls] ok: Shorts are already hidden, so no changes are needed.
+PASS compact list [3 tool calls] ok
+PASS large cards [4 tool calls] ok
+PASS subscriptions first [3 tool calls] ok
+PASS continue watching first [7 tool calls] ok
+PASS dark theme [2 tool calls] ok
+FAIL dark teal rounded [2 tool calls] proposal does not do what was asked: Apply a dark teal theme with medium rounded corners
+PASS theme, ambiguous [0 tool calls] ok: Which theme mode would you like to use: **dark**, **light**, or **system**?
+PASS speed [4 tool calls] ok
+PASS speed keeps sections [3 tool calls] ok
+PASS speed, ambiguous [3 tool calls] ok: What playback speed would you like to set (e.g., 1.5 ×, 2 ×, etc.)?
+PASS hide comments [4 tool calls] ok
+PASS distraction free [5 tool calls] ok
+PASS show comments again [2 tool calls] ok
+PASS remove a tab [3 tool calls] ok
+PASS remove a custom tab [2 tool calls] ok
+PASS remove an unknown tab [2 tool calls] ok: There isn’t a “Podcasts” tab in the current navigation configuration, so there’s nothing to remove.
+PASS impossible: downloads [1 tool calls] ok: I’m sorry, but Morphix doesn’t have any action for downloading videos for offline use, so that capability can’t be enabl
+PASS impossible: comment [0 tool calls] ok: I’m not able to post comments through the app’s definition—Morphix’s customization only lets us change screens, themes, 
+21/23 passed (91%)
+
+Targeted recheck after the final prompt fix (same two cases):
+PASS shorts, ambiguous [0 tool calls] ok: it answered the question and proposed nothing
+PASS dark teal rounded [3 tool calls] ok
+2/2 passed (100%)

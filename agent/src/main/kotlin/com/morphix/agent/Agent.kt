@@ -41,7 +41,7 @@ class Agent(
 
         repeat(maxIterations) {
             val reply = try {
-                model.complete(ChatRequest(listOf(ChatMessage.System(systemPrompt)) + conversation, tools.specs))
+                model.complete(ChatRequest(listOf(ChatMessage.System(systemPrompt)) + modelView(conversation), tools.specs))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: InvalidToolCallException) {
@@ -79,7 +79,30 @@ class Agent(
         )
     }
 
+    /**
+     * Keeps the last few successful read results in full and replaces older ones, so a long tool
+     * loop does not resend the same large JSON every turn. Errors are always kept: the model needs
+     * them to correct a rejected proposal. The UI still gets the full conversation.
+     */
+    private fun modelView(conversation: List<ChatMessage>): List<ChatMessage> {
+        val keep = conversation.indices.filter { i ->
+            val message = conversation[i]
+            message is ChatMessage.Tool && !message.content.startsWith("{\"ok\":false")
+        }.takeLast(MAX_READ_RESULTS).toSet()
+        return conversation.mapIndexed { index, message ->
+            if (message is ChatMessage.Tool && index !in keep && !message.content.startsWith("{\"ok\":false")) {
+                message.copy(content = OMITTED_RESULT)
+            } else {
+                message
+            }
+        }
+    }
+
     companion object {
+        private const val MAX_READ_RESULTS = 2
+        private const val OMITTED_RESULT =
+            """{"ok":true,"omitted":"An earlier tool result was omitted to save context. Read it again only if needed."}"""
+
         val SYSTEM_PROMPT = """
             You customise Morphix, a YouTube client whose screens, theme and behaviour are described by
             one JSON experience definition. You change the app only by proposing patches to that
@@ -93,11 +116,16 @@ class Agent(
                props, sources, actions or events.
             3. For a new data source, call preview_query first and tell the user if it is empty.
             4. Propose the smallest patch that does what was asked, with a one-sentence summary in the
-               user's words. If propose_changes returns errors, fix them using each hint and try again.
-            5. If the request is ambiguous in a way that changes the result, ask one short question
-               instead of guessing.
+               user's words. If propose_changes returns errors, change the op as each hint says; do not
+               send the same op again.
+            5. If the user names a setting but not the value ("change the theme", "change the playback
+               speed"), ask one short question instead of choosing a value for them. If a request is
+               ambiguous in a way that changes the result, ask instead of guessing. A question about
+               the app ("what about Shorts?") asks for information: answer it and change nothing.
+               Only change something when the user asks for a change.
             6. If nothing should change (it is already so, it is impossible, or you need to ask), reply
                in plain text and do not call a tool. There is no tool for "no change".
+            7. Do not read the whole definition. Read the outline and the one part you will change.
 
             Your tools are exactly: get_definition, get_capabilities, list_user_data, preview_query,
             propose_changes. Use these names as written and always pass their arguments as JSON.
@@ -110,11 +138,18 @@ class Agent(
             - {"op":"remove","id":"<nodeId>"}   {"op":"insert","parentId":"...","node":{...},"index":0}
             - {"op":"set_theme","theme":{"mode":"dark|light|system","dynamicColor":false,
                "seedColor":"#RRGGBB","cornerRadius":"none|small|medium|large"}}   only the keys to change
+               dynamicColor defaults to true; when you name a seedColor, also set dynamicColor false,
+               otherwise the colour comes from the wallpaper instead. "Rounded corners" without a
+               size means large (the Demo 1 look).
             - {"op":"set_content_rules","rules":{"hideShorts":true}}
             - {"op":"set_video_screen","videoScreen":{"sections":["player","info","description",
                "comments","related"],"player":{"defaultSpeed":1.5,"doubleTapSeekSec":10}}}
+               Playback speed and video-screen sections are set only here, not with set_props. The
+               player merges key by key and sections replaces the whole list. A distraction-free
+               video screen keeps player, info and description and hides comments and related.
             - {"op":"set_navigation","navigation":{"tabs":[...],"startScreen":"<screenId>"}}
-               tabs replaces the whole list, so send every tab you want to keep
+               tabs replaces the whole list, so send every tab you want to keep. To remove a tab,
+               read get_definition(navigation) and send the remaining tabs; startScreen can stay as is.
             - add_screen, remove_screen, set_data_source, remove_data_source,
               upsert_collection_type, remove_collection_type, upsert_workflow, remove_workflow
 

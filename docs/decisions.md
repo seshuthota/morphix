@@ -17,12 +17,30 @@
   error messages never contain one. Keys are not baked into the APK.
 - **One profile for now.** `ModelProfileStore` holds a single endpoint; with none set the assistant
   falls back to the scripted model. A list of profiles and a capability probe are still to do.
+- **The measured main model is `openai/gpt-oss-120b`** on an OpenAI-compatible Groq endpoint.
+  `qwen/qwen3.8-27b` was the first profile: it scored 5/23 before the client and prompt fixes and
+  17/23 after; `gpt-oss-120b` scored 21/23, and the two remaining cases passed after the final
+  prompt fix. The client is generic and the model is only a profile setting, not a code path.
 - **What leaves the device with a model set:** the system prompt, the user's messages, and tool
   results: the definition (or parts of it), the capability catalog, collection names and counts,
   subscription and history counts, and up to five titles per `preview_query`. The dialog says so.
 - **The live eval is opt-in** (`MORPHIX_LIVE_EVAL=1`), uses the default definition and an empty fake
   core, and judges "no change" cases only on not proposing a change, since a real model words its
   replies freely.
+- **The eval paces itself and gives up.** The provider tier is ~7,000 input tokens per minute, so
+  `LiveEvalTest` keeps a rolling one-minute budget (`MORPHIX_EVAL_TPM`, default 6,000), replaces its
+  estimate with the provider's own `prompt_tokens`, and writes progress to
+  `agent/build/live-eval-progress.txt`. A 429 is retried twice at most, honouring `Retry-After`, and
+  then fails the case; it never waits for ever. `MORPHIX_EVAL_ONLY` takes a `|`-separated case
+  filter.
+- **The model sees a trimmed history.** Only the last two successful read results are sent in full;
+  older ones are replaced with a short "read again if needed" note. Rejected-proposal errors are
+  always kept, because the model needs them to correct itself. The full conversation is still what
+  the UI and the next request keep.
+- **The prompt carries the product conventions the schema cannot.** It names the only tools, warns
+  that `dynamicColor` defaults to true, says speed and video sections are set only by
+  `set_video_screen`, that "rounded corners" means large, that removing a tab means sending the
+  remaining tabs, and that a question is not a change request.
 
 ## Phase 6, part A — agent against a scripted model
 

@@ -21,7 +21,12 @@ data class ToolSpec(val name: String, val description: String, val parameters: J
 
 data class ChatRequest(val messages: List<ChatMessage>, val tools: List<ToolSpec>)
 
-data class ChatReply(val text: String?, val toolCalls: List<ToolCall> = emptyList())
+data class ChatReply(
+    val text: String?,
+    val toolCalls: List<ToolCall> = emptyList(),
+    /** Prompt tokens the provider reported, for pacing an eval. Zero when unknown. */
+    val promptTokens: Int = 0,
+)
 
 /**
  * The only thing the agent knows about a language model. The scripted model implements it today;

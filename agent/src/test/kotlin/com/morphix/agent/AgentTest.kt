@@ -203,6 +203,28 @@ class AgentTest {
     }
 
     @Test
+    fun `older read results are trimmed from what is sent, but kept in the conversation`() = runTest {
+        val requests = mutableListOf<ChatRequest>()
+        val model = ChatModel { request ->
+            requests += request
+            when (requests.size) {
+                1 -> ChatReply(null, listOf(ToolCall("a", "get_definition", buildJsonObject { put("scope", "outline") })))
+                2 -> ChatReply(null, listOf(ToolCall("b", "get_definition", buildJsonObject { put("scope", "theme") })))
+                3 -> ChatReply(null, listOf(ToolCall("c", "get_definition", buildJsonObject { put("scope", "navigation") })))
+                4 -> ChatReply("done")
+                else -> error("too many")
+            }
+        }
+        val result = Agent(model, tools()).run("look around")
+        assertIs<AgentOutcome.Reply>(result.outcome)
+        val sent = requests[3].messages.filterIsInstance<ChatMessage.Tool>()
+        assertTrue(sent.first().content.contains("omitted"), sent.first().content)
+        assertTrue(sent.last().content.length > 50)
+        // The result the UI keeps still has the real content.
+        assertTrue(result.conversation.filterIsInstance<ChatMessage.Tool>().first().content.length > 50)
+    }
+
+    @Test
     fun `the change card describes a patch in plain words`() = runTest {
         val result = Agent(ScriptedChatModel(), tools()).run("dark teal theme with rounded corners")
         val proposal = assertIs<AgentOutcome.Proposed>(result.outcome).proposal

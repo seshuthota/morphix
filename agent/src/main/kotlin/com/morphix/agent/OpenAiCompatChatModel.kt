@@ -34,14 +34,14 @@ data class ModelProfile(
     }
 }
 
-data class HttpReply(val status: Int, val body: String)
+data class HttpReply(val status: Int, val body: String, val headers: Map<String, String> = emptyMap())
 
 /** The one network call the agent makes. Replaceable so the client is tested without a network. */
 fun interface HttpPost {
     suspend fun post(url: String, bearer: String?, json: String): HttpReply
 }
 
-class ModelException(val status: Int, message: String) : Exception(message)
+class ModelException(val status: Int, message: String, val retryAfterMs: Long? = null) : Exception(message)
 
 /**
  * A chat-completions client for any OpenAI-compatible endpoint (plan P6; no vendor SDK). It maps
@@ -68,7 +68,7 @@ class OpenAiCompatChatModel(
         if (last.status == 400 && detail != null && TOOL_ERROR.containsMatchIn(detail)) {
             throw InvalidToolCallException(detail.take(300))
         }
-        throw ModelException(last.status, errorMessage(last))
+        throw ModelException(last.status, errorMessage(last), retryAfter(last))
     }
 
     internal fun encode(request: ChatRequest): JsonObject = buildJsonObject {
@@ -136,7 +136,12 @@ class OpenAiCompatChatModel(
             ToolCall(call.text("id") ?: "call_$index", name, arguments(function["arguments"]))
         }
         val text = message.text("content")?.let(::stripThinking)?.trim()?.ifEmpty { null }
-        return ChatReply(text, calls)
+        val usage = root["usage"] as? JsonObject
+        return ChatReply(
+            text,
+            calls,
+            promptTokens = (usage?.get("prompt_tokens") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
+        )
     }
 
     /** A JSON string, an object, or garbage: garbage becomes `{}` and the tool reports what is missing. */
@@ -145,6 +150,15 @@ class OpenAiCompatChatModel(
     private fun errorDetail(reply: HttpReply): String? = runCatching {
         ((Json.parseToJsonElement(reply.body) as? JsonObject)?.get("error") as? JsonObject)?.text("message")
     }.getOrNull()
+
+    /** A `Retry-After` header, or the provider's "try again in 3.2s" wording. */
+    private fun retryAfter(reply: HttpReply): Long? {
+        val header = reply.headers["retry-after"]?.trim()?.toDoubleOrNull()
+        if (header != null) return (header * 1000).toLong().coerceAtLeast(0)
+        val detail = errorDetail(reply) ?: return null
+        val match = RETRY_IN.find(detail) ?: return null
+        return (match.groupValues[1].toDouble() * 1000).toLong().coerceAtLeast(0)
+    }
 
     private fun errorMessage(reply: HttpReply): String {
         val detail = errorDetail(reply)
@@ -163,6 +177,7 @@ class OpenAiCompatChatModel(
 
     companion object {
         private val TOOL_ERROR = Regex("tool call|tool_use_failed|which was not in request.tools|did not match schema", RegexOption.IGNORE_CASE)
+        private val RETRY_IN = Regex("try again in ([0-9.]+)\\s*s", RegexOption.IGNORE_CASE)
         private val THINKING = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL)
 
         /** Reasoning models may inline their scratch work; the user should not see it. */
@@ -189,7 +204,10 @@ class UrlConnectionPost(
             connection.outputStream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            HttpReply(status, stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty())
+            val headers = connection.headerFields.entries
+                .filter { it.key != null }
+                .associate { it.key.lowercase() to it.value.orEmpty().joinToString(", ") }
+            HttpReply(status, stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty(), headers)
         } finally {
             connection.disconnect()
         }

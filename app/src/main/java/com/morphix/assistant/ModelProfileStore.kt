@@ -141,7 +141,7 @@ class ConfiguredChatModel(private val store: ModelProfileStore) : ChatModel {
                 return model.complete(request)
             } catch (e: ModelException) {
                 if (e.status != 429) throw e
-                delay(RATE_LIMIT_WAIT_MS * (attempt + 1))
+                delay(e.retryAfterMs ?: (RATE_LIMIT_WAIT_MS * (attempt + 1)))
             }
         }
         return model.complete(request)

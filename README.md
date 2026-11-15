@@ -10,8 +10,10 @@ data: screen params, typed collections, channel/collection/progress/stat/button 
 container, per-item actions, a configurable video screen and a Library that is itself a definition
 screen; a native shell menu keeps Settings, Undo, Version history and Reset reachable. Phase 5 adds
 declarative workflows over core events, an app-scoped workflow runtime with depth/self/rate rules,
-a bounded run log and viewer, and moves autoplay next into the default definition. See
-`docs/experience-schema.md`. Later phases add the agent that writes those patches.
+a bounded run log and viewer, and moves autoplay next into the default definition. Phase 6 adds the
+Assistant: a chat sheet on every screen, an OpenAI-compatible model client with a Keystore-sealed
+key, agent tools that can only propose a validated patch, and an Apply/Discard change card. See
+`docs/experience-schema.md`.
 
 Data comes from [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor); playback uses
 Jetpack **Media3** in a `MediaSessionService`.
@@ -42,6 +44,19 @@ Live extractor integration tests (hit real YouTube; excluded from `test`):
 ./gradlew :data:youtube:testDebugUnitTest -Pnetwork=true
 ```
 
+The assistant's live eval is opt-in and needs a model endpoint in the git-ignored `.env`
+(`OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_MODEL`):
+
+```bash
+MORPHIX_LIVE_EVAL=1 ./gradlew :agent:test --tests '*LiveEvalTest*' --rerun-tasks
+# one or more case names:
+MORPHIX_LIVE_EVAL=1 MORPHIX_EVAL_ONLY='hide shorts|dark theme' ./gradlew :agent:test --tests '*LiveEvalTest*'
+```
+
+It writes per-case lines to `agent/build/live-eval.txt` and request pacing to
+`agent/build/live-eval-progress.txt`. On the phone, the Assistant sheet's **Model** dialog stores the
+endpoint and an encrypted key; with none set it uses the scripted demo model.
+
 Compose screen tests (device/emulator):
 
 ```bash
@@ -60,7 +75,7 @@ Compose screen tests (device/emulator):
 | `core/kernel` | Implements `MorphixCore` over Room, `VideoSource` and `PlaybackController`; app-scoped history recording, autoplay, events and remote page cursors |
 | `core/designsystem` | Theme, props-driven components (`VideoCard`, `ChannelRow`, `CommentRow`, `MiniPlayerBar`, state views), formatters |
 | `data/youtube` | The only module that imports `org.schabi.newpipe.*`; implements `VideoSource`, downloader, DASH manifest generation, URL parsing, error mapping |
-| `agent` ★ | Contract 3 (P6 part A): `ChatModel` interface, agent tools (read the definition and catalog, preview a query, propose a patch), the loop, plain-language change describer, eval harness, and the scripted stand-in model; pure Kotlin/JVM, no provider client yet |
+| `agent` ★ | Contract 3 (P6): `ChatModel` interface, agent tools (read the definition and catalog, preview a query, propose a patch), the loop with context trimming, plain-language change describer, eval harness with a live-provider mode, an OpenAI-compatible HTTP client, and the scripted stand-in model; pure Kotlin/JVM, no vendor SDK |
 | `runtime/definition` ★ | Contract 2, schema v4: Experience Definition model, query templates with screen-param refs, component registry (six P4 components plus VideoList/SearchBar/Text/Spacer), collection types, video screen, workflows with fixed conditions, validator with errors and warnings, patches, codec + 1→2, 2→3 and 3→4 migrations, JSON Schema, default definition, Demo 1/2/3 patches, version-store and workflow-run-store ports; pure Kotlin/JVM |
 | `runtime/engine` | `DefinitionEngine` (load with fallback, schema upgrade, apply/undo/reset/restore, versions, warnings), query runtime, pagination, action resolution with item/screen/event refs, `ScreenController`, `ScreenStateRegistry`, app-scoped `WorkflowRuntime`; pure Kotlin/JVM |
 | `runtime/ui` | Compose renderer for definition screens (`DynamicScreen`, 12-track grid layout, all components, Tabs, card overflow menus, theme mapping) |
@@ -81,6 +96,9 @@ Compose screen tests (device/emulator):
 - The definition is the only source of theme, tabs, video-screen layout and behaviour. Every change is a
   validated patch that becomes a new version; invalid input changes nothing and returns structured
   errors. Warnings never block a commit. Definitions encode canonically (defaults omitted).
+- The agent can only propose a validated patch; nothing it produces is executed as code. Only the
+  user's Apply commits it, through `DefinitionEngine.apply` with source `agent`, so Undo and version
+  history work.
 - `core/api`, `runtime/*` (from P3) and `agent` (from P6) are pure Kotlin/JVM and never import
   Android, Room, Media3 or `data/*`. Only `core/kernel` and native features touch `data/*`.
 - Nothing above `core/kernel` sees `org.schabi.*`, `PagedResult` or Room entities. Queries are
