@@ -70,6 +70,9 @@ Compose screen tests (device/emulator):
 - Nothing above `core/kernel` sees `org.schabi.*`, `PagedResult` or Room entities. Queries are
   `Query` values; results are `Row` values; side effects are `Action` values; facts are `AppEvent`
   values.
+- Local sources are live windows (up to 500 rows) and never use cursors; remote sources page in
+  50-row chunks and return `PageResult.Page | PageResult.Failed`. Expected failures are values, not
+  exceptions.
 
 See `docs/decisions.md` for the non-obvious choices (AGP 9 built-in Kotlin, Nav3 ViewModel scoping,
 RSS removal, poToken status, MediaItem extras vs tag, serializer discriminator collisions, cursor

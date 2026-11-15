@@ -2,7 +2,6 @@ package com.morphix.core.kernel
 
 import android.net.Uri
 import androidx.media3.common.Player
-import com.morphix.core.api.Page
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.Row
@@ -298,8 +297,6 @@ internal class FakeLocalQueryExecutor : LocalQueryExecutor {
         queries += query
         return flowOf(data)
     }
-
-    override suspend fun loadMore(query: Query, cursor: String): Page = Page(data.rows, data.cursor)
 }
 
 internal fun testKernel(

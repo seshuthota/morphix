@@ -17,11 +17,13 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.VideoItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -43,6 +45,7 @@ data class HomeUiState(
     val hasSubscriptions: Boolean = false,
     val isInitialLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val canLoadMore: Boolean = false,
     val error: SourceError? = null,
     val lastUpdated: Long? = null,
 )
@@ -50,7 +53,11 @@ data class HomeUiState(
 /**
  * Proof that the runtime can live on Contract 1: Home asks the core for rows and actions and has
  * no repository, Room, extractor or player dependency.
+ *
+ * Local sources are live across the whole requested window, so "load more" grows the observed
+ * limit (50 at a time up to the catalog's 500) instead of fetching pages behind a cursor.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val core: MorphixCore,
@@ -65,11 +72,12 @@ class HomeViewModel @Inject constructor(
 
     private data class FeedState(
         val rows: List<VideoItem> = emptyList(),
-        val signature: String? = null,
         val error: SourceError? = null,
         val hasLoaded: Boolean = false,
+        val isGrowing: Boolean = false,
     )
 
+    private val feedLimit = MutableStateFlow(INITIAL_FEED_LIMIT)
     private val refreshState = MutableStateFlow(RefreshState())
     private val feedState = MutableStateFlow(FeedState())
     private val continueState = MutableStateFlow<List<HistoryEntry>>(emptyList())
@@ -80,13 +88,17 @@ class HomeViewModel @Inject constructor(
         continueState,
         subscriptions,
         refreshState,
-    ) { feed, history, hasSubscriptions, refresh ->
+        feedLimit,
+    ) { feed, history, hasSubscriptions, refresh, limit ->
         HomeUiState(
             feed = feed.rows,
             continueWatching = history,
             hasSubscriptions = hasSubscriptions,
             isInitialLoading = !feed.hasLoaded && feed.rows.isEmpty() && refresh.error == null,
             isRefreshing = refresh.isRefreshing,
+            canLoadMore = !feed.isGrowing &&
+                limit < LOCAL_MAX_LIMIT &&
+                feed.rows.size >= limit - LOAD_MORE_SLACK,
             error = feed.error ?: refresh.error,
             lastUpdated = refresh.lastUpdated,
         )
@@ -121,54 +133,38 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Grows the live window by one page, up to the catalog's local maximum. */
+    fun loadMore() {
+        val current = feedLimit.value
+        if (current >= LOCAL_MAX_LIMIT || feedState.value.isGrowing) return
+        if (feedState.value.rows.size < current - LOAD_MORE_SLACK) return
+        feedState.update { it.copy(isGrowing = true) }
+        feedLimit.value = (current + FEED_PAGE_SIZE).coerceAtMost(LOCAL_MAX_LIMIT)
+    }
+
     private fun observeFeed() {
         viewModelScope.launch {
-            core.observe(FEED_QUERY).collect { state ->
-                when (state) {
-                    QueryState.Loading -> Unit
-                    is QueryState.Failed -> feedState.update {
-                        it.copy(hasLoaded = true, error = state.error)
-                    }
-
-                    is QueryState.Data -> {
-                        val firstRows = state.rows.filterIsInstance<Row.Video>()
-                        val signature = firstRows.joinToString("|") { it.id }
-                        val current = feedState.value
-                        // History writes invalidate the feed too. Reload the tail only when the
-                        // first page actually changed, so steady-state playback costs one query.
-                        if (current.hasLoaded && current.signature == signature && current.rows.isNotEmpty()) {
-                            return@collect
+            feedLimit
+                .flatMapLatest { limit -> core.observe(FEED_QUERY.copy(limit = limit)) }
+                .collect { state ->
+                    when (state) {
+                        QueryState.Loading -> Unit
+                        is QueryState.Failed -> feedState.update {
+                            it.copy(hasLoaded = true, isGrowing = false, error = state.error)
                         }
-                        val all = loadAllPages(firstRows, state.cursor)
-                        feedState.update {
+
+                        is QueryState.Data -> feedState.update {
                             it.copy(
-                                rows = all.distinctBy { row -> row.id }
+                                rows = state.rows.filterIsInstance<Row.Video>()
                                     .map { row -> row.toVideoItem() },
-                                signature = signature,
                                 hasLoaded = true,
+                                isGrowing = false,
                                 error = null,
                             )
                         }
                     }
                 }
-            }
         }
-    }
-
-    private suspend fun loadAllPages(
-        firstPage: List<Row.Video>,
-        firstCursor: String?,
-    ): List<Row.Video> {
-        val rows = firstPage.toMutableList()
-        var cursor = firstCursor
-        var pages = 0
-        while (cursor != null && pages < MAX_FEED_PAGES) {
-            val page = runCatching { core.loadMore(FEED_QUERY, cursor) }.getOrNull() ?: break
-            rows += page.rows.filterIsInstance<Row.Video>()
-            cursor = page.cursor
-            pages++
-        }
-        return rows
     }
 
     private fun observeContinueWatching() {
@@ -232,7 +228,7 @@ class HomeViewModel @Inject constructor(
         val FEED_QUERY = Query(
             source = Sources.FEED,
             sort = SortSpec("uploadedAt"),
-            limit = 50,
+            limit = INITIAL_FEED_LIMIT,
         )
         val CONTINUE_QUERY = Query(
             source = Sources.HISTORY,
@@ -242,7 +238,11 @@ class HomeViewModel @Inject constructor(
         )
         val SUBSCRIPTIONS_QUERY = Query(source = Sources.SUBSCRIPTIONS, limit = 1)
 
-        /** The feed retention policy keeps at most 1500 rows: 30 pages of 50. */
-        const val MAX_FEED_PAGES = 30
+        const val INITIAL_FEED_LIMIT = 50
+        const val FEED_PAGE_SIZE = 50
+        const val LOCAL_MAX_LIMIT = 500
+
+        /** Start growing when the visible list is within this many rows of the window end. */
+        const val LOAD_MORE_SLACK = 5
     }
 }

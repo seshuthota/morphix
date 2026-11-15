@@ -5,9 +5,9 @@ import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CapabilityCatalog
 import com.morphix.core.api.CollectionChange
-import com.morphix.core.api.CursorExpiredException
 import com.morphix.core.api.MorphixCore
-import com.morphix.core.api.Page
+import com.morphix.core.api.PageFailureCodes
+import com.morphix.core.api.PageResult
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.QueryValidator
@@ -103,12 +103,21 @@ class MorphixKernel @Inject constructor(
         }
     }
 
-    override suspend fun loadMore(query: Query, cursor: String): Page {
-        validationProblem(query)?.let { throw CursorExpiredException(it) }
+    override suspend fun loadMore(query: Query, cursor: String): PageResult {
+        validationProblem(query)?.let { problem ->
+            return PageResult.Failed(PageFailureCodes.INVALID_QUERY, problem)
+        }
         val source = catalog.source(query.source)
-            ?: throw CursorExpiredException("Unknown source '${query.source}'")
+            ?: return PageResult.Failed(
+                PageFailureCodes.INVALID_QUERY,
+                "Unknown source '${query.source}'",
+            )
         return when (source.kind) {
-            SourceKind.Local -> localQuery.loadMore(query, cursor)
+            SourceKind.Local -> PageResult.Failed(
+                PageFailureCodes.INVALID_QUERY,
+                "Local sources are live; observe again with a larger limit",
+            )
+
             SourceKind.Remote -> remote.loadMore(query, cursor)
         }
     }
@@ -146,7 +155,7 @@ class MorphixKernel @Inject constructor(
                     reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
                 } else {
                     playbackController.play(action.videoId)
-                    ActionResult.Ok
+                    ActionResult.Ok()
                 }
             }
 
@@ -157,7 +166,7 @@ class MorphixKernel @Inject constructor(
                     reject(RejectCodes.NOT_FOUND, "This collection has no items")
                 } else {
                     playbackController.play(next)
-                    ActionResult.Ok
+                    ActionResult.Ok()
                 }
             }
 
@@ -175,7 +184,7 @@ class MorphixKernel @Inject constructor(
                         ),
                     )
                     emit(AppEvent.SubscriptionChanged(action.channelId, subscribed = true))
-                    ActionResult.Ok
+                    ActionResult.Ok()
                 }
             }
 
@@ -185,7 +194,7 @@ class MorphixKernel @Inject constructor(
                 } else {
                     subscriptionRepository.unsubscribe(action.channelId)
                     emit(AppEvent.SubscriptionChanged(action.channelId, subscribed = false))
-                    ActionResult.Ok
+                    ActionResult.Ok()
                 }
             }
 
@@ -201,7 +210,7 @@ class MorphixKernel @Inject constructor(
                         position = action.position,
                     )
                     emit(AppEvent.CollectionChanged(id, CollectionChange.Created))
-                    ActionResult.Ok
+                    ActionResult.Ok(createdId = id)
                 }
             }
 
@@ -213,7 +222,7 @@ class MorphixKernel @Inject constructor(
                 } else {
                     collectionRepository.rename(action.collectionId, action.name)
                     emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.Renamed))
-                    ActionResult.Ok
+                    ActionResult.Ok()
                 }
             }
 
@@ -223,7 +232,7 @@ class MorphixKernel @Inject constructor(
                 } else {
                     collectionRepository.delete(action.collectionId)
                     emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.Deleted))
-                    ActionResult.Ok
+                    ActionResult.Ok()
                 }
             }
 
@@ -244,7 +253,7 @@ class MorphixKernel @Inject constructor(
                         action.position,
                     ) -> {
                         emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemAdded))
-                        ActionResult.Ok
+                        ActionResult.Ok()
                     }
 
                     else -> reject(RejectCodes.FAILED, "Could not add the item")
@@ -262,7 +271,7 @@ class MorphixKernel @Inject constructor(
                     else -> {
                         collectionRepository.removeItem(action.collectionId, action.videoId)
                         emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemRemoved))
-                        ActionResult.Ok
+                        ActionResult.Ok()
                     }
                 }
             }
@@ -285,7 +294,7 @@ class MorphixKernel @Inject constructor(
                             action.position,
                         )
                         emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemMoved))
-                        ActionResult.Ok
+                        ActionResult.Ok()
                     }
                 }
             }
@@ -316,7 +325,7 @@ class MorphixKernel @Inject constructor(
                                 action.value,
                             ),
                         )
-                        ActionResult.Ok
+                        ActionResult.Ok()
                     }
                 }
             }
@@ -327,7 +336,7 @@ class MorphixKernel @Inject constructor(
                 } else if (!historyRepository.markCompleted(action.videoId)) {
                     reject(RejectCodes.NOT_FOUND, "The video is not in history")
                 } else {
-                    ActionResult.Ok
+                    ActionResult.Ok()
                 }
             }
 
@@ -336,14 +345,14 @@ class MorphixKernel @Inject constructor(
                     reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
                 } else {
                     historyRepository.delete(action.videoId)
-                    ActionResult.Ok
+                    ActionResult.Ok()
                 }
             }
 
             Action.FeedRefresh -> {
                 val result = feedRepository.refresh(force = true)
                 emit(AppEvent.FeedRefreshed(result.itemCount))
-                ActionResult.Ok
+                ActionResult.Ok()
             }
 
             is Action.ShowMessage -> publish(UiCommand.ShowMessage(action.text))
@@ -360,7 +369,7 @@ class MorphixKernel @Inject constructor(
             return reject(RejectCodes.NOT_FOREGROUND, "The app is not in the foreground")
         }
         return if (_commands.tryEmit(command)) {
-            ActionResult.Ok
+            ActionResult.Ok()
         } else {
             reject(RejectCodes.FAILED, "The command buffer is full")
         }

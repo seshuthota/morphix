@@ -21,6 +21,7 @@ class CatalogTest {
     fun `remote sources cannot be sorted and have the expected params`() {
         val search = catalog.source(Sources.SEARCH)!!
         assertEquals(SourceKind.Remote, search.kind)
+        assertEquals(50, search.maxLimit)
         assertEquals(listOf("text"), search.requiredParams)
         assertEquals(listOf("kind"), search.optionalParams)
         assertTrue(search.filters.none { it.name == "uploadedWithinDays" })
@@ -42,6 +43,20 @@ class CatalogTest {
         assertEquals(events.toSet().size, events.size)
         assertTrue(events.containsAll(listOf("playback.started", "playback.completed", "item.fieldChanged")))
         catalog.events.forEach { assertTrue(it.description.isNotBlank(), it.name) }
+    }
+
+    @Test
+    fun `local sources expose a five hundred row live window and remotes page at fifty`() {
+        catalog.sources.forEach { source ->
+            when (source.kind) {
+                SourceKind.Local -> {
+                    assertEquals(500, source.maxLimit, source.name)
+                    assertTrue(source.description.contains("no cursor"), source.name)
+                }
+
+                SourceKind.Remote -> assertEquals(50, source.maxLimit, source.name)
+            }
+        }
     }
 
     @Test

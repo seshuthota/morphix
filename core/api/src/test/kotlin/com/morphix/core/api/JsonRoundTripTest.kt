@@ -130,8 +130,10 @@ class JsonRoundTripTest {
         )
         states.forEach { assertStable(it) }
 
-        assertStable(Page(listOf(Row.Channel("c", "u", "n")), cursor = null))
-        assertStable<ActionResult>(ActionResult.Ok)
+        assertStable(PageResult.Page(listOf(Row.Channel("c", "u", "n")), cursor = null))
+        assertStable(PageResult.Failed(PageFailureCodes.EXPIRED, "gone"))
+        assertStable<ActionResult>(ActionResult.Ok())
+        assertStable<ActionResult>(ActionResult.Ok(createdId = "col1"))
         assertStable(ActionResult.Rejected(RejectCodes.NOT_FOUND, "missing"))
     }
 

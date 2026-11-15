@@ -3,8 +3,6 @@ package com.morphix.data.local.query
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.morphix.core.api.CursorExpiredException
-import com.morphix.core.api.Page
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.Row
@@ -24,7 +22,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -57,15 +54,11 @@ class LocalQueryExecutorTest {
     }
 
     @Test
-    fun `feed defaults to newest upload first and paginates`() = runTest {
+    fun `feed defaults to newest upload first and respects the requested window`() = runTest {
         val query = Query(source = Sources.FEED, limit = 2, sort = SortSpec("uploadedAt"))
         val first = data(query)
         assertEquals(listOf("v2", "v1"), first.rows.ids())
-        assertNotNull(first.cursor)
-
-        val next: Page = executor.loadMore(query, first.cursor!!)
-        assertEquals(listOf("v3"), next.rows.ids())
-        assertNull(next.cursor)
+        assertNull(first.cursor)
 
         val all = data(query.copy(limit = 50))
         assertEquals(listOf("v2", "v1", "v3"), all.rows.ids())
@@ -240,14 +233,13 @@ class LocalQueryExecutorTest {
     }
 
     @Test
-    fun `an invalid cursor is rejected`() = runTest {
-        val query = Query(Sources.FEED, limit = 10)
-        val failure = runCatching { executor.loadMore(query, "not-a-cursor") }
-        assertTrue(failure.exceptionOrNull() is CursorExpiredException)
-
-        val wrongSource = LocalCursor.encode(0, Sources.HISTORY)
-        val mismatch = runCatching { executor.loadMore(query, wrongSource) }
-        assertTrue(mismatch.exceptionOrNull() is CursorExpiredException)
+    fun `local observations are always cursorless and grow with the limit`() = runTest {
+        val small = data(Query(Sources.FEED, limit = 1))
+        val large = data(Query(Sources.FEED, limit = 500))
+        assertEquals(1, small.rows.size)
+        assertNull(small.cursor)
+        assertEquals(3, large.rows.size)
+        assertNull(large.cursor)
     }
 
     @Test

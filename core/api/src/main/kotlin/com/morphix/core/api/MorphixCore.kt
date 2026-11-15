@@ -16,8 +16,12 @@ interface MorphixCore {
     /** Live for local sources; one shot for remote sources. */
     fun observe(query: Query): Flow<QueryState>
 
-    /** Fetches the next page behind an opaque cursor from [QueryState.Data]. */
-    suspend fun loadMore(query: Query, cursor: String): Page
+    /**
+     * Fetches the next page behind an opaque cursor from [QueryState.Data]. Remote sources only;
+     * local sources are live and return [PageResult.Failed] with
+     * [PageFailureCodes.INVALID_QUERY].
+     */
+    suspend fun loadMore(query: Query, cursor: String): PageResult
 
     /** Runs a data or navigation action. Rejections are returned, not thrown. */
     suspend fun perform(action: Action): ActionResult

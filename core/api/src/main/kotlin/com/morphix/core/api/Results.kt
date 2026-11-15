@@ -25,20 +25,51 @@ sealed interface QueryState {
     data class Failed(val error: SourceError) : QueryState
 }
 
-/** One page returned by [MorphixCore.loadMore]. */
+/**
+ * The outcome of [MorphixCore.loadMore]. Failures are values: expected conditions never throw
+ * across the contract.
+ *
+ * [Page] is only produced for remote sources. Local sources are live and always return cursorless
+ * [QueryState.Data]; asking a local source to load a cursor is [Failed] with [PageFailureCodes.INVALID_QUERY].
+ */
 @Serializable
-data class Page(
-    val rows: List<Row>,
-    val cursor: String? = null,
-)
+@kotlinx.serialization.json.JsonClassDiscriminator("type")
+sealed interface PageResult {
+    @Serializable
+    @SerialName("page")
+    data class Page(
+        val rows: List<Row>,
+        val cursor: String? = null,
+    ) : PageResult
+
+    @Serializable
+    @SerialName("failed")
+    data class Failed(
+        val code: String,
+        val message: String,
+    ) : PageResult
+}
+
+/** Stable [PageResult.Failed] codes. */
+object PageFailureCodes {
+    /** The cursor was evicted from the LRU or belongs to another query. */
+    const val EXPIRED = "expired"
+
+    /** The query is invalid, or a local source was asked for a cursor. */
+    const val INVALID_QUERY = "invalid_query"
+}
 
 /** The outcome of an action. Rejections are values, never exceptions crossing the contract. */
 @Serializable
 @kotlinx.serialization.json.JsonClassDiscriminator("type")
 sealed interface ActionResult {
+    /**
+     * The action ran. [createdId] is set when the action created an addressable value (currently
+     * only `collection.create`, whether the caller supplied the id or the kernel generated it).
+     */
     @Serializable
     @SerialName("ok")
-    data object Ok : ActionResult
+    data class Ok(val createdId: String? = null) : ActionResult
 
     @Serializable
     @SerialName("rejected")
@@ -48,18 +79,10 @@ sealed interface ActionResult {
     ) : ActionResult
 }
 
-/**
- * Thrown by [MorphixCore.loadMore] when an opaque cursor has expired or was produced for another
- * query. The plan asks for `Failed(Expired)`; [Page] has no failure variant, so the exception is the
- * smallest faithful representation. `observe` never needs it.
- */
-class CursorExpiredException(message: String = "This cursor has expired") : Exception(message)
-
 /** Rejection codes used by the kernel. Kept here so callers and later agent prompts agree. */
 object RejectCodes {
     const val NOT_FOUND = "not_found"
     const val INVALID_ARGUMENT = "invalid_argument"
     const val NOT_FOREGROUND = "not_foreground"
     const val FAILED = "failed"
-    const val EXPIRED = "expired"
 }

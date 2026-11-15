@@ -29,7 +29,10 @@ data class SourceCapability(
     val sorts: List<SortCapability> = emptyList(),
     /** True when the source may sort by a collection item field key supplied at runtime. */
     val allowsFieldSort: Boolean = false,
+    /** Local sources are live and can be observed with a larger limit; remote sources page. */
     val paginated: Boolean = true,
+    /** Largest legal `Query.limit` for this source. */
+    val maxLimit: Int,
     val description: String,
 ) {
     fun allowsFilter(name: String): Boolean = filters.any { it.name == name }
@@ -71,7 +74,6 @@ data class CapabilityCatalog(
     val sources: List<SourceCapability>,
     val actions: List<ActionCapability>,
     val events: List<EventCapability>,
-    val maxLimit: Int = 50,
 ) {
     fun source(name: String): SourceCapability? = sources.firstOrNull { it.name == name }
 
@@ -139,7 +141,8 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         rowTypes = listOf(RowType.Video),
         filters = videoFilters,
         sorts = localVideoSorts,
-        description = "The cached subscription feed, newest first. Live from Room.",
+        maxLimit = 500,
+        description = "The cached subscription feed, newest first. Live from Room; request up to 500 rows per observation, no cursor.",
     ),
     SourceCapability(
         name = Sources.HISTORY,
@@ -147,7 +150,8 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         rowTypes = listOf(RowType.Video),
         filters = videoFilters,
         sorts = historySorts,
-        description = "Watch history with position and completion. Live from Room.",
+        maxLimit = 500,
+        description = "Watch history with position and completion. Live from Room; request up to 500 rows per observation, no cursor.",
     ),
     SourceCapability(
         name = Sources.COLLECTION,
@@ -157,7 +161,8 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         filters = videoFilters + fieldFilter,
         sorts = collectionSorts,
         allowsFieldSort = true,
-        description = "Items of one collection, with typed item fields. Live from Room.",
+        maxLimit = 500,
+        description = "Items of one collection, with typed item fields. Live from Room; request up to 500 rows per observation, no cursor.",
     ),
     SourceCapability(
         name = Sources.COLLECTIONS,
@@ -165,14 +170,16 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         rowTypes = listOf(RowType.Collection),
         optionalParams = listOf("type", "parentId"),
         sorts = collectionsSorts,
-        description = "User collections with item and completed counts. Live from Room.",
+        maxLimit = 500,
+        description = "User collections with item and completed counts. Live from Room; request up to 500 rows per observation, no cursor.",
     ),
     SourceCapability(
         name = Sources.SUBSCRIPTIONS,
         kind = SourceKind.Local,
         rowTypes = listOf(RowType.Channel),
         sorts = subscriptionSorts,
-        description = "Channels the user follows. Live from Room.",
+        maxLimit = 500,
+        description = "Channels the user follows. Live from Room; request up to 500 rows per observation, no cursor.",
     ),
     SourceCapability(
         name = Sources.SEARCH,
@@ -181,7 +188,8 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         requiredParams = listOf("text"),
         optionalParams = listOf("kind"),
         filters = remoteVideoFilters(includeUploadedWithinDays = false),
-        description = "YouTube search. Post-filtered page by page; no sort.",
+        maxLimit = 50,
+        description = "YouTube search. Post-filtered page by page; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
         name = Sources.CHANNEL_VIDEOS,
@@ -189,7 +197,8 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         rowTypes = listOf(RowType.Video),
         requiredParams = listOf("channel"),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
-        description = "A channel's Videos tab. Post-filtered page by page; no sort.",
+        maxLimit = 50,
+        description = "A channel's Videos tab. Post-filtered page by page; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
         name = Sources.RELATED,
@@ -197,7 +206,8 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         rowTypes = listOf(RowType.Video),
         requiredParams = listOf("videoId"),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
-        description = "Videos related to one video. Usually one provider page; no sort.",
+        maxLimit = 50,
+        description = "Videos related to one video. Usually one provider page; up to 50 rows; no sort.",
     ),
 )
 

@@ -4,8 +4,9 @@ import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CapabilityCatalog
-import com.morphix.core.api.CursorExpiredException
 import com.morphix.core.api.Query
+import com.morphix.core.api.PageFailureCodes
+import com.morphix.core.api.PageResult
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
@@ -63,7 +64,8 @@ class MorphixKernelTest {
         assertEquals(3, source.pagesFetched)
 
         val next = kernel.loadMore(query, first.cursor!!)
-        assertEquals(listOf("match"), next.rows.map { it.videoIds() })
+        assertTrue(next is PageResult.Page)
+        assertEquals(listOf("match"), (next as PageResult.Page).rows.map { it.videoIds() })
         assertEquals(4, source.pagesFetched)
     }
 
@@ -137,8 +139,26 @@ class MorphixKernelTest {
             }
         }
 
-        val failure = runCatching { kernel.loadMore(firstQuery!!, firstCursor!!) }
-        assertTrue(failure.exceptionOrNull() is CursorExpiredException)
+        val failure = kernel.loadMore(firstQuery!!, firstCursor!!)
+        assertTrue(failure is PageResult.Failed)
+        assertEquals(PageFailureCodes.EXPIRED, (failure as PageResult.Failed).code)
+    }
+
+    @Test
+    fun `local sources never page and reject a cursor`() = runTest {
+        val kernel = testKernel()
+        val result = kernel.loadMore(Query(source = Sources.FEED), "anything")
+        assertTrue(result is PageResult.Failed)
+        assertEquals(PageFailureCodes.INVALID_QUERY, (result as PageResult.Failed).code)
+    }
+
+    @Test
+    fun `collection create returns the generated id`() = runTest {
+        val collections = FakeCollectionRepository()
+        val kernel = testKernel(collections = collections)
+        val result = kernel.perform(Action.CollectionCreate(name = "Generated"))
+        assertEquals(ActionResult.Ok(createdId = "col1"), result)
+        assertTrue(collections.exists("col1"))
     }
 
     @Test
@@ -257,11 +277,11 @@ class MorphixKernelTest {
         }
         testScheduler.advanceUntilIdle()
 
-        assertEquals(ActionResult.Ok, kernel.perform(Action.Navigate("home")))
-        assertEquals(ActionResult.Ok, kernel.perform(Action.OpenVideo("v1", 10L)))
-        assertEquals(ActionResult.Ok, kernel.perform(Action.OpenChannel("https://youtube.com/@c")))
-        assertEquals(ActionResult.Ok, kernel.perform(Action.Back))
-        assertEquals(ActionResult.Ok, kernel.perform(Action.ShowMessage("hi")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.Navigate("home")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenVideo("v1", 10L)))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenChannel("https://youtube.com/@c")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.Back))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.ShowMessage("hi")))
 
         assertTrue(commands.any { it is UiCommand.Navigate })
         assertTrue(commands.any { it is UiCommand.OpenVideo && it.startMs == 10L })
@@ -290,39 +310,39 @@ class MorphixKernelTest {
         }
 
         assertEquals(
-            ActionResult.Ok,
+            ActionResult.Ok(),
             kernel.perform(Action.Subscribe("UC1", "https://youtube.com/@c", "Channel")),
         )
         assertTrue("UC1" in subscriptions.subscribed)
         assertEquals(
-            ActionResult.Ok,
+            ActionResult.Ok(),
             kernel.perform(Action.Unsubscribe("UC1")),
         )
         assertTrue("UC1" in subscriptions.unsubscribed)
 
-        assertEquals(ActionResult.Ok, kernel.perform(Action.CollectionCreate(id = "c1", name = "Track")))
+        assertEquals(ActionResult.Ok(createdId = "c1"), kernel.perform(Action.CollectionCreate(id = "c1", name = "Track")))
         assertTrue(collections.exists("c1"))
-        assertEquals(ActionResult.Ok, kernel.perform(Action.CollectionAddItem("c1", "v1")))
-        assertEquals(ActionResult.Ok, kernel.perform(Action.CollectionAddItem("c1", "v2")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddItem("c1", "v1")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddItem("c1", "v2")))
         val duplicate = kernel.perform(Action.CollectionAddItem("c1", "v1"))
         assertTrue(duplicate is ActionResult.Rejected)
         assertEquals(RejectCodes.INVALID_ARGUMENT, (duplicate as ActionResult.Rejected).code)
 
-        assertEquals(ActionResult.Ok, kernel.perform(Action.ItemSetField("c1", "v1", "finished", "true")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.ItemSetField("c1", "v1", "finished", "true")))
         assertEquals("true", collections.fields[Triple("c1", "v1", "finished")])
 
         history.states["v9"] = WatchSnapshot(1_000, 10_000, null)
-        assertEquals(ActionResult.Ok, kernel.perform(Action.HistoryMarkCompleted("v9")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.HistoryMarkCompleted("v9")))
         assertTrue("v9" in history.completed)
 
-        assertEquals(ActionResult.Ok, kernel.perform(Action.FeedRefresh))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.FeedRefresh))
         assertEquals(1, feed.refreshes)
 
-        assertEquals(ActionResult.Ok, kernel.perform(Action.Play("v1")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.Play("v1")))
         assertEquals(listOf("v1"), playback.played)
 
         playback.emit(PlaybackInfo(videoId = "v1"))
-        assertEquals(ActionResult.Ok, kernel.perform(Action.PlayNextInCollection("c1")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayNextInCollection("c1")))
         assertEquals(listOf("v1", "v2"), playback.played)
 
         testScheduler.advanceUntilIdle()

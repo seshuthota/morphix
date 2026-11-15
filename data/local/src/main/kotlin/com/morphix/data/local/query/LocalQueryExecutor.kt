@@ -3,8 +3,6 @@ package com.morphix.data.local.query
 import android.database.Cursor
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SimpleSQLiteQuery
-import com.morphix.core.api.CursorExpiredException
-import com.morphix.core.api.Page
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryError
 import com.morphix.core.api.QueryState
@@ -18,7 +16,6 @@ import com.morphix.core.api.WatchState
 import com.morphix.core.model.SourceError
 import com.morphix.data.local.db.CollectionDao
 import com.morphix.data.local.db.MorphixDatabase
-import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -28,13 +25,14 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
 
 /** Local half of Contract 1: SQL execution for the Room-backed sources (plan §3.2). */
 interface LocalQueryExecutor {
+    /**
+     * Live rows for this query. Local sources are live across the whole requested window; asking
+     * for more means re-observing with a larger [Query.limit], never loading a cursor.
+     */
     fun observe(query: Query): Flow<QueryState>
-
-    suspend fun loadMore(query: Query, cursor: String): Page
 }
 
 /**
@@ -58,24 +56,11 @@ class RoomLocalQueryExecutor @Inject constructor(
             emit(QueryState.Loading)
             emitAll(
                 database.invalidationTracker.createFlow(*tables)
-                    .map { execute(query, offset = 0) },
+                    .map { execute(query) },
             )
         }
             .flowOn(Dispatchers.IO)
             .distinctUntilChanged()
-    }
-
-    override suspend fun loadMore(query: Query, cursor: String): Page = withContext(Dispatchers.IO) {
-        validate(query)?.let { throw CursorExpiredException(it) }
-        val offset = LocalCursor.decode(cursor, query.source)
-            ?: throw CursorExpiredException("Unknown cursor for source '${query.source}'")
-        when (val state = execute(query, offset)) {
-            is QueryState.Data -> Page(state.rows, state.cursor)
-            is QueryState.Failed -> throw CursorExpiredException(
-                state.error.technicalMessage ?: "The cursor can no longer be used",
-            )
-            QueryState.Loading -> Page(emptyList(), null)
-        }
     }
 
     private fun validate(query: Query): String? {
@@ -103,23 +88,21 @@ class RoomLocalQueryExecutor @Inject constructor(
         else -> arrayOf("settings")
     }
 
-    private suspend fun execute(query: Query, offset: Int): QueryState {
+    private suspend fun execute(query: Query): QueryState {
         val limit = query.limit
         val sql = when (query.source) {
-            Sources.FEED -> feedSql(query, offset, limit)
-            Sources.HISTORY -> historySql(query, offset, limit)
-            Sources.COLLECTION -> collectionSql(query, offset, limit)
-            Sources.COLLECTIONS -> collectionsSql(query, offset, limit)
-            Sources.SUBSCRIPTIONS -> subscriptionsSql(query, offset, limit)
+            Sources.FEED -> feedSql(query, limit)
+            Sources.HISTORY -> historySql(query, limit)
+            Sources.COLLECTION -> collectionSql(query, limit)
+            Sources.COLLECTIONS -> collectionsSql(query, limit)
+            Sources.SUBSCRIPTIONS -> subscriptionsSql(query, limit)
             else -> return QueryState.Failed(SourceError.Unknown("Unknown local source"))
         }
         return try {
             val rows = database.query(SimpleSQLiteQuery(sql.text, sql.args.toTypedArray())).use { cursor ->
                 cursor.readRows(query.source)
             }
-            val page = withFields(query, rows.take(limit))
-            val cursor = if (rows.size > limit) LocalCursor.encode(offset + limit, query.source) else null
-            QueryState.Data(page, cursor)
+            QueryState.Data(withFields(query, rows), cursor = null)
         } catch (error: Exception) {
             QueryState.Failed(SourceError.Unknown(error.message ?: "Local query failed"))
         }
@@ -186,7 +169,7 @@ class RoomLocalQueryExecutor @Inject constructor(
         return rows
     }
 
-    private fun feedSql(query: Query, offset: Int, limit: Int): Sql {
+    private fun feedSql(query: Query, limit: Int): Sql {
         val where = mutableListOf<String>()
         val args = mutableListOf<Any?>()
         val columns = VideoColumns(
@@ -235,14 +218,13 @@ class RoomLocalQueryExecutor @Inject constructor(
             )
             if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
             append("\nORDER BY ").append(sort)
-            append("\nLIMIT ? OFFSET ?")
+            append("\nLIMIT ?")
         }
-        args += limit + 1
-        args += offset
+        args += limit
         return Sql(sql, args)
     }
 
-    private fun historySql(query: Query, offset: Int, limit: Int): Sql {
+    private fun historySql(query: Query, limit: Int): Sql {
         val where = mutableListOf<String>()
         val args = mutableListOf<Any?>()
         val columns = VideoColumns(
@@ -293,14 +275,13 @@ class RoomLocalQueryExecutor @Inject constructor(
             )
             if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
             append("\nORDER BY ").append(sort)
-            append("\nLIMIT ? OFFSET ?")
+            append("\nLIMIT ?")
         }
-        args += limit + 1
-        args += offset
+        args += limit
         return Sql(sql, args)
     }
 
-    private fun collectionSql(query: Query, offset: Int, limit: Int): Sql {
+    private fun collectionSql(query: Query, limit: Int): Sql {
         val collectionId = query.params["collectionId"].orEmpty()
         val where = mutableListOf("ci.collectionId = ?")
         val args = mutableListOf<Any?>(collectionId)
@@ -350,10 +331,9 @@ class RoomLocalQueryExecutor @Inject constructor(
             )
             if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
             append("\nORDER BY ").append(sort)
-            append("\nLIMIT ? OFFSET ?")
+            append("\nLIMIT ?")
         }
-        args += limit + 1
-        args += offset
+        args += limit
         return Sql(sql, args)
     }
 
@@ -375,7 +355,7 @@ class RoomLocalQueryExecutor @Inject constructor(
         }
     }
 
-    private fun collectionsSql(query: Query, offset: Int, limit: Int): Sql {
+    private fun collectionsSql(query: Query, limit: Int): Sql {
         val where = mutableListOf<String>()
         val args = mutableListOf<Any?>()
         query.params["type"]?.takeIf { it.isNotBlank() }?.let {
@@ -412,14 +392,13 @@ class RoomLocalQueryExecutor @Inject constructor(
             )
             if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
             append("\nORDER BY ").append(sort)
-            append("\nLIMIT ? OFFSET ?")
+            append("\nLIMIT ?")
         }
-        args += limit + 1
-        args += offset
+        args += limit
         return Sql(sql, args)
     }
 
-    private fun subscriptionsSql(query: Query, offset: Int, limit: Int): Sql {
+    private fun subscriptionsSql(query: Query, limit: Int): Sql {
         val sort = when (query.sort?.field) {
             null -> "name COLLATE NOCASE ASC, subscribedAt ASC"
             "name" -> "name COLLATE NOCASE ${direction(query.sort)}"
@@ -435,9 +414,9 @@ class RoomLocalQueryExecutor @Inject constructor(
                 """.trimIndent(),
             )
             append("\nORDER BY ").append(sort)
-            append("\nLIMIT ? OFFSET ?")
+            append("\nLIMIT ?")
         }
-        return Sql(sql, listOf(limit + 1, offset))
+        return Sql(sql, listOf(limit))
     }
 
     private fun progressExpression(): String =
@@ -591,23 +570,4 @@ class RoomLocalQueryExecutor @Inject constructor(
         val completedAt: String,
         val collectionId: String? = null,
     )
-}
-
-/** Opaque local cursors: a source check plus a row offset, base64url encoded. */
-internal object LocalCursor {
-    fun encode(offset: Int, source: String): String =
-        Base64.getUrlEncoder().withoutPadding()
-            .encodeToString("$source:$offset".toByteArray(Charsets.UTF_8))
-
-    fun decode(cursor: String, source: String): Int? = try {
-        val decoded = String(Base64.getUrlDecoder().decode(cursor), Charsets.UTF_8)
-        val prefix = "$source:"
-        if (!decoded.startsWith(prefix)) {
-            null
-        } else {
-            decoded.removePrefix(prefix).toIntOrNull()?.takeIf { it >= 0 }
-        }
-    } catch (_: IllegalArgumentException) {
-        null
-    }
 }

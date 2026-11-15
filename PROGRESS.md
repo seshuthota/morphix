@@ -22,14 +22,15 @@ that device against every source, including the network-backed ones.
   title terms, channel in/not-in, upload window, watch state, collection membership, collection
   field equality), `SortSpec` with catalog defaults.
 - Sealed `Row` (`Video` with watch state/position/fields, `Channel`, `Collection` with item and
-  completed counts), `Page`, `QueryState`, `ActionResult`, `Action` (the whole §3.3 catalog),
-  `UiCommand`, `AppEvent` (the whole §3.3 event set).
+  completed counts), `PageResult.Page | PageResult.Failed`, `QueryState`,
+  `ActionResult.Ok(createdId) | Rejected`, `Action` (the whole §3.3 catalog), `UiCommand`,
+  `AppEvent` (the whole §3.3 event set).
 - `CapabilityCatalog.Default`: eight sources with kind, row types, required/optional params,
-  allowed filters, sorts, pagination and one-line descriptions; every action and event with
-  parameter payloads and descriptions.
+  allowed filters, sorts, pagination, a per-source `maxLimit` (500 local / 50 remote) and one-line
+  descriptions; every action and event with parameter payloads and descriptions.
 - `QueryValidator` with structured `{code, field, message, hint}` errors: missing/unknown source,
-  missing/unknown/invalid param, limit > 50, remote sort, unknown sort, filter not allowed,
-  filter on a non-video source, invalid filter values.
+  missing/unknown/invalid param, limit above the source's `maxLimit`, remote sort, unknown sort,
+  filter not allowed, filter on a non-video source, invalid filter values.
 - `MorphixJson` pins the `type` discriminator, encodes defaults and rejects unknown keys.
   `SourceError` became `@Serializable` with stable serial names so `QueryState.Failed` is JSON-safe.
 
@@ -42,17 +43,20 @@ that device against every source, including the network-backed ones.
 - `MIGRATION_2_3` creates the tables, adds both columns, and backfills one `videos` row per video
   referenced by history or the feed. No user data is deleted.
 - `RoomLocalQueryExecutor` builds parameterised SQL for `feed`, `history`, `collection`,
-  `collections` and `subscriptions`, including every filter, catalog sort and opaque offset cursor.
-  Live results use Room's invalidation tracker. `LocalQueryExecutorTest` covers each filter/sort,
-  unknown-value-fails, field equality, progress counts, pagination and invalid cursors.
+  `collections` and `subscriptions`, including every filter and catalog sort. Local observations
+  are live across the whole requested window (up to 500 rows), always cursorless, and use Room's
+  invalidation tracker. `LocalQueryExecutorTest` covers each filter/sort, unknown-value-fails,
+  field equality, progress counts, the live window and cursorless results.
 
 ### `core/kernel` — `MorphixCore` implementation
 
 - Local queries delegate to Room; remote sources post-filter page by page and fetch at most three
   provider pages per call. Remote rows are enriched with watch state and, when needed, collection
   membership.
-- Remote cursors are tokens into a 32-entry LRU that holds the stateful `PagedResult`; an evicted
-  or mismatched cursor throws `CursorExpiredException` from `loadMore`.
+- Remote cursors are tokens into a 32-entry LRU that holds the stateful `PagedResult`.
+  `loadMore` returns `PageResult.Failed(expired)` for an evicted/mismatched cursor and
+  `PageResult.Failed(invalid_query)` for an invalid query or any cursor sent to a local source;
+  expected failures never throw across `MorphixCore`.
 - Every action in the catalog is implemented with structured rejections (`not_found`,
   `invalid_argument`, `not_foreground`, `failed`). Navigation actions publish to a foreground-only
   `SharedFlow<UiCommand>` and are rejected when the shell is not collecting.
@@ -64,8 +68,10 @@ that device against every source, including the network-backed ones.
 ### Runtime consumers
 
 - `HomeViewModel` now injects only `MorphixCore`: feed, continue-watching (`watchState =
-  inProgress`) and a `limit = 1` subscriptions query for the empty state. It no longer depends on
-  `data/local` or `data/youtube`; the Home screen test is unchanged.
+  inProgress`) and a `limit = 1` subscriptions query for the empty state. The feed is observed with
+  a growing limit (50 → 500, one page when the list nears its end); there is no `loadAllPages`,
+  signature check or cursor loop. It no longer depends on `data/local` or `data/youtube`, and the
+  Home screen test still passes.
 - `AppViewModel` keeps settings, playback mirror, deep links and shell state only. `MorphixApp`
   collects `UiCommand` while the activity is `RESUMED`, handles open video/channel/back/message,
   follows autoplay via `playback.started`, and reports `screen.opened`.
@@ -79,19 +85,19 @@ that device against every source, including the network-backed ones.
 
 ```
 ./gradlew lint test assembleDebug          # passes
-core/api       28 tests, 0 failures
+core/api       29 tests, 0 failures
 data/local     66 tests, 0 failures
-core/kernel    12 tests, 0 failures
+core/kernel    14 tests, 0 failures
 data/youtube   11 tests, 0 failures
 media           9 tests, 0 failures
 core/designsystem 9 tests, 0 failures
 ```
 
 The kernel suite includes remote three-page stopping, cursor expiry after 32 cached queries,
-progress thresholds firing once, history recording with no UI, autoplay, foreground command
-rejection, each action's happy path and rejection, and remote watch-state enrichment. The
-data/local suite applies `MIGRATION_2_3` to a real SQLite file with existing history and feed rows
-and proves the backfill.
+local cursor rejection, progress thresholds firing once, history recording with no UI, autoplay,
+foreground command rejection, each action's happy path and rejection, the created collection id,
+and remote watch-state enrichment. The data/local suite applies `MIGRATION_2_3` to a real SQLite
+file with existing history and feed rows and proves the backfill.
 
 ### Screen tests (device I2401, Android 16)
 
@@ -113,11 +119,11 @@ Installed over the Phase 1 database (so the 2→3 migration ran on real data):
 
 | Source | Result |
 |---|---|
-| `feed` | 20 rows + cursor; Load more → 27 rows, cursor gone |
-| `history` | 3 rows |
-| `collection` (`debug-track`) | 2 rows with item fields |
-| `collections` | 1 row (the seeded debug track) |
-| `subscriptions` | 3 rows |
+| `feed` | 20 rows, no cursor (local sources are live; raise `limit` to widen) |
+| `history` | 3 rows, no cursor |
+| `collection` (`debug-track`) | 2 rows with item fields, no cursor |
+| `collections` | 1 row (the seeded debug track), no cursor |
+| `subscriptions` | 3 rows, no cursor |
 | `search` (`kotlin`, videos) | 20 rows + cursor |
 | `channelVideos` (`@NewPipe`) | 2 rows |
 | `related` (`dQw4w9WgXcQ`) | 20 rows |
@@ -142,38 +148,34 @@ watch_history has the new rows
 
 ## Known issues / deviations
 
-1. **Cursor expiry is an exception, not `Failed(Expired)`.** Contract 1's `Page` has no failure
-   variant. `loadMore` throws `CursorExpiredException`; `observe` never needs it. Recorded in
-   `docs/decisions.md`.
+1. **Local sources reject `loadMore` by design.** They are live; callers raise `Query.limit` up to
+   the catalog maximum (500) and re-observe. `PageResult.Failed(invalid_query)` is the documented
+   response if a cursor is sent to a local source.
 2. **Home makes a third query (`subscriptions`, limit 1).** The brief named two; the empty state
    still needs to distinguish no subscriptions from no uploads.
-3. **Home reloads the feed tail only when the first page's ids change.** It loads up to 30 pages
-   (the 1500-row retention limit) on first load. A change confined to a later page is picked up on
-   the next first-page change or manual refresh; this avoids 30 SQL queries on every 5 s history
-   write.
+3. **The feed query is invalidated by `watch_history` and `collection_items` writes** — roughly
+   every 5 s during playback. P3's query runtime must rely on `observe`'s `distinctUntilChanged`
+   and stable row keys; components must not treat every emission as a fresh load or reset scroll.
 4. **The debug screen is compiled into release builds** but only linked from Settings when
    `BuildConfig.DEBUG`. No release route exists; stripping it would need a debug source set and a
    second Hilt graph.
-5. **`collection.create` returns `Ok` without the generated id** because `ActionResult` has no
-   payload. Callers pass an id or re-query `collections`. This will be revisited if P4/P6 need a
-   returned id.
-6. **`AppViewModel` still uses `VideoSource.parseLink` for deep links.** This is shell input parsing,
+5. **`AppViewModel` still uses `VideoSource.parseLink` for deep links.** This is shell input parsing,
    not data access; moving it is deferred.
-7. The `data/local` debug collection (`debug-track`) and its two items were inserted directly with
+6. The `data/local` debug collection (`debug-track`) and its two items were inserted directly with
    `sqlite3` on the test device to demonstrate the collection source. They are device data, not
    repository data.
-8. The physical device must be awake and unlocked for Compose instrumentation tests; a locked
+7. The physical device must be awake and unlocked for Compose instrumentation tests; a locked
    screen produces "No compose hierarchies found".
-9. History rows written before v3 cannot be marked completed retroactively: the old app stored an
+8. History rows written before v3 cannot be marked completed retroactively: the old app stored an
    ended video as position 0, which is indistinguishable from an unstarted one. `completedAt` is
    accurate from the first v3 install onward.
 
 ## Next step
 
-Write `docs/prompts/phase3-definition-renderer.md` from `docs/v2-plan.md` §4 and §6 P3, then
-implement `runtime/definition`, `runtime/engine`, `runtime/ui`, move Home/navigation/theme into
-the default definition and delete `feature/home` only once the replacement passes the Home screen
-test.
+`docs/prompts/phase3-definition-renderer.md` is written and awaiting review. No P3 code has been
+written. After review, implement `runtime/definition`, `runtime/engine` and `runtime/ui`, move
+Home/navigation/theme into the default definition, and delete `feature/home` only once the
+replacement passes the Home screen test.
 
 ## Commands
 
@@ -199,4 +201,5 @@ adb shell am start -n com.morphix/.MainActivity
 
 1. `P2: add core/api contract and local schema v3 with query execution`
 2. `P2: implement MorphixKernel with remote paging, actions, events and app-scoped playback observers`
-3. (final) `P2: re-point Home at MorphixCore, add shell command bus and debug capability screen`
+3. `P2: re-point Home at MorphixCore, add shell command bus and debug capability screen`
+4. `P2: accept the contract fixes — PageResult, per-source limits, ActionResult payload, live local windows`

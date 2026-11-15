@@ -38,14 +38,25 @@ class QueryValidatorTest {
     }
 
     @Test
-    fun `limit is capped at fifty`() {
-        val tooBig = QueryValidator.validate(Query(source = Sources.FEED, limit = 51))
-        assertEquals(QueryErrorCodes.INVALID_LIMIT, tooBig.single().code)
+    fun `limits are per source`() {
+        // Remote sources page in 50-row chunks.
+        val remoteTooBig = QueryValidator.validate(
+            Query(source = Sources.SEARCH, params = mapOf("text" to "x"), limit = 51),
+        )
+        assertEquals(QueryErrorCodes.INVALID_LIMIT, remoteTooBig.single().code)
+        assertTrue(
+            QueryValidator.validate(
+                Query(source = Sources.SEARCH, params = mapOf("text" to "x"), limit = 50),
+            ).isEmpty(),
+        )
+
+        // Local sources are live and expose a 500-row window.
+        assertTrue(QueryValidator.validate(Query(source = Sources.FEED, limit = 500)).isEmpty())
+        val localTooBig = QueryValidator.validate(Query(source = Sources.FEED, limit = 501))
+        assertEquals(QueryErrorCodes.INVALID_LIMIT, localTooBig.single().code)
 
         val zero = QueryValidator.validate(Query(source = Sources.FEED, limit = 0))
         assertEquals(QueryErrorCodes.INVALID_LIMIT, zero.single().code)
-
-        assertTrue(QueryValidator.validate(Query(source = Sources.FEED, limit = 50)).isEmpty())
     }
 
     @Test

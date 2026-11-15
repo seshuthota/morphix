@@ -63,7 +63,7 @@ object QueryValidator {
         }
 
         validateParams(query, source, errors)
-        validateLimit(query, catalog, errors)
+        validateLimit(query, source, errors)
         validateSort(query, source, errors)
         validateFilters(query, source, errors)
 
@@ -115,15 +115,19 @@ object QueryValidator {
 
     private fun validateLimit(
         query: Query,
-        catalog: CapabilityCatalog,
+        source: SourceCapability,
         errors: MutableList<QueryError>,
     ) {
-        if (query.limit < 1 || query.limit > catalog.maxLimit) {
+        if (query.limit < 1 || query.limit > source.maxLimit) {
             errors += error(
                 QueryErrorCodes.INVALID_LIMIT,
                 "limit",
-                "limit must be between 1 and ${catalog.maxLimit}.",
-                "Use a smaller page size and load more pages.",
+                "limit must be between 1 and ${source.maxLimit} for source '${source.name}'.",
+                if (source.kind == SourceKind.Local) {
+                    "Local sources are live; observe again with a larger limit to see more."
+                } else {
+                    "Use a smaller page size and load more pages."
+                },
             )
         }
     }

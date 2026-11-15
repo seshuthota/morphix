@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,7 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +56,7 @@ fun HomeScreen(
     HomeContent(
         state = state,
         onRefresh = viewModel::refresh,
+        onLoadMore = viewModel::loadMore,
         onVideoClick = onVideoClick,
         onChannelClick = onChannelClick,
         onOpenLibrary = onOpenLibrary,
@@ -68,6 +72,7 @@ internal fun HomeContent(
     onVideoClick: (videoId: String, startPositionMs: Long) -> Unit,
     onChannelClick: (channelUrl: String) -> Unit,
     onOpenLibrary: () -> Unit,
+    onLoadMore: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -114,6 +119,7 @@ internal fun HomeContent(
 
                 else -> HomeSections(
                     state = state,
+                    onLoadMore = onLoadMore,
                     onVideoClick = onVideoClick,
                     onChannelClick = onChannelClick,
                 )
@@ -125,10 +131,22 @@ internal fun HomeContent(
 @Composable
 private fun HomeSections(
     state: HomeUiState,
+    onLoadMore: () -> Unit,
     onVideoClick: (String, Long) -> Unit,
     onChannelClick: (String) -> Unit,
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState, state.canLoadMore, state.feed.size) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { lastVisible ->
+                val total = listState.layoutInfo.totalItemsCount
+                if (state.canLoadMore && total > 0 && lastVisible >= total - 3) {
+                    onLoadMore()
+                }
+            }
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {

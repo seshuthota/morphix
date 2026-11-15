@@ -15,11 +15,11 @@
   filter applied to a source whose rows are not videos; `filter_not_allowed` means a video filter
   the source's catalog entry excludes (for example `uploadedWithinDays` on `search`). Both codes are
   structured and tested.
-- **Opaque cursors:** local cursors encode a source + row offset in base64url and are stateless;
-  remote cursors are tokens into an in-memory 32-entry LRU that holds the stateful `PagedResult`.
-  `loadMore` has no failure variant in Contract 1, so an evicted/mismatched cursor throws
-  `CursorExpiredException` (recorded here as the smallest deviation from the plan's `Failed(Expired)`
-  wording). `observe` never needs it.
+- **`loadMore` returns `PageResult.Page | PageResult.Failed`.** Expected failures never cross
+  `MorphixCore` as exceptions. `expired` means the cursor was evicted from the 32-entry LRU or
+  belongs to another query; `invalid_query` means the query does not validate, the source is
+  unknown, or a local source was asked for a cursor. Local sources are live and always return
+  cursorless `QueryState.Data`.
 - **Remote post-filtering fetches at most three provider pages per call.** It post-filters every
   page, keeps leftover filtered rows in the cursor state and enriches rows with watch state (and
   collection membership when `inCollection` is active). Unknown values fail active filters exactly
@@ -35,10 +35,20 @@
 - **`videos` writes happen on history recording and collection insertion.** Feed refreshes do not
   need to duplicate them because query joins fall back to `feed_items`; history recording upserts
   richer metadata (including `channelId`, now carried on `PlaybackInfo`).
+- **Local windows grow, remote pages cursor.** Every source has its own `maxLimit`: 500 for local
+  sources and 50 for remote ones. A local `observe(query)` is live across the whole requested
+  window and returns no cursor. "Load more" means re-observing the same query with a larger limit
+  (Home grows 50 → 100 → … → 500), not fetching a page. Remote sources are the only ones with
+  cursors and `PageResult`. There is no `LocalCursor` type.
 - **Home asks a third query.** The brief names `feed` and `history`; the empty-state still needs to
   distinguish "no subscriptions" from "no recent uploads", so Home also queries `subscriptions`
-  with `limit = 1`. Home loads feed pages up to the 1500-row retention limit and reloads the tail
-  only when the first page's ids change, so live history writes cost one query rather than thirty.
+  with `limit = 1`. Home observes the feed with a growing limit and auto-grows near the end of the
+  list; it never loops through cursors.
+- **The feed query is invalidated by `watch_history` and `collection_items` writes** (roughly every
+  5 s during playback, plus every collection edit), because watch state and `inCollection` filtering
+  must stay live. P3's query runtime must therefore rely on `observe`'s `distinctUntilChanged` and
+  stable row keys rather than assume emissions are rare. Components must not restart loading
+  spinners or reset scroll state on every emission.
 - **The debug screen lives in `app/src/main` but is only linked from Settings when
   `BuildConfig.DEBUG`.** There is no release route to it; the code is not stripped from the release
   APK. This avoided a debug-only source set plus a second Hilt graph for a hidden tool.
@@ -48,9 +58,9 @@
 - **Media exports `media3-common` as `api`.** `PlaybackController` exposes a `Player` flow, so
   consumers (the kernel tests and later the renderer) need the Media3 type on their compile
   classpath. This is a pre-existing leak, now explicit.
-- **`collection.create` returns `Ok` without the generated id.** Contract 1's `ActionResult` has no
-  payload. Callers that need the id query `collections` (or pass an id explicitly); the agent will
-  do the same in P6.
+- **`ActionResult.Ok` carries `createdId: String?`.** `collection.create` returns the id it created,
+  whether the caller supplied it or the kernel generated it. Other actions leave it null. This keeps
+  `ActionResult` small while letting the agent and UI address a new collection without a re-query.
 - **Deleting a collection removes its items and their fields, but never `videos` or watch history**
   (D6). Removing a collection type or screen in later phases will likewise leave data orphaned.
 

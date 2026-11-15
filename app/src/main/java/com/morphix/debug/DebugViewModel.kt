@@ -4,9 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.morphix.core.api.Action
 import com.morphix.core.api.CapabilityCatalog
-import com.morphix.core.api.CursorExpiredException
 import com.morphix.core.api.MorphixCore
 import com.morphix.core.api.MorphixJson
+import com.morphix.core.api.PageResult
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryError
 import com.morphix.core.api.QueryState
@@ -130,21 +130,24 @@ class DebugViewModel @Inject constructor(
             val result = runCatching { core.loadMore(query, cursor) }
             _state.update { state ->
                 result.fold(
-                    onSuccess = { page ->
-                        state.copy(
-                            isLoading = false,
-                            rows = state.rows + page.rows,
-                            cursor = page.cursor,
-                        )
+                    onSuccess = { pageResult ->
+                        when (pageResult) {
+                            is PageResult.Page -> state.copy(
+                                isLoading = false,
+                                rows = state.rows + pageResult.rows,
+                                cursor = pageResult.cursor,
+                            )
+
+                            is PageResult.Failed -> state.copy(
+                                isLoading = false,
+                                failure = "${pageResult.code}: ${pageResult.message}",
+                            )
+                        }
                     },
                     onFailure = { error ->
                         state.copy(
                             isLoading = false,
-                            failure = if (error is CursorExpiredException) {
-                                "Cursor expired: ${error.message}"
-                            } else {
-                                error.message ?: error.javaClass.simpleName
-                            },
+                            failure = error.message ?: error.javaClass.simpleName,
                         )
                     },
                 )

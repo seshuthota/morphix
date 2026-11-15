@@ -1,8 +1,8 @@
 package com.morphix.core.kernel
 
-import com.morphix.core.api.CursorExpiredException
 import com.morphix.core.api.MorphixJson
-import com.morphix.core.api.Page
+import com.morphix.core.api.PageFailureCodes
+import com.morphix.core.api.PageResult
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryError
 import com.morphix.core.api.QueryState
@@ -60,15 +60,23 @@ internal class RemoteQueryRunner(
         }
     }
 
-    suspend fun loadMore(query: Query, cursor: String): Page {
-        validationProblem(query)?.let { throw CursorExpiredException(it) }
+    suspend fun loadMore(query: Query, cursor: String): PageResult {
+        validationProblem(query)?.let { problem ->
+            return PageResult.Failed(PageFailureCodes.INVALID_QUERY, problem)
+        }
         val state = cursors.get(cursor)
-            ?: throw CursorExpiredException("This cursor is no longer cached")
+            ?: return PageResult.Failed(
+                PageFailureCodes.EXPIRED,
+                "This cursor is no longer cached",
+            )
         if (state.queryKey != queryKey(query)) {
-            throw CursorExpiredException("This cursor belongs to another query")
+            return PageResult.Failed(
+                PageFailureCodes.EXPIRED,
+                "This cursor belongs to another query",
+            )
         }
         val data = fill(state, query, includeCurrent = false)
-        return Page(data.rows, data.cursor)
+        return PageResult.Page(data.rows, data.cursor)
     }
 
     private suspend fun fill(state: CursorState, query: Query, includeCurrent: Boolean): QueryState.Data {
