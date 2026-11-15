@@ -172,3 +172,29 @@ data class WatchStateRow(
 object SettingsKeys {
     const val APP_SETTINGS = "app_settings"
 }
+
+/**
+ * One full snapshot of the Experience Definition (schema v4). The JSON is opaque here: storage
+ * never decodes it, so a schema bump in `runtime/definition` needs no Room migration.
+ */
+@Entity(
+    tableName = "definition_versions",
+    indices = [Index(value = ["createdAt"]), Index(value = ["parentId"])],
+)
+data class DefinitionVersionEntity(
+    @PrimaryKey val id: String,
+    val parentId: String?,
+    val json: String,
+    /** `default | manual | agent`. */
+    val source: String,
+    val summary: String,
+    val request: String?,
+    val createdAt: Long,
+)
+
+/** The single-row head pointer. [slot] is always 0; the table never has a second row. */
+@Entity(tableName = "definition_head")
+data class DefinitionHeadEntity(
+    @PrimaryKey val slot: Int = 0,
+    val versionId: String,
+)

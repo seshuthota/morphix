@@ -38,6 +38,7 @@ kotlin {
 dependencies {
     api(project(":core:model"))
     api(project(":core:api"))
+    api(project(":runtime:definition"))
     implementation(project(":data:youtube"))
 
     implementation(libs.androidx.room.runtime)

@@ -17,8 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SearchHistoryEntity::class,
         SettingsEntity::class,
         FeedMetaEntity::class,
+        DefinitionVersionEntity::class,
+        DefinitionHeadEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class MorphixDatabase : RoomDatabase() {
@@ -35,6 +37,8 @@ abstract class MorphixDatabase : RoomDatabase() {
     abstract fun searchHistoryDao(): SearchHistoryDao
 
     abstract fun settingsDao(): SettingsDao
+
+    abstract fun definitionDao(): DefinitionDao
 
     companion object {
         const val NAME = "morphix.db"
@@ -167,5 +171,44 @@ abstract class MorphixDatabase : RoomDatabase() {
                 )
             }
         }
+        /**
+         * v4 stores Experience Definition versions and a single-row head pointer. It only creates
+         * tables; no existing row is touched.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `definition_versions` (
+                        `id` TEXT NOT NULL,
+                        `parentId` TEXT,
+                        `json` TEXT NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `request` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_definition_versions_createdAt` ON `definition_versions` (`createdAt`)",
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_definition_versions_parentId` ON `definition_versions` (`parentId`)",
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `definition_head` (
+                        `slot` INTEGER NOT NULL,
+                        `versionId` TEXT NOT NULL,
+                        PRIMARY KEY(`slot`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }

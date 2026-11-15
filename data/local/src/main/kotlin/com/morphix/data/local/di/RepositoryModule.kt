@@ -8,6 +8,8 @@ import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.local.VideoRepository
 import com.morphix.data.local.repo.CollectionRepositoryImpl
+import com.morphix.data.local.repo.RoomDefinitionVersionStore
+import com.morphix.runtime.definition.DefinitionVersionStore
 import com.morphix.data.local.repo.FeedRepositoryImpl
 import com.morphix.data.local.repo.HistoryRepositoryImpl
 import com.morphix.data.local.repo.SearchHistoryRepositoryImpl
@@ -44,6 +46,9 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository
+
+    @Binds
+    abstract fun bindDefinitionVersionStore(impl: RoomDefinitionVersionStore): DefinitionVersionStore
 
     @Binds
     abstract fun bindLocalQueryExecutor(impl: RoomLocalQueryExecutor): LocalQueryExecutor

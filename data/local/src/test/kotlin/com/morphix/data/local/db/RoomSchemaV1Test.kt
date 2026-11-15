@@ -46,6 +46,8 @@ class RoomSchemaV1Test {
                 "search_history",
                 "settings",
                 "feed_meta",
+                "definition_versions",
+                "definition_head",
             ),
             tables,
         )
@@ -159,11 +161,88 @@ class RoomSchemaV1Test {
     }
 
     @Test
+    fun `migration three to four adds definition tables and keeps user data`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = openHelper(
+            context,
+            MIGRATION_DATABASE,
+            3,
+            "subscriptions",
+            "feed_items",
+            "watch_history",
+            "videos",
+            "collections",
+            "collection_items",
+            "item_fields",
+            "search_history",
+            "settings",
+            "feed_meta",
+        )
+        try {
+            val database = helper.writableDatabase
+            database.execSQL(
+                "INSERT INTO subscriptions (channelId, url, name, avatarUrl, subscribedAt) " +
+                    "VALUES ('UC1', 'https://youtube.com/channel/UC1', 'Channel', NULL, 1)",
+            )
+            database.execSQL(
+                "INSERT INTO watch_history (videoId, title, channelName, channelUrl, thumbnailUrl, " +
+                    "durationMs, positionMs, lastWatchedAt, completedAt) " +
+                    "VALUES ('v1', 'Watched', 'Channel', NULL, NULL, 600000, 300000, 10, NULL)",
+            )
+            database.execSQL(
+                "INSERT INTO collections (id, name, type, parentId, position, createdAt) " +
+                    "VALUES ('track', 'Kotlin track', 'track', NULL, 0, 5)",
+            )
+            database.execSQL(
+                "INSERT INTO collection_items (collectionId, videoId, position, addedAt) VALUES ('track', 'v1', 0, 6)",
+            )
+            database.execSQL(
+                "INSERT INTO item_fields (collectionId, videoId, `key`, value) VALUES ('track', 'v1', 'note', 'chapter 2')",
+            )
+            database.execSQL(
+                "INSERT INTO settings (`key`, value) VALUES ('app_settings', '{\"themeMode\":\"Dark\"}')",
+            )
+
+            MorphixDatabase.MIGRATION_3_4.migrate(database)
+
+            assertTrue(tableExists(database, "definition_versions"))
+            assertTrue(tableExists(database, "definition_head"))
+            assertEquals(
+                setOf("id", "parentId", "json", "source", "summary", "request", "createdAt"),
+                columns(database, "definition_versions"),
+            )
+            assertEquals(setOf("slot", "versionId"), columns(database, "definition_head"))
+            mapOf(
+                "subscriptions" to 1,
+                "watch_history" to 1,
+                "collections" to 1,
+                "collection_items" to 1,
+                "item_fields" to 1,
+                "settings" to 1,
+                "definition_versions" to 0,
+                "definition_head" to 0,
+            ).forEach { (table, expected) ->
+                database.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                    cursor.moveToFirst()
+                    assertEquals(table, expected, cursor.getInt(0))
+                }
+            }
+            database.query("SELECT value FROM item_fields WHERE `key` = 'note'").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("chapter 2", cursor.getString(0))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(MIGRATION_DATABASE)
+        }
+    }
+
+    @Test
     fun `generated database opens at the current version and serves queries`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.databaseBuilder(context, MorphixDatabase::class.java, TEST_DATABASE)
             .allowMainThreadQueries()
-            .addMigrations(MorphixDatabase.MIGRATION_1_2, MorphixDatabase.MIGRATION_2_3)
+            .addMigrations(*MorphixDatabase.ALL_MIGRATIONS)
             .build()
         try {
             assertEquals(CURRENT_VERSION, database.openHelper.readableDatabase.version)
@@ -237,7 +316,7 @@ class RoomSchemaV1Test {
     }
 
     private companion object {
-        const val CURRENT_VERSION = 3
+        const val CURRENT_VERSION = 4
         const val TEST_DATABASE = "schema-test.db"
         const val MIGRATION_DATABASE = "migration-test.db"
     }
