@@ -40,6 +40,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.kotlinx.collections.immutable)
+    implementation(libs.material.color.utilities)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

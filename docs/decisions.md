@@ -11,6 +11,14 @@
   Unknown still fails duration filters. Device (vivo I2401): 1 of 27 feed rows had a duration
   before, 20 of 27 after: every regular video; the 7 Shorts are not on the Videos tab and stay
   unknown until played. Cost: one extra request per channel per refresh.
+- **Seed colours use Material's HCT tonal palettes (P3-D4).** `com.materialkolor:material-color-utilities`
+  **6.0.0** (stable, released 2026-10-15, MIT with Apache-2.0 for the upstream port, Android and JVM
+  artifacts, requires Kotlin 2.4.21 which this build already uses). It is used through
+  `SchemeTonalSpot` and `Hct`, and every Material role in the generated scheme is mapped onto
+  `ColorScheme`; surface-container tones come from the neutral palette (bright/dim 98/24 and 87/6,
+  containers 100/4…90/22 per mode). This replaces the P3 HSL approximation. `SeedColorSchemeTest`
+  checks sixteen text/background pairs at WCAG AA (4.5:1) across twelve seeds, light and dark.
+  No other new library was added.
 
 ## Phase 3 — Definition engine and renderer
 
@@ -30,9 +38,11 @@ made while implementing them:
   already started still appears in the history-backed "Continue watching" after "Hide Shorts".
   That is intended: rules never hide the user's own data. A data source that wants it can filter
   itself.
-- **The navigation must contain a `native.library` tab.** Library is the only route to Settings and
-  to the debug panel; a definition without it could lock the user out of every recovery tool.
-  The validator rejects it (`required_tab_missing`).
+- **The navigation must contain a `native.library` tab (P3).** Library was the only route to
+  Settings and to the debug panel; a definition without it could lock the user out of every
+  recovery tool. The validator rejected it (`required_tab_missing`). **P4 removed this rule**: the
+  shell overflow menu now carries Settings, Undo, Version history and Reset on every top-level
+  screen, so navigation only needs at least one tab and an existing `startScreen`.
 - **Version store head lives in its own single-row table (R1);** "insert version + move head" and
   pruning run in one Room transaction. Undo moves the head to the parent without deleting the
   undone version, so the version list keeps it.
@@ -40,10 +50,10 @@ made while implementing them:
   Reset commits the built-in default (`mode: system`, `dynamicColor: true`), so a user who had
   chosen Light before P3 gets the system theme after a reset. This keeps the default definition a
   constant. Reset is a normal version and can be undone.
-- **Seed colour → colour scheme is an HSL approximation,** not Material's HCT tonal palettes:
-  every role keeps the seed's hue at a fixed lightness per mode; secondary and surfaces lower the
-  saturation, tertiary rotates the hue by 60°. Good enough
-  for a seed theme; swap for `material-color-utilities` if colours need to match Material exactly.
+- **Seed colour → colour scheme is an HSL approximation (P3), replaced in P4.** The P4 HCT decision
+  above supersedes it; the note below is kept as history. Every role kept the seed's hue at a
+  fixed lightness per mode; secondary and surfaces lowered the saturation, tertiary rotated the
+  hue by 60°.
 - **Screen state is activity-scoped.** Each definition screen's `DynamicScreenViewModel` (data
   handles plus `LazyGridState`) is keyed by screen id on the activity's `ViewModelStore`, not the
   nav entry. Navigation 3 drops a tab's entry state when you switch tabs, which reset Home's

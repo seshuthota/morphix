@@ -17,10 +17,13 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.materialkolor.hct.Hct
+import com.materialkolor.scheme.SchemeTonalSpot
 
 /**
  * Theme options. The Experience Definition's theme maps onto these (runtime/ui); native screens
@@ -112,65 +115,171 @@ fun MorphixTheme(
 }
 
 /**
- * A Material-like scheme derived from one seed colour by adjusting HSL lightness. Not the full
- * Material You tonal algorithm (that library is not in the build), but legible in both modes.
+ * A Material 3 scheme derived from one seed colour with Material's own HCT tonal palettes
+ * (material-color-utilities, tonal-spot variant). Every role comes from the generated scheme, so
+ * the on-colours are the ones Material's algorithm tuned for contrast.
  */
 fun seedColorScheme(seed: Color, dark: Boolean): ColorScheme {
-    val (h, s, _) = seed.toHsl()
-    fun tone(lightness: Float, saturation: Float = s) = hsl(h, saturation.coerceIn(0f, 1f), lightness)
-    return if (dark) {
-        darkColorScheme(
-            primary = tone(0.72f),
-            onPrimary = tone(0.15f),
-            primaryContainer = tone(0.28f),
-            onPrimaryContainer = tone(0.90f),
-            secondary = tone(0.75f, s * 0.4f),
-            onSecondary = tone(0.15f, s * 0.4f),
-            secondaryContainer = tone(0.25f, s * 0.3f),
-            onSecondaryContainer = tone(0.90f, s * 0.3f),
-            tertiary = hsl((h + 60f) % 360f, s * 0.6f, 0.72f),
-            background = tone(0.07f, s * 0.15f),
-            surface = tone(0.07f, s * 0.15f),
-            surfaceVariant = tone(0.20f, s * 0.15f),
-            surfaceContainer = tone(0.11f, s * 0.15f),
-            onSurfaceVariant = tone(0.80f, s * 0.15f),
-        )
-    } else {
-        lightColorScheme(
-            primary = tone(0.38f),
-            onPrimary = Color.White,
-            primaryContainer = tone(0.88f),
-            onPrimaryContainer = tone(0.12f),
-            secondary = tone(0.40f, s * 0.4f),
-            onSecondary = Color.White,
-            secondaryContainer = tone(0.88f, s * 0.3f),
-            onSecondaryContainer = tone(0.12f, s * 0.3f),
-            tertiary = hsl((h + 60f) % 360f, s * 0.6f, 0.38f),
-            background = tone(0.98f, s * 0.2f),
-            surface = tone(0.98f, s * 0.2f),
-            surfaceVariant = tone(0.90f, s * 0.15f),
-            surfaceContainer = tone(0.94f, s * 0.15f),
-            onSurfaceVariant = tone(0.30f, s * 0.15f),
-        )
-    }
+    val scheme = SchemeTonalSpot(Hct.fromInt(seed.toArgb()), dark, 0.0)
+    fun neutral(tone: Int) = Color(scheme.neutralPalette.tone(tone))
+    val colors = SchemeColors(
+        primary = Color(scheme.primary),
+        onPrimary = Color(scheme.onPrimary),
+        primaryContainer = Color(scheme.primaryContainer),
+        onPrimaryContainer = Color(scheme.onPrimaryContainer),
+        inversePrimary = Color(scheme.inversePrimary),
+        secondary = Color(scheme.secondary),
+        onSecondary = Color(scheme.onSecondary),
+        secondaryContainer = Color(scheme.secondaryContainer),
+        onSecondaryContainer = Color(scheme.onSecondaryContainer),
+        tertiary = Color(scheme.tertiary),
+        onTertiary = Color(scheme.onTertiary),
+        tertiaryContainer = Color(scheme.tertiaryContainer),
+        onTertiaryContainer = Color(scheme.onTertiaryContainer),
+        background = Color(scheme.background),
+        onBackground = Color(scheme.onBackground),
+        surface = Color(scheme.surface),
+        onSurface = Color(scheme.onSurface),
+        surfaceVariant = Color(scheme.surfaceVariant),
+        onSurfaceVariant = Color(scheme.onSurfaceVariant),
+        surfaceTint = Color(scheme.surfaceTint),
+        inverseSurface = Color(scheme.inverseSurface),
+        inverseOnSurface = Color(scheme.inverseOnSurface),
+        error = Color(scheme.error),
+        onError = Color(scheme.onError),
+        errorContainer = Color(scheme.errorContainer),
+        onErrorContainer = Color(scheme.onErrorContainer),
+        outline = Color(scheme.outline),
+        outlineVariant = Color(scheme.outlineVariant),
+        scrim = Color(scheme.scrim),
+        surfaceBright = neutral(if (dark) 24 else 98),
+        surfaceDim = neutral(if (dark) 6 else 87),
+        surfaceContainer = neutral(if (dark) 12 else 94),
+        surfaceContainerHigh = neutral(if (dark) 17 else 92),
+        surfaceContainerHighest = neutral(if (dark) 22 else 90),
+        surfaceContainerLow = neutral(if (dark) 10 else 96),
+        surfaceContainerLowest = neutral(if (dark) 4 else 100),
+    )
+    return if (dark) colors.toDarkColorScheme() else colors.toLightColorScheme()
 }
 
-private fun Color.toHsl(): Triple<Float, Float, Float> {
-    val max = maxOf(red, green, blue)
-    val min = minOf(red, green, blue)
-    val l = (max + min) / 2f
-    if (max == min) return Triple(0f, 0f, l)
-    val d = max - min
-    val s = if (l > 0.5f) d / (2f - max - min) else d / (max + min)
-    val h = when (max) {
-        red -> ((green - blue) / d + (if (green < blue) 6f else 0f))
-        green -> ((blue - red) / d + 2f)
-        else -> ((red - green) / d + 4f)
-    } * 60f
-    return Triple(h, s, l)
-}
+/** The two constructors take the same roles; one holder avoids writing the mapping twice. */
+private data class SchemeColors(
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
+    val inversePrimary: Color,
+    val secondary: Color,
+    val onSecondary: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color,
+    val tertiary: Color,
+    val onTertiary: Color,
+    val tertiaryContainer: Color,
+    val onTertiaryContainer: Color,
+    val background: Color,
+    val onBackground: Color,
+    val surface: Color,
+    val onSurface: Color,
+    val surfaceVariant: Color,
+    val onSurfaceVariant: Color,
+    val surfaceTint: Color,
+    val inverseSurface: Color,
+    val inverseOnSurface: Color,
+    val error: Color,
+    val onError: Color,
+    val errorContainer: Color,
+    val onErrorContainer: Color,
+    val outline: Color,
+    val outlineVariant: Color,
+    val scrim: Color,
+    val surfaceBright: Color,
+    val surfaceDim: Color,
+    val surfaceContainer: Color,
+    val surfaceContainerHigh: Color,
+    val surfaceContainerHighest: Color,
+    val surfaceContainerLow: Color,
+    val surfaceContainerLowest: Color,
+) {
+    fun toLightColorScheme(): ColorScheme = lightColorScheme(
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        inversePrimary = inversePrimary,
+        secondary = secondary,
+        onSecondary = onSecondary,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = tertiary,
+        onTertiary = onTertiary,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
+        background = background,
+        onBackground = onBackground,
+        surface = surface,
+        onSurface = onSurface,
+        surfaceVariant = surfaceVariant,
+        onSurfaceVariant = onSurfaceVariant,
+        surfaceTint = surfaceTint,
+        inverseSurface = inverseSurface,
+        inverseOnSurface = inverseOnSurface,
+        error = error,
+        onError = onError,
+        errorContainer = errorContainer,
+        onErrorContainer = onErrorContainer,
+        outline = outline,
+        outlineVariant = outlineVariant,
+        scrim = scrim,
+        surfaceBright = surfaceBright,
+        surfaceDim = surfaceDim,
+        surfaceContainer = surfaceContainer,
+        surfaceContainerHigh = surfaceContainerHigh,
+        surfaceContainerHighest = surfaceContainerHighest,
+        surfaceContainerLow = surfaceContainerLow,
+        surfaceContainerLowest = surfaceContainerLowest,
+    )
 
-private fun hsl(h: Float, s: Float, l: Float): Color = Color.hsl(h.coerceIn(0f, 359.99f), s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+    fun toDarkColorScheme(): ColorScheme = darkColorScheme(
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        inversePrimary = inversePrimary,
+        secondary = secondary,
+        onSecondary = onSecondary,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = tertiary,
+        onTertiary = onTertiary,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
+        background = background,
+        onBackground = onBackground,
+        surface = surface,
+        onSurface = onSurface,
+        surfaceVariant = surfaceVariant,
+        onSurfaceVariant = onSurfaceVariant,
+        surfaceTint = surfaceTint,
+        inverseSurface = inverseSurface,
+        inverseOnSurface = inverseOnSurface,
+        error = error,
+        onError = onError,
+        errorContainer = errorContainer,
+        onErrorContainer = onErrorContainer,
+        outline = outline,
+        outlineVariant = outlineVariant,
+        scrim = scrim,
+        surfaceBright = surfaceBright,
+        surfaceDim = surfaceDim,
+        surfaceContainer = surfaceContainer,
+        surfaceContainerHigh = surfaceContainerHigh,
+        surfaceContainerHighest = surfaceContainerHighest,
+        surfaceContainerLow = surfaceContainerLow,
+        surfaceContainerLowest = surfaceContainerLowest,
+    )
+}
 
 private fun Typography.scaled(factor: Float): Typography {
     if (factor == 1f) return this
