@@ -78,7 +78,12 @@ class AgentTest {
     fun `get_capabilities lists sources, actions and the patch schema`() = runTest {
         assertTrue(tools().execute(call("get_capabilities", "scope" to "sources")).content.contains("\"feed\""))
         assertTrue(tools().execute(call("get_capabilities", "scope" to "actions")).content.contains("playRelated"))
-        assertTrue(tools().execute(call("get_capabilities", "scope" to "patch")).content.contains("set_props"))
+        val patch = tools().execute(call("get_capabilities", "scope" to "patch")).content
+        assertTrue(patch.contains("set_props") && patch.contains("Component_VideoList"))
+        assertTrue(patch.length < 6_000, "patch scope is ${patch.length} chars")
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "components")).content.contains("Component_Stat"))
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:Workflow")).content.contains("trigger"))
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:Nope")).content.contains("unknown_scope"))
     }
 
     @Test
@@ -162,6 +167,21 @@ class AgentTest {
         val result = Agent(spinning, tools(), maxIterations = 4).run("anything")
         assertIs<AgentOutcome.Failed>(result.outcome)
         assertEquals(4, calls)
+    }
+
+    @Test
+    fun `a tool call the provider rejects is explained to the model, which then recovers`() = runTest {
+        var calls = 0
+        val scripted = ScriptedChatModel()
+        val flaky = ChatModel { request ->
+            if (calls++ == 0) throw InvalidToolCallException("attempted to call tool 'proposeChanges'")
+            assertTrue(request.messages.any { it is ChatMessage.User && it.text.contains("propose_changes") && it.text.contains("rejected") })
+            // The scripted model answers the real request, which is still the first user message.
+            scripted.complete(request.copy(messages = request.messages.filterNot { it is ChatMessage.User && it.text.startsWith("(Automatic") }))
+        }
+        val result = Agent(flaky, tools()).run("hide shorts")
+        assertIs<AgentOutcome.Proposed>(result.outcome)
+        assertEquals("invalid_tool_call", result.steps.first().tool)
     }
 
     @Test

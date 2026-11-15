@@ -14,3 +14,7 @@ captures/
 .DS_Store
 graphify-out/
 .kotlin/
+
+# Local secrets (model endpoint and key); never commit
+.env
+.env.*

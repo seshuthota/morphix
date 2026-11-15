@@ -1,5 +1,29 @@
 # Decisions
 
+## Phase 6, part B — a real model
+
+- **One OpenAI-compatible client, no SDK and no HTTP library.** `OpenAiCompatChatModel` maps the
+  conversation to chat-completions JSON and back; the transport is `HttpURLConnection`, which
+  exists on the JVM and on Android, so `agent` stays a pure module and the eval runs on the JVM.
+  The base URL may be `…/v1` or the full `…/chat/completions`.
+- **Several keys are allowed**, comma-separated. The next key is tried on 401 or 429 only.
+- **Capabilities are read in pieces.** The whole patch schema is about 25,000 characters, more than
+  a 7,000-tokens-per-minute provider tier accepts in one request. `get_capabilities(patch)` now
+  returns the operations and the list of schema names; `schema:<Name>` returns one schema and
+  `components` a one-line index. The system prompt carries a short reference for the common ops.
+- **Secrets.** `.env` (endpoint, model, keys) is git-ignored and read only by the opt-in live eval.
+  On the phone the key is sealed with an AES-GCM key held in the Android Keystore; the preferences
+  file is excluded from cloud backup and device transfer. `ModelProfile.toString` omits keys and
+  error messages never contain one. Keys are not baked into the APK.
+- **One profile for now.** `ModelProfileStore` holds a single endpoint; with none set the assistant
+  falls back to the scripted model. A list of profiles and a capability probe are still to do.
+- **What leaves the device with a model set:** the system prompt, the user's messages, and tool
+  results: the definition (or parts of it), the capability catalog, collection names and counts,
+  subscription and history counts, and up to five titles per `preview_query`. The dialog says so.
+- **The live eval is opt-in** (`MORPHIX_LIVE_EVAL=1`), uses the default definition and an empty fake
+  core, and judges "no change" cases only on not proposing a change, since a real model words its
+  replies freely.
+
 ## Phase 6, part A — agent against a scripted model
 
 - **P6 is split.** Part A builds the agent, tools, change card and eval harness against a scripted

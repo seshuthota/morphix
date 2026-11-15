@@ -1,7 +1,10 @@
 package com.morphix.di
 
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.morphix.agent.ChatModel
-import com.morphix.agent.ScriptedChatModel
+import com.morphix.assistant.ConfiguredChatModel
+import com.morphix.assistant.ModelProfileStore
 import com.morphix.core.api.MorphixCore
 import com.morphix.data.local.SettingsRepository
 import com.morphix.runtime.definition.DefinitionVersionStore
@@ -58,11 +61,16 @@ object RuntimeModule {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     )
 
+    @Provides
+    @Singleton
+    fun provideModelProfileStore(@ApplicationContext context: Context): ModelProfileStore =
+        ModelProfileStore(context)
+
     /**
-     * The model behind the assistant. Today it is the scripted stand-in; a provider-backed
-     * OpenAI-compatible client replaces this one binding and nothing else changes.
+     * The model behind the assistant: the endpoint the user configured, or the scripted stand-in
+     * when none is set.
      */
     @Provides
     @Singleton
-    fun provideChatModel(): ChatModel = ScriptedChatModel()
+    fun provideChatModel(store: ModelProfileStore): ChatModel = ConfiguredChatModel(store)
 }

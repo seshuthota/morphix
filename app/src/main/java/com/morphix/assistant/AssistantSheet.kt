@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,6 +75,7 @@ fun AssistantSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
     var input by rememberSaveable { mutableStateOf("") }
+    var modelDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.entries.size, state.busy) {
         val last = state.entries.size + (if (state.busy) 1 else 0) - 1
@@ -94,15 +99,14 @@ fun AssistantSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Assistant", style = MaterialTheme.typography.titleLarge)
-                    state.modelNote?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.testTag("assistant-model-note"),
-                        )
-                    }
+                    Text(
+                        state.modelNote,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.testTag("assistant-model-note"),
+                    )
                 }
+                TextButton(onClick = { modelDialog = true }, modifier = Modifier.testTag("assistant-model")) { Text("Model") }
                 if (state.entries.isNotEmpty()) {
                     TextButton(onClick = viewModel::clear, enabled = !state.busy) { Text("Clear") }
                 }
@@ -173,6 +177,91 @@ fun AssistantSheet(
             }
         }
     }
+
+    if (modelDialog) {
+        ModelDialog(
+            settings = state.model,
+            onSave = { baseUrl, model, apiKey ->
+                viewModel.saveModel(baseUrl, model, apiKey)
+                modelDialog = false
+            },
+            onUseScripted = {
+                viewModel.useScriptedModel()
+                modelDialog = false
+            },
+            onDismiss = { modelDialog = false },
+        )
+    }
+}
+
+/**
+ * Where the assistant's requests go. The key field never shows a stored key; leaving it empty
+ * keeps the one already saved.
+ */
+@Composable
+private fun ModelDialog(
+    settings: ModelSettings,
+    onSave: (baseUrl: String, model: String, apiKey: String?) -> Unit,
+    onUseScripted: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var baseUrl by rememberSaveable { mutableStateOf(settings.baseUrl) }
+    var model by rememberSaveable { mutableStateOf(settings.model) }
+    var apiKey by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Assistant model") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Base URL (OpenAI-compatible)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("model-url"),
+                )
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it },
+                    label = { Text("Model") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("model-name"),
+                )
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text(if (settings.hasKey) "API key (saved; leave empty to keep)" else "API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth().testTag("model-key"),
+                )
+                Text(
+                    "With a model set, each request sends this endpoint your message, the app's current " +
+                        "layout definition, and what the assistant looks up: collection names and counts, " +
+                        "and up to five titles when it previews a list. The key is stored encrypted on this " +
+                        "device and is not included in backups.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = baseUrl.isNotBlank() && model.isNotBlank(),
+                onClick = { onSave(baseUrl, model, apiKey.ifBlank { null }) },
+                modifier = Modifier.testTag("model-save"),
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (settings.isConfigured) {
+                    TextButton(onClick = onUseScripted, modifier = Modifier.testTag("model-scripted")) { Text("Use demo") }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 @Composable

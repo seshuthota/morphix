@@ -1,6 +1,7 @@
 package com.morphix.assistant
 
-import com.morphix.agent.ScriptedChatModel
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
@@ -35,8 +36,19 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Reversible stand-in for the Keystore, which Robolectric does not provide. */
+class FakeSecretBox : SecretBox {
+    override fun seal(plain: String) = "sealed:" + plain.reversed()
+    override fun open(sealed: String) = sealed.removePrefix("sealed:").takeIf { it != sealed }?.reversed()
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AssistantViewModelTest {
 
     private class MemoryStore : DefinitionVersionStore {
@@ -74,6 +86,7 @@ class AssistantViewModelTest {
     private val core = EmptyCore()
     private var ids = 0
     private val engine = DefinitionEngine(store, newId = { "v${ids++}" })
+    private val modelStore = ModelProfileStore(ApplicationProvider.getApplicationContext<Context>(), FakeSecretBox())
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -83,7 +96,7 @@ class AssistantViewModelTest {
 
     private suspend fun viewModel(): AssistantViewModel {
         engine.start()
-        return AssistantViewModel(core, engine, ScriptedChatModel())
+        return AssistantViewModel(core, engine, ConfiguredChatModel(modelStore), modelStore)
     }
 
     private fun AssistantViewModel.change() = state.value.entries.filterIsInstance<AssistantEntry.Change>().last()
@@ -99,7 +112,7 @@ class AssistantViewModelTest {
         assertTrue(card.lines.single().contains("hideShorts = true"))
         assertEquals(before, store.headId)
         assertFalse(engine.current!!.contentRules.hideShorts)
-        assertNotNull(viewModel.state.value.modelNote)
+        assertTrue(viewModel.state.value.modelNote.contains("not a real AI"))
 
         viewModel.apply(card.id)
         assertEquals(ChangeStatus.Applied, viewModel.change().status)
@@ -156,5 +169,33 @@ class AssistantViewModelTest {
         assertEquals(2, viewModel.state.value.entries.size)
         viewModel.clear()
         assertTrue(viewModel.state.value.entries.isEmpty())
+    }
+
+    @Test
+    fun `model settings are stored with the key sealed and never exposed`() = runTest {
+        val viewModel = viewModel()
+        viewModel.send("hide shorts")
+        viewModel.saveModel(" https://api.example.test/v1 ", "big-model", "key-one, key-two")
+
+        val state = viewModel.state.value
+        assertTrue(state.entries.isEmpty())
+        assertEquals("big-model via api.example.test", state.modelNote)
+        assertTrue(state.model.hasKey)
+        assertFalse(state.toString().contains("key-one"))
+
+        val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("assistant_model", Context.MODE_PRIVATE)
+        assertFalse(prefs.all.values.any { it.toString().contains("key-one") })
+        val profile = modelStore.profile()!!
+        assertEquals(listOf("key-one", "key-two"), profile.apiKeys)
+        assertEquals("https://api.example.test/v1/chat/completions", profile.chatUrl)
+
+        // Null keeps the key, blank removes it, clear goes back to the scripted model.
+        modelStore.save("https://api.example.test/v1", "other", null)
+        assertEquals(2, modelStore.profile()!!.apiKeys.size)
+        modelStore.save("http://localhost:11434/v1", "local", "")
+        assertTrue(modelStore.profile()!!.apiKeys.isEmpty())
+        viewModel.useScriptedModel()
+        assertEquals(null, modelStore.profile())
+        assertTrue(viewModel.state.value.modelNote.contains("Scripted"))
     }
 }

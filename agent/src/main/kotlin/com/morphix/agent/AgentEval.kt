@@ -37,17 +37,26 @@ data class EvalReport(val results: List<EvalResult>) {
  * the scripted model in CI and, later, against a real provider profile to score it.
  */
 object AgentEval {
-    suspend fun run(cases: List<EvalCase>, core: MorphixCore, model: () -> ChatModel): EvalReport =
-        EvalReport(
-            cases.map { case ->
-                val agent = Agent(model(), AgentTools(core, { case.start }))
-                val result = agent.run(case.request)
-                val (passed, detail) = judge(case, result.outcome)
-                EvalResult(case, passed, detail, result.steps.size)
-            },
-        )
+    /**
+     * [checkWording] off skips [Expectation.NoChange.mentions]: a real model words its replies
+     * freely, so only "it did not propose a change" is judged.
+     */
+    suspend fun run(
+        cases: List<EvalCase>,
+        core: MorphixCore,
+        checkWording: Boolean = true,
+        onResult: (EvalResult) -> Unit = {},
+        model: () -> ChatModel,
+    ): EvalReport = EvalReport(
+        cases.map { case ->
+            val agent = Agent(model(), AgentTools(core, { case.start }))
+            val result = agent.run(case.request)
+            val (passed, detail) = judge(case, result.outcome, checkWording)
+            EvalResult(case, passed, detail, result.steps.size).also(onResult)
+        },
+    )
 
-    private fun judge(case: EvalCase, outcome: AgentOutcome): Pair<Boolean, String> = when (val expect = case.expect) {
+    private fun judge(case: EvalCase, outcome: AgentOutcome, checkWording: Boolean): Pair<Boolean, String> = when (val expect = case.expect) {
         is Expectation.Changes -> when (outcome) {
             is AgentOutcome.Proposed ->
                 if (expect.check(case.start, outcome.proposal.preview)) true to "ok" else false to "proposal does not do what was asked: ${outcome.proposal.summary}"
@@ -57,8 +66,8 @@ object AgentEval {
         is Expectation.NoChange -> when (outcome) {
             is AgentOutcome.Proposed -> false to "expected no change, got: ${outcome.proposal.summary}"
             is AgentOutcome.Reply -> {
-                val mentions = expect.mentions
-                if (mentions == null || mentions.lowercase() in outcome.text.lowercase()) true to "ok" else false to "reply does not mention '$mentions'"
+                val mentions = expect.mentions.takeIf { checkWording }
+                if (mentions == null || mentions.lowercase() in outcome.text.lowercase()) true to "ok: ${outcome.text.take(120)}" else false to "reply does not mention '$mentions'"
             }
             is AgentOutcome.Failed -> false to outcome.reason
         }

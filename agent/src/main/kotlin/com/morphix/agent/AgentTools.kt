@@ -67,8 +67,10 @@ class AgentTools(
         ),
         ToolSpec(
             GET_CAPABILITIES,
-            "Read what the app can do. scope: sources (queries, filters, sorts), actions, events, or " +
-                "patch (the JSON Schema of patch operations, components and their props).",
+            "Read what the app can do. scope: sources (queries, filters, sorts), actions, events, " +
+                "patch (the patch operations and the names of every schema), components (names and " +
+                "what each shows), or schema:<Name> for one schema, e.g. schema:Component_VideoList, " +
+                "schema:Workflow, schema:Query. Read only the parts you need.",
             params("scope" to "string"),
         ),
         ToolSpec(
@@ -87,7 +89,17 @@ class AgentTools(
             "Validate a patch and show it to the user for confirmation. Nothing changes until the user " +
                 "accepts. On errors, fix the ops using each error's hint and call this again. summary " +
                 "is one plain sentence the user will read.",
-            params("ops" to "array", "summary" to "string"),
+            buildJsonObject {
+                put("type", "object")
+                put("properties", buildJsonObject {
+                    put("ops", buildJsonObject {
+                        put("type", "array")
+                        put("description", "Patch operations, each an object with an \"op\" key.")
+                        put("items", buildJsonObject { put("type", "object") })
+                    })
+                    put("summary", buildJsonObject { put("type", "string") })
+                })
+            },
         ),
     )
 
@@ -172,10 +184,30 @@ class AgentTools(
         val json = MorphixJson.encodeToJsonElement(CapabilityCatalog.serializer(), catalog).jsonObject
         return when (scope) {
             "sources", "actions", "events" -> json.getValue(scope).toString()
-            "patch" -> JsonSchemaGenerator.patchSchema(catalog).toString()
-            else -> error("unknown_scope", "Unknown scope '$scope'.", "Use sources, actions, events or patch.")
+            "patch" -> buildJsonObject {
+                put("ops", schemas().getValue("PatchOp"))
+                put("schemas", buildJsonArray { schemas().keys.filter { it != "PatchOp" }.forEach { add(JsonPrimitive(it)) } })
+                put("hint", "Read one with get_capabilities(schema:<Name>).")
+            }.toString()
+            "components" -> buildJsonObject {
+                schemas().filterKeys { it.startsWith(COMPONENT_PREFIX) || it == "Container" }.forEach { (name, schema) ->
+                    put(name, (schema as? JsonObject)?.text("description").orEmpty())
+                }
+            }.toString()
+            else -> {
+                val name = scope.removePrefix("schema:")
+                val schema = schemas()[name].takeIf { scope.startsWith("schema:") }
+                schema?.toString() ?: error(
+                    "unknown_scope",
+                    "Unknown scope '$scope'.",
+                    "Use sources, actions, events, patch, components or schema:<Name>; names are in get_capabilities(patch).",
+                )
+            }
         }
     }
+
+    /** The `$defs` of the generated patch schema: one entry per op set, component and value type. */
+    private fun schemas(): JsonObject = JsonSchemaGenerator.patchSchema(catalog).getValue("\$defs").jsonObject
 
     private suspend fun listUserData(kind: String): String = when (kind) {
         "collections" -> {
@@ -297,6 +329,7 @@ class AgentTools(
 
         const val MAX_SUMMARY = 200
         private const val SAMPLE_ROWS = 5
+        private const val COMPONENT_PREFIX = "Component_"
         private val DEFINITION_SCOPES =
             setOf("theme", "navigation", "contentRules", "videoScreen", "workflows", "collectionTypes", "dataSources")
 
@@ -307,7 +340,6 @@ class AgentTools(
             put("properties", buildJsonObject {
                 fields.forEach { (name, type) -> put(name, buildJsonObject { put("type", type) }) }
             })
-            put("required", buildJsonArray { fields.forEach { add(JsonPrimitive(it.first)) } })
         }
     }
 }

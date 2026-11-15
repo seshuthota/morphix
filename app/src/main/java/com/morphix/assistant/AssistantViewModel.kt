@@ -9,7 +9,6 @@ import com.morphix.agent.ChatMessage
 import com.morphix.agent.ChatModel
 import com.morphix.agent.PatchDescriber
 import com.morphix.agent.Proposal
-import com.morphix.agent.ScriptedChatModel
 import com.morphix.core.api.MorphixCore
 import com.morphix.runtime.definition.VersionSource
 import com.morphix.runtime.engine.ApplyResult
@@ -45,9 +44,12 @@ sealed interface AssistantEntry {
 data class AssistantState(
     val entries: List<AssistantEntry> = emptyList(),
     val busy: Boolean = false,
-    /** Shown in the sheet so nobody mistakes the scripted model for a real one. */
-    val modelNote: String? = null,
-)
+    val model: ModelSettings = ModelSettings(),
+) {
+    /** Shown in the sheet: which model answers, or that it is the scripted stand-in. */
+    val modelNote: String
+        get() = if (model.isConfigured) "${model.model} via ${model.host}" else "Scripted demo, not a real AI model"
+}
 
 /**
  * The assistant conversation. It runs the agent loop and holds proposals; the **only** place a
@@ -60,16 +62,32 @@ class AssistantViewModel @Inject constructor(
     core: MorphixCore,
     private val engine: DefinitionEngine,
     model: ChatModel,
+    private val modelStore: ModelProfileStore,
 ) : ViewModel() {
     private val agent = Agent(model, AgentTools(core, { engine.current }))
     private var conversation: List<ChatMessage> = emptyList()
     private val proposals = mutableMapOf<Int, Pair<Proposal, String>>()
     private var nextId = 0
 
-    private val _state = MutableStateFlow(
-        AssistantState(modelNote = if (model is ScriptedChatModel) "Scripted demo, not a real AI model" else null),
-    )
+    private val _state = MutableStateFlow(AssistantState(model = modelStore.settings.value))
     val state: StateFlow<AssistantState> = _state
+
+    init {
+        viewModelScope.launch {
+            modelStore.settings.collect { settings -> _state.update { it.copy(model = settings) } }
+        }
+    }
+
+    /** [apiKey] null keeps the stored key. A new model starts a new conversation. */
+    fun saveModel(baseUrl: String, model: String, apiKey: String?) {
+        modelStore.save(baseUrl, model, apiKey)
+        clear()
+    }
+
+    fun useScriptedModel() {
+        modelStore.clear()
+        clear()
+    }
 
     fun send(text: String) {
         val request = text.trim()

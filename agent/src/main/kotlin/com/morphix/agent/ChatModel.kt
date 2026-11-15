@@ -30,3 +30,10 @@ data class ChatReply(val text: String?, val toolCalls: List<ToolCall> = emptyLis
 fun interface ChatModel {
     suspend fun complete(request: ChatRequest): ChatReply
 }
+
+/**
+ * The endpoint refused the model's own output: a tool that does not exist, or arguments that do
+ * not match the tool's schema. Some providers validate this themselves and answer with an error
+ * instead of passing the call through. The agent tells the model what was wrong and lets it retry.
+ */
+class InvalidToolCallException(message: String) : Exception(message)
