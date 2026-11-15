@@ -275,7 +275,7 @@ class LocalQueryExecutorTest {
             ),
         )
 
-        database.videoDao().upsert(video("v1", "UC1", "Kotlin coroutines"))
+        database.videoDao().upsert(video("v1", "UC1", "Kotlin coroutines", duration = 900))
         database.videoDao().upsert(video("v2", "UC1", "Rust live"))
         database.historyDao().upsert(
             WatchHistoryEntity("v1", "Kotlin coroutines", "One", null, null, 900_000, 120_000, now - 1000),
@@ -321,7 +321,7 @@ class LocalQueryExecutorTest {
         fetchedAt = fetchedAt,
     )
 
-    private fun video(id: String, channelId: String, title: String) = VideoEntity(
+    private fun video(id: String, channelId: String, title: String, duration: Long = 100) = VideoEntity(
         id = id,
         url = "https://youtube.com/watch?v=$id",
         title = title,
@@ -330,7 +330,7 @@ class LocalQueryExecutorTest {
         channelUrl = null,
         channelAvatarUrl = null,
         thumbnailUrl = null,
-        durationSec = 100,
+        durationSec = duration,
         uploadedAt = now,
         viewCount = 1,
         isShort = false,

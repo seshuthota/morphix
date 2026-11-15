@@ -19,6 +19,12 @@ class VideoRepositoryImpl @Inject constructor(
         dao.upsert(video.toEntity(System.currentTimeMillis()))
     }
 
+    override suspend fun recordDuration(video: VideoItem) = withContext(Dispatchers.IO) {
+        val duration = video.durationSec?.takeIf { it > 0 } ?: return@withContext
+        val now = System.currentTimeMillis()
+        if (dao.updateDuration(video.id, duration, now) == 0) dao.insertIfAbsent(video.toEntity(now))
+    }
+
     override suspend fun find(videoId: String): VideoItem? = withContext(Dispatchers.IO) {
         dao.find(videoId)?.toVideo()
     }

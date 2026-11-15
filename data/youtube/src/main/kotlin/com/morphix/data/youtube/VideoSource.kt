@@ -38,6 +38,13 @@ interface VideoSource {
     /** RSS based channel uploads. Fast and pageless. */
     suspend fun channelFeed(channelId: String, channelName: String): List<FeedEntry>
 
+    /**
+     * Durations (seconds) from the channel's Videos tab, keyed by video id: one request, built from
+     * the channel id without loading the channel page. The RSS feed behind [channelFeed] carries no
+     * durations, so a feed refresh merges these in. Empty when unknown.
+     */
+    suspend fun channelVideoDurations(channelId: String): Map<String, Long> = emptyMap()
+
     /** Pure URL parsing for intents. Returns null for unsupported URLs. */
     fun parseLink(url: String): ParsedLink?
 }

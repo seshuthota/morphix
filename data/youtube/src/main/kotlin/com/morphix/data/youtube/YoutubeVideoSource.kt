@@ -212,6 +212,19 @@ class YoutubeVideoSource @Inject constructor(
             }
         }
 
+    override suspend fun channelVideoDurations(channelId: String): Map<String, Long> = guarded {
+        val tab = service.getChannelTabExtractorFromIdAndBaseUrl(
+            channelId,
+            ChannelTabs.VIDEOS,
+            YoutubeUrls.channelUrl(channelId),
+        )
+        tab.fetchPage()
+        tab.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { item ->
+            val id = YoutubeUrls.videoId(item.url) ?: return@mapNotNull null
+            item.duration.takeIf { it > 0 }?.let { id to it }
+        }.toMap()
+    }
+
     override fun parseLink(url: String): ParsedLink? = YoutubeUrls.parse(url)
 
     private fun CommentsInfoItem.toCommentItem(): CommentItem = CommentItem(

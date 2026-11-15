@@ -1,5 +1,17 @@
 # Decisions
 
+## Phase 4 — Custom screens and user state
+
+- **Feed durations (P3-D2).** Cause: the channel RSS feed works again (P1 recorded it as gone, so
+  the Videos tab was only a fallback), and RSS entries have no duration (`duration = -1`). Fix: a
+  refresh that gets RSS rows also reads the channel's Videos tab (one request, built from the
+  channel id) and fills durations by video id; RSS stays the source of which videos are in the feed.
+  Playback writes the duration from stream details into `videos` (`recordDuration` updates only the
+  duration, or inserts the row), and feed queries now read `COALESCE(v.durationSec, f.durationSec)`.
+  Unknown still fails duration filters. Device (vivo I2401): 1 of 27 feed rows had a duration
+  before, 20 of 27 after: every regular video; the 7 Shorts are not on the Videos tab and stay
+  unknown until played. Cost: one extra request per channel per refresh.
+
 ## Phase 3 — Definition engine and renderer
 
 Review changes R1–R9 are recorded in `docs/prompts/phase3-definition-renderer.md` §7. Decisions

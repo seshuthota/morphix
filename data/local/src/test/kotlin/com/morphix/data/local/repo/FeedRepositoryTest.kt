@@ -67,6 +67,25 @@ class FeedRepositoryTest {
     }
 
     @Test
+    fun `rss rows get durations from the videos tab`() = runTest {
+        database.subscriptionDao().insert(subscription("UCa", "https://youtube.com/@a", "Alpha"))
+        val source = FakeVideoSource().apply {
+            feeds["UCa"] = listOf(
+                FeedEntry(video("a1", 100).copy(durationSec = null), "UCa", "Alpha", fetchedAt = 1),
+                FeedEntry(video("a2", 90).copy(durationSec = null), "UCa", "Alpha", fetchedAt = 1),
+            )
+            durations["UCa"] = mapOf("a1" to 914L)
+        }
+        val repository = FeedRepositoryImpl(database, database.feedDao(), database.subscriptionDao(), source)
+
+        repository.refresh(force = false)
+
+        val byId = repository.feed.first().associateBy { it.id }
+        assertEquals(914L, byId.getValue("a1").durationSec)
+        assertEquals(null, byId.getValue("a2").durationSec)
+    }
+
+    @Test
     fun `a recent refresh returns cached counts without network`() = runTest {
         database.subscriptionDao().insert(subscription("UCa", "https://youtube.com/@a", "Alpha"))
         val source = FakeVideoSource().apply {
@@ -145,6 +164,10 @@ class FeedRepositoryTest {
         val videos = mutableMapOf<String, List<VideoItem>>()
         val failingFeeds = mutableSetOf<String>()
         val failingVideos = mutableSetOf<String>()
+        val durations = mutableMapOf<String, Map<String, Long>>()
+
+        override suspend fun channelVideoDurations(channelId: String): Map<String, Long> =
+            durations[channelId].orEmpty()
         private var feedCalls = 0
         private var videoCalls = 0
         val totalCalls: Int get() = feedCalls + videoCalls

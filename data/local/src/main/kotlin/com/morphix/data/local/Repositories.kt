@@ -85,6 +85,12 @@ interface VideoRepository {
     suspend fun upsert(video: VideoItem)
 
     suspend fun find(videoId: String): VideoItem?
+
+    /**
+     * Stores the authoritative duration from loaded stream details: updates the row's duration, or
+     * inserts the row when the video is not cached yet. Other cached fields are left alone.
+     */
+    suspend fun recordDuration(video: VideoItem)
 }
 
 /**

@@ -14,6 +14,9 @@ interface VideoDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(row: VideoEntity): Long
 
+    @Query("UPDATE videos SET durationSec = :durationSec, updatedAt = :now WHERE id = :id")
+    suspend fun updateDuration(id: String, durationSec: Long, now: Long): Int
+
     @Query("SELECT * FROM videos WHERE id = :id")
     suspend fun find(id: String): VideoEntity?
 

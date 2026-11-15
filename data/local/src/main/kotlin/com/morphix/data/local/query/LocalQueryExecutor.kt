@@ -173,7 +173,7 @@ class RoomLocalQueryExecutor @Inject constructor(
         val where = mutableListOf<String>()
         val args = mutableListOf<Any?>()
         val columns = VideoColumns(
-            duration = "COALESCE(f.durationSec, v.durationSec)",
+            duration = "COALESCE(v.durationSec, f.durationSec)",
             title = "COALESCE(f.title, v.title)",
             channelId = "COALESCE(f.channelId, v.channelId)",
             isShort = "COALESCE(f.isShort, v.isShort)",
@@ -203,7 +203,7 @@ class RoomLocalQueryExecutor @Inject constructor(
                        COALESCE(f.channelUrl, v.channelUrl) AS channelUrl,
                        COALESCE(f.channelAvatarUrl, v.channelAvatarUrl) AS channelAvatarUrl,
                        COALESCE(f.thumbnailUrl, v.thumbnailUrl) AS thumbnailUrl,
-                       COALESCE(f.durationSec, v.durationSec) AS durationSec,
+                       COALESCE(v.durationSec, f.durationSec) AS durationSec,
                        COALESCE(f.uploadedAt, v.uploadedAt) AS uploadedAt,
                        COALESCE(f.viewCount, v.viewCount) AS viewCount,
                        COALESCE(f.isShort, v.isShort) AS isShort,

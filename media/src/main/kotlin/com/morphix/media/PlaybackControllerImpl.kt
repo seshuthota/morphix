@@ -40,6 +40,7 @@ class PlaybackControllerImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val videoSource: VideoSource,
     private val settingsRepository: SettingsRepository,
+    private val videoRepository: com.morphix.data.local.VideoRepository,
     private val networkMonitor: NetworkMonitor,
 ) : PlaybackController {
 
@@ -102,6 +103,8 @@ class PlaybackControllerImpl @Inject constructor(
             fail("Could not load this video.")
             return
         }
+        // Stream details carry the authoritative duration; feed rows read it from `videos`.
+        runCatching { videoRepository.recordDuration(details.video) }
 
         val quality = if (networkMonitor.isUnmetered()) settings.wifiQuality else settings.mobileQuality
         val selection = StreamSelector.select(

@@ -120,11 +120,12 @@ class FeedRepositoryImpl @Inject constructor(
             videoSource.channelFeed(subscription.channelId, subscription.name).map { it.video }
         }
         if (fromFeed is Attempt.Success<List<VideoItem>> && fromFeed.value.isNotEmpty()) {
+            val items = withTabDurations(subscription, fromFeed.value)
             return ChannelOutcome(
                 subscription,
-                fromFeed.value,
+                items,
                 null,
-                avatarFor(subscription, fromFeed.value),
+                avatarFor(subscription, items),
             )
         }
 
@@ -149,6 +150,24 @@ class FeedRepositoryImpl @Inject constructor(
             items = emptyList(),
             error = reasons.ifEmpty { listOf("no videos returned") }.joinToString("; "),
         )
+    }
+
+    /**
+     * The RSS feed has no durations. Fill them from the Videos tab (one extra request per channel);
+     * a failure keeps the RSS rows as they are. Shorts are not on the Videos tab and stay unknown
+     * until their stream details load (see `VideoRepository.recordDuration`).
+     */
+    private suspend fun withTabDurations(
+        subscription: SubscriptionEntity,
+        items: List<VideoItem>,
+    ): List<VideoItem> {
+        if (items.all { it.durationSec != null }) return items
+        val durations = attempt(CHANNEL_TIMEOUT_MS) {
+            videoSource.channelVideoDurations(subscription.channelId)
+        }
+        val known = (durations as? Attempt.Success<Map<String, Long>>)?.value.orEmpty()
+        if (known.isEmpty()) return items
+        return items.map { video -> if (video.durationSec != null) video else video.copy(durationSec = known[video.id]) }
     }
 
     /**
