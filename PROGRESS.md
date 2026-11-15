@@ -17,7 +17,14 @@ Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review
   the prompt/tool will be fixed to carry icons.
 - **Tutorials and Learn tabs removed** at the user's request. Their screens and data sources are still
   in the definition and can be cleaned up later.
-- Next: history actions (remove/clear/search), a For You/Trending feed, then search/channel polish.
+- **Trending feed added.** A new remote `trending` source (YouTube's default kiosk) and a Trending
+  section; applied to the phone with demo patches 10–12 (source/section, history action, move above
+  Latest). Verified on the device with real rows. The default definition does not include it yet;
+  it is a utility patch on this layout.
+- **History actions.** The Library History list now has a per-row "Remove from history" item action
+  (the existing `history.remove`, `item.id`), verified in the overflow menu without deleting a row.
+- Next: fix the Library tab icon (the agent omitted `icon`), add clear-history with confirmation,
+  then a personalised "For you" section and search/channel polish.
 
 ## Phase 6 — agent (part A `f96a77c`, part B and eval fixes after it)
 

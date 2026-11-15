@@ -132,6 +132,8 @@ internal class RemoteQueryRunner(
             SingleRemotePager(related.map { RemoteItem.Video(it) })
         }
 
+        Sources.TRENDING -> PagedRemotePager(videoSource.trending()) { RemoteItem.Video(it) }
+
         else -> error("Source '${query.source}' is not remote")
     }
 

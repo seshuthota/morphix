@@ -81,6 +81,22 @@ class YoutubeVideoSource @Inject constructor(
         service.suggestionExtractor.suggestionList(query).orEmpty()
     }
 
+    override suspend fun trending(): PagedResult<VideoItem> = guarded {
+        val extractor = service.kioskList.defaultKioskExtractor
+        extractor.fetchPage()
+        trendingSlice(extractor, extractor.initialPage)
+    }
+
+    private fun trendingSlice(
+        extractor: org.schabi.newpipe.extractor.kiosk.KioskExtractor<org.schabi.newpipe.extractor.InfoItem>,
+        page: org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<org.schabi.newpipe.extractor.InfoItem>,
+    ): PagedResult<VideoItem> = Slice(
+        items = page.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() },
+        next = page.nextPage,
+    ) { next ->
+        guarded { trendingSlice(extractor, extractor.getPage(next)) }
+    }
+
     override suspend fun streamDetails(videoId: String, startPositionMs: Long): StreamDetails =
         guarded {
             val extractor = service.getStreamExtractor(YoutubeUrls.watchUrl(videoId))

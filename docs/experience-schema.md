@@ -1072,6 +1072,118 @@ progress changes and Workflow runs shows a `ran` entry.
 }
 ```
 
+## Utility patches
+
+These are not demos; they add the two feeds and actions that make the library usable.
+
+### 10. Trending feed
+
+Adds a remote `trending` source and a Trending section between Continue watching and Latest.
+
+```json
+{
+  "ops": [
+    {
+      "op": "set_data_source",
+      "name": "trending",
+      "query": {
+        "source": "trending",
+        "limit": 50
+      }
+    },
+    {
+      "op": "insert",
+      "parentId": "home_root",
+      "node": {
+        "type": "container",
+        "id": "trending_section",
+        "kind": "section",
+        "title": "Trending",
+        "children": [
+          {
+            "type": "component",
+            "id": "trending_list",
+            "component": "VideoList",
+            "props": {
+              "layout": "list",
+              "cardStyle": "standard",
+              "maxItems": 20,
+              "whenEmpty": "hide"
+            },
+            "data": "trending"
+          }
+        ]
+      },
+      "index": 1
+    }
+  ]
+}
+```
+
+### 11. History actions
+
+Replaces the History list with the same list plus an item action that removes one row from history.
+
+```json
+{
+  "ops": [
+    {
+      "op": "remove",
+      "id": "library_history_list"
+    },
+    {
+      "op": "insert",
+      "parentId": "library_history_section",
+      "node": {
+        "type": "component",
+        "id": "library_history_list",
+        "component": "VideoList",
+        "props": {
+          "layout": "list",
+          "cardStyle": "compact",
+          "showUploadDate": false,
+          "maxItems": 50,
+          "whenEmpty": "message",
+          "emptyMessage": "Videos you watch appear here."
+        },
+        "data": "libraryHistory",
+        "itemActions": [
+          {
+            "label": "Remove from history",
+            "action": {
+              "action": "history.remove",
+              "args": {
+                "videoId": {
+                  "ref": "item.id"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "index": 0
+    }
+  ]
+}
+```
+
+### 12. Trending first
+
+Moves the Trending section to the top of Home, above the paginated Latest list.
+
+```json
+{
+  "ops": [
+    {
+      "op": "move",
+      "id": "trending_section",
+      "parentId": "home_root",
+      "index": 0
+    }
+  ]
+}
+```
+
 ## Migrations
 
 A stored older head decodes through `ExperienceMigrations` and is **committed as a new version**

@@ -84,6 +84,18 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `trending is a remote source with rows`() = runTest {
+        val source = FakeVideoSource().apply {
+            trendingVideos = listOf(testVideo("t1").item, testVideo("t2").item)
+        }
+        val kernel = testKernel(videoSource = source)
+        val state = data(
+            kernel.observe(Query(Sources.TRENDING, limit = 50)).first { it !is QueryState.Loading },
+        )
+        assertEquals(listOf("t1", "t2"), state.rows.map { it.videoIds() })
+    }
+
+    @Test
     fun `remote rows are enriched with watch state`() = runTest {
         val history = FakeHistoryRepository()
         history.states["v1"] = WatchSnapshot(positionMs = 20_000, durationMs = 100_000, completedAt = null)

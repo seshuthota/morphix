@@ -209,6 +209,14 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         maxLimit = 50,
         description = "Videos related to one video. Usually one provider page; up to 50 rows; no sort.",
     ),
+    SourceCapability(
+        name = Sources.TRENDING,
+        kind = SourceKind.Remote,
+        rowTypes = listOf(RowType.Video),
+        filters = remoteVideoFilters(includeUploadedWithinDays = true),
+        maxLimit = 50,
+        description = "YouTube Trending for the current region. Post-filtered page by page; up to 50 rows per page; no sort.",
+    ),
 )
 
 private fun defaultActions(): List<ActionCapability> = listOf(

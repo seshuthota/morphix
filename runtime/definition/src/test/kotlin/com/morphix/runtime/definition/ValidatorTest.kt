@@ -145,7 +145,7 @@ class ValidatorTest {
             "remoteSort" to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k"), sort = SortSpec("uploadedAt")),
             "tooBig" to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k"), limit = 51),
             "badFilter" to QuerySpec.of(Sources.SUBSCRIPTIONS, filters = VideoFilters(isShort = false)),
-            "unknownSource" to QuerySpec.of("trending"),
+            "unknownSource" to QuerySpec.of("notARealSource"),
         )
         cases.forEach { (name, query) ->
             base.copy(dataSources = base.dataSources + (name to query)).assertError(Codes.INVALID_QUERY, name)

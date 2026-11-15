@@ -7,6 +7,7 @@ import com.morphix.core.model.PagedResult
 import com.morphix.core.model.ParsedLink
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
+import com.morphix.core.model.SimplePagedResult
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoItem
 
@@ -44,6 +45,13 @@ interface VideoSource {
      * durations, so a feed refresh merges these in. Empty when unknown.
      */
     suspend fun channelVideoDurations(channelId: String): Map<String, Long> = emptyMap()
+
+    /** Videos related to one video, paginated when the provider has more. */
+    suspend fun related(videoId: String): PagedResult<VideoItem> =
+        SimplePagedResult(streamDetails(videoId).related)
+
+    /** YouTube Trending (the default kiosk), paginated. */
+    suspend fun trending(): PagedResult<VideoItem> = SimplePagedResult(emptyList())
 
     /** Pure URL parsing for intents. Returns null for unsupported URLs. */
     fun parseLink(url: String): ParsedLink?

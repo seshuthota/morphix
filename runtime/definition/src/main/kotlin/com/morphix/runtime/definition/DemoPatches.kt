@@ -252,6 +252,78 @@ object DemoPatches {
         ),
     )
 
+    /**
+     * A trending section for Home, between "Continue watching" and "Latest", backed by YouTube's
+     * default kiosk. The source is remote and pages in 50-row chunks.
+     */
+    val trendingFeed = Patch(
+        listOf(
+            PatchOp.SetDataSource("trending", QuerySpec.of(Sources.TRENDING, limit = 50)),
+            PatchOp.Insert(
+                Ids.HOME_ROOT,
+                Node.Container(
+                    id = "trending_section",
+                    kind = ContainerKind.Section,
+                    title = "Trending",
+                    children = listOf(
+                        Node.Component(
+                            id = "trending_list",
+                            component = ComponentNames.VIDEO_LIST,
+                            props = buildJsonObject {
+                                put("layout", "list")
+                                put("cardStyle", "standard")
+                                put("maxItems", 20)
+                                put("whenEmpty", "hide")
+                            },
+                            data = "trending",
+                        ),
+                    ),
+                ),
+                index = 1,
+            ),
+        ),
+    )
+
+    /** History keeps up to 50 rows and each row can be removed with its overflow menu. */
+    val historyActions = Patch(
+        listOf(
+            PatchOp.Remove(Ids.LIBRARY_HISTORY_LIST),
+            PatchOp.Insert(
+                Ids.LIBRARY_HISTORY_SECTION,
+                Node.Component(
+                    id = Ids.LIBRARY_HISTORY_LIST,
+                    component = ComponentNames.VIDEO_LIST,
+                    props = buildJsonObject {
+                        put("layout", "list")
+                        put("cardStyle", "compact")
+                        put("showUploadDate", false)
+                        put("maxItems", 50)
+                        put("whenEmpty", "message")
+                        put("emptyMessage", "Videos you watch appear here.")
+                    },
+                    data = Ids.LIBRARY_HISTORY_SOURCE,
+                    itemActions = listOf(
+                        ItemAction(
+                            label = "Remove from history",
+                            action = ActionSpec(
+                                action = "history.remove",
+                                args = buildJsonObject {
+                                    put("videoId", buildJsonObject { put("ref", "item.id") })
+                                },
+                            ),
+                        ),
+                    ),
+                ),
+                index = 0,
+            ),
+        ),
+    )
+
+    /** Moves the Trending section to the top of Home, above the paginated Latest list. */
+    val trendingFirst = Patch(
+        listOf(PatchOp.Move("trending_section", Ids.HOME_ROOT, 0)),
+    )
+
     /** Home, Search, optionally Library and the named Demo 2 screens as tab specs. */
     private fun tabs(extra: List<String>, includeLibrary: Boolean = true): JsonArray {
         val specs = listOf(
@@ -299,5 +371,8 @@ object DemoPatches {
         "7. Remove the Library tab" to removeLibraryTab,
         "8. Slim video screen" to slimVideoScreen,
         "9. Continue the learning track" to continueLearningTrack,
+        "10. Trending feed" to trendingFeed,
+        "11. History actions" to historyActions,
+        "12. Trending first" to trendingFirst,
     )
 }

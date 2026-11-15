@@ -38,6 +38,7 @@ internal class FakeVideoSource(
     var pagesFetched = 0
     var detailCalls = 0
     var relatedVideos: List<VideoItem> = emptyList()
+    var trendingVideos: List<VideoItem> = emptyList()
 
     override suspend fun search(query: String, filter: SearchFilter): PagedResult<SearchResultItem> {
         searchCalls++
@@ -46,6 +47,8 @@ internal class FakeVideoSource(
     }
 
     override suspend fun suggestions(query: String): List<String> = emptyList()
+
+    override suspend fun trending(): PagedResult<VideoItem> = FakePaged(listOf(trendingVideos))
 
     override suspend fun streamDetails(videoId: String, startPositionMs: Long): StreamDetails {
         detailCalls++
