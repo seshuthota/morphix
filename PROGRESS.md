@@ -1,210 +1,172 @@
-# Morphix — Phase 2 progress
+# Morphix — Phase 3 progress
 
 Last updated: 2026-11-15
-Branch: `phase2-core-api`
+Branch: `phase3-definition-renderer` (from `phase2-core-api`; not pushed or merged)
+
+The Phase 2 record is on its branch: `git show phase2-core-api:PROGRESS.md`.
 
 ## Status
 
-Phase 2 (Core capability API) is implemented. `MorphixCore` sits in front of every query, action
-and event; `feature/home` now depends only on the contract; Room is at schema v3 with a real 2→3
-migration; history recording and autoplay are application-scoped in `core/kernel`. There is no
-intentional user-visible change.
+Phase 3 (definition engine and renderer) is implemented and **awaiting review before P4**. Home,
+the bottom tabs and the theme now come from a versioned Experience Definition. Every change is a
+validated patch that commits a new version; invalid input changes nothing and returns structured
+errors. `feature/home` is deleted: Home is a definition screen rendered by `runtime/ui`, and it
+passed the Home equivalence test on device before the old module was removed.
 
-Build state: `./gradlew lint test assembleDebug` **passes**. All six Compose screen tests pass on
-the physical test device (vivo I2401, Android 16/API 36). The hidden debug screen was exercised on
-that device against every source, including the network-backed ones.
+Demo 1 (hide Shorts → compact list → subscriptions first → dark teal theme, each undoable, all
+persisted) was run on the test phone (vivo I2401, Android 16 / API 36) over the user's real P2
+database. The exact JSON for the default definition and every patch is in
+`docs/experience-schema.md`.
+
+Build state: `./gradlew lint test assembleDebug` **passes** (291 JVM tests, 0 failures).
 
 ## What was built
 
-### `core/api` — Contract 1 (pure Kotlin/JVM)
+### `runtime/definition` — Contract 2 (pure Kotlin/JVM)
 
-- `Query(source, params, filters, sort, limit)`, typed `VideoFilters` (duration, Shorts, live,
-  title terms, channel in/not-in, upload window, watch state, collection membership, collection
-  field equality), `SortSpec` with catalog defaults.
-- Sealed `Row` (`Video` with watch state/position/fields, `Channel`, `Collection` with item and
-  completed counts), `PageResult.Page | PageResult.Failed`, `QueryState`,
-  `ActionResult.Ok(createdId) | Rejected`, `Action` (the whole §3.3 catalog), `UiCommand`,
-  `AppEvent` (the whole §3.3 event set).
-- `CapabilityCatalog.Default`: eight sources with kind, row types, required/optional params,
-  allowed filters, sorts, pagination, a per-source `maxLimit` (500 local / 50 remote) and one-line
-  descriptions; every action and event with parameter payloads and descriptions.
-- `QueryValidator` with structured `{code, field, message, hint}` errors: missing/unknown source,
-  missing/unknown/invalid param, limit above the source's `maxLimit`, remote sort, unknown sort,
-  filter not allowed, filter on a non-video source, invalid filter values.
-- `MorphixJson` pins the `type` discriminator, encodes defaults and rejects unknown keys.
-  `SourceError` became `@Serializable` with stable serial names so `QueryState.Failed` is JSON-safe.
+- Schema v1 model: theme, navigation (tabs over definition screens or `native.search`,
+  `native.library`, `native.settings`), content rules, named data sources (P2 `Query`), screens of
+  `column | row | grid | section` containers and `VideoList | SearchBar | Text | Spacer` components.
+  Workflows, collection types, the video screen, a `tabs` container, screen params and `event.*`
+  refs are out of the schema (R4).
+- `ComponentRegistry`: every prop with type, range/enum, default and description. The validator,
+  the renderer's prop readers and the JSON Schema generator all read it.
+- `ExperienceValidator` with stable codes (`Errors.kt`) and per-error `targetId` and `hint`;
+  limits (20 screens, 40 nodes per screen, depth 4, 30 data sources, 5 tabs, 50 ops per patch).
+- Patches: 11 ops, applied atomically; `set_theme`/`set_navigation`/`set_content_rules` merge
+  key by key with `null` resetting a key.
+- Codec with migrations, JSON Schema generation for definitions and patches, default definition,
+  the four Demo 1 patches, `DefinitionVersionStore` port (plain types, R1).
+- Content rules merged into discovery sources only (feed, search, channel videos, related) and
+  winning there (R6).
 
-### `data/local` — schema v3
+### `data/local` — schema v4
 
-- New `videos`, `collections`, `collection_items`, `item_fields` tables and DAOs.
-- `watch_history.completedAt`; `record()` sets completion at ≥ 90 % or on end, stores the duration
-  (not position 0) on end, and never clears completion on a later progress save.
-- `feed_items.isLive` so the `isLive` filter is answered honestly instead of always failing.
-- `MIGRATION_2_3` creates the tables, adds both columns, and backfills one `videos` row per video
-  referenced by history or the feed. No user data is deleted.
-- `RoomLocalQueryExecutor` builds parameterised SQL for `feed`, `history`, `collection`,
-  `collections` and `subscriptions`, including every filter and catalog sort. Local observations
-  are live across the whole requested window (up to 500 rows), always cursorless, and use Room's
-  invalidation tracker. `LocalQueryExecutorTest` covers each filter/sort, unknown-value-fails,
-  field equality, progress counts, the live window and cursorless results.
+- `definition_versions` and a single-row `definition_head`; `MIGRATION_3_4` creates them and
+  touches nothing else. `RoomDefinitionVersionStore` inserts a version and moves the head in one
+  transaction and prunes to 200 versions, never the head or an ancestor within the last 50 (R1).
 
-### `core/kernel` — `MorphixCore` implementation
+### `runtime/engine` (pure Kotlin/JVM)
 
-- Local queries delegate to Room; remote sources post-filter page by page and fetch at most three
-  provider pages per call. Remote rows are enriched with watch state and, when needed, collection
-  membership.
-- Remote cursors are tokens into a 32-entry LRU that holds the stateful `PagedResult`.
-  `loadMore` returns `PageResult.Failed(expired)` for an evicted/mismatched cursor and
-  `PageResult.Failed(invalid_query)` for an invalid query or any cursor sent to a local source;
-  expected failures never throw across `MorphixCore`.
-- Every action in the catalog is implemented with structured rejections (`not_found`,
-  `invalid_argument`, `not_foreground`, `failed`). Navigation actions publish to a foreground-only
-  `SharedFlow<UiCommand>` and are rejected when the shell is not collecting.
-- Application-scoped playback observer: 5 s history save granularity, completion on end, progress
-  events once per video per 25/50/75/90 threshold, `playback.started/paused/completed`,
-  collection/item/subscription/feed events. Autoplay-next moved here from `AppViewModel` and
-  respects the setting while backgrounded.
+- `DefinitionEngine`: load head → seed default (copying `themeMode`/`dynamicColor` once) → fall
+  back to the built-in default if the stored head does not decode or validate; `apply` /
+  `applyJson` / `dryRun`, `undoLast`, `resetToDefault` (a new version), version listing.
+- Query runtime: one handle per bound data source, rows keyed for stable diffing; local
+  pagination re-observes a larger window keeping rows, remote pagination uses `loadMore` and
+  restarts without clearing on `expired` (R8).
+- `ScreenController`: plans the screen, exposes one snapshot, runs `feed.refresh` on first show
+  and when subscriptions go from none to some, resolves item clicks/empty actions/search to core
+  actions or navigation.
 
-### Runtime consumers
+### `runtime/ui` and `core/designsystem`
 
-- `HomeViewModel` now injects only `MorphixCore`: feed, continue-watching (`watchState =
-  inProgress`) and a `limit = 1` subscriptions query for the empty state. The feed is observed with
-  a growing limit (50 → 500, one page when the list nears its end); there is no `loadAllPages`,
-  signature check or cursor loop. It no longer depends on `data/local` or `data/youtube`, and the
-  Home screen test still passes.
-- `AppViewModel` keeps settings, playback mirror, deep links and shell state only. `MorphixApp`
-  collects `UiCommand` while the activity is `RESUMED`, handles open video/channel/back/message,
-  follows autoplay via `playback.started`, and reports `screen.opened`.
-- Debug-only screen reachable from Settings in debug builds: source presets for all eight sources,
-  editable JSON query, Validate/Run/Load more, structured errors, row JSON and a live event tail
-  with a real `feed.refresh` action button.
+- `DynamicScreen`: one lazy vertical grid with 12 tracks per screen, sections, carousels, inline
+  rows/grids, pull-to-refresh, and the paginating list's full-page loading/error/empty states.
+  Items keyed by node id and row id so patches keep the scroll position.
+- Theme mapping to `ThemeProps` (seed colour, corner radius, type scale, density spacing); the
+  design system gained theme tokens and a watched-progress bar on `VideoCard`.
+
+### App shell
+
+- Tabs, start screen and theme from the definition; one back stack per tab; native ids map to the
+  native screens. A one-tap Undo snackbar appears after every new version whose parent is the
+  previous head.
+- Settings theme and dynamic-colour rows write `set_theme` patches (source `manual`); settings no
+  longer own the theme (R3).
+- Debug-only Experience panel (Library → Settings → Experience debug): head and load report,
+  Undo, Reset to default, Demo 1 chips, a patch editor with structured errors, the version list
+  and the current definition JSON.
 
 ## Verification
 
 ### Build and JVM tests
 
 ```
-./gradlew lint test assembleDebug          # passes
-core/api       29 tests, 0 failures
-data/local     66 tests, 0 failures
-core/kernel    14 tests, 0 failures
-data/youtube   11 tests, 0 failures
-media           9 tests, 0 failures
-core/designsystem 9 tests, 0 failures
+./gradlew lint test assembleDebug   # passes
+runtime/definition 91 tests, 0 failures
+runtime/engine     30 tests, 0 failures
+runtime/ui         25 tests, 0 failures   (Robolectric renderer + layout)
+data/local         73 tests, 0 failures   (incl. 3→4 migration, version store)
+core/api           29 · core/kernel 14 · data/youtube 11 · media 9 · core/designsystem 9
+total             291 tests, 0 failures
 ```
 
-The kernel suite includes remote three-page stopping, cursor expiry after 32 cached queries,
-local cursor rejection, progress thresholds firing once, history recording with no UI, autoplay,
-foreground command rejection, each action's happy path and rejection, the created collection id,
-and remote watch-state enrichment. The data/local suite applies `MIGRATION_2_3` to a real SQLite
-file with existing history and feed rows and proves the backfill.
+Renderer component tests and the render fuzz run on the JVM under Robolectric (R9).
+`DocsSyncTest` keeps `docs/experience-schema.md` in step with the default definition and the
+Demo 1 patches.
 
-### Screen tests (device I2401, Android 16)
+### Device (vivo I2401, wifi adb)
 
-```
-:feature:home:connectedDebugAndroidTest       pass (2 tests)
-:feature:search:connectedDebugAndroidTest     pass
-:feature:video:connectedDebugAndroidTest      pass
-:feature:channel:connectedDebugAndroidTest    pass
-:feature:library:connectedDebugAndroidTest    pass
-:feature:settings:connectedDebugAndroidTest   pass
-```
+- **Install over P2 data:** Room `user_version` 3 → 4; the default definition was seeded with
+  `mode: light` copied from the old setting; history (3), subscriptions (3) and the collection (1)
+  were intact.
+- **Home equivalence** (`runtime/ui` `HomeEquivalenceTest`, 2 tests) passed before `feature/home`
+  was deleted, and again on the final build.
+- **Device screen tests, final build:** `runtime/ui` 2, search 1, channel 1, video 2, library 1,
+  settings 1 — all pass. (Library first failed with Gradle's "Unknown API Level" for the wifi
+  device during the parallel multi-module run, not a test failure; it passed when rerun alone.)
+- **R7 Shorts:** 27 feed rows, 7 with `isShort = 1` (set by the channel-tab refresh). No new
+  detection was needed; see `docs/decisions.md`.
+- **Demo 1**, applied from the debug panel while scrolled into the feed:
 
-The first run failed because the physical device was locked/asleep; after waking and dismissing the
-keyguard all six passed. No test code changed.
+  | Step | Version | Result |
+  |---|---|---|
+  | 1. Hide Shorts | `c85736ed` | The Short ("plant rover") left the feed; first visible video kept |
+  | 2. Compact list | `0d88d09a` | Compact cards; position kept |
+  | 3. Subscriptions first | `df95dae3` | Latest above Continue watching; position kept |
+  | 4. Dark teal theme | `8b8a5dd0` | Dark, teal, large corners, applied live; position kept |
 
-### Debug screen against every source (physical device)
+  - Force-stop and relaunch: `Experience definition loaded: Head(8b8a5dd0…)`, all four changes
+    still applied.
+  - Settings → Theme → Light committed `Theme: Light` (manual) and showed the snackbar; Settings →
+    Dark then one tap on the snackbar's Undo returned to Light.
+  - Reset to default committed a `default` version whose parent is the previous head.
+  - Theme applied during playback: the video kept playing (24 s → 57 s), the mini player stayed.
+  - An earlier run confirmed the head survives force-stop plus reinstall.
 
-Installed over the Phase 1 database (so the 2→3 migration ran on real data):
+## Bugs found on device and fixed
 
-| Source | Result |
-|---|---|
-| `feed` | 20 rows, no cursor (local sources are live; raise `limit` to widen) |
-| `history` | 3 rows, no cursor |
-| `collection` (`debug-track`) | 2 rows with item fields, no cursor |
-| `collections` | 1 row (the seeded debug track), no cursor |
-| `subscriptions` | 3 rows, no cursor |
-| `search` (`kotlin`, videos) | 20 rows + cursor |
-| `channelVideos` (`@NewPipe`) | 2 rows |
-| `related` (`dQw4w9WgXcQ`) | 20 rows |
-| Events tab | `FeedRefreshed(itemCount=27)` appeared live from the Refresh feed button |
-
-After the accepted contract fixes were installed, the same screen was re-checked: `feed` returned
-20 rows with no cursor, while `search` returned 20 rows with a cursor. Local sources no longer offer
-a cursor and remote paging still works.
-
-After installing over the Phase 1 database:
-
-```
-PRAGMA user_version = 3
-videos row for the just-watched video exists with its channelId
-watch_history has the new rows
-```
-
-### Playback / history moved to the kernel
-
-- Opened a video: `dumpsys media_session` reported `state=PLAYING`; `watch_history` recorded the
-  video at 42 s of 62 s with `completedAt` NULL (not completed).
-- Pressed Home and waited 8 s: playback stayed `PLAYING`, and the kernel saved 53.7 s while the app
-  was in the background. This is the application-scoped recorder working with no UI.
-- `videos` was upserted with title and `channelId` (`UC_x5XG1OV2P6uZZ5FSM9Ttw`), so collection and
-  history joins have metadata.
+1. **Continue watching never appeared.** It loads after Latest; the key-anchored grid kept
+   "Latest" as the first visible item, so the section was above the viewport. Fix: a user at the
+   very top stays at the top (`ea202e7`, with a regression test that fails without it).
+2. **Switching tabs reset Home.** Navigation 3 drops a tab entry's state, so opening the debug
+   panel to apply a patch reloaded Home at the top. Fix: screen state is activity-scoped
+   (`ba9d74e`).
 
 ## Known issues / deviations
 
-1. **Local sources reject `loadMore` by design.** They are live; callers raise `Query.limit` up to
-   the catalog maximum (500) and re-observe. `PageResult.Failed(invalid_query)` is the documented
-   response if a cursor is sent to a local source.
-2. **Home makes a third query (`subscriptions`, limit 1).** The brief named two; the empty state
-   still needs to distinguish no subscriptions from no uploads.
-3. **The feed query is invalidated by `watch_history` and `collection_items` writes** — roughly
-   every 5 s during playback. P3's query runtime must rely on `observe`'s `distinctUntilChanged`
-   and stable row keys; components must not treat every emission as a fresh load or reset scroll.
-4. **The debug screen is compiled into release builds** but only linked from Settings when
-   `BuildConfig.DEBUG`. No release route exists; stripping it would need a debug source set and a
-   second Hilt graph.
-5. **`AppViewModel` still uses `VideoSource.parseLink` for deep links.** This is shell input parsing,
-   not data access; moving it is deferred.
-6. The `data/local` debug collection (`debug-track`) and its two items were inserted directly with
-   `sqlite3` on the test device to demonstrate the collection source. They are device data, not
-   repository data.
-7. The physical device must be awake and unlocked for Compose instrumentation tests; a locked
-   screen produces "No compose hierarchies found".
-8. History rows written before v3 cannot be marked completed retroactively: the old app stored an
-   ended video as position 0, which is indistinguishable from an unstarted one. `completedAt` is
-   accurate from the first v3 install onward.
+- "Reset to default" restores the built-in theme (`system`, dynamic colour on), not the theme the
+  seed copied from old settings.
+- A `minDurationSec` rule would hide most feed items today, because feed durations are mostly
+  unknown and unknown fails the filter.
+- After "Subscriptions first", Continue watching sits below a feed that grows to 500 rows.
+- The seed colour scheme is an HSL approximation, not Material HCT.
+- Screen scroll position is lost on process death (as before).
+
+All recorded in `docs/decisions.md`.
 
 ## Next step
 
-`docs/prompts/phase3-definition-renderer.md` is written and awaiting review. No P3 code has been
-written. After review, implement `runtime/definition`, `runtime/engine` and `runtime/ui`, move
-Home/navigation/theme into the default definition, and delete `feature/home` only once the
-replacement passes the Home screen test.
+Stop for review. P4 starts only after the P3 review.
 
 ## Commands
 
 ```bash
-# build + static checks
 ./gradlew lint test assembleDebug
-
-# contract / storage / kernel tests
-./gradlew :core:api:test :data:local:testDebugUnitTest :core:kernel:testDebugUnitTest
-
-# live extractor tests (network)
-./gradlew :data:youtube:testDebugUnitTest -Pnetwork=true
-
-# install on a connected device/emulator
+./gradlew :runtime:definition:test :runtime:engine:test :runtime:ui:testDebugUnitTest
+./gradlew :runtime:ui:connectedDebugAndroidTest      # Home equivalence (device)
+./gradlew :feature:search:connectedDebugAndroidTest  # and channel, video, library, settings
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.morphix/.MainActivity
-
-# Compose screen tests (device/emulator)
-./gradlew :feature:home:connectedDebugAndroidTest   # and search, video, channel, library, settings
 ```
 
 ## Commits on this branch
 
-1. `P2: add core/api contract and local schema v3 with query execution`
-2. `P2: implement MorphixKernel with remote paging, actions, events and app-scoped playback observers`
-3. `P2: re-point Home at MorphixCore, add shell command bus and debug capability screen`
-4. `P2: document the core API, schema v3 and verified exit demo`
-5. `P2: accept the contract fixes — PageResult, per-source limits, ActionResult payload, live local windows`
+1. `P3: fold the brief review into the phase 3 brief and plan §4`
+2. `P3: add runtime/definition — schema v1, registry, patches, validator, JSON Schema, store port`
+3. `P3: add schema v4 definition versions, single-row head and the Room store`
+4. `P3: add runtime/engine — definition engine with fallback, query runtime, pagination, screen controller`
+5. `P3: add runtime/ui renderer, theme mapping and design-system theme tokens`
+6. `P3: drive tabs and theme from the definition, Settings writes set_theme, debug patch panel, delete feature/home`
+7. `P3: keep a top-of-list user at the top when content loads above the first item`
+8. `P3: keep Home scroll and data handles across tab switches (activity-scoped screen state)`
+9. `P3: document the experience schema, Demo 1 run and phase 3 decisions`

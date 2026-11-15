@@ -1,5 +1,62 @@
 # Decisions
 
+## Phase 3 — Definition engine and renderer
+
+Review changes R1–R9 are recorded in `docs/prompts/phase3-definition-renderer.md` §7. Decisions
+made while implementing them:
+
+- **Shorts detection is already sufficient (R7).** Verified on device (vivo I2401) before claiming
+  Demo 1: `feed_items` held 27 rows, 7 with `isShort = 1`, all set by the channel-tab refresh
+  (the Shorts tab marks them). No new detection was added. Two fallbacks were checked and rejected:
+  feed `duration` is mostly NULL (channel tabs often omit it), and `/shorts/` never appears in a
+  stored URL because P2 normalises URLs to `watch?v=`. Hiding a Short visibly removed it from Home.
+- **A video with unknown duration fails `minDurationSec`.** This matches P2's "unknown fails active
+  filters" rule, but with mostly-NULL feed durations a `minDurationSec` rule would currently hide
+  most of the feed. Not used by Demo 1; revisit before an agent is allowed to set it (fill
+  durations, or make unknown pass for this one rule).
+- **Content rules apply to discovery sources only, and win there (R6, agreed).** A Short the user
+  already started still appears in the history-backed "Continue watching" after "Hide Shorts".
+  That is intended: rules never hide the user's own data. A data source that wants it can filter
+  itself.
+- **The navigation must contain a `native.library` tab.** Library is the only route to Settings and
+  to the debug panel; a definition without it could lock the user out of every recovery tool.
+  The validator rejects it (`required_tab_missing`).
+- **Version store head lives in its own single-row table (R1);** "insert version + move head" and
+  pruning run in one Room transaction. Undo moves the head to the parent without deleting the
+  undone version, so the version list keeps it.
+- **Seeding copies `themeMode`/`dynamicColor` from settings once (R3); "Reset to default" does not.**
+  Reset commits the built-in default (`mode: system`, `dynamicColor: true`), so a user who had
+  chosen Light before P3 gets the system theme after a reset. This keeps the default definition a
+  constant. Reset is a normal version and can be undone.
+- **Seed colour → colour scheme is an HSL approximation,** not Material's HCT tonal palettes:
+  every role keeps the seed's hue at a fixed lightness per mode; secondary and surfaces lower the
+  saturation, tertiary rotates the hue by 60°. Good enough
+  for a seed theme; swap for `material-color-utilities` if colours need to match Material exactly.
+- **Screen state is activity-scoped.** Each definition screen's `DynamicScreenViewModel` (data
+  handles plus `LazyGridState`) is keyed by screen id on the activity's `ViewModelStore`, not the
+  nav entry. Navigation 3 drops a tab's entry state when you switch tabs, which reset Home's
+  scroll and reloaded every source after applying a patch in the debug panel. Scroll is still lost
+  on process death.
+- **Scroll anchoring: keep by key, except at the very top.** Lazy grid items are keyed by node id
+  and row id, so a patch (card style, move, theme) keeps the first visible row in place. At the
+  very top this would hide a section that loads above the current first item ("Continue watching"
+  arriving after "Latest"), so a user at index 0 / offset 0 is kept at the top instead.
+- **`feed.refresh` runs on a screen's first show and when subscriptions go from none to some,**
+  only if the screen reads the feed. Pull-to-refresh follows the R2 rule.
+- **`AppViewModel.settings` is now `SharingStarted.Eagerly`.** The shell no longer collects it for
+  the theme, but `onAppBackgrounded` reads `.value` for the background-playback setting.
+- **Search takes an `initialQuery`.** `SearchBar` submit and the `search` action navigate to
+  `native.search` with the text; the shell passes it once and clears it.
+- **Theme changes do not recreate the activity or the player.** Verified on device: applying the
+  dark teal theme while a video played kept playback running (position 24 s → 57 s) and the mini
+  player in place.
+- **`docs/experience-schema.md` is checked by `DocsSyncTest`,** which fails if the default
+  definition or a Demo 1 patch no longer matches the doc verbatim.
+- **Known tradeoff: a section after a paginating list is far away.** After "Subscriptions first",
+  "Continue watching" sits below a feed that grows to 500 rows. The validator allows it; an agent
+  should be told to keep paginating lists last.
+
+
 ## Phase 2 — Core capability API
 
 - **`core/api` is a pure Kotlin/JVM module** that depends only on `core:model`. It owns the wire
