@@ -4,6 +4,7 @@ package com.morphix.core.model
 data class PlaybackInfo(
     val videoId: String? = null,
     val title: String? = null,
+    val channelId: String? = null,
     val channelName: String? = null,
     val channelUrl: String? = null,
     val thumbnailUrl: String? = null,

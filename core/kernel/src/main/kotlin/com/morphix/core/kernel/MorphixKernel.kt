@@ -1,0 +1,496 @@
+package com.morphix.core.kernel
+
+import com.morphix.core.api.Action
+import com.morphix.core.api.ActionResult
+import com.morphix.core.api.AppEvent
+import com.morphix.core.api.CapabilityCatalog
+import com.morphix.core.api.CollectionChange
+import com.morphix.core.api.CursorExpiredException
+import com.morphix.core.api.MorphixCore
+import com.morphix.core.api.Page
+import com.morphix.core.api.Query
+import com.morphix.core.api.QueryState
+import com.morphix.core.api.QueryValidator
+import com.morphix.core.api.RejectCodes
+import com.morphix.core.api.SourceKind
+import com.morphix.core.api.UiCommand
+import com.morphix.core.api.UiCommandBus
+import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.PlaybackInfo
+import com.morphix.core.model.SourceError
+import com.morphix.core.model.VideoItem
+import com.morphix.data.local.CollectionRepository
+import com.morphix.data.local.FeedRepository
+import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.SettingsRepository
+import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.youtube.VideoSource
+import com.morphix.media.PlaybackController
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * Contract 1 implementation over Room, youtube and media (plan §3).
+ *
+ * It owns two application-scoped behaviours that used to live in `AppViewModel`: watch-history
+ * recording and autoplay. Both keep running while the UI is gone, which is why the scope is the
+ * kernel's, not a ViewModel's.
+ */
+@Singleton
+class MorphixKernel @Inject constructor(
+    private val localQuery: com.morphix.data.local.query.LocalQueryExecutor,
+    private val videoSource: VideoSource,
+    private val feedRepository: FeedRepository,
+    private val historyRepository: HistoryRepository,
+    private val subscriptionRepository: SubscriptionRepository,
+    private val collectionRepository: CollectionRepository,
+    private val settingsRepository: SettingsRepository,
+    private val playbackController: PlaybackController,
+) : MorphixCore, UiCommandBus {
+
+    override val catalog: CapabilityCatalog = CapabilityCatalog.Default
+
+    private val remote = RemoteQueryRunner(videoSource, historyRepository, collectionRepository)
+
+    private val _events = MutableSharedFlow<AppEvent>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    override val events: SharedFlow<AppEvent> = _events.asSharedFlow()
+
+    private val _commands = MutableSharedFlow<UiCommand>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    override val commands: SharedFlow<UiCommand> = _commands.asSharedFlow()
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Volatile
+    private var started = false
+
+    /** Starts the application-scoped observers. Idempotent; the app calls it from Application. */
+    fun start(scope: CoroutineScope = appScope) {
+        synchronized(this) {
+            if (started) return
+            started = true
+        }
+        scope.launch { observePlayback() }
+    }
+
+    override fun observe(query: Query): Flow<QueryState> {
+        val problem = validationProblem(query)
+        if (problem != null) {
+            return kotlinx.coroutines.flow.flowOf(QueryState.Failed(SourceError.Unknown(problem)))
+        }
+        val source = catalog.source(query.source) ?: return kotlinx.coroutines.flow.flowOf(
+            QueryState.Failed(SourceError.Unknown("Unknown source '${query.source}'")),
+        )
+        return when (source.kind) {
+            SourceKind.Local -> localQuery.observe(query)
+            SourceKind.Remote -> remote.first(query)
+        }
+    }
+
+    override suspend fun loadMore(query: Query, cursor: String): Page {
+        validationProblem(query)?.let { throw CursorExpiredException(it) }
+        val source = catalog.source(query.source)
+            ?: throw CursorExpiredException("Unknown source '${query.source}'")
+        return when (source.kind) {
+            SourceKind.Local -> localQuery.loadMore(query, cursor)
+            SourceKind.Remote -> remote.loadMore(query, cursor)
+        }
+    }
+
+    override suspend fun perform(action: Action): ActionResult = try {
+        when (action) {
+            is Action.Navigate -> {
+                if (action.screen.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "screen must not be blank")
+                } else {
+                    publish(UiCommand.Navigate(action.screen, action.params))
+                }
+            }
+
+            is Action.OpenVideo -> {
+                if (action.videoId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+                } else {
+                    publish(UiCommand.OpenVideo(action.videoId, action.startMs))
+                }
+            }
+
+            is Action.OpenChannel -> {
+                if (action.url.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "url must not be blank")
+                } else {
+                    publish(UiCommand.OpenChannel(action.url))
+                }
+            }
+
+            Action.Back -> publish(UiCommand.Back)
+
+            is Action.Play -> {
+                if (action.videoId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+                } else {
+                    playbackController.play(action.videoId)
+                    ActionResult.Ok
+                }
+            }
+
+            is Action.PlayNextInCollection -> {
+                val current = playbackController.playback.value.videoId
+                val next = collectionRepository.nextVideoId(action.collectionId, current)
+                if (next == null) {
+                    reject(RejectCodes.NOT_FOUND, "This collection has no items")
+                } else {
+                    playbackController.play(next)
+                    ActionResult.Ok
+                }
+            }
+
+            is Action.Subscribe -> {
+                if (action.channelId.isBlank() || action.url.isBlank() || action.name.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "channelId, url and name are required")
+                } else {
+                    subscriptionRepository.subscribe(
+                        ChannelSummary(
+                            id = action.channelId,
+                            url = action.url,
+                            name = action.name,
+                            avatarUrl = action.avatarUrl,
+                            subscriberCount = action.subscriberCount,
+                        ),
+                    )
+                    emit(AppEvent.SubscriptionChanged(action.channelId, subscribed = true))
+                    ActionResult.Ok
+                }
+            }
+
+            is Action.Unsubscribe -> {
+                if (action.channelId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "channelId must not be blank")
+                } else {
+                    subscriptionRepository.unsubscribe(action.channelId)
+                    emit(AppEvent.SubscriptionChanged(action.channelId, subscribed = false))
+                    ActionResult.Ok
+                }
+            }
+
+            is Action.CollectionCreate -> {
+                if (action.name.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "name must not be blank")
+                } else {
+                    val id = collectionRepository.create(
+                        name = action.name,
+                        type = action.type,
+                        parentId = action.parentId,
+                        id = action.id,
+                        position = action.position,
+                    )
+                    emit(AppEvent.CollectionChanged(id, CollectionChange.Created))
+                    ActionResult.Ok
+                }
+            }
+
+            is Action.CollectionRename -> {
+                if (action.name.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "name must not be blank")
+                } else if (!collectionRepository.exists(action.collectionId)) {
+                    reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
+                } else {
+                    collectionRepository.rename(action.collectionId, action.name)
+                    emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.Renamed))
+                    ActionResult.Ok
+                }
+            }
+
+            is Action.CollectionDelete -> {
+                if (!collectionRepository.exists(action.collectionId)) {
+                    reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
+                } else {
+                    collectionRepository.delete(action.collectionId)
+                    emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.Deleted))
+                    ActionResult.Ok
+                }
+            }
+
+            is Action.CollectionAddItem -> {
+                when {
+                    !collectionRepository.exists(action.collectionId) ->
+                        reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
+
+                    action.videoId.isBlank() ->
+                        reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+
+                    collectionRepository.containsItem(action.collectionId, action.videoId) ->
+                        reject(RejectCodes.INVALID_ARGUMENT, "The video is already in this collection")
+
+                    collectionRepository.addItem(
+                        action.collectionId,
+                        action.videoId,
+                        action.position,
+                    ) -> {
+                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemAdded))
+                        ActionResult.Ok
+                    }
+
+                    else -> reject(RejectCodes.FAILED, "Could not add the item")
+                }
+            }
+
+            is Action.CollectionRemoveItem -> {
+                when {
+                    !collectionRepository.exists(action.collectionId) ->
+                        reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
+
+                    !collectionRepository.containsItem(action.collectionId, action.videoId) ->
+                        reject(RejectCodes.NOT_FOUND, "The video is not in this collection")
+
+                    else -> {
+                        collectionRepository.removeItem(action.collectionId, action.videoId)
+                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemRemoved))
+                        ActionResult.Ok
+                    }
+                }
+            }
+
+            is Action.CollectionMoveItem -> {
+                when {
+                    !collectionRepository.exists(action.collectionId) ->
+                        reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
+
+                    !collectionRepository.containsItem(action.collectionId, action.videoId) ->
+                        reject(RejectCodes.NOT_FOUND, "The video is not in this collection")
+
+                    action.position < 0 ->
+                        reject(RejectCodes.INVALID_ARGUMENT, "position must not be negative")
+
+                    else -> {
+                        collectionRepository.moveItem(
+                            action.collectionId,
+                            action.videoId,
+                            action.position,
+                        )
+                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemMoved))
+                        ActionResult.Ok
+                    }
+                }
+            }
+
+            is Action.ItemSetField -> {
+                when {
+                    action.key.isBlank() ->
+                        reject(RejectCodes.INVALID_ARGUMENT, "key must not be blank")
+
+                    !collectionRepository.exists(action.collectionId) ->
+                        reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
+
+                    !collectionRepository.containsItem(action.collectionId, action.videoId) ->
+                        reject(RejectCodes.NOT_FOUND, "The video is not in this collection")
+
+                    else -> {
+                        collectionRepository.setField(
+                            action.collectionId,
+                            action.videoId,
+                            action.key,
+                            action.value,
+                        )
+                        emit(
+                            AppEvent.ItemFieldChanged(
+                                action.collectionId,
+                                action.videoId,
+                                action.key,
+                                action.value,
+                            ),
+                        )
+                        ActionResult.Ok
+                    }
+                }
+            }
+
+            is Action.HistoryMarkCompleted -> {
+                if (action.videoId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+                } else if (!historyRepository.markCompleted(action.videoId)) {
+                    reject(RejectCodes.NOT_FOUND, "The video is not in history")
+                } else {
+                    ActionResult.Ok
+                }
+            }
+
+            is Action.HistoryRemove -> {
+                if (action.videoId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+                } else {
+                    historyRepository.delete(action.videoId)
+                    ActionResult.Ok
+                }
+            }
+
+            Action.FeedRefresh -> {
+                val result = feedRepository.refresh(force = true)
+                emit(AppEvent.FeedRefreshed(result.itemCount))
+                ActionResult.Ok
+            }
+
+            is Action.ShowMessage -> publish(UiCommand.ShowMessage(action.text))
+        }
+    } catch (error: Exception) {
+        ActionResult.Rejected(
+            RejectCodes.FAILED,
+            error.message ?: error.javaClass.simpleName,
+        )
+    }
+
+    private fun publish(command: UiCommand): ActionResult {
+        if (_commands.subscriptionCount.value == 0) {
+            return reject(RejectCodes.NOT_FOREGROUND, "The app is not in the foreground")
+        }
+        return if (_commands.tryEmit(command)) {
+            ActionResult.Ok
+        } else {
+            reject(RejectCodes.FAILED, "The command buffer is full")
+        }
+    }
+
+    private fun reject(code: String, message: String) =
+        ActionResult.Rejected(code, message)
+
+    private fun emit(event: AppEvent) {
+        _events.tryEmit(event)
+    }
+
+    /** The shell reports which screen became visible; used by workflows in P5. */
+    fun onScreenOpened(screenId: String) {
+        if (screenId.isNotBlank()) emit(AppEvent.ScreenOpened(screenId))
+    }
+
+    private fun validationProblem(query: Query): String? =
+        QueryValidator.validate(query, catalog).firstOrNull()
+            ?.let { "${it.code} on ${it.field}: ${it.message}" }
+
+    private suspend fun observePlayback() {
+        var lastVideoId: String? = null
+        var lastWasPlaying = false
+        var completedFor: String? = null
+        var autoplayFor: String? = null
+        val thresholdsFired = mutableSetOf<Int>()
+
+        var lastSavedVideoId: String? = null
+        var lastSavedPosition = 0L
+        var lastSaveTick = 0L
+
+        playbackController.playback.collect { info ->
+            val videoId = info.videoId?.takeIf { it.isNotBlank() }
+            if (videoId == null) {
+                lastVideoId = null
+                lastWasPlaying = false
+                return@collect
+            }
+
+            if (videoId != lastVideoId) {
+                lastVideoId = videoId
+                thresholdsFired.clear()
+                completedFor = null
+                autoplayFor = null
+                emit(AppEvent.PlaybackStarted(videoId, info.title))
+            }
+
+            if (lastWasPlaying && !info.isPlaying && !info.isBuffering) {
+                emit(AppEvent.PlaybackPaused(videoId))
+            }
+            lastWasPlaying = info.isPlaying
+
+            if (info.durationMs > 0) {
+                val percent = (info.positionMs * 100 / info.durationMs).toInt()
+                PROGRESS_THRESHOLDS.forEach { threshold ->
+                    if (percent >= threshold && thresholdsFired.add(threshold)) {
+                        emit(AppEvent.PlaybackProgress(videoId, threshold))
+                    }
+                }
+            }
+
+            if (info.isEnded && completedFor != videoId) {
+                completedFor = videoId
+                emit(AppEvent.PlaybackCompleted(videoId))
+            }
+
+            recordHistory(info, videoId, lastSavedVideoId, lastSavedPosition, lastSaveTick)
+                .let { saved ->
+                    if (saved != null) {
+                        lastSavedVideoId = saved.first
+                        lastSavedPosition = saved.second
+                        lastSaveTick = saved.third
+                    }
+                }
+
+            if (info.isEnded && autoplayFor != videoId) {
+                autoplayFor = videoId
+                maybeAutoplay(videoId)
+            }
+        }
+    }
+
+    private suspend fun recordHistory(
+        info: PlaybackInfo,
+        videoId: String,
+        lastSavedVideoId: String?,
+        lastSavedPosition: Long,
+        lastSaveTick: Long,
+    ): Triple<String, Long, Long>? {
+        if (info.positionMs < 1_000 && !info.isEnded) return null
+
+        val now = System.currentTimeMillis()
+        val changedVideo = videoId != lastSavedVideoId
+        val movedEnough = abs(info.positionMs - lastSavedPosition) >= 5_000
+        val pausedElsewhere = !info.isPlaying && !info.isBuffering &&
+            info.positionMs != lastSavedPosition
+        if (!(changedVideo || movedEnough || pausedElsewhere || info.isEnded) ||
+            now - lastSaveTick < 500
+        ) {
+            return null
+        }
+
+        historyRepository.record(
+            video = info.toVideoItem(),
+            positionMs = info.positionMs,
+            durationMs = info.durationMs,
+            completed = info.isEnded,
+        )
+        return Triple(videoId, info.positionMs, now)
+    }
+
+    private suspend fun maybeAutoplay(videoId: String) {
+        if (!settingsRepository.settings.first().autoplayNext) return
+        val next = runCatching { videoSource.streamDetails(videoId).related.firstOrNull() }
+            .getOrNull() ?: return
+        playbackController.play(next.id)
+    }
+
+    private fun PlaybackInfo.toVideoItem(): VideoItem = VideoItem(
+        id = requireNotNull(videoId),
+        url = "https://www.youtube.com/watch?v=$videoId",
+        title = title ?: "Video",
+        channelId = channelId,
+        channelName = channelName,
+        thumbnailUrl = thumbnailUrl,
+        durationSec = durationMs / 1000,
+    )
+
+    private companion object {
+        val PROGRESS_THRESHOLDS = listOf(25, 50, 75, 90)
+    }
+}

@@ -100,6 +100,10 @@ interface CollectionRepository {
         position: Int? = null,
     ): String
 
+    suspend fun exists(collectionId: String): Boolean
+
+    suspend fun containsItem(collectionId: String, videoId: String): Boolean
+
     suspend fun rename(collectionId: String, name: String): Boolean
 
     suspend fun delete(collectionId: String): Boolean

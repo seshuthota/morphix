@@ -1,0 +1,302 @@
+package com.morphix.core.kernel
+
+import com.morphix.core.api.CursorExpiredException
+import com.morphix.core.api.MorphixJson
+import com.morphix.core.api.Page
+import com.morphix.core.api.Query
+import com.morphix.core.api.QueryError
+import com.morphix.core.api.QueryState
+import com.morphix.core.api.QueryValidator
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
+import com.morphix.core.api.VideoFilters
+import com.morphix.core.api.WatchState
+import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.PagedResult
+import com.morphix.core.model.SearchFilter
+import com.morphix.core.model.SearchResultItem
+import com.morphix.core.model.SourceError
+import com.morphix.core.model.VideoItem
+import com.morphix.data.local.CollectionRepository
+import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.WatchSnapshot
+import com.morphix.data.youtube.VideoSource
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.encodeToString
+
+/**
+ * Remote half of Contract 1. YouTube sources cannot sort or filter on the server, so this runner
+ * post-filters page by page, fetches at most three provider pages per call, and keeps the stateful
+ * [PagedResult] behind an opaque cursor in a 32-entry LRU.
+ */
+internal class RemoteQueryRunner(
+    private val videoSource: VideoSource,
+    private val historyRepository: HistoryRepository,
+    private val collectionRepository: CollectionRepository,
+    capacity: Int = CURSOR_CAPACITY,
+) {
+    private val cursors = CursorCache(capacity)
+
+    fun first(query: Query): Flow<QueryState> = flow {
+        emit(QueryState.Loading)
+        emit(firstPage(query))
+    }
+
+    suspend fun firstPage(query: Query): QueryState {
+        val problem = validationProblem(query)
+        if (problem != null) return QueryState.Failed(SourceError.Unknown(problem))
+        val pager = try {
+            pagerFor(query)
+        } catch (error: Exception) {
+            return QueryState.Failed(error.toSourceError())
+        }
+        val state = CursorState(queryKey(query), pager)
+        return try {
+            fill(state, query, includeCurrent = true)
+        } catch (error: Exception) {
+            QueryState.Failed(error.toSourceError())
+        }
+    }
+
+    suspend fun loadMore(query: Query, cursor: String): Page {
+        validationProblem(query)?.let { throw CursorExpiredException(it) }
+        val state = cursors.get(cursor)
+            ?: throw CursorExpiredException("This cursor is no longer cached")
+        if (state.queryKey != queryKey(query)) {
+            throw CursorExpiredException("This cursor belongs to another query")
+        }
+        val data = fill(state, query, includeCurrent = false)
+        return Page(data.rows, data.cursor)
+    }
+
+    private suspend fun fill(state: CursorState, query: Query, includeCurrent: Boolean): QueryState.Data {
+        val output = state.pending.toMutableList()
+        state.pending.clear()
+        var providerPages = 0
+
+        if (includeCurrent) {
+            output += process(state.pager.current(), query)
+            providerPages++
+        }
+
+        while (output.size < query.limit && providerPages < MAX_PROVIDER_PAGES && state.pager.hasMore) {
+            val next = state.pager.advance() ?: break
+            output += process(next, query)
+            providerPages++
+        }
+
+        val rows = output.take(query.limit)
+        state.pending.addAll(output.drop(query.limit))
+        val cursor = if (state.pending.isNotEmpty() || state.pager.hasMore) {
+            cursors.put(state)
+        } else {
+            null
+        }
+        return QueryState.Data(rows, cursor)
+    }
+
+    private suspend fun pagerFor(query: Query): RemotePager = when (query.source) {
+        Sources.SEARCH -> {
+            val filter = when (query.params["kind"]) {
+                "videos" -> SearchFilter.Videos
+                "channels" -> SearchFilter.Channels
+                else -> SearchFilter.All
+            }
+            val text = query.params["text"].orEmpty()
+            PagedRemotePager(videoSource.search(text, filter)) { item ->
+                when (item) {
+                    is SearchResultItem.Video -> RemoteItem.Video(item.item)
+                    is SearchResultItem.Channel -> RemoteItem.Channel(item.item)
+                }
+            }
+        }
+
+        Sources.CHANNEL_VIDEOS -> {
+            val channel = query.params["channel"].orEmpty()
+            PagedRemotePager(videoSource.channelVideos(channel)) { RemoteItem.Video(it) }
+        }
+
+        Sources.RELATED -> {
+            val videoId = query.params["videoId"].orEmpty()
+            val related = videoSource.streamDetails(videoId).related
+            SingleRemotePager(related.map { RemoteItem.Video(it) })
+        }
+
+        else -> error("Source '${query.source}' is not remote")
+    }
+
+    private suspend fun process(items: List<RemoteItem>, query: Query): List<Row> {
+        if (items.isEmpty()) return emptyList()
+        val videos = items.filterIsInstance<RemoteItem.Video>().map { it.item }
+        val snapshots = historyRepository.watchStates(videos.map { it.id })
+        val contained = query.filters.inCollection?.let { collectionId ->
+            collectionRepository.containedVideoIds(collectionId, videos.map { it.id })
+        }.orEmpty()
+
+        return items.mapNotNull { item ->
+            when (item) {
+                is RemoteItem.Channel -> Row.Channel(
+                    id = item.item.id,
+                    url = item.item.url,
+                    name = item.item.name,
+                    avatarUrl = item.item.avatarUrl,
+                    subscriberCount = item.item.subscriberCount,
+                    description = item.item.description,
+                    subscribedAt = null,
+                )
+
+                is RemoteItem.Video -> {
+                    val row = item.item.toRow(snapshots[item.item.id])
+                    if (row.passes(query.filters, contained)) row else null
+                }
+            }
+        }
+    }
+
+    private fun VideoItem.toRow(snapshot: WatchSnapshot?): Row.Video = Row.Video(
+        id = id,
+        url = url,
+        title = title,
+        channelId = channelId,
+        channelName = channelName,
+        channelUrl = channelUrl,
+        channelAvatarUrl = channelAvatarUrl,
+        thumbnailUrl = thumbnailUrl,
+        durationSec = durationSec,
+        uploadedAt = uploadedAt,
+        viewCount = viewCount,
+        isShort = isShort,
+        isLive = isLive,
+        watchState = when {
+            snapshot?.completedAt != null -> WatchState.Completed
+            snapshot != null && snapshot.positionMs > 5_000 -> WatchState.InProgress
+            else -> WatchState.Unwatched
+        },
+        positionMs = snapshot?.positionMs ?: 0L,
+    )
+
+    /** Unknown values fail an active filter; this mirrors the local SQL exactly. */
+    private fun Row.Video.passes(filters: VideoFilters, contained: Set<String>): Boolean {
+        filters.durationMinSec?.let { minimum ->
+            val duration = durationSec
+            if (duration == null || duration < minimum) return false
+        }
+        filters.durationMaxSec?.let { maximum ->
+            val duration = durationSec
+            if (duration == null || duration > maximum) return false
+        }
+        filters.isShort?.let { if (isShort != it) return false }
+        filters.isLive?.let { if (isLive != it) return false }
+        if (filters.titleContainsAny.isNotEmpty() &&
+            filters.titleContainsAny.none { title.contains(it, ignoreCase = true) }
+        ) {
+            return false
+        }
+        if (filters.titleContainsNone.any { title.contains(it, ignoreCase = true) }) return false
+        val channel = channelId
+        if (filters.channelIn.isNotEmpty() && (channel == null || channel !in filters.channelIn)) {
+            return false
+        }
+        if (filters.channelNotIn.isNotEmpty() &&
+            (channel == null || channel in filters.channelNotIn)
+        ) {
+            return false
+        }
+        filters.uploadedWithinDays?.let { days ->
+            val cutoff = System.currentTimeMillis() - days.toLong() * DAY_MS
+            val uploaded = uploadedAt
+            if (uploaded == null || uploaded < cutoff) return false
+        }
+        filters.watchState?.let { if (watchState != it) return false }
+        filters.inCollection?.let { if (id !in contained) return false }
+        if (filters.fieldEquals.isNotEmpty()) return false
+        return true
+    }
+
+    private fun validationProblem(query: Query): String? {
+        val errors: List<QueryError> = QueryValidator.validate(query)
+        return errors.firstOrNull()?.let { "${it.code} on ${it.field}: ${it.message}" }
+    }
+
+    private fun queryKey(query: Query): String = MorphixJson.encodeToString(query)
+
+    /**
+     * Wraps one stateful [PagedResult]. [current] is idempotent; [advance] is the only method that
+     * touches the network, and it is called only when another provider page is needed.
+     */
+    private class PagedRemotePager<T>(
+        private var page: PagedResult<T>,
+        private val map: (T) -> RemoteItem?,
+    ) : RemotePager {
+        private var cached: List<RemoteItem>? = null
+
+        override val hasMore: Boolean get() = page.hasMore
+
+        override fun current(): List<RemoteItem> =
+            cached ?: page.items.mapNotNull(map).also { cached = it }
+
+        override suspend fun advance(): List<RemoteItem>? {
+            if (!page.hasMore) return null
+            page = page.nextPage()
+            cached = page.items.mapNotNull(map)
+            return cached
+        }
+    }
+
+    private class SingleRemotePager(private val items: List<RemoteItem>) : RemotePager {
+        override val hasMore: Boolean get() = false
+
+        override fun current(): List<RemoteItem> = items
+
+        override suspend fun advance(): List<RemoteItem>? = null
+    }
+
+    private interface RemotePager {
+        val hasMore: Boolean
+
+        fun current(): List<RemoteItem>
+
+        suspend fun advance(): List<RemoteItem>?
+    }
+
+    private sealed interface RemoteItem {
+        data class Video(val item: VideoItem) : RemoteItem
+
+        data class Channel(val item: ChannelSummary) : RemoteItem
+    }
+
+    private class CursorState(
+        val queryKey: String,
+        val pager: RemotePager,
+        val pending: MutableList<Row> = mutableListOf(),
+    )
+
+    private class CursorCache(private val capacity: Int) {
+        private val entries = object : LinkedHashMap<String, CursorState>(capacity, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CursorState>?): Boolean =
+                size > capacity
+        }
+
+        @Synchronized
+        fun put(state: CursorState): String {
+            val token = UUID.randomUUID().toString()
+            entries[token] = state
+            return token
+        }
+
+        @Synchronized
+        fun get(token: String): CursorState? = entries[token]
+    }
+
+    private fun Exception.toSourceError(): SourceError =
+        (this as? com.morphix.core.model.SourceException)?.error
+            ?: SourceError.Unknown(message ?: javaClass.simpleName)
+
+    private companion object {
+        const val CURSOR_CAPACITY = 32
+        const val MAX_PROVIDER_PAGES = 3
+        const val DAY_MS = 24 * 60 * 60 * 1000L
+    }
+}

@@ -240,6 +240,7 @@ class PlaybackControllerImpl @Inject constructor(
         _playback.value = PlaybackInfo(
             videoId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: lastVideo?.id,
             title = metadata.title?.toString() ?: lastVideo?.title,
+            channelId = lastVideo?.channelId,
             channelName = metadata.artist?.toString() ?: lastVideo?.channelName,
             thumbnailUrl = metadata.artworkUri?.toString() ?: lastVideo?.thumbnailUrl,
             isPlaying = player.isPlaying,

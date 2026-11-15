@@ -1,0 +1,338 @@
+package com.morphix.core.kernel
+
+import android.net.Uri
+import androidx.media3.common.Player
+import com.morphix.core.api.Page
+import com.morphix.core.api.Query
+import com.morphix.core.api.QueryState
+import com.morphix.core.api.Row
+import com.morphix.core.model.AppSettings
+import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.FeedRefreshResult
+import com.morphix.core.model.HistoryEntry
+import com.morphix.core.model.ImportResult
+import com.morphix.core.model.PagedResult
+import com.morphix.core.model.PlaybackInfo
+import com.morphix.core.model.SearchFilter
+import com.morphix.core.model.SearchResultItem
+import com.morphix.core.model.StreamDetails
+import com.morphix.core.model.Subscription
+import com.morphix.core.model.VideoItem
+import com.morphix.data.local.CollectionRepository
+import com.morphix.data.local.FeedRepository
+import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.SettingsRepository
+import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.local.WatchSnapshot
+import com.morphix.data.local.query.LocalQueryExecutor
+import com.morphix.data.youtube.VideoSource
+import com.morphix.media.PlaybackController
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+
+internal class FakeVideoSource(
+    private val searchPages: List<List<SearchResultItem>> = listOf(emptyList()),
+) : VideoSource {
+    var searchCalls = 0
+    var pagesFetched = 0
+    var detailCalls = 0
+    var relatedVideos: List<VideoItem> = emptyList()
+
+    override suspend fun search(query: String, filter: SearchFilter): PagedResult<SearchResultItem> {
+        searchCalls++
+        pagesFetched++
+        return FakePaged(searchPages) { pagesFetched++ }
+    }
+
+    override suspend fun suggestions(query: String): List<String> = emptyList()
+
+    override suspend fun streamDetails(videoId: String, startPositionMs: Long): StreamDetails {
+        detailCalls++
+        return StreamDetails(
+            video = VideoItem(videoId, "https://youtube.com/watch?v=$videoId", videoId),
+            related = relatedVideos,
+        )
+    }
+
+    override suspend fun channel(url: String): ChannelSummary =
+        ChannelSummary("channel", url, "Channel")
+
+    override suspend fun channelVideos(url: String): PagedResult<VideoItem> =
+        FakePaged(searchPages.map { page -> page.mapNotNull { (it as? SearchResultItem.Video)?.item } }) {
+            pagesFetched++
+        }
+
+    override suspend fun comments(videoId: String): PagedResult<com.morphix.core.model.CommentItem> =
+        FakePaged(listOf(emptyList()))
+
+    override suspend fun replies(
+        videoId: String,
+        commentId: String,
+    ): PagedResult<com.morphix.core.model.CommentItem> = FakePaged(listOf(emptyList()))
+
+    override suspend fun channelFeed(channelId: String, channelName: String): List<com.morphix.core.model.FeedEntry> =
+        emptyList()
+
+    override fun parseLink(url: String): com.morphix.core.model.ParsedLink? = null
+
+    private class FakePaged<T>(
+        private val pages: List<List<T>>,
+        private val onAdvance: () -> Unit = {},
+    ) : PagedResult<T> {
+        private var index = 0
+        override val items: List<T> get() = pages.getOrElse(index) { emptyList() }
+        override val hasMore: Boolean get() = index < pages.lastIndex
+        override suspend fun nextPage(): PagedResult<T> {
+            index++
+            onAdvance()
+            return this
+        }
+    }
+}
+
+internal class FakePlaybackController : PlaybackController {
+    private val _playback = MutableStateFlow(PlaybackInfo())
+    override val playback: StateFlow<PlaybackInfo> = _playback
+    override val player: StateFlow<Player?> = MutableStateFlow(null)
+
+    val played = mutableListOf<String>()
+    var stopped = false
+
+    fun emit(info: PlaybackInfo) {
+        _playback.value = info
+    }
+
+    override suspend fun play(
+        videoId: String,
+        startPositionMs: Long,
+        audioOnly: Boolean,
+        details: StreamDetails?,
+    ) {
+        played += videoId
+    }
+
+    override fun togglePlayPause() = Unit
+    override fun play() = Unit
+    override fun pause() = Unit
+    override fun seekTo(positionMs: Long) = Unit
+    override fun seekBy(deltaMs: Long) = Unit
+    override fun setSpeed(speed: Float) = Unit
+    override suspend fun setQuality(height: Int?) = Unit
+    override suspend fun setCaptionsEnabled(enabled: Boolean) = Unit
+    override fun stop() {
+        stopped = true
+    }
+}
+
+internal class FakeHistoryRepository : HistoryRepository {
+    override val history: Flow<List<HistoryEntry>> = MutableStateFlow(emptyList())
+    override val continueWatching: Flow<List<HistoryEntry>> = MutableStateFlow(emptyList())
+    val records = mutableListOf<Record>()
+    val states = mutableMapOf<String, WatchSnapshot>()
+    val completed = mutableSetOf<String>()
+
+    data class Record(
+        val video: VideoItem,
+        val positionMs: Long,
+        val durationMs: Long,
+        val completed: Boolean,
+    )
+
+    override suspend fun getPosition(videoId: String): Long? = states[videoId]?.positionMs
+
+    override suspend fun record(
+        video: VideoItem,
+        positionMs: Long,
+        durationMs: Long,
+        completed: Boolean,
+    ) {
+        records += Record(video, positionMs, durationMs, completed)
+    }
+
+    override suspend fun markCompleted(videoId: String): Boolean {
+        if (videoId !in states) return false
+        completed += videoId
+        return true
+    }
+
+    override suspend fun watchStates(videoIds: List<String>): Map<String, WatchSnapshot> =
+        videoIds.mapNotNull { id -> states[id]?.let { id to it } }.toMap()
+
+    override suspend fun delete(videoId: String) = Unit
+    override suspend fun clear() = Unit
+}
+
+internal class FakeCollectionRepository : CollectionRepository {
+    data class Collection(
+        val id: String,
+        val name: String,
+        val type: String?,
+        val parentId: String?,
+        var position: Int,
+    )
+
+    val collections = linkedMapOf<String, Collection>()
+    val items = mutableMapOf<String, MutableList<String>>()
+    val fields = mutableMapOf<Triple<String, String, String>, String>()
+    private var nextId = 1
+
+    override suspend fun create(
+        name: String,
+        type: String?,
+        parentId: String?,
+        id: String?,
+        position: Int?,
+    ): String {
+        val newId = id ?: "col${nextId++}"
+        collections[newId] = Collection(newId, name, type, parentId, position ?: collections.size)
+        items[newId] = mutableListOf()
+        return newId
+    }
+
+    override suspend fun exists(collectionId: String): Boolean = collectionId in collections
+
+    override suspend fun containsItem(collectionId: String, videoId: String): Boolean =
+        items[collectionId]?.contains(videoId) == true
+
+    override suspend fun rename(collectionId: String, name: String): Boolean {
+        val collection = collections[collectionId] ?: return false
+        collections[collectionId] = collection.copy(name = name)
+        return true
+    }
+
+    override suspend fun delete(collectionId: String): Boolean {
+        items.remove(collectionId)
+        fields.keys.removeAll { it.first == collectionId }
+        return collections.remove(collectionId) != null
+    }
+
+    override suspend fun addItem(collectionId: String, videoId: String, position: Int?): Boolean {
+        if (collectionId !in collections) return false
+        val list = items.getOrPut(collectionId) { mutableListOf() }
+        if (list.contains(videoId)) return false
+        if (position == null || position >= list.size) list += videoId else list.add(position, videoId)
+        return true
+    }
+
+    override suspend fun removeItem(collectionId: String, videoId: String): Boolean =
+        items[collectionId]?.remove(videoId) == true
+
+    override suspend fun moveItem(collectionId: String, videoId: String, position: Int): Boolean {
+        val list = items[collectionId] ?: return false
+        if (!list.remove(videoId)) return false
+        list.add(position.coerceIn(0, list.size), videoId)
+        return true
+    }
+
+    override suspend fun setField(collectionId: String, videoId: String, key: String, value: String) {
+        fields[Triple(collectionId, videoId, key)] = value
+    }
+
+    override suspend fun fields(collectionId: String, videoId: String): Map<String, String> =
+        fields.entries
+            .filter { it.key.first == collectionId && it.key.second == videoId }
+            .associate { it.key.third to it.value }
+
+    override suspend fun containedVideoIds(collectionId: String, videoIds: List<String>): Set<String> =
+        videoIds.filter { items[collectionId]?.contains(it) == true }.toSet()
+
+    override suspend fun nextVideoId(collectionId: String, afterVideoId: String?): String? {
+        val list = items[collectionId] ?: return null
+        val index = list.indexOf(afterVideoId)
+        return list.getOrNull(index + 1) ?: list.firstOrNull()
+    }
+}
+
+internal class FakeFeedRepository : FeedRepository {
+    override val feed: Flow<List<VideoItem>> = MutableStateFlow(emptyList())
+    override val lastUpdated: Flow<Long?> = MutableStateFlow(null)
+    var refreshes = 0
+
+    override suspend fun refresh(force: Boolean): FeedRefreshResult {
+        refreshes++
+        return FeedRefreshResult(fetchedChannels = 1, failedChannels = 0, itemCount = 3, durationMs = 1)
+    }
+
+    override suspend fun clearCache() = Unit
+}
+
+internal class FakeSubscriptionRepository : SubscriptionRepository {
+    override val subscriptions: Flow<List<Subscription>> = MutableStateFlow(emptyList())
+    val subscribed = mutableSetOf<String>()
+    val unsubscribed = mutableSetOf<String>()
+
+    override fun isSubscribed(channelId: String): Flow<Boolean> = flowOf(channelId in subscribed)
+    override suspend fun subscribe(channel: ChannelSummary) {
+        subscribed += channel.id
+    }
+
+    override suspend fun unsubscribe(channelId: String) {
+        unsubscribed += channelId
+    }
+
+    override suspend fun importFrom(uri: Uri): ImportResult = ImportResult(0, 0, 0)
+    override suspend fun exportTo(uri: Uri): Int = 0
+    override suspend fun exportJson(): String = ""
+}
+
+internal class FakeSettingsRepository : SettingsRepository {
+    private val state = MutableStateFlow(AppSettings())
+    override val settings: Flow<AppSettings> = state
+
+    override suspend fun update(transform: (AppSettings) -> AppSettings) {
+        state.value = transform(state.value)
+    }
+
+    override suspend fun set(settings: AppSettings) {
+        state.value = settings
+    }
+}
+
+internal class FakeLocalQueryExecutor : LocalQueryExecutor {
+    val queries = mutableListOf<Query>()
+    var data: QueryState.Data = QueryState.Data(emptyList())
+
+    override fun observe(query: Query): Flow<QueryState> {
+        queries += query
+        return flowOf(data)
+    }
+
+    override suspend fun loadMore(query: Query, cursor: String): Page = Page(data.rows, data.cursor)
+}
+
+internal fun testKernel(
+    videoSource: FakeVideoSource = FakeVideoSource(),
+    playback: FakePlaybackController = FakePlaybackController(),
+    history: FakeHistoryRepository = FakeHistoryRepository(),
+    collections: FakeCollectionRepository = FakeCollectionRepository(),
+    feed: FakeFeedRepository = FakeFeedRepository(),
+    subscriptions: FakeSubscriptionRepository = FakeSubscriptionRepository(),
+    settings: FakeSettingsRepository = FakeSettingsRepository(),
+    local: FakeLocalQueryExecutor = FakeLocalQueryExecutor(),
+): MorphixKernel = MorphixKernel(
+    localQuery = local,
+    videoSource = videoSource,
+    feedRepository = feed,
+    historyRepository = history,
+    subscriptionRepository = subscriptions,
+    collectionRepository = collections,
+    settingsRepository = settings,
+    playbackController = playback,
+)
+
+internal fun testVideo(id: String, durationSec: Long? = 100, uploadedAt: Long? = 1_000L): SearchResultItem.Video =
+    SearchResultItem.Video(
+        VideoItem(
+            id = id,
+            url = "https://youtube.com/watch?v=$id",
+            title = id,
+            channelId = "UC$id",
+            channelName = "Channel $id",
+            durationSec = durationSec,
+            uploadedAt = uploadedAt,
+        ),
+    )
+
+internal fun QueryState.rowsOrEmpty(): List<Row> = (this as? QueryState.Data)?.rows.orEmpty()

@@ -29,6 +29,7 @@ include(
     ":app",
     ":core:model",
     ":core:api",
+    ":core:kernel",
     ":core:designsystem",
     ":data:youtube",
     ":data:local",

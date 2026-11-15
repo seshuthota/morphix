@@ -1,0 +1,359 @@
+package com.morphix.core.kernel
+
+import com.morphix.core.api.Action
+import com.morphix.core.api.ActionResult
+import com.morphix.core.api.AppEvent
+import com.morphix.core.api.CapabilityCatalog
+import com.morphix.core.api.CursorExpiredException
+import com.morphix.core.api.Query
+import com.morphix.core.api.QueryState
+import com.morphix.core.api.RejectCodes
+import com.morphix.core.api.Row
+import com.morphix.core.api.SortSpec
+import com.morphix.core.api.Sources
+import com.morphix.core.api.UiCommand
+import com.morphix.core.api.VideoFilters
+import com.morphix.core.api.WatchState
+import com.morphix.core.model.PlaybackInfo
+import com.morphix.data.local.WatchSnapshot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MorphixKernelTest {
+
+    @Test
+    fun `remote post-filter stops after three provider pages and continues with the cursor`() = runTest {
+        val source = FakeVideoSource(
+            searchPages = listOf(
+                listOf(testVideo("nope1"), testVideo("nope2")),
+                listOf(testVideo("nope3"), testVideo("nope4")),
+                listOf(testVideo("nope5"), testVideo("nope6")),
+                listOf(testVideo("match")),
+            ),
+        )
+        val kernel = testKernel(videoSource = source)
+        val query = Query(
+            source = Sources.SEARCH,
+            params = mapOf("text" to "anything"),
+            filters = VideoFilters(titleContainsAny = listOf("match")),
+            limit = 5,
+        )
+
+        val first = data(kernel.observe(query).first { it !is QueryState.Loading })
+        assertTrue(first.rows.isEmpty())
+        assertNotNull(first.cursor)
+        assertEquals(3, source.pagesFetched)
+
+        val next = kernel.loadMore(query, first.cursor!!)
+        assertEquals(listOf("match"), next.rows.map { it.videoIds() })
+        assertEquals(4, source.pagesFetched)
+    }
+
+    @Test
+    fun `an unknown remote value fails an active filter`() = runTest {
+        val source = FakeVideoSource(
+            searchPages = listOf(listOf(testVideo("unknown", durationSec = null))),
+        )
+        val kernel = testKernel(videoSource = source)
+        val query = Query(
+            source = Sources.SEARCH,
+            params = mapOf("text" to "x"),
+            filters = VideoFilters(durationMinSec = 10),
+        )
+        assertTrue(data(kernel.observe(query).first { it !is QueryState.Loading }).rows.isEmpty())
+    }
+
+    @Test
+    fun `remote rows are enriched with watch state`() = runTest {
+        val history = FakeHistoryRepository()
+        history.states["v1"] = WatchSnapshot(positionMs = 20_000, durationMs = 100_000, completedAt = null)
+        history.states["v2"] = WatchSnapshot(positionMs = 100_000, durationMs = 100_000, completedAt = 5)
+        val source = FakeVideoSource(
+            searchPages = listOf(listOf(testVideo("v1"), testVideo("v2"), testVideo("v3"))),
+        )
+        val kernel = testKernel(videoSource = source, history = history)
+
+        val rows = data(
+            kernel.observe(Query(Sources.SEARCH, params = mapOf("text" to "x"), limit = 50))
+                .first { it !is QueryState.Loading },
+        ).rows.filterIsInstance<Row.Video>()
+
+        assertEquals(WatchState.InProgress, rows.single { it.id == "v1" }.watchState)
+        assertEquals(WatchState.Completed, rows.single { it.id == "v2" }.watchState)
+        assertEquals(WatchState.Unwatched, rows.single { it.id == "v3" }.watchState)
+    }
+
+    @Test
+    fun `sorting a remote source is rejected`() = runTest {
+        val kernel = testKernel()
+        val state = kernel.observe(
+            Query(
+                source = Sources.SEARCH,
+                params = mapOf("text" to "x"),
+                sort = SortSpec("uploadedAt"),
+            ),
+        ).first()
+        assertTrue(state is QueryState.Failed)
+    }
+
+    @Test
+    fun `a cursor is evicted after thirty two cached queries`() = runTest {
+        val source = FakeVideoSource(
+            searchPages = listOf(listOf(testVideo("first")), listOf(testVideo("second"))),
+        )
+        val kernel = testKernel(videoSource = source)
+        var firstCursor: String? = null
+        var firstQuery: Query? = null
+
+        repeat(33) { index ->
+            val query = Query(
+                source = Sources.SEARCH,
+                params = mapOf("text" to "query$index"),
+                limit = 1,
+            )
+            val data = data(kernel.observe(query).first { it !is QueryState.Loading })
+            assertNotNull(data.cursor)
+            if (index == 0) {
+                firstCursor = data.cursor
+                firstQuery = query
+            }
+        }
+
+        val failure = runCatching { kernel.loadMore(firstQuery!!, firstCursor!!) }
+        assertTrue(failure.exceptionOrNull() is CursorExpiredException)
+    }
+
+    @Test
+    fun `progress thresholds fire once per video`() = runTest {
+        val playback = FakePlaybackController()
+        val kernel = testKernel(playback = playback)
+        val events = mutableListOf<AppEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            kernel.events.collect { events += it }
+        }
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+
+        listOf(10_000L, 25_000L, 26_000L, 50_000L, 51_000L, 75_000L, 90_000L, 95_000L)
+            .forEach { position ->
+                playback.emit(
+                    PlaybackInfo(
+                        videoId = "v1",
+                        durationMs = 100_000,
+                        positionMs = position,
+                        isPlaying = true,
+                    ),
+                )
+                testScheduler.advanceUntilIdle()
+            }
+
+        assertEquals(
+            listOf(25, 50, 75, 90),
+            events.filterIsInstance<AppEvent.PlaybackProgress>().map { it.percent },
+        )
+        assertEquals(1, events.filterIsInstance<AppEvent.PlaybackStarted>().size)
+        kernelScope.cancel()
+    }
+
+    @Test
+    fun `history is recorded with no UI attached and completion is preserved`() = runTest {
+        val playback = FakePlaybackController()
+        val history = FakeHistoryRepository()
+        val kernel = testKernel(playback = playback, history = history)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+
+        playback.emit(
+            PlaybackInfo(
+                videoId = "v1",
+                title = "A video",
+                channelId = "UC1",
+                durationMs = 100_000,
+                positionMs = 6_000,
+                isPlaying = true,
+            ),
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, history.records.size)
+        assertEquals(6_000L, history.records.last().positionMs)
+        assertFalse(history.records.last().completed)
+        assertEquals("UC1", history.records.last().video.channelId)
+
+        Thread.sleep(600)
+        playback.emit(
+            PlaybackInfo(
+                videoId = "v1",
+                title = "A video",
+                durationMs = 100_000,
+                positionMs = 100_000,
+                isEnded = true,
+                isPlaying = false,
+            ),
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, history.records.size)
+        assertTrue(history.records.last().completed)
+        kernelScope.cancel()
+    }
+
+    @Test
+    fun `autoplay next still runs in the kernel when the setting is on`() = runTest {
+        val playback = FakePlaybackController()
+        val source = FakeVideoSource()
+        source.relatedVideos = listOf(
+            com.morphix.core.model.VideoItem(
+                id = "next",
+                url = "https://youtube.com/watch?v=next",
+                title = "Next",
+            ),
+        )
+        val settings = FakeSettingsRepository()
+        settings.set(com.morphix.core.model.AppSettings(autoplayNext = true))
+        val kernel = testKernel(playback = playback, videoSource = source, settings = settings)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+
+        playback.emit(
+            PlaybackInfo(
+                videoId = "v1",
+                durationMs = 100_000,
+                positionMs = 100_000,
+                isEnded = true,
+            ),
+        )
+
+        assertEquals(listOf("next"), playback.played)
+        kernelScope.cancel()
+    }
+
+    @Test
+    fun `navigation commands require a foreground collector`() = runTest {
+        val kernel = testKernel()
+        val rejected = kernel.perform(Action.Navigate("home"))
+        assertTrue(rejected is ActionResult.Rejected)
+        assertEquals(RejectCodes.NOT_FOREGROUND, (rejected as ActionResult.Rejected).code)
+
+        val commands = mutableListOf<UiCommand>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            kernel.commands.collect { commands += it }
+        }
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(ActionResult.Ok, kernel.perform(Action.Navigate("home")))
+        assertEquals(ActionResult.Ok, kernel.perform(Action.OpenVideo("v1", 10L)))
+        assertEquals(ActionResult.Ok, kernel.perform(Action.OpenChannel("https://youtube.com/@c")))
+        assertEquals(ActionResult.Ok, kernel.perform(Action.Back))
+        assertEquals(ActionResult.Ok, kernel.perform(Action.ShowMessage("hi")))
+
+        assertTrue(commands.any { it is UiCommand.Navigate })
+        assertTrue(commands.any { it is UiCommand.OpenVideo && it.startMs == 10L })
+        assertTrue(commands.any { it is UiCommand.OpenChannel })
+        assertTrue(commands.any { it is UiCommand.Back })
+        assertTrue(commands.any { it is UiCommand.ShowMessage })
+    }
+
+    @Test
+    fun `data actions update repositories and emit events`() = runTest {
+        val playback = FakePlaybackController()
+        val history = FakeHistoryRepository()
+        val collections = FakeCollectionRepository()
+        val feed = FakeFeedRepository()
+        val subscriptions = FakeSubscriptionRepository()
+        val kernel = testKernel(
+            playback = playback,
+            history = history,
+            collections = collections,
+            feed = feed,
+            subscriptions = subscriptions,
+        )
+        val events = mutableListOf<AppEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            kernel.events.collect { events += it }
+        }
+
+        assertEquals(
+            ActionResult.Ok,
+            kernel.perform(Action.Subscribe("UC1", "https://youtube.com/@c", "Channel")),
+        )
+        assertTrue("UC1" in subscriptions.subscribed)
+        assertEquals(
+            ActionResult.Ok,
+            kernel.perform(Action.Unsubscribe("UC1")),
+        )
+        assertTrue("UC1" in subscriptions.unsubscribed)
+
+        assertEquals(ActionResult.Ok, kernel.perform(Action.CollectionCreate(id = "c1", name = "Track")))
+        assertTrue(collections.exists("c1"))
+        assertEquals(ActionResult.Ok, kernel.perform(Action.CollectionAddItem("c1", "v1")))
+        assertEquals(ActionResult.Ok, kernel.perform(Action.CollectionAddItem("c1", "v2")))
+        val duplicate = kernel.perform(Action.CollectionAddItem("c1", "v1"))
+        assertTrue(duplicate is ActionResult.Rejected)
+        assertEquals(RejectCodes.INVALID_ARGUMENT, (duplicate as ActionResult.Rejected).code)
+
+        assertEquals(ActionResult.Ok, kernel.perform(Action.ItemSetField("c1", "v1", "finished", "true")))
+        assertEquals("true", collections.fields[Triple("c1", "v1", "finished")])
+
+        history.states["v9"] = WatchSnapshot(1_000, 10_000, null)
+        assertEquals(ActionResult.Ok, kernel.perform(Action.HistoryMarkCompleted("v9")))
+        assertTrue("v9" in history.completed)
+
+        assertEquals(ActionResult.Ok, kernel.perform(Action.FeedRefresh))
+        assertEquals(1, feed.refreshes)
+
+        assertEquals(ActionResult.Ok, kernel.perform(Action.Play("v1")))
+        assertEquals(listOf("v1"), playback.played)
+
+        playback.emit(PlaybackInfo(videoId = "v1"))
+        assertEquals(ActionResult.Ok, kernel.perform(Action.PlayNextInCollection("c1")))
+        assertEquals(listOf("v1", "v2"), playback.played)
+
+        testScheduler.advanceUntilIdle()
+        assertTrue(events.any { it is AppEvent.SubscriptionChanged })
+        assertTrue(events.any { it is AppEvent.CollectionChanged })
+        assertTrue(events.any { it is AppEvent.ItemFieldChanged })
+        assertTrue(events.any { it is AppEvent.FeedRefreshed })
+    }
+
+    @Test
+    fun `missing collections and history rows are rejected`() = runTest {
+        val kernel = testKernel()
+        val missingCollection = kernel.perform(Action.CollectionRename("nope", "name"))
+        assertEquals(RejectCodes.NOT_FOUND, (missingCollection as ActionResult.Rejected).code)
+
+        val missingItem = kernel.perform(Action.ItemSetField("nope", "v", "k", "v"))
+        assertEquals(RejectCodes.NOT_FOUND, (missingItem as ActionResult.Rejected).code)
+
+        val missingHistory = kernel.perform(Action.HistoryMarkCompleted("never"))
+        assertEquals(RejectCodes.NOT_FOUND, (missingHistory as ActionResult.Rejected).code)
+
+        val invalid = kernel.perform(Action.Play(" "))
+        assertEquals(RejectCodes.INVALID_ARGUMENT, (invalid as ActionResult.Rejected).code)
+    }
+
+    @Test
+    fun `the catalog is the default capability set`() {
+        assertEquals(CapabilityCatalog.Default, testKernel().catalog)
+    }
+
+    private fun data(state: QueryState): QueryState.Data = state as QueryState.Data
+}
+
+private fun Row.videoIds(): String = (this as Row.Video).id

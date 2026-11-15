@@ -45,6 +45,15 @@ class CollectionRepositoryImpl @Inject constructor(
         newId
     }
 
+    override suspend fun exists(collectionId: String): Boolean = withContext(Dispatchers.IO) {
+        dao.find(collectionId) != null
+    }
+
+    override suspend fun containsItem(collectionId: String, videoId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            dao.findItem(collectionId, videoId) != null
+        }
+
     override suspend fun rename(collectionId: String, name: String): Boolean =
         withContext(Dispatchers.IO) {
             dao.updateName(collectionId, name) > 0
