@@ -1,0 +1,264 @@
+package com.morphix.feature.settings
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.morphix.core.designsystem.text.Formatters
+import com.morphix.core.model.ThemeMode
+import com.morphix.core.model.VideoQuality
+
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(message) {
+        message?.let {
+            snackbar.showSnackbar(it)
+            viewModel.consumeMessage()
+        }
+    }
+
+    SettingsContent(
+        settings = settings,
+        snackbar = snackbar,
+        onBack = onBack,
+        onTheme = viewModel::setTheme,
+        onDynamicColor = viewModel::setDynamicColor,
+        onWifiQuality = viewModel::setWifiQuality,
+        onMobileQuality = viewModel::setMobileQuality,
+        onSpeed = viewModel::setDefaultSpeed,
+        onBackgroundPlayback = viewModel::setBackgroundPlayback,
+        onAutoplayNext = viewModel::setAutoplayNext,
+        onClearFeed = viewModel::clearFeedCache,
+        onClearSearch = viewModel::clearSearchHistory,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsContent(
+    settings: com.morphix.core.model.AppSettings,
+    snackbar: SnackbarHostState,
+    onBack: () -> Unit,
+    onTheme: (ThemeMode) -> Unit,
+    onDynamicColor: (Boolean) -> Unit,
+    onWifiQuality: (VideoQuality) -> Unit,
+    onMobileQuality: (VideoQuality) -> Unit,
+    onSpeed: (Float) -> Unit,
+    onBackgroundPlayback: (Boolean) -> Unit,
+    onAutoplayNext: (Boolean) -> Unit,
+    onClearFeed: () -> Unit,
+    onClearSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            SettingsSection("Appearance")
+            ChoiceRow(
+                title = "Theme",
+                value = when (settings.themeMode) {
+                    ThemeMode.System -> "System"
+                    ThemeMode.Light -> "Light"
+                    ThemeMode.Dark -> "Dark"
+                },
+                options = listOf("System", "Light", "Dark"),
+                onSelect = { index ->
+                    onTheme(
+                        when (index) {
+                            1 -> ThemeMode.Light
+                            2 -> ThemeMode.Dark
+                            else -> ThemeMode.System
+                        },
+                    )
+                },
+            )
+            SwitchRow(
+                title = "Dynamic color",
+                subtitle = "Use the wallpaper palette on Android 12+",
+                checked = settings.dynamicColor,
+                onCheckedChange = onDynamicColor,
+            )
+
+            HorizontalDivider()
+            SettingsSection("Playback")
+            ChoiceRow(
+                title = "Default quality on Wi-Fi",
+                value = qualityLabel(settings.wifiQuality),
+                options = VideoQuality.entries.map(::qualityLabel),
+                onSelect = { onWifiQuality(VideoQuality.entries[it]) },
+            )
+            ChoiceRow(
+                title = "Default quality on mobile",
+                value = qualityLabel(settings.mobileQuality),
+                options = VideoQuality.entries.map(::qualityLabel),
+                onSelect = { onMobileQuality(VideoQuality.entries[it]) },
+            )
+            ChoiceRow(
+                title = "Default speed",
+                value = Formatters.formatSpeed(settings.defaultSpeed),
+                options = SPEEDS.map(Formatters::formatSpeed),
+                onSelect = { onSpeed(SPEEDS[it]) },
+            )
+            SwitchRow(
+                title = "Background playback",
+                subtitle = "Keep audio playing when the app is in the background",
+                checked = settings.backgroundPlayback,
+                onCheckedChange = onBackgroundPlayback,
+            )
+            SwitchRow(
+                title = "Autoplay next",
+                subtitle = "Play the first related video when one ends",
+                checked = settings.autoplayNext,
+                onCheckedChange = onAutoplayNext,
+            )
+
+            HorizontalDivider()
+            SettingsSection("Data")
+            ListItem(
+                headlineContent = { Text("Clear feed cache") },
+                supportingContent = { Text("Force every subscribed channel to be fetched again") },
+                trailingContent = {
+                    TextButton(onClick = onClearFeed) { Text("Clear") }
+                },
+            )
+            ListItem(
+                headlineContent = { Text("Clear search history") },
+                trailingContent = {
+                    TextButton(onClick = onClearSearch) { Text("Clear") }
+                },
+            )
+            Text(
+                text = "Morphix 0.1.0 · Data from YouTube via NewPipe Extractor",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = subtitle?.let { { Text(it) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onCheckedChange) },
+    )
+}
+
+@Composable
+private fun ChoiceRow(
+    title: String,
+    value: String,
+    options: List<String>,
+    onSelect: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        ListItem(
+            headlineContent = { Text(title) },
+            trailingContent = {
+                Box {
+                    TextButton(onClick = { expanded = true }) { Text(value) }
+                    DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false },
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    ) {
+                        options.forEachIndexed { index, option ->
+                            DropdownMenuItem(
+                                text = { Text(option) },
+                                onClick = {
+                                    expanded = false
+                                    onSelect(index)
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+private fun qualityLabel(quality: VideoQuality): String = when (quality) {
+    VideoQuality.Auto -> "Auto"
+    VideoQuality.P1080 -> "1080p"
+    VideoQuality.P720 -> "720p"
+    VideoQuality.P480 -> "480p"
+    VideoQuality.P360 -> "360p"
+}
+
+private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)

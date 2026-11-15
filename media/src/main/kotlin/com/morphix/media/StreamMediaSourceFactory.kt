@@ -1,0 +1,128 @@
+package com.morphix.media
+
+import androidx.core.net.toUri
+import android.os.Bundle
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.dash.manifest.DashManifestParser
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import java.io.ByteArrayInputStream
+
+/**
+ * Builds the ExoPlayer source tree for the tracks selected in [MediaItemFactory]:
+ * - generated DASH manifests for YouTube progressive/OTF tracks,
+ * - MergingMediaSource for split video/audio,
+ * - optional subtitle track,
+ * - HLS/DASH for live streams.
+ */
+@UnstableApi
+class StreamMediaSourceFactory(
+    private val dataSourceFactory: DataSource.Factory,
+) : MediaSource.Factory {
+
+    private val progressiveFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
+    private val dashFactory = DashMediaSource.Factory(dataSourceFactory)
+    private val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
+    private val subtitleFactory = SingleSampleMediaSource.Factory(dataSourceFactory)
+    private val manifestParser = DashManifestParser()
+
+    override fun setDrmSessionManagerProvider(
+        drmSessionManagerProvider: DrmSessionManagerProvider,
+    ): MediaSource.Factory = this
+
+    override fun setLoadErrorHandlingPolicy(
+        loadErrorHandlingPolicy: LoadErrorHandlingPolicy,
+    ): MediaSource.Factory = this
+
+    override fun getSupportedTypes(): IntArray = intArrayOf(
+        C.CONTENT_TYPE_OTHER,
+        C.CONTENT_TYPE_DASH,
+        C.CONTENT_TYPE_HLS,
+        C.CONTENT_TYPE_SS,
+    )
+
+    override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        val tag = mediaItem.mediaMetadata.extras
+            ?: error("Morphix media item without a stream bundle")
+
+        if (tag.getBoolean(MediaItemFactory.KEY_LIVE, false)) {
+            val dash = tag.getString(MediaItemFactory.KEY_DASH_URL)
+            val hls = tag.getString(MediaItemFactory.KEY_HLS_URL)
+            return when {
+                dash != null -> dashFactory.createMediaSource(mediaItem)
+                hls != null -> hlsFactory.createMediaSource(mediaItem)
+                else -> error("Live stream without a manifest URL")
+            }
+        }
+
+        val sources = mutableListOf<MediaSource>()
+
+        val videoUrl = tag.getString(MediaItemFactory.KEY_VIDEO_URL)
+        if (videoUrl != null) {
+            sources += buildTrack(
+                url = videoUrl,
+                manifest = tag.getString(MediaItemFactory.KEY_VIDEO_MANIFEST),
+                delivery = tag.getString(MediaItemFactory.KEY_VIDEO_DELIVERY),
+                mime = tag.getString(MediaItemFactory.KEY_VIDEO_MIME),
+            )
+        }
+
+        val audioUrl = tag.getString(MediaItemFactory.KEY_AUDIO_URL)
+        if (audioUrl != null) {
+            sources += buildTrack(
+                url = audioUrl,
+                manifest = tag.getString(MediaItemFactory.KEY_AUDIO_MANIFEST),
+                delivery = tag.getString(MediaItemFactory.KEY_AUDIO_DELIVERY),
+                mime = tag.getString(MediaItemFactory.KEY_AUDIO_MIME),
+            )
+        }
+
+        val captionUrl = tag.getString(MediaItemFactory.KEY_CAPTION_URL)
+        if (captionUrl != null) {
+            val subtitle = MediaItem.SubtitleConfiguration.Builder(captionUrl.toUri())
+                .setMimeType(tag.getString(MediaItemFactory.KEY_CAPTION_MIME) ?: "text/vtt")
+                .setLanguage(tag.getString(MediaItemFactory.KEY_CAPTION_LANG))
+                .setLabel(tag.getString(MediaItemFactory.KEY_CAPTION_LABEL))
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            sources += subtitleFactory.createMediaSource(subtitle, C.TIME_UNSET)
+        }
+
+        if (sources.isEmpty()) error("No playable track in media item")
+        return if (sources.size == 1) sources.first() else MergingMediaSource(true, *sources.toTypedArray())
+    }
+
+    private fun buildTrack(
+        url: String,
+        manifest: String?,
+        delivery: String?,
+        mime: String?,
+    ): MediaSource {
+        val item = MediaItem.Builder()
+            .setUri(url.toUri())
+            .apply { mime?.let { setMimeType(it) } }
+            .build()
+
+        if (!manifest.isNullOrBlank()) {
+            runCatching {
+                val parsed = manifestParser.parse(url.toUri(), ByteArrayInputStream(manifest.toByteArray()))
+                return dashFactory.createMediaSource(parsed, item)
+            }
+        }
+
+        return when (delivery) {
+            com.morphix.core.model.Delivery.Hls.name -> hlsFactory.createMediaSource(item)
+            com.morphix.core.model.Delivery.Dash.name -> dashFactory.createMediaSource(item)
+            else -> progressiveFactory.createMediaSource(item)
+        }
+    }
+}

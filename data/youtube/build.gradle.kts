@@ -52,20 +52,19 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
+    val runNetwork = providers.gradleProperty("network").orNull == "true"
     useJUnitPlatform {
-        excludeTags("network")
+        if (runNetwork) {
+            includeTags("network")
+        } else {
+            excludeTags("network")
+        }
     }
-    systemProperty("morphix.networkTests", "false")
+    if (runNetwork) {
+        outputs.upToDateWhen { false }
+    }
 }
 
-tasks.register<Test>("networkTest") {
-    description = "Runs NewPipe network integration tests (tagged 'network')."
-    group = "verification"
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-    useJUnitPlatform {
-        includeTags("network")
-    }
-    systemProperty("morphix.networkTests", "true")
-    outputs.upToDateWhen { false }
+tasks.withType<Test>().configureEach {
+    failOnNoDiscoveredTests = false
 }

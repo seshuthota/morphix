@@ -37,6 +37,7 @@ kotlin {
 
 dependencies {
     api(project(":core:model"))
+    implementation(project(":data:youtube"))
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
@@ -63,4 +64,8 @@ dependencies {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
     arg("room.generateKotlin", "true")
+}
+
+tasks.withType<Test>().configureEach {
+    failOnNoDiscoveredTests = false
 }

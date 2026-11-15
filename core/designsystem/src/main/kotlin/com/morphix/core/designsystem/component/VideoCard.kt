@@ -1,0 +1,249 @@
+package com.morphix.core.designsystem.component
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.morphix.core.designsystem.text.VideoUiText
+import com.morphix.core.model.VideoItem
+
+/**
+ * Presentation options for [VideoCard].
+ *
+ * Every visual decision a screen (or, later, the config engine) may want to change lives here.
+ * Nothing in the card body switches on a hidden flag.
+ */
+@Immutable
+data class VideoCardProps(
+    val style: CardStyle = CardStyle.Standard,
+    val thumbnailRatio: Float = 16f / 9f,
+    val showDuration: Boolean = true,
+    val showViews: Boolean = true,
+    val showUploadDate: Boolean = true,
+    val showChannelName: Boolean = true,
+    val showChannelAvatar: Boolean = true,
+    val titleMaxLines: Int = 2,
+    val cornerRadius: Dp = 12.dp,
+    val maxWidth: Dp? = null,
+)
+
+enum class CardStyle { Standard, Compact, Large, Grid }
+
+private val CompactThumbnailWidth = 140.dp
+private val LargeAvatarSize = 40.dp
+private val StandardAvatarSize = 36.dp
+
+/**
+ * A single video item, laid out according to [VideoCardProps.style].
+ *
+ * The card is stateless: it renders [video] and reports taps. It never navigates and never reads
+ * playback state.
+ */
+@Composable
+fun VideoCard(
+    props: VideoCardProps,
+    video: VideoItem,
+    onClick: () -> Unit,
+    onChannelClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val sized = props.maxWidth?.let { modifier.widthIn(max = it) } ?: modifier
+    when (props.style) {
+        CardStyle.Standard -> StandardVideoCard(props, video, onClick, onChannelClick, sized)
+        CardStyle.Compact -> CompactVideoCard(props, video, onClick, onChannelClick, sized)
+        CardStyle.Large -> LargeVideoCard(props, video, onClick, onChannelClick, sized)
+        CardStyle.Grid -> GridVideoCard(props, video, onClick, onChannelClick, sized)
+    }
+}
+
+@Composable
+private fun StandardVideoCard(
+    props: VideoCardProps,
+    video: VideoItem,
+    onClick: () -> Unit,
+    onChannelClick: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    Column(modifier = modifier.clickable(onClick = onClick)) {
+        VideoThumbnail(
+            video = video,
+            props = props,
+            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
+        )
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            if (props.showChannelAvatar) {
+                ChannelAvatar(
+                    url = video.channelAvatarUrl,
+                    name = video.channelName,
+                    size = StandardAvatarSize,
+                    modifier = Modifier.padding(end = 12.dp),
+                    onClick = onChannelClick,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                VideoTitle(video.title, props.titleMaxLines, MaterialTheme.typography.titleSmall)
+                if (props.showChannelName) {
+                    ChannelNameText(video, onChannelClick, Modifier.padding(top = 2.dp))
+                }
+                MetadataText(props, video, Modifier.padding(top = 2.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactVideoCard(
+    props: VideoCardProps,
+    video: VideoItem,
+    onClick: () -> Unit,
+    onChannelClick: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    Row(
+        modifier = modifier.clickable(onClick = onClick),
+        verticalAlignment = Alignment.Top,
+    ) {
+        VideoThumbnail(
+            video = video,
+            props = props,
+            modifier = Modifier.width(CompactThumbnailWidth).aspectRatio(props.thumbnailRatio),
+        )
+        Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+            VideoTitle(video.title, props.titleMaxLines, MaterialTheme.typography.titleSmall)
+            if (props.showChannelName) {
+                ChannelNameText(video, onChannelClick, Modifier.padding(top = 2.dp))
+            }
+            MetadataText(props, video, Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+@Composable
+private fun LargeVideoCard(
+    props: VideoCardProps,
+    video: VideoItem,
+    onClick: () -> Unit,
+    onChannelClick: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    Column(modifier = modifier.clickable(onClick = onClick)) {
+        VideoThumbnail(
+            video = video,
+            props = props,
+            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
+        )
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            VideoTitle(video.title, props.titleMaxLines, MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                if (props.showChannelAvatar) {
+                    ChannelAvatar(
+                        url = video.channelAvatarUrl,
+                        name = video.channelName,
+                        size = LargeAvatarSize,
+                        modifier = Modifier.padding(end = 12.dp),
+                        onClick = onChannelClick,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    if (props.showChannelName) {
+                        ChannelNameText(video, onChannelClick)
+                    }
+                    MetadataText(props, video, Modifier.padding(top = 2.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridVideoCard(
+    props: VideoCardProps,
+    video: VideoItem,
+    onClick: () -> Unit,
+    onChannelClick: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    Column(modifier = modifier.clickable(onClick = onClick)) {
+        VideoThumbnail(
+            video = video,
+            props = props,
+            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
+        )
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            VideoTitle(video.title, props.titleMaxLines, MaterialTheme.typography.titleSmall)
+            if (props.showChannelName) {
+                ChannelNameText(video, onChannelClick, Modifier.padding(top = 2.dp))
+            }
+            MetadataText(props, video, Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+@Composable
+private fun VideoTitle(
+    title: String,
+    maxLines: Int,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        style = style,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ChannelNameText(
+    video: VideoItem,
+    onChannelClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val name = video.channelName ?: return
+    val clickModifier = if (onChannelClick != null) modifier.clickable(onClick = onChannelClick) else modifier
+    Text(
+        text = name,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = clickModifier,
+    )
+}
+
+@Composable
+private fun MetadataText(
+    props: VideoCardProps,
+    video: VideoItem,
+    modifier: Modifier = Modifier,
+) {
+    val subtitle = VideoUiText.subtitle(video, props.showViews, props.showUploadDate) ?: return
+    Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}

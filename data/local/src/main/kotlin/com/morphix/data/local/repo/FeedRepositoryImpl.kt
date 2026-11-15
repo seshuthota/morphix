@@ -1,0 +1,197 @@
+package com.morphix.data.local.repo
+
+import androidx.room.withTransaction
+import com.morphix.core.model.FeedRefreshResult
+import com.morphix.core.model.VideoItem
+import com.morphix.data.local.FeedRepository
+import com.morphix.data.local.db.FeedDao
+import com.morphix.data.local.db.FeedItemEntity
+import com.morphix.data.local.db.FeedMetaEntity
+import com.morphix.data.local.db.MorphixDatabase
+import com.morphix.data.local.db.SubscriptionDao
+import com.morphix.data.local.db.SubscriptionEntity
+import com.morphix.data.local.db.toVideo
+import com.morphix.data.local.feed.FeedItemKey
+import com.morphix.data.local.feed.FeedPolicy
+import com.morphix.data.local.feed.FeedRecord
+import com.morphix.data.local.util.mapBounded
+import com.morphix.data.youtube.VideoSource
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+@Singleton
+class FeedRepositoryImpl @Inject constructor(
+    private val database: MorphixDatabase,
+    private val feedDao: FeedDao,
+    private val subscriptionDao: SubscriptionDao,
+    private val videoSource: VideoSource,
+) : FeedRepository {
+
+    private val refreshMutex = Mutex()
+
+    override val feed: Flow<List<VideoItem>> = feedDao.observeAll().map { rows ->
+        FeedPolicy.toVideos(rows.map { FeedRecord(it.toVideo(), it.fetchedAt) })
+    }
+
+    override val lastUpdated: Flow<Long?> = feedDao.observeLastFetchedAt()
+
+    override suspend fun refresh(force: Boolean): FeedRefreshResult = refreshMutex.withLock {
+        withContext(Dispatchers.IO) { doRefresh(force) }
+    }
+
+    override suspend fun clearCache() = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            feedDao.deleteAll()
+            feedDao.deleteAllMeta()
+        }
+    }
+
+    private suspend fun doRefresh(force: Boolean): FeedRefreshResult {
+        val startedAt = System.currentTimeMillis()
+        if (!force && isFresh(startedAt)) return cachedResult(startedAt)
+
+        val subscriptions = subscriptionDao.getAll()
+        if (subscriptions.isEmpty()) {
+            database.withTransaction {
+                feedDao.deleteAll()
+                feedDao.deleteAllMeta()
+            }
+            return FeedRefreshResult(0, 0, 0, System.currentTimeMillis() - startedAt)
+        }
+
+        val outcomes = subscriptions.mapBounded(MAX_CONCURRENCY) { fetchChannel(it) }
+        val fetchedAt = System.currentTimeMillis()
+        database.withTransaction {
+            val rows = outcomes
+                .flatMap { outcome ->
+                    outcome.items.map { video -> video.toEntity(outcome.subscription, fetchedAt) }
+                }
+                .distinctBy { it.videoId }
+            if (rows.isNotEmpty()) feedDao.upsertAll(rows)
+            outcomes.forEach { recordMeta(it, fetchedAt) }
+            prune(fetchedAt)
+        }
+
+        val failed = outcomes.count { it.error != null }
+        return FeedRefreshResult(
+            fetchedChannels = outcomes.size - failed,
+            failedChannels = failed,
+            itemCount = feedDao.count(),
+            durationMs = System.currentTimeMillis() - startedAt,
+        )
+    }
+
+    private suspend fun isFresh(now: Long): Boolean {
+        val last = feedDao.lastSuccessfulFetchAt() ?: return false
+        val elapsed = now - last
+        return elapsed in 0 until MIN_REFRESH_INTERVAL_MS
+    }
+
+    private suspend fun cachedResult(startedAt: Long): FeedRefreshResult = FeedRefreshResult(
+        fetchedChannels = feedDao.countHealthyMeta(),
+        failedChannels = feedDao.allMeta().count { it.lastError != null },
+        itemCount = feedDao.count(),
+        durationMs = System.currentTimeMillis() - startedAt,
+    )
+
+    private suspend fun fetchChannel(subscription: SubscriptionEntity): ChannelOutcome {
+        val fromFeed = attempt(CHANNEL_TIMEOUT_MS) {
+            videoSource.channelFeed(subscription.channelId, subscription.name).map { it.video }
+        }
+        if (fromFeed is Attempt.Success<List<VideoItem>> && fromFeed.value.isNotEmpty()) {
+            return ChannelOutcome(subscription, fromFeed.value, null)
+        }
+
+        val fromVideos = attempt(CHANNEL_TIMEOUT_MS) {
+            videoSource.channelVideos(subscription.url).items.take(MAX_FALLBACK_ITEMS)
+        }
+        if (fromVideos is Attempt.Success<List<VideoItem>> && fromVideos.value.isNotEmpty()) {
+            return ChannelOutcome(subscription, fromVideos.value, null)
+        }
+
+        val reasons = buildList {
+            (fromFeed as? Attempt.Failure)?.let { add("feed: ${it.reason}") }
+            (fromVideos as? Attempt.Failure)?.let { add("videos: ${it.reason}") }
+        }
+        return ChannelOutcome(
+            subscription = subscription,
+            items = emptyList(),
+            error = reasons.ifEmpty { listOf("no videos returned") }.joinToString("; "),
+        )
+    }
+
+    private suspend fun recordMeta(outcome: ChannelOutcome, fetchedAt: Long) {
+        val channelId = outcome.subscription.channelId
+        if (outcome.error == null) {
+            val updated = feedDao.markFetched(channelId, fetchedAt)
+            if (updated == 0) feedDao.insertMeta(FeedMetaEntity(channelId, fetchedAt, null))
+        } else {
+            val updated = feedDao.markError(channelId, outcome.error)
+            if (updated == 0) feedDao.insertMeta(FeedMetaEntity(channelId, 0L, outcome.error))
+        }
+    }
+
+    private suspend fun prune(now: Long) {
+        val rows = feedDao.retentionRows().map {
+            FeedItemKey(it.videoId, it.uploadedAt, it.fetchedAt)
+        }
+        FeedPolicy.staleIds(rows, now)
+            .chunked(FeedPolicy.DELETE_CHUNK_SIZE)
+            .forEach { ids -> feedDao.deleteByIds(ids) }
+    }
+
+    private fun VideoItem.toEntity(
+        subscription: SubscriptionEntity,
+        fetchedAt: Long,
+    ): FeedItemEntity = FeedItemEntity(
+        videoId = id,
+        channelId = subscription.channelId,
+        channelName = channelName ?: subscription.name,
+        channelUrl = channelUrl ?: subscription.url,
+        channelAvatarUrl = channelAvatarUrl ?: subscription.avatarUrl,
+        title = title,
+        url = url,
+        thumbnailUrl = thumbnailUrl,
+        durationSec = durationSec,
+        uploadedAt = uploadedAt,
+        viewCount = viewCount,
+        isShort = isShort,
+        fetchedAt = fetchedAt,
+    )
+
+    private suspend fun <T> attempt(timeoutMs: Long, block: suspend () -> T): Attempt<T> = try {
+        val value = withTimeoutOrNull(timeoutMs) { block() }
+        if (value == null) Attempt.Failure("timed out") else Attempt.Success(value)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (error: Exception) {
+        Attempt.Failure(error.message ?: error.javaClass.simpleName)
+    }
+
+    private data class ChannelOutcome(
+        val subscription: SubscriptionEntity,
+        val items: List<VideoItem>,
+        val error: String?,
+    )
+
+    private sealed interface Attempt<out T> {
+        data class Success<T>(val value: T) : Attempt<T>
+
+        data class Failure(val reason: String) : Attempt<Nothing>
+    }
+
+    private companion object {
+        const val MIN_REFRESH_INTERVAL_MS = 15 * 60 * 1000L
+        const val MAX_CONCURRENCY = 8
+        const val CHANNEL_TIMEOUT_MS = 20_000L
+        const val MAX_FALLBACK_ITEMS = 30
+    }
+}

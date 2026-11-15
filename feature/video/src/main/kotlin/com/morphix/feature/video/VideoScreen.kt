@@ -1,0 +1,360 @@
+package com.morphix.feature.video
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.morphix.core.designsystem.component.CommentRow
+import com.morphix.core.designsystem.component.CommentRowProps
+import com.morphix.core.designsystem.component.ErrorState
+import com.morphix.core.designsystem.component.LoadingState
+import com.morphix.core.designsystem.component.SectionHeader
+import com.morphix.core.designsystem.component.VideoCard
+import com.morphix.core.designsystem.component.VideoCardProps
+import com.morphix.core.designsystem.text.Formatters
+import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.StreamDetails
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VideoScreen(
+    videoId: String,
+    startPositionMs: Long,
+    onBack: () -> Unit,
+    onChannelClick: (channelUrl: String) -> Unit,
+    onVideoClick: (videoId: String) -> Unit,
+    onFullscreenChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: VideoViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val player by viewModel.player.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(videoId, startPositionMs) { viewModel.load(videoId, startPositionMs) }
+
+    BackHandler(enabled = fullscreen) {
+        fullscreen = false
+        onFullscreenChange(false)
+    }
+
+    if (fullscreen) {
+        PlayerSection(
+            playback = state.playback,
+            hasCaptions = state.playback.hasCaptions,
+            fullscreen = true,
+            onToggleFullscreen = {
+                fullscreen = false
+                onFullscreenChange(false)
+            },
+            onBack = onBack,
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onSeekTo = viewModel::seekTo,
+            onSeekBy = viewModel::seekBy,
+            onSetSpeed = viewModel::setSpeed,
+            onSetQuality = viewModel::setQuality,
+            onToggleCaptions = viewModel::setCaptionsEnabled,
+            onRetry = viewModel::retryPlayback,
+            player = player,
+            modifier = modifier.fillMaxSize(),
+        )
+        return
+    }
+
+    Scaffold(modifier = modifier) { padding ->
+        when {
+            state.isLoading && state.details == null -> LoadingState(
+                Modifier.fillMaxSize().padding(padding),
+            )
+
+            state.details == null -> Column(
+                modifier = Modifier.fillMaxSize().padding(padding),
+            ) {
+                TopAppBar(
+                    title = { Text("Video") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                )
+                ErrorState(
+                    error = state.error ?: com.morphix.core.model.SourceError.Unknown(),
+                    onRetry = viewModel::retryAll,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            else -> {
+                val details = state.details!!
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(bottom = 32.dp),
+                ) {
+                    state.sections.forEach { section ->
+                        when (section) {
+                            VideoSectionId.Player -> item(key = "player", contentType = "player") {
+                                PlayerSection(
+                                    playback = state.playback,
+                                    hasCaptions = state.playback.hasCaptions,
+                                    fullscreen = false,
+                                    onToggleFullscreen = {
+                                        fullscreen = true
+                                        onFullscreenChange(true)
+                                    },
+                                    onBack = onBack,
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSeekTo = viewModel::seekTo,
+                                    onSeekBy = viewModel::seekBy,
+                                    onSetSpeed = viewModel::setSpeed,
+                                    onSetQuality = viewModel::setQuality,
+                                    onToggleCaptions = viewModel::setCaptionsEnabled,
+                                    onRetry = viewModel::retryPlayback,
+                                    player = player,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            VideoSectionId.VideoInfo -> item(key = "info", contentType = "info") {
+                                VideoInfoSection(
+                                    details = details,
+                                    isSubscribed = state.isSubscribed,
+                                    onChannelClick = onChannelClick,
+                                    onToggleSubscription = viewModel::toggleSubscription,
+                                )
+                            }
+
+                            VideoSectionId.Description -> item(
+                                key = "description",
+                                contentType = "description",
+                            ) {
+                                DescriptionSection(
+                                    description = details.description,
+                                    expanded = state.descriptionExpanded,
+                                    onToggleExpanded = viewModel::toggleDescription,
+                                    onTimestampClick = viewModel::seekToTimestamp,
+                                )
+                            }
+
+                            VideoSectionId.Comments -> {
+                                item(key = "comments_header", contentType = "header") {
+                                    SectionHeader(title = "Comments")
+                                }
+                                commentsSection(
+                                    state = state,
+                                    onRetry = viewModel::retryComments,
+                                    onLoadMore = viewModel::loadMoreComments,
+                                    onToggleExpanded = viewModel::toggleCommentExpanded,
+                                    onToggleReplies = viewModel::toggleReplies,
+                                    onLoadMoreReplies = viewModel::loadMoreReplies,
+                                    onTimestampClick = viewModel::seekToTimestamp,
+                                )
+                            }
+
+                            VideoSectionId.Related -> {
+                                if (details.related.isNotEmpty()) {
+                                    item(key = "related_header", contentType = "header") {
+                                        SectionHeader(title = "Related videos")
+                                    }
+                                    items(
+                                        items = details.related,
+                                        key = { "related_${it.id}" },
+                                        contentType = { "related" },
+                                    ) { related ->
+                                        VideoCard(
+                                            props = VideoCardProps(style = com.morphix.core.designsystem.component.CardStyle.Compact),
+                                            video = related,
+                                            onClick = { onVideoClick(related.id) },
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
+    state: VideoUiState,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    onToggleExpanded: (String) -> Unit,
+    onToggleReplies: (String) -> Unit,
+    onLoadMoreReplies: (String) -> Unit,
+    onTimestampClick: (Int) -> Unit,
+) {
+    when {
+        state.commentsLoading && state.comments.isEmpty() -> item(key = "comments_loading") {
+            LoadingState()
+        }
+
+        state.commentsError != null && state.comments.isEmpty() -> item(key = "comments_error") {
+            ErrorState(
+                error = state.commentsError!!,
+                onRetry = onRetry,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        state.comments.isEmpty() -> item(key = "comments_empty") {
+            Text(
+                text = "Comments are disabled or there are none.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+
+        else -> {
+            items(
+                items = state.comments,
+                key = { "comment_${it.id}" },
+                contentType = { "comment" },
+            ) { comment ->
+                val replies = state.replies[comment.id]
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    CommentRow(
+                        props = CommentRowProps(
+                            expanded = comment.id in state.expandedComments,
+                        ),
+                        comment = comment,
+                        onToggleExpanded = { onToggleExpanded(comment.id) },
+                        onRepliesClick = if (comment.replyCount > 0) {
+                            { onToggleReplies(comment.id) }
+                        } else {
+                            null
+                        },
+                        onTimestampClick = onTimestampClick,
+                    )
+                    if (replies != null && replies.expanded) {
+                        RepliesBlock(
+                            state = replies,
+                            onLoadMore = { onLoadMoreReplies(comment.id) },
+                            onTimestampClick = onTimestampClick,
+                        )
+                    }
+                }
+            }
+            if (state.commentsHasMore) {
+                item(key = "comments_more") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        TextButton(onClick = onLoadMore) { Text("Load more comments") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepliesBlock(
+    state: RepliesUiState,
+    onLoadMore: () -> Unit,
+    onTimestampClick: (Int) -> Unit,
+) {
+    Column(modifier = Modifier.padding(start = 44.dp)) {
+        state.items.forEach { reply ->
+            CommentRow(
+                props = CommentRowProps(showReplies = false, textMaxLines = 6),
+                comment = reply,
+                onTimestampClick = onTimestampClick,
+            )
+        }
+        if (state.isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.padding(8.dp),
+                strokeWidth = 2.dp,
+            )
+        }
+        if (state.error != null) {
+            TextButton(onClick = onLoadMore) { Text("Retry replies") }
+        }
+        if (state.hasMore && !state.isLoading) {
+            TextButton(onClick = onLoadMore) { Text("Load more replies") }
+        }
+    }
+}
+
+@Composable
+internal fun VideoInfoSection(
+    details: StreamDetails,
+    isSubscribed: Boolean,
+    onChannelClick: (String) -> Unit,
+    onToggleSubscription: () -> Unit,
+) {
+    val video = details.video
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Text(text = video.title, style = MaterialTheme.typography.titleLarge)
+        Spacer(modifier = Modifier.height(4.dp))
+        val meta = buildList {
+            Formatters.formatViews(video.viewCount)?.let(::add)
+            Formatters.formatRelativeTime(video.uploadedAt, video.uploadDateText)?.let(::add)
+            details.likeCount?.let { add("${Formatters.formatCount(it)} likes") }
+        }.joinToString(" · ")
+        if (meta.isNotEmpty()) {
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        val channel = ChannelSummary(
+            id = video.channelId ?: video.channelUrl.orEmpty(),
+            url = video.channelUrl.orEmpty(),
+            name = video.channelName ?: "Channel",
+            avatarUrl = details.uploaderAvatarUrl ?: video.channelAvatarUrl,
+            subscriberCount = details.subscriberCount,
+        )
+        com.morphix.core.designsystem.component.ChannelRow(
+            props = com.morphix.core.designsystem.component.ChannelRowProps(
+                showSubscribeButton = true,
+                isSubscribed = isSubscribed,
+                showSubscriberCount = true,
+            ),
+            channel = channel,
+            onClick = { channel.url.takeIf { it.isNotBlank() }?.let(onChannelClick) },
+            onSubscribeClick = onToggleSubscription,
+        )
+    }
+}

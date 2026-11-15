@@ -1,0 +1,27 @@
+package com.morphix.core.model
+
+/** What the mini player and video screen render. Owned by the playback service. */
+data class PlaybackInfo(
+    val videoId: String? = null,
+    val title: String? = null,
+    val channelName: String? = null,
+    val channelUrl: String? = null,
+    val thumbnailUrl: String? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val isReady: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val bufferedMs: Long = 0L,
+    val speed: Float = 1f,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    val selectedQualityHeight: Int? = null,
+    val availableQualityHeights: List<Int> = emptyList(),
+    val hasCaptions: Boolean = false,
+    val captionsEnabled: Boolean = false,
+    val isEnded: Boolean = false,
+    val errorMessage: String? = null,
+) {
+    val hasVideo: Boolean get() = videoId != null
+}

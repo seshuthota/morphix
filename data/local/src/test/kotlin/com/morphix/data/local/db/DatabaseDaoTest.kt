@@ -1,0 +1,216 @@
+package com.morphix.data.local.db
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.morphix.core.model.AppSettings
+import com.morphix.core.model.ThemeMode
+import com.morphix.core.model.VideoQuality
+import com.morphix.data.local.repo.HistoryRepositoryImpl
+import com.morphix.data.local.repo.SearchHistoryRepositoryImpl
+import com.morphix.data.local.repo.SettingsRepositoryImpl
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class DatabaseDaoTest {
+    private lateinit var database: MorphixDatabase
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, MorphixDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun `subscribing twice keeps one row and the original timestamp`() = runTest {
+        val dao = database.subscriptionDao()
+        val original = SubscriptionEntity(
+            channelId = "UCa",
+            url = "https://youtube.com/channel/UCa",
+            name = "Alpha",
+            avatarUrl = null,
+            subscribedAt = 1_000L,
+        )
+
+        assertEquals(1L, dao.insert(original))
+        assertEquals(-1L, dao.insert(original.copy(name = "Renamed", subscribedAt = 9_999L)))
+        assertEquals(1, dao.updateDetails("UCa", original.url, "Renamed", "https://img"))
+
+        val rows = dao.getAll()
+        assertEquals(1, rows.size)
+        assertEquals("Renamed", rows.single().name)
+        assertEquals(1_000L, rows.single().subscribedAt)
+        assertEquals("https://img", rows.single().avatarUrl)
+        assertTrue(dao.observeIsSubscribed("UCa").first())
+        assertFalse(dao.observeIsSubscribed("UCb").first())
+    }
+
+    @Test
+    fun `history is ordered newest first`() = runTest {
+        val dao = database.historyDao()
+        dao.upsert(history("a", lastWatchedAt = 100))
+        dao.upsert(history("b", lastWatchedAt = 300))
+        dao.upsert(history("c", lastWatchedAt = 200))
+
+        assertEquals(listOf("b", "c", "a"), dao.observeAll().first().map { it.videoId })
+    }
+
+    @Test
+    fun `continue watching filters resumed videos only`() = runTest {
+        val dao = database.historyDao()
+        dao.upsert(history("barely-started", positionMs = 3_000, durationMs = 100_000))
+        dao.upsert(history("live", positionMs = 10_000, durationMs = 0))
+        dao.upsert(history("finished", positionMs = 80_000, durationMs = 100_000))
+        dao.upsert(history("resume", positionMs = 20_000, durationMs = 100_000, lastWatchedAt = 500))
+
+        val continueWatching = dao.observeContinueWatching().first()
+
+        assertEquals(listOf("resume", "live"), continueWatching.map { it.videoId })
+    }
+
+    @Test
+    fun `record keeps the furthest position except for a restart`() = runTest {
+        val repository = HistoryRepositoryImpl(database, database.historyDao())
+        val video = com.morphix.core.model.VideoItem(
+            id = "v1",
+            url = "https://youtube.com/watch?v=v1",
+            title = "Video",
+        )
+
+        repository.record(video, positionMs = 60_000, durationMs = 120_000)
+        repository.record(video, positionMs = 30_000, durationMs = 120_000)
+        assertEquals(60_000L, repository.getPosition("v1"))
+
+        // A position near the start means the user restarted playback.
+        repository.record(video, positionMs = 1_000, durationMs = 120_000)
+        assertEquals(1_000L, repository.getPosition("v1"))
+    }
+
+    @Test
+    fun `settings round trip and fall back to defaults when malformed`() = runTest {
+        val repository = SettingsRepositoryImpl(database, database.settingsDao())
+
+        repository.set(AppSettings(themeMode = ThemeMode.Dark, dynamicColor = false))
+        var stored = repository.settings.first()
+        assertEquals(ThemeMode.Dark, stored.themeMode)
+        assertFalse(stored.dynamicColor)
+
+        repository.update { it.copy(wifiQuality = VideoQuality.P1080) }
+        stored = repository.settings.first()
+        assertEquals(VideoQuality.P1080, stored.wifiQuality)
+        assertEquals(ThemeMode.Dark, stored.themeMode)
+
+        database.settingsDao().put(SettingsEntity(SettingsKeys.APP_SETTINGS, "{broken"))
+        assertEquals(AppSettings(), repository.settings.first())
+    }
+
+    @Test
+    fun `search history trims to twenty newest entries`() = runTest {
+        val dao = database.searchHistoryDao()
+        (1..25).forEach { dao.upsert(SearchHistoryEntity("query$it", it.toLong())) }
+
+        dao.trim(20)
+
+        val recent = dao.observeRecent(20).first()
+        assertEquals(20, recent.size)
+        assertEquals("query25", recent.first())
+        assertEquals("query6", recent.last())
+    }
+
+    @Test
+    fun `search repository ignores blank queries`() = runTest {
+        val repository = SearchHistoryRepositoryImpl(database, database.searchHistoryDao())
+
+        repository.add("  ")
+        assertTrue(repository.recent.first().isEmpty())
+
+        repository.add("  kotlin  ")
+        assertEquals(listOf("kotlin"), repository.recent.first())
+
+        repository.delete("kotlin")
+        assertTrue(repository.recent.first().isEmpty())
+    }
+
+    @Test
+    fun `feed items are ordered with undated rows last`() = runTest {
+        val dao = database.feedDao()
+        dao.upsertAll(
+            listOf(
+                feed("old", uploadedAt = 100, fetchedAt = 100),
+                feed("undated", uploadedAt = null, fetchedAt = 500),
+                feed("new", uploadedAt = 300, fetchedAt = 300),
+            ),
+        )
+
+        assertEquals(
+            listOf("new", "old", "undated"),
+            dao.observeAll().first().map { it.videoId },
+        )
+        assertEquals(500L, dao.observeLastFetchedAt().first())
+        assertEquals(3, dao.count())
+    }
+
+    @Test
+    fun `feed errors do not overwrite the last successful fetch`() = runTest {
+        val dao = database.feedDao()
+        dao.insertMeta(FeedMetaEntity("UCa", lastFetchedAt = 0, lastError = null))
+
+        dao.markError("UCa", "boom")
+        assertEquals(0L, dao.allMeta().single().lastFetchedAt)
+        assertEquals("boom", dao.allMeta().single().lastError)
+
+        dao.markFetched("UCa", 5_000L)
+        assertNull(dao.allMeta().single().lastError)
+        assertEquals(5_000L, dao.lastSuccessfulFetchAt())
+    }
+
+    private fun history(
+        videoId: String,
+        positionMs: Long = 10_000,
+        durationMs: Long = 100_000,
+        lastWatchedAt: Long = 100,
+    ) = WatchHistoryEntity(
+        videoId = videoId,
+        title = videoId,
+        channelName = null,
+        channelUrl = null,
+        thumbnailUrl = null,
+        durationMs = durationMs,
+        positionMs = positionMs,
+        lastWatchedAt = lastWatchedAt,
+    )
+
+    private fun feed(videoId: String, uploadedAt: Long?, fetchedAt: Long) = FeedItemEntity(
+        videoId = videoId,
+        channelId = "UCa",
+        channelName = "Alpha",
+        channelUrl = "https://youtube.com/@alpha",
+        title = videoId,
+        url = "https://youtube.com/watch?v=$videoId",
+        thumbnailUrl = null,
+        durationSec = 60,
+        uploadedAt = uploadedAt,
+        viewCount = null,
+        isShort = false,
+        fetchedAt = fetchedAt,
+    )
+}

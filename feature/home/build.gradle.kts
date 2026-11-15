@@ -73,3 +73,7 @@ dependencies {
 dependencies {
     implementation(libs.androidx.activity.compose)
 }
+
+tasks.withType<Test>().configureEach {
+    failOnNoDiscoveredTests = false
+}

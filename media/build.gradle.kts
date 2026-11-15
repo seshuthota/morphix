@@ -27,6 +27,8 @@ kotlin {
 
 dependencies {
     api(project(":core:model"))
+    implementation(project(":data:local"))
+    implementation(project(":data:youtube"))
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.dash)
@@ -51,4 +53,12 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+}
+
+tasks.withType<Test>().configureEach {
+    failOnNoDiscoveredTests = false
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
 }

@@ -1,0 +1,42 @@
+package com.morphix.media
+
+import com.morphix.core.model.PlaybackInfo
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * App-facing control surface of the playback service. The player itself lives in
+ * [MorphixPlaybackService]; this interface only sends commands and mirrors state.
+ */
+interface PlaybackController {
+    val playback: StateFlow<PlaybackInfo>
+
+    /** The live Media3 player, for rendering a surface in the UI. Null until connected. */
+    val player: StateFlow<androidx.media3.common.Player?>
+
+    /** Resolves streams and starts playback. [startPositionMs] > 0 resumes. */
+    suspend fun play(
+        videoId: String,
+        startPositionMs: Long = 0L,
+        audioOnly: Boolean = false,
+        details: com.morphix.core.model.StreamDetails? = null,
+    )
+
+    fun togglePlayPause()
+
+    fun play()
+
+    fun pause()
+
+    fun seekTo(positionMs: Long)
+
+    fun seekBy(deltaMs: Long)
+
+    fun setSpeed(speed: Float)
+
+    /** null means Auto (screen-height capped). Re-resolves and keeps the position. */
+    suspend fun setQuality(height: Int?)
+
+    suspend fun setCaptionsEnabled(enabled: Boolean)
+
+    fun stop()
+}

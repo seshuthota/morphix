@@ -1,0 +1,351 @@
+package com.morphix.feature.video
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.morphix.core.model.CommentItem
+import com.morphix.core.model.PagedResult
+import com.morphix.core.model.PlaybackInfo
+import com.morphix.core.model.SourceError
+import com.morphix.core.model.SourceException
+import com.morphix.core.model.StreamDetails
+import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.youtube.VideoSource
+import com.morphix.media.PlaybackController
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Stable section ids; the future config engine reorders this list. */
+enum class VideoSectionId(val id: String) {
+    Player("player"),
+    VideoInfo("video_info"),
+    Description("description"),
+    Comments("comments"),
+    Related("related"),
+}
+
+data class RepliesUiState(
+    val items: List<CommentItem> = emptyList(),
+    val expanded: Boolean = false,
+    val isLoading: Boolean = false,
+    val hasMore: Boolean = false,
+    val error: SourceError? = null,
+)
+
+data class VideoUiState(
+    val sections: List<VideoSectionId> = listOf(
+        VideoSectionId.Player,
+        VideoSectionId.VideoInfo,
+        VideoSectionId.Description,
+        VideoSectionId.Comments,
+        VideoSectionId.Related,
+    ),
+    val videoId: String = "",
+    val details: StreamDetails? = null,
+    val isLoading: Boolean = true,
+    val error: SourceError? = null,
+    val isSubscribed: Boolean = false,
+    val descriptionExpanded: Boolean = false,
+    val comments: List<CommentItem> = emptyList(),
+    val commentsLoading: Boolean = false,
+    val commentsHasMore: Boolean = false,
+    val commentsError: SourceError? = null,
+    val expandedComments: Set<String> = emptySet(),
+    val replies: Map<String, RepliesUiState> = emptyMap(),
+    val playback: PlaybackInfo = PlaybackInfo(),
+)
+
+@HiltViewModel
+class VideoViewModel @Inject constructor(
+    private val videoSource: VideoSource,
+    private val subscriptionRepository: SubscriptionRepository,
+    private val historyRepository: HistoryRepository,
+    private val playbackController: PlaybackController,
+) : ViewModel() {
+
+    private data class DetailsState(
+        val details: StreamDetails? = null,
+        val isLoading: Boolean = true,
+        val error: SourceError? = null,
+    )
+
+    private data class CommentsState(
+        val items: List<CommentItem> = emptyList(),
+        val isLoading: Boolean = false,
+        val hasMore: Boolean = false,
+        val hasLoaded: Boolean = false,
+        val error: SourceError? = null,
+    )
+
+    private val detailsState = MutableStateFlow(DetailsState())
+    private val commentsState = MutableStateFlow(CommentsState())
+    private val subscribed = MutableStateFlow(false)
+    private val descriptionExpanded = MutableStateFlow(false)
+    private val expandedComments = MutableStateFlow<Set<String>>(emptySet())
+    private val replies = MutableStateFlow<Map<String, RepliesUiState>>(emptyMap())
+
+    private var videoId: String = ""
+    private var commentsPage: PagedResult<CommentItem>? = null
+    private var subscriptionJob: Job? = null
+
+    val uiState: StateFlow<VideoUiState> = combine(
+        detailsState,
+        commentsState,
+        playbackController.playback,
+        subscribed,
+        combine(descriptionExpanded, expandedComments, replies) { expanded, comments, replies ->
+            Triple(expanded, comments, replies)
+        },
+    ) { details, comments, playback, isSubscribed, extra ->
+        val (expanded, expandedComments, replies) = extra
+        VideoUiState(
+            videoId = videoId,
+            details = details.details,
+            isLoading = details.isLoading,
+            error = details.error,
+            isSubscribed = isSubscribed,
+            descriptionExpanded = expanded,
+            comments = comments.items,
+            commentsLoading = comments.isLoading,
+            commentsHasMore = comments.hasMore,
+            commentsError = comments.error,
+            expandedComments = expandedComments,
+            replies = replies,
+            playback = playback,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VideoUiState())
+
+    /** The service's player, for rendering the surface. Owned by the media module. */
+    val player = playbackController.player
+
+    fun load(newVideoId: String, requestedStartMs: Long = 0L) {
+        if (newVideoId == videoId && detailsState.value.details != null) return
+        videoId = newVideoId
+        detailsState.value = DetailsState(isLoading = true)
+        commentsState.value = CommentsState()
+        commentsPage = null
+        expandedComments.value = emptySet()
+        replies.value = emptyMap()
+        subscriptionJob?.cancel()
+
+        viewModelScope.launch {
+            val resumePosition = maxOf(
+                requestedStartMs,
+                runCatching { historyRepository.getPosition(newVideoId) }.getOrNull() ?: 0L,
+            )
+            runCatching { videoSource.streamDetails(newVideoId) }
+                .onSuccess { details ->
+                    detailsState.value = DetailsState(details = details, isLoading = false)
+                    details.video.channelId?.let { channelId ->
+                        subscriptionJob = viewModelScope.launch {
+                            subscriptionRepository.isSubscribed(channelId).collect {
+                                subscribed.value = it
+                            }
+                        }
+                    }
+                    if (playbackController.playback.value.videoId != newVideoId) {
+                        playbackController.play(
+                            videoId = newVideoId,
+                            startPositionMs = resumePosition,
+                            details = details,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    detailsState.value = DetailsState(
+                        isLoading = false,
+                        error = (error as? SourceException)?.error
+                            ?: SourceError.Unknown(error.message),
+                    )
+                }
+        }
+        loadComments(newVideoId)
+    }
+
+    private fun loadComments(forVideoId: String) {
+        if (forVideoId != videoId) return
+        commentsState.value = CommentsState(isLoading = true)
+        viewModelScope.launch {
+            runCatching { videoSource.comments(forVideoId) }
+                .onSuccess { page ->
+                    commentsPage = page
+                    commentsState.value = CommentsState(
+                        items = page.items,
+                        hasMore = page.hasMore,
+                        hasLoaded = true,
+                    )
+                }
+                .onFailure { error ->
+                    commentsState.value = CommentsState(
+                        isLoading = false,
+                        hasLoaded = true,
+                        error = (error as? SourceException)?.error
+                            ?: SourceError.Unknown(error.message),
+                    )
+                }
+        }
+    }
+
+    fun loadMoreComments() {
+        val page = commentsPage ?: return
+        if (!page.hasMore || commentsState.value.isLoading) return
+        commentsState.update { it.copy(isLoading = true) }
+        viewModelScope.launch {
+            runCatching { page.nextPage() }
+                .onSuccess { next ->
+                    commentsPage = next
+                    commentsState.update {
+                        it.copy(
+                            items = it.items + next.items,
+                            hasMore = next.hasMore,
+                            isLoading = false,
+                            error = null,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    commentsState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = (error as? SourceException)?.error
+                                ?: SourceError.Unknown(error.message),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun retryComments() = loadComments(videoId)
+
+    fun toggleDescription() = descriptionExpanded.update { !it }
+
+    fun toggleCommentExpanded(commentId: String) {
+        expandedComments.update { current ->
+            if (commentId in current) current - commentId else current + commentId
+        }
+    }
+
+    fun toggleReplies(commentId: String) {
+        val current = replies.value[commentId] ?: RepliesUiState()
+        if (current.expanded) {
+            replies.update { it + (commentId to current.copy(expanded = false)) }
+            return
+        }
+        replies.update { it + (commentId to current.copy(expanded = true)) }
+        if (current.items.isEmpty() && !current.isLoading) loadRepliesPage(commentId, reset = true)
+    }
+
+    fun loadMoreReplies(commentId: String) {
+        val current = replies.value[commentId] ?: return
+        if (current.isLoading || !current.hasMore) return
+        loadRepliesPage(commentId, reset = false)
+    }
+
+    private fun loadRepliesPage(commentId: String, reset: Boolean) {
+        val current = replies.value[commentId] ?: RepliesUiState(expanded = true)
+        replies.update { it + (commentId to current.copy(isLoading = true, error = null)) }
+        viewModelScope.launch {
+            val result = runCatching {
+                if (reset) videoSource.replies(videoId, commentId)
+                else repliesPage(commentId)?.nextPage()
+            }
+            result.fold(
+                onSuccess = { page ->
+                    if (page == null) {
+                        replies.update {
+                            it + (commentId to current.copy(isLoading = false, hasMore = false))
+                        }
+                        return@fold
+                    }
+                    if (reset) repliesPages[commentId] = page
+                    replies.update {
+                        val previous = it[commentId] ?: current
+                        it + (
+                            commentId to previous.copy(
+                                items = if (reset) page.items else previous.items + page.items,
+                                hasMore = page.hasMore,
+                                isLoading = false,
+                                expanded = true,
+                            )
+                            )
+                    }
+                },
+                onFailure = { error ->
+                    replies.update {
+                        it + (
+                            commentId to current.copy(
+                                isLoading = false,
+                                error = (error as? SourceException)?.error
+                                    ?: SourceError.Unknown(error.message),
+                            )
+                            )
+                    }
+                },
+            )
+        }
+    }
+
+    private val repliesPages = mutableMapOf<String, PagedResult<CommentItem>>()
+
+    private fun repliesPage(commentId: String): PagedResult<CommentItem>? = repliesPages[commentId]
+
+    fun toggleSubscription() {
+        val details = detailsState.value.details ?: return
+        val channel = com.morphix.core.model.ChannelSummary(
+            id = details.video.channelId ?: details.video.channelUrl ?: return,
+            url = details.video.channelUrl ?: return,
+            name = details.video.channelName ?: "Channel",
+            avatarUrl = details.uploaderAvatarUrl ?: details.video.channelAvatarUrl,
+            subscriberCount = details.subscriberCount,
+        )
+        viewModelScope.launch {
+            if (subscribed.value) {
+                subscriptionRepository.unsubscribe(channel.id)
+            } else {
+                subscriptionRepository.subscribe(channel)
+            }
+        }
+    }
+
+    fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+
+    fun seekToTimestamp(seconds: Int) = playbackController.seekTo(seconds * 1000L)
+
+    fun seekBy(deltaMs: Long) = playbackController.seekBy(deltaMs)
+
+    fun togglePlayPause() = playbackController.togglePlayPause()
+
+    fun setSpeed(speed: Float) = playbackController.setSpeed(speed)
+
+    fun setQuality(height: Int?) {
+        viewModelScope.launch { playbackController.setQuality(height) }
+    }
+
+    fun setCaptionsEnabled(enabled: Boolean) {
+        viewModelScope.launch { playbackController.setCaptionsEnabled(enabled) }
+    }
+
+    fun retryPlayback() {
+        val position = playbackController.playback.value.positionMs
+        viewModelScope.launch {
+            playbackController.play(
+                videoId = videoId,
+                startPositionMs = position,
+                details = detailsState.value.details,
+            )
+        }
+    }
+
+    fun retryAll() {
+        detailsState.value = DetailsState(isLoading = true)
+        load(videoId)
+    }
+}

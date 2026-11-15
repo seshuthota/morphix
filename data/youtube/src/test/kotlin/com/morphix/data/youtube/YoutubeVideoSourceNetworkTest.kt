@@ -1,0 +1,143 @@
+package com.morphix.data.youtube
+
+import com.morphix.core.model.SearchFilter
+import com.morphix.core.model.SearchResultItem
+import java.util.Locale
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
+
+/**
+ * Live extraction tests against YouTube. Excluded from `test`; run with `./gradlew :data:youtube:networkTest`.
+ */
+@Tag("network")
+@Timeout(180)
+class YoutubeVideoSourceNetworkTest {
+
+    @Test
+    fun `search returns videos and channels`() = runBlocking {
+        val videos = source.search("NewPipe", SearchFilter.Videos)
+        println("search videos: ${videos.items.size}, more=${videos.hasMore}")
+        assertTrue(videos.items.any { it is SearchResultItem.Video }, "expected video results")
+
+        val channels = source.search("NewPipe", SearchFilter.Channels)
+        println("search channels: ${channels.items.size}")
+        assertTrue(channels.items.any { it is SearchResultItem.Channel }, "expected channel results")
+    }
+
+    @Test
+    fun `suggestions work`() = runBlocking {
+        val suggestions = source.suggestions("newp")
+        println("suggestions: $suggestions")
+        assertTrue(suggestions.isNotEmpty(), "expected suggestions")
+    }
+
+    @Test
+    fun `stream details contain playable streams`() = runBlocking {
+        val details = source.streamDetails(VIDEO_ID)
+        println(
+            "details: ${details.video.title} | muxed=${details.videoStreams.size} " +
+                "videoOnly=${details.videoOnlyStreams.size} audio=${details.audioStreams.size} " +
+                "captions=${details.captions.size} related=${details.related.size}",
+        )
+        assertTrue(details.videoStreams.isNotEmpty() || details.videoOnlyStreams.isNotEmpty())
+        assertTrue(details.audioStreams.isNotEmpty())
+
+        val playable = (details.videoOnlyStreams + details.videoStreams).firstOrNull {
+            it.url.startsWith("http")
+        }
+        assertNotNull(playable, "expected at least one http(s) video stream")
+        assertStreamAccessible(playable!!.url)
+        assertStreamAccessible(details.audioStreams.first().url)
+    }
+
+    @Test
+    fun `channel header videos and feed work`() = runBlocking {
+        val channel = source.channel("https://www.youtube.com/@NewPipe")
+        println("channel: ${channel.name} subs=${channel.subscriberCount} id=${channel.id}")
+        assertTrue(channel.id.isNotBlank())
+
+        val videos = source.channelVideos(channel.url)
+        println("channel videos: ${videos.items.size} -> ${videos.items.take(3).map { it.title }}")
+        assertTrue(videos.items.isNotEmpty())
+
+        // YouTube disabled the public RSS endpoint in 2026 (it returns 404 for every channel).
+        // The source must report that clearly so the repository can fall back to the videos tab.
+        val feedResult = runCatching { source.channelFeed(channel.id, channel.name) }
+        println("feed result: $feedResult")
+        val exception = feedResult.exceptionOrNull()
+        if (exception != null) {
+            assertTrue(exception is com.morphix.core.model.SourceException)
+            assertEquals(
+                com.morphix.core.model.SourceError.ContentUnavailable,
+                (exception as com.morphix.core.model.SourceException).error,
+            )
+        }
+    }
+
+    @Test
+    fun `comments paginate and replies resolve`() = runBlocking {
+        val comments = source.comments(VIDEO_ID)
+        println("comments: ${comments.items.size}, more=${comments.hasMore}")
+        assertTrue(comments.items.isNotEmpty())
+        val withReplies = comments.items.firstOrNull { it.replyCount > 0 }
+        if (withReplies != null) {
+            val replies = source.replies(VIDEO_ID, withReplies.id)
+            println("replies for ${withReplies.id}: ${replies.items.size}")
+            assertTrue(replies.items.isNotEmpty())
+        }
+        if (comments.hasMore) {
+            val next = comments.nextPage()
+            println("next comments page: ${next.items.size}")
+            assertTrue(next.items.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `intent urls parse`() {
+        val short = source.parseLink("https://youtu.be/$VIDEO_ID?t=42")
+        assertNotNull(short)
+        val watch = source.parseLink("https://www.youtube.com/watch?v=$VIDEO_ID&t=1m30s")
+        assertNotNull(watch)
+        val channel = source.parseLink("https://www.youtube.com/@NewPipe")
+        assertNotNull(channel)
+    }
+
+    private fun assertStreamAccessible(url: String) {
+        // Range requests are how ExoPlayer consumes these URLs; a 200/206 without a redirect to
+        // a consent/verification page means playback should start.
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", NewPipeDownloader.USER_AGENT)
+            .header("Range", "bytes=0-2047")
+            .build()
+        client.newCall(request).execute().use { response ->
+            println("stream check: ${response.code} ${response.header("Content-Type")} ${url.take(80)}")
+            assertTrue(response.code == 200 || response.code == 206, "unexpected HTTP ${response.code}")
+            val body = response.body.bytes()
+            assertTrue((body?.size ?: 0) > 0, "empty stream body")
+        }
+    }
+
+    companion object {
+        private const val VIDEO_ID = "jNQXAC9IVRw"
+        private lateinit var source: YoutubeVideoSource
+        private lateinit var client: OkHttpClient
+
+        @JvmStatic
+        @BeforeAll
+        fun setup() {
+            client = NewPipeDownloader.client(OkHttpClient.Builder())
+            val initializer = NewPipeInitializer(NewPipeDownloader(client))
+            initializer.initializeNow(Locale.US)
+            source = YoutubeVideoSource(initializer)
+        }
+    }
+}
