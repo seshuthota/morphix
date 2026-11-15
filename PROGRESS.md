@@ -129,6 +129,10 @@ Installed over the Phase 1 database (so the 2→3 migration ran on real data):
 | `related` (`dQw4w9WgXcQ`) | 20 rows |
 | Events tab | `FeedRefreshed(itemCount=27)` appeared live from the Refresh feed button |
 
+After the accepted contract fixes were installed, the same screen was re-checked: `feed` returned
+20 rows with no cursor, while `search` returned 20 rows with a cursor. Local sources no longer offer
+a cursor and remote paging still works.
+
 After installing over the Phase 1 database:
 
 ```
