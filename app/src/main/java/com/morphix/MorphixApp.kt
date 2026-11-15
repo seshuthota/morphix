@@ -53,8 +53,6 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
-import com.morphix.core.designsystem.DarkMode
-
 import com.morphix.core.designsystem.MorphixTheme
 import com.morphix.core.designsystem.ThemeProps
 import com.morphix.core.api.AppEvent
@@ -62,74 +60,110 @@ import com.morphix.core.api.UiCommand
 import com.morphix.core.designsystem.component.MiniPlayerBar
 import com.morphix.core.designsystem.component.MiniPlayerProps
 import com.morphix.core.model.ParsedLink
-import com.morphix.core.model.ThemeMode
 import com.morphix.debug.DebugScreen
+import com.morphix.debug.ExperienceDebugScreen
+import com.morphix.core.designsystem.LocalThemeTokens
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.NativeScreens
+import com.morphix.runtime.definition.NavTab
+import com.morphix.runtime.definition.TabIcon
+import com.morphix.runtime.engine.VersionInfo
+import com.morphix.runtime.ui.DynamicScreen
+import com.morphix.runtime.ui.toThemeProps
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.key
 import com.morphix.feature.channel.ChannelScreen
-import com.morphix.feature.home.HomeScreen
 import com.morphix.feature.library.LibraryScreen
 import com.morphix.feature.search.SearchScreen
 import com.morphix.feature.settings.SettingsScreen
 import com.morphix.feature.video.VideoScreen
 import com.morphix.navigation.ChannelDestination
 import com.morphix.navigation.DebugDestination
-import com.morphix.navigation.HomeDestination
+import com.morphix.navigation.DynamicDestination
+import com.morphix.navigation.ExperienceDebugDestination
 import com.morphix.navigation.LibraryDestination
 import com.morphix.navigation.SearchDestination
 import com.morphix.navigation.SettingsDestination
 import com.morphix.navigation.VideoDestination
 import kotlinx.coroutines.launch
 
-private enum class AppTab(
-    val label: String,
-    val icon: ImageVector,
-    val root: NavKey,
-) {
-    Home("Home", Icons.Filled.Home, HomeDestination),
-    Search("Search", Icons.Filled.Search, SearchDestination),
-    Library("Library", Icons.AutoMirrored.Filled.List, LibraryDestination),
+/** The shell's back stack root for a tab or navigate target. */
+private fun rootFor(screen: String): NavKey = when (screen) {
+    NativeScreens.SEARCH -> SearchDestination
+    NativeScreens.LIBRARY -> LibraryDestination
+    NativeScreens.SETTINGS -> SettingsDestination
+    else -> DynamicDestination(screen)
+}
+
+private fun TabIcon.vector(): ImageVector = when (this) {
+    TabIcon.Home -> Icons.Filled.Home
+    TabIcon.Search -> Icons.Filled.Search
+    TabIcon.Library, TabIcon.List -> Icons.AutoMirrored.Filled.List
+    TabIcon.Star -> Icons.Filled.Star
+    TabIcon.Favorite -> Icons.Filled.Favorite
+    TabIcon.Person -> Icons.Filled.Person
+    TabIcon.Settings -> Icons.Filled.Settings
 }
 
 @Composable
 fun MorphixApp(viewModel: AppViewModel) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val playback by viewModel.playback.collectAsStateWithLifecycle()
-    val pendingLink by viewModel.pendingLink.collectAsStateWithLifecycle()
-
-    val themeProps = ThemeProps(
-        darkMode = when (settings.themeMode) {
-            ThemeMode.System -> DarkMode.System
-            ThemeMode.Light -> DarkMode.Light
-            ThemeMode.Dark -> DarkMode.Dark
-        },
-        dynamicColor = settings.dynamicColor,
-    )
-    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val useDark = when (settings.themeMode) {
-        ThemeMode.System -> systemDark
-        ThemeMode.Light -> false
-        ThemeMode.Dark -> true
-    }
+    val engine by viewModel.engineState.collectAsStateWithLifecycle()
+    val experience = engine.experience
+    // The definition is the single source of truth for theme (review R3).
+    val themeProps = remember(experience?.theme) { experience?.theme?.toThemeProps() ?: ThemeProps() }
 
     MorphixTheme(themeProps) {
         val context = LocalContext.current
         val activity = remember(context) { context.findActivity() }
+        val useDark = LocalThemeTokens.current.isDark
         androidx.compose.runtime.SideEffect {
             val window = activity?.window ?: return@SideEffect
             val controller = WindowInsetsControllerCompat(window, window.decorView)
             controller.isAppearanceLightStatusBars = !useDark
             controller.isAppearanceLightNavigationBars = !useDark
         }
-        val homeStack = rememberNavBackStack(HomeDestination)
-        val searchStack = rememberNavBackStack(SearchDestination)
-        val libraryStack = rememberNavBackStack(LibraryDestination)
-        var tab by rememberSaveable { mutableStateOf(AppTab.Home) }
+        if (experience == null) {
+            // The engine loads the head from Room at process start; this is one frame or two.
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+        } else {
+            Shell(viewModel, experience, engine.head, activity)
+        }
+    }
+}
+
+@Composable
+private fun Shell(
+    viewModel: AppViewModel,
+    experience: Experience,
+    head: VersionInfo?,
+    activity: Activity?,
+) {
+    val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val pendingLink by viewModel.pendingLink.collectAsStateWithLifecycle()
+    run {
+        val tabs: List<NavTab> = experience.navigation.tabs
+        // One back stack per tab, keyed by tab id and target so a retargeted tab gets a fresh root.
+        val stacks: Map<String, NavBackStack<NavKey>> = tabs.associate { tab ->
+            tab.id to key(tab.id, tab.screen) { rememberNavBackStack(rootFor(tab.screen)) }
+        }
+        val startTab = tabs.firstOrNull { it.screen == experience.navigation.startScreen } ?: tabs.first()
+        var selectedTabId by rememberSaveable { mutableStateOf<String?>(null) }
+        val tab = tabs.firstOrNull { it.id == selectedTabId } ?: startTab
+        var pendingSearch by remember { mutableStateOf<String?>(null) }
         var fullscreen by remember { mutableStateOf(false) }
 
-        val stack: NavBackStack<NavKey> = when (tab) {
-            AppTab.Home -> homeStack
-            AppTab.Search -> searchStack
-            AppTab.Library -> libraryStack
+        val stack: NavBackStack<NavKey> = stacks.getValue(tab.id)
+        fun selectTab(target: NavTab) {
+            selectedTabId = target.id
         }
+        fun goStart() = selectTab(startTab)
         val current = stack.lastOrNull()
         val onVideoScreen = current is VideoDestination
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -162,7 +196,23 @@ fun MorphixApp(viewModel: AppViewModel) {
             }
         }
 
-        LaunchedEffect(pendingLink, tab) {
+        // A committed definition change offers one-tap Undo; undo itself moves the head back and
+        // shows nothing.
+        var previousHead by remember { mutableStateOf(head) }
+        LaunchedEffect(head?.id) {
+            val before = previousHead
+            previousHead = head
+            if (before != null && head != null && head.parentId == before.id) {
+                val result = snackbar.showSnackbar(
+                    message = head.summary,
+                    actionLabel = "Undo",
+                    duration = SnackbarDuration.Long,
+                )
+                if (result == SnackbarResult.ActionPerformed) viewModel.undoDefinition()
+            }
+        }
+
+        LaunchedEffect(pendingLink, tab.id) {
             val link = pendingLink ?: return@LaunchedEffect
             when (link) {
                 is ParsedLink.Video -> stack.add(
@@ -174,14 +224,20 @@ fun MorphixApp(viewModel: AppViewModel) {
         }
 
         // Navigation actions are rejected unless the shell is resumed and collecting.
-        LaunchedEffect(lifecycleOwner, tab) {
+        LaunchedEffect(lifecycleOwner, tab.id, experience) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 viewModel.uiCommands.collect { command ->
                     when (command) {
-                        is UiCommand.Navigate -> when (command.screen) {
-                            "home" -> tab = AppTab.Home
-                            "search" -> tab = AppTab.Search
-                            "library" -> tab = AppTab.Library
+                        is UiCommand.Navigate -> {
+                            val query = command.params["query"]
+                            val target = tabs.firstOrNull { it.screen == command.screen }
+                            when {
+                                target != null -> selectTab(target)
+                                NativeScreens.isNative(command.screen) ||
+                                    experience.screen(command.screen) != null -> stack.add(rootFor(command.screen))
+                                else -> scope.launch { snackbar.showSnackbar("Unknown screen '${command.screen}'") }
+                            }
+                            if (command.screen == NativeScreens.SEARCH && query != null) pendingSearch = query
                         }
 
                         is UiCommand.OpenVideo -> stack.add(
@@ -192,8 +248,8 @@ fun MorphixApp(viewModel: AppViewModel) {
 
                         UiCommand.Back -> if (stack.size > 1) {
                             stack.removeAt(stack.lastIndex)
-                        } else if (tab != AppTab.Home) {
-                            tab = AppTab.Home
+                        } else if (tab != startTab) {
+                            goStart()
                         }
 
                         is UiCommand.ShowMessage -> scope.launch {
@@ -205,7 +261,7 @@ fun MorphixApp(viewModel: AppViewModel) {
         }
 
         // Autoplay keeps playing in the background; on the video screen the destination follows it.
-        LaunchedEffect(lifecycleOwner, tab) {
+        LaunchedEffect(lifecycleOwner, tab.id) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 viewModel.events.collect { event ->
                     if (event is AppEvent.PlaybackStarted) {
@@ -239,17 +295,17 @@ fun MorphixApp(viewModel: AppViewModel) {
                             )
                         }
                         NavigationBar {
-                            AppTab.entries.forEach { item ->
+                            tabs.forEach { item ->
                                 NavigationBarItem(
-                                    selected = tab == item,
+                                    selected = tab.id == item.id,
                                     onClick = {
-                                        if (tab == item) {
+                                        if (tab.id == item.id) {
                                             while (stack.size > 1) stack.removeAt(stack.lastIndex)
                                         } else {
-                                            tab = item
+                                            selectTab(item)
                                         }
                                     },
-                                    icon = { Icon(item.icon, contentDescription = item.label) },
+                                    icon = { Icon(item.icon.vector(), contentDescription = item.label) },
                                     label = { Text(item.label) },
                                 )
                             }
@@ -265,7 +321,7 @@ fun MorphixApp(viewModel: AppViewModel) {
                     onBack = {
                         when {
                             stack.size > 1 -> stack.removeAt(stack.lastIndex)
-                            tab != AppTab.Home -> tab = AppTab.Home
+                            tab != startTab -> goStart()
                             else -> activity?.finish()
                         }
                     },
@@ -274,17 +330,13 @@ fun MorphixApp(viewModel: AppViewModel) {
                         rememberViewModelStoreNavEntryDecorator(),
                     ),
                     entryProvider = entryProvider {
-                        entry<HomeDestination> {
-                            HomeScreen(
-                                onVideoClick = { videoId, _ ->
-                                    stack.add(VideoDestination(videoId))
-                                },
-                                onChannelClick = { url -> stack.add(ChannelDestination(url)) },
-                                onOpenLibrary = { tab = AppTab.Library },
-                            )
+                        entry<DynamicDestination> { destination ->
+                            DynamicScreen(screenId = destination.screenId)
                         }
                         entry<SearchDestination> {
                             SearchScreen(
+                                initialQuery = pendingSearch,
+                                onInitialQueryConsumed = { pendingSearch = null },
                                 onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
                                 onChannelClick = { url -> stack.add(ChannelDestination(url)) },
                             )
@@ -306,7 +358,15 @@ fun MorphixApp(viewModel: AppViewModel) {
                                 } else {
                                     null
                                 },
+                                onOpenExperienceDebug = if (BuildConfig.DEBUG) {
+                                    { stack.add(ExperienceDebugDestination) }
+                                } else {
+                                    null
+                                },
                             )
+                        }
+                        entry<ExperienceDebugDestination> {
+                            ExperienceDebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
                         }
                         entry<DebugDestination> {
                             DebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
@@ -352,7 +412,8 @@ private fun NotificationPermissionRequest() {
 }
 
 private fun NavKey.screenId(): String = when (this) {
-    HomeDestination -> "home"
+    is DynamicDestination -> screenId
+    ExperienceDebugDestination -> "debug.experience"
     SearchDestination -> "search"
     LibraryDestination -> "library"
     SettingsDestination -> "settings"

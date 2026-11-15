@@ -19,6 +19,8 @@ class SettingsScreenTest {
             MorphixTheme {
                 SettingsContent(
                     settings = AppSettings(),
+                    themeMode = com.morphix.core.model.ThemeMode.System,
+                    dynamicColor = true,
                     snackbar = SnackbarHostState(),
                     onBack = {},
                     onTheme = {},

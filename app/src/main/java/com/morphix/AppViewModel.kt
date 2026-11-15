@@ -19,9 +19,12 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import com.morphix.runtime.engine.DefinitionEngine
+import com.morphix.runtime.engine.EngineState
 
 /**
- * Shell state only: theme settings, playback mirror, deep links and the kernel's foreground command
+ * Shell state only: the definition engine state, playback settings, playback mirror, deep links and the kernel's foreground command
  * and event buses. History recording and autoplay now live in the application-scoped kernel.
  */
 @HiltViewModel
@@ -30,11 +33,21 @@ class AppViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val videoSource: VideoSource,
     private val kernel: MorphixKernel,
+    private val definitionEngine: DefinitionEngine,
 ) : ViewModel() {
 
+    /** The Experience Definition drives tabs and theme; null experience means "still loading". */
+    val engineState: StateFlow<EngineState> = definitionEngine.state
+
+    fun undoDefinition() {
+        viewModelScope.launch { definitionEngine.undoLast() }
+    }
+
+
+    // Eager: the shell no longer collects settings for theme, but onAppBackgrounded reads .value.
     val settings: StateFlow<AppSettings> = settingsRepository.settings.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
+        SharingStarted.Eagerly,
         AppSettings(),
     )
 

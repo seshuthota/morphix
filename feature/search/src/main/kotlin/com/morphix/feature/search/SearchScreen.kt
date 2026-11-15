@@ -62,9 +62,18 @@ fun SearchScreen(
     onVideoClick: (videoId: String) -> Unit,
     onChannelClick: (channelUrl: String) -> Unit,
     modifier: Modifier = Modifier,
+    /** A query handed over by a SearchBar elsewhere; submitted once, then consumed. */
+    initialQuery: String? = null,
+    onInitialQueryConsumed: () -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(initialQuery) {
+        if (!initialQuery.isNullOrBlank()) {
+            viewModel.submit(initialQuery)
+            onInitialQueryConsumed()
+        }
+    }
     var text by remember(state.query) { mutableStateOf(state.query) }
 
     SearchContent(

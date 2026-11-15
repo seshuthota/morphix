@@ -44,10 +44,12 @@ import com.morphix.core.model.VideoQuality
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenDebug: (() -> Unit)? = null,
+    onOpenExperienceDebug: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val theme by viewModel.theme.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
@@ -60,6 +62,12 @@ fun SettingsScreen(
 
     SettingsContent(
         settings = settings,
+        themeMode = when (theme.mode) {
+            com.morphix.runtime.definition.ThemeMode.System -> ThemeMode.System
+            com.morphix.runtime.definition.ThemeMode.Light -> ThemeMode.Light
+            com.morphix.runtime.definition.ThemeMode.Dark -> ThemeMode.Dark
+        },
+        dynamicColor = theme.dynamicColor,
         snackbar = snackbar,
         onBack = onBack,
         onTheme = viewModel::setTheme,
@@ -72,6 +80,7 @@ fun SettingsScreen(
         onClearFeed = viewModel::clearFeedCache,
         onClearSearch = viewModel::clearSearchHistory,
         onOpenDebug = onOpenDebug,
+        onOpenExperienceDebug = onOpenExperienceDebug,
         modifier = modifier,
     )
 }
@@ -80,6 +89,9 @@ fun SettingsScreen(
 @Composable
 internal fun SettingsContent(
     settings: com.morphix.core.model.AppSettings,
+    /** From the Experience Definition, not [settings] (review R3). */
+    themeMode: ThemeMode,
+    dynamicColor: Boolean,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onTheme: (ThemeMode) -> Unit,
@@ -92,6 +104,7 @@ internal fun SettingsContent(
     onClearFeed: () -> Unit,
     onClearSearch: () -> Unit,
     onOpenDebug: (() -> Unit)? = null,
+    onOpenExperienceDebug: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -117,7 +130,7 @@ internal fun SettingsContent(
             SettingsSection("Appearance")
             ChoiceRow(
                 title = "Theme",
-                value = when (settings.themeMode) {
+                value = when (themeMode) {
                     ThemeMode.System -> "System"
                     ThemeMode.Light -> "Light"
                     ThemeMode.Dark -> "Dark"
@@ -136,7 +149,7 @@ internal fun SettingsContent(
             SwitchRow(
                 title = "Dynamic color",
                 subtitle = "Use the wallpaper palette on Android 12+",
-                checked = settings.dynamicColor,
+                checked = dynamicColor,
                 onCheckedChange = onDynamicColor,
             )
 
@@ -195,6 +208,15 @@ internal fun SettingsContent(
                         Text("Query every source and watch the live event tail")
                     },
                     modifier = Modifier.clickable(onClick = onOpenDebug),
+                )
+            }
+            if (onOpenExperienceDebug != null) {
+                ListItem(
+                    headlineContent = { Text("Experience debug") },
+                    supportingContent = {
+                        Text("Apply definition patches, undo, reset, version history")
+                    },
+                    modifier = Modifier.clickable(onClick = onOpenExperienceDebug),
                 )
             }
             Text(

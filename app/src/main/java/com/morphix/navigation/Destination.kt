@@ -7,8 +7,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface Destination : NavKey
 
+/** A screen rendered from the Experience Definition. */
 @Serializable
-data object HomeDestination : Destination
+data class DynamicDestination(val screenId: String) : Destination
 
 @Serializable
 data object SearchDestination : Destination
@@ -22,6 +23,10 @@ data object SettingsDestination : Destination
 /** Debug-build-only proof screen for Contract 1. */
 @Serializable
 data object DebugDestination : Destination
+
+/** Debug-build-only Experience Definition panel (patches, undo, reset, versions). */
+@Serializable
+data object ExperienceDebugDestination : Destination
 
 @Serializable
 data class VideoDestination(

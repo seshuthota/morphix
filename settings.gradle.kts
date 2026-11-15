@@ -37,7 +37,6 @@ include(
     ":data:youtube",
     ":data:local",
     ":media",
-    ":feature:home",
     ":feature:search",
     ":feature:video",
     ":feature:channel",

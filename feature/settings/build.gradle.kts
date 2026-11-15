@@ -39,6 +39,7 @@ dependencies {
     api(project(":core:designsystem"))
     implementation(project(":data:youtube"))
     implementation(project(":data:local"))
+    implementation(project(":runtime:engine"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
