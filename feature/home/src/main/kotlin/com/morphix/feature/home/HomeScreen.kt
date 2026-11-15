@@ -92,7 +92,7 @@ internal fun HomeContent(
                 state.isInitialLoading -> LoadingState(Modifier.fillMaxSize())
 
                 state.error != null && state.feed.isEmpty() -> ErrorState(
-                    error = state.error!!,
+                    error = state.error,
                     onRetry = onRefresh,
                     modifier = Modifier.fillMaxSize(),
                 )

@@ -176,7 +176,7 @@ internal fun SearchContent(
                 state.isSearching -> LoadingState(Modifier.fillMaxSize())
 
                 state.error != null -> ErrorState(
-                    error = state.error!!,
+                    error = state.error,
                     onRetry = onRetry,
                     modifier = Modifier.fillMaxSize(),
                 )

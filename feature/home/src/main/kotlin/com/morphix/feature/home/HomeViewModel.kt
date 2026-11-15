@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,7 +45,7 @@ data class HomeUiState(
 class HomeViewModel @Inject constructor(
     private val feedRepository: FeedRepository,
     private val historyRepository: HistoryRepository,
-    subscriptionRepository: SubscriptionRepository,
+    private val subscriptionRepository: SubscriptionRepository,
 ) : ViewModel() {
 
     private data class RefreshState(
@@ -78,6 +80,15 @@ class HomeViewModel @Inject constructor(
 
     init {
         refresh()
+        // Subscribing/importing while Home is open should populate the feed without a manual pull.
+        viewModelScope.launch {
+            subscriptionRepository.subscriptions
+                .map { it.isNotEmpty() }
+                .distinctUntilChanged()
+                .collect { hasSubscriptions ->
+                    if (hasSubscriptions) refresh()
+                }
+        }
     }
 
     fun refresh(force: Boolean = false) {
