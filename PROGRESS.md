@@ -164,6 +164,9 @@ watch_history has the new rows
    repository data.
 8. The physical device must be awake and unlocked for Compose instrumentation tests; a locked
    screen produces "No compose hierarchies found".
+9. History rows written before v3 cannot be marked completed retroactively: the old app stored an
+   ended video as position 0, which is indistinguishable from an unstarted one. `completedAt` is
+   accurate from the first v3 install onward.
 
 ## Next step
 

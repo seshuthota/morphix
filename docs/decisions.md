@@ -29,7 +29,9 @@
   migration creates the new tables, adds `watch_history.completedAt`, adds
   `feed_items.isLive INTEGER NOT NULL DEFAULT 0`, and backfills `videos` from history and the feed.
   No existing row is deleted. `record()` completes at ≥ 90 % or when playback ends, stores the
-  duration (not position 0) on end, and never clears completion on a later progress save.
+  duration (not position 0) on end, and never clears completion on a later progress save. Rows
+  written before v3 cannot be disambiguated (an ended video was stored as position 0), so their
+  `completedAt` stays NULL; completion is accurate from the first v3 install onward.
 - **`videos` writes happen on history recording and collection insertion.** Feed refreshes do not
   need to duplicate them because query joins fall back to `feed_items`; history recording upserts
   richer metadata (including `channelId`, now carried on `PlaybackInfo`).
