@@ -1,0 +1,91 @@
+package com.morphix
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+
+/**
+ * The shell's always-reachable safety net (plan §4.6). It sits on every top-level screen, so a
+ * definition can lose its Library tab, or any tab, without locking the user out of Settings, Undo,
+ * Version history or Reset.
+ */
+@Composable
+fun ShellOverflowMenu(
+    canUndo: Boolean,
+    onSettings: () -> Unit,
+    onUndo: () -> Unit,
+    onVersionHistory: () -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("shell-menu")) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Settings") },
+                onClick = {
+                    open = false
+                    onSettings()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Undo last change") },
+                enabled = canUndo,
+                onClick = {
+                    open = false
+                    onUndo()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Version history") },
+                onClick = {
+                    open = false
+                    onVersionHistory()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Reset to default") },
+                onClick = {
+                    open = false
+                    confirmReset = true
+                },
+            )
+        }
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset to default?") },
+            text = { Text("The built-in experience becomes the current version. You can undo this from Version history.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmReset = false
+                        onReset()
+                    },
+                ) { Text("Reset") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
+            },
+        )
+    }
+}

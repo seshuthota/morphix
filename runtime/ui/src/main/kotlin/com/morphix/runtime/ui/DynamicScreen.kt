@@ -2,6 +2,7 @@ package com.morphix.runtime.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -88,6 +89,7 @@ fun DynamicScreen(
     screenId: String,
     modifier: Modifier = Modifier,
     stateOwner: ViewModelStoreOwner? = null,
+    topBarActions: @Composable RowScope.() -> Unit = {},
     viewModel: DynamicScreenViewModel = if (stateOwner != null) {
         hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:$screenId")
     } else {
@@ -103,6 +105,7 @@ fun DynamicScreen(
         onLoadMore = controller::loadMore,
         modifier = modifier,
         gridState = viewModel.gridState,
+        topBarActions = topBarActions,
     )
 }
 
@@ -120,6 +123,7 @@ fun ScreenContent(
     onLoadMore: (nodeId: String) -> Unit,
     modifier: Modifier = Modifier,
     gridState: LazyGridState = rememberLazyGridState(),
+    topBarActions: @Composable RowScope.() -> Unit = {},
 ) {
     val screen = snapshot.screen
     Scaffold(
@@ -128,6 +132,7 @@ fun ScreenContent(
             TopAppBar(
                 title = { Text(screen?.title ?: "Morphix") },
                 actions = {
+                    topBarActions()
                     IconButton(onClick = onRefresh) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
                     }

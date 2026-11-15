@@ -45,7 +45,11 @@ sealed interface LoadReport {
 }
 
 sealed interface ApplyResult {
-    data class Committed(val versionId: String, val experience: Experience) : ApplyResult
+    data class Committed(
+        val versionId: String,
+        val experience: Experience,
+        val warnings: List<DefinitionError> = emptyList(),
+    ) : ApplyResult
 
     data class Rejected(val errors: List<DefinitionError>) : ApplyResult
 }
@@ -148,10 +152,10 @@ class DefinitionEngine(
             is PatchResult.Rejected -> ApplyResult.Rejected(result.errors)
             is PatchResult.Applied -> {
                 if (result.experience == current) {
-                    ApplyResult.Committed(_state.value.head!!.id, current)
+                    ApplyResult.Committed(_state.value.head!!.id, current, result.warnings)
                 } else {
                     val version = commitLocked(result.experience, _state.value.head?.id, source, summary, request)
-                    ApplyResult.Committed(version.id, result.experience)
+                    ApplyResult.Committed(version.id, result.experience, result.warnings)
                 }
             }
         }
@@ -185,6 +189,35 @@ class DefinitionEngine(
                 if (!store.moveHead(parent.id)) return UndoResult.NothingToUndo
                 publish(parent, decoded.value)
                 UndoResult.Undone(parent.id, head.summary)
+            }
+        }
+    }
+
+    /** Commits an existing version's definition as the new head, so the restore can itself be undone. */
+    suspend fun restore(
+        versionId: String,
+        summary: String? = null,
+    ): ApplyResult = mutex.withLock {
+        val current = _state.value.experience ?: return notLoaded()
+        val target = store.get(versionId)
+            ?: return ApplyResult.Rejected(
+                listOf(DefinitionError("unknown_version", versionId, "Version '$versionId' does not exist.", "Pick a version from the list.")),
+            )
+        when (val decoded = ExperienceCodec.decodeValid(target.json, catalog)) {
+            is DecodeResult.Failed -> ApplyResult.Rejected(decoded.errors)
+            is DecodeResult.Ok -> {
+                if (decoded.value == current) {
+                    ApplyResult.Committed(_state.value.head?.id ?: versionId, current)
+                } else {
+                    val version = commitLocked(
+                        decoded.value,
+                        _state.value.head?.id,
+                        VersionSource.Manual,
+                        summary ?: "Restore ${versionId.take(8)}",
+                        null,
+                    )
+                    ApplyResult.Committed(version.id, decoded.value)
+                }
             }
         }
     }

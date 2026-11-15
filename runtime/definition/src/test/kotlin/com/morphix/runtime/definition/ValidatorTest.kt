@@ -232,9 +232,40 @@ class ValidatorTest {
     }
 
     @Test
-    fun `library tab is required`() {
+    fun `a tab set without the library is legal`() {
         val tabs = base.navigation.tabs.filterNot { it.screen == NativeScreens.LIBRARY }
-        base.copy(navigation = base.navigation.copy(tabs = tabs)).assertError(Codes.REQUIRED_TAB_MISSING)
+        base.copy(navigation = base.navigation.copy(tabs = tabs)).assertValid()
+    }
+
+    @Test
+    fun `content after a paginating list is a warning, not an error`() {
+        val experience = withHomeRoot(
+            column(
+                Ids.HOME_ROOT,
+                videoList("feed_list", "feed", "paginate" to true),
+                section("tail", "Tail", text("tail_text", "More")),
+            ),
+            sources,
+        )
+        experience.assertValid()
+        val report = ExperienceValidator.check(experience)
+        assertEquals(listOf(Codes.CONTENT_AFTER_PAGINATING_LIST), report.warnings.map { it.code })
+        assertEquals("feed_list", report.warnings.single().targetId)
+        assertTrue(report.warnings.single().hint.contains("last"))
+    }
+
+    @Test
+    fun `decorations after a paginating list are not warned about`() {
+        val experience = withHomeRoot(
+            column(
+                Ids.HOME_ROOT,
+                videoList("feed_list", "feed", "paginate" to true),
+                text("blank", " "),
+                Node.Component("space", ComponentNames.SPACER),
+            ),
+            sources,
+        )
+        assertTrue(ExperienceValidator.check(experience).warnings.isEmpty())
     }
 
     @Test

@@ -24,6 +24,34 @@ class CodecTest {
     }
 
     @Test
+    fun `canonical encoding omits values equal to their defaults`() {
+        val json = ExperienceCodec.encode(defaultExperience())
+        listOf(
+            "\"theme\"",
+            "\"contentRules\"",
+            "\"params\"",
+            "\"titleContainsAny\"",
+            "\"channelIn\"",
+            "\"fieldEquals\"",
+            "\"blockedKeywords\"",
+        ).forEach {
+            assertTrue(!json.contains(it), "expected $it to be omitted from $json")
+        }
+        assertTrue(json.contains("\"schemaVersion\":1"))
+        assertTrue(json.contains("\"tabs\""))
+    }
+
+    @Test
+    fun `decoding accepts both canonical and fully expanded json`() {
+        val canonical = ExperienceCodec.encode(defaultExperience())
+        val expanded = kotlinx.serialization.json.Json(DefinitionJson) {
+            encodeDefaults = true
+        }.encodeToString(Experience.serializer(), defaultExperience())
+        assertTrue(expanded.length > canonical.length)
+        assertEquals(defaultExperience(), assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(expanded)).value)
+    }
+
+    @Test
     fun `pretty encoding decodes to the same value`() {
         val pretty = ExperienceCodec.encodePretty(defaultExperience())
         val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(pretty)).value

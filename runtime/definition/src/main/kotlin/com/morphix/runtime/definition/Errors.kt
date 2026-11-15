@@ -51,9 +51,11 @@ object DefinitionErrorCodes {
     // Semantic
     const val NO_TABS = "no_tabs"
     const val START_SCREEN_NOT_TAB = "start_screen_not_tab"
-    const val REQUIRED_TAB_MISSING = "required_tab_missing"
     const val MULTIPLE_PAGINATING = "multiple_paginating"
     const val PAGINATE_NOT_FLATTENABLE = "paginate_not_flattenable"
+
+    // Warnings (never block a commit)
+    const val CONTENT_AFTER_PAGINATING_LIST = "content_after_paginating_list"
 
     // Patch application
     const val EMPTY_PATCH = "empty_patch"

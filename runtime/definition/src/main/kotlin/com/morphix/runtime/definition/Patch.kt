@@ -70,7 +70,10 @@ sealed interface PatchOp {
 }
 
 sealed interface PatchResult {
-    data class Applied(val experience: Experience) : PatchResult
+    data class Applied(
+        val experience: Experience,
+        val warnings: List<DefinitionError> = emptyList(),
+    ) : PatchResult
 
     data class Rejected(val errors: List<DefinitionError>) : PatchResult
 }

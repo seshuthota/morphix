@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 
 data class ExperienceDebugUi(
     val errors: List<DefinitionError> = emptyList(),
+    val warnings: List<DefinitionError> = emptyList(),
     val message: String? = null,
     val versions: List<VersionInfo> = emptyList(),
 )
@@ -81,8 +82,15 @@ class ExperienceDebugViewModel @Inject constructor(
     fun apply(json: String, summary: String) {
         viewModelScope.launch {
             when (val result = engine.applyJson(json, VersionSource.Manual, summary.ifBlank { "Debug patch" }, request = json)) {
-                is ApplyResult.Committed -> _ui.value = _ui.value.copy(errors = emptyList(), message = "Committed ${result.versionId.take(8)}")
-                is ApplyResult.Rejected -> _ui.value = _ui.value.copy(errors = result.errors, message = "Rejected (${result.errors.size} errors)")
+                is ApplyResult.Committed -> _ui.value = _ui.value.copy(
+                    errors = emptyList(),
+                    warnings = result.warnings,
+                    message = buildString {
+                        append("Committed ${result.versionId.take(8)}")
+                        if (result.warnings.isNotEmpty()) append(" (${result.warnings.size} warnings)")
+                    },
+                )
+                is ApplyResult.Rejected -> _ui.value = _ui.value.copy(errors = result.errors, warnings = emptyList(), message = "Rejected (${result.errors.size} errors)")
             }
             refreshVersions()
         }
@@ -95,7 +103,7 @@ class ExperienceDebugViewModel @Inject constructor(
                 UndoResult.NothingToUndo -> "Nothing to undo"
                 is UndoResult.Failed -> "Undo failed: ${result.errors.first().message}"
             }
-            _ui.value = _ui.value.copy(message = message, errors = emptyList())
+            _ui.value = _ui.value.copy(message = message, errors = emptyList(), warnings = emptyList())
             refreshVersions()
         }
     }
@@ -103,7 +111,7 @@ class ExperienceDebugViewModel @Inject constructor(
     fun reset() {
         viewModelScope.launch {
             engine.resetToDefault()
-            _ui.value = _ui.value.copy(message = "Reset to default", errors = emptyList())
+            _ui.value = _ui.value.copy(message = "Reset to default", errors = emptyList(), warnings = emptyList())
             refreshVersions()
         }
     }
@@ -197,6 +205,14 @@ fun ExperienceDebugScreen(
                     text = "${error.code} @ ${error.targetId}\n${error.message}\nhint: ${error.hint}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                )
+            }
+            ui.warnings.forEach { warning ->
+                Text(
+                    text = "warning ${warning.code} @ ${warning.targetId}\n${warning.message}\nhint: ${warning.hint}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.testTag("debug-warning"),
                 )
             }
 

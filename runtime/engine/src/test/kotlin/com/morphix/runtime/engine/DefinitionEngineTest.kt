@@ -144,6 +144,35 @@ class DefinitionEngineTest {
     }
 
     @Test
+    fun `apply returns warnings without blocking the commit`() = runTest {
+        engine.start()
+        val result = assertIs<ApplyResult.Committed>(
+            engine.applyJson(
+                """{"ops":[{"op":"insert","parentId":"home_root","node":{"type":"component","id":"tail","component":"Text","props":{"text":"Tail"}}}]}""",
+                summary = "tail",
+            ),
+        )
+        assertEquals(DefinitionErrorCodes.CONTENT_AFTER_PAGINATING_LIST, result.warnings.single().code)
+        assertEquals("tail", engine.state.value.head!!.summary)
+    }
+
+    @Test
+    fun `restore commits a version as a new head and can be undone`() = runTest {
+        engine.start()
+        val base = store.headId!!
+        engine.apply(DemoPatches.theme, summary = "Theme")
+        val themed = store.headId
+        val restored = assertIs<ApplyResult.Committed>(engine.restore(base))
+        assertEquals(defaultExperience(), engine.current)
+        assertEquals("Restore ${base.take(8)}", engine.state.value.head!!.summary)
+        assertEquals(themed, store.head()!!.parentId)
+        assertTrue("v2" in store.versions)
+        assertIs<UndoResult.Undone>(engine.undoLast())
+        assertEquals(ThemeMode.Dark, engine.current!!.theme.mode)
+        assertEquals(restored.versionId, "v2")
+    }
+
+    @Test
     fun `list versions newest first`() = runTest {
         engine.start()
         engine.apply(DemoPatches.hideShorts, summary = "one")

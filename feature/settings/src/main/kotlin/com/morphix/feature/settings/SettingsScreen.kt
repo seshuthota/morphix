@@ -46,6 +46,7 @@ fun SettingsScreen(
     onOpenDebug: (() -> Unit)? = null,
     onOpenExperienceDebug: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    menu: @Composable () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -82,6 +83,7 @@ fun SettingsScreen(
         onOpenDebug = onOpenDebug,
         onOpenExperienceDebug = onOpenExperienceDebug,
         modifier = modifier,
+        menu = menu,
     )
 }
 
@@ -106,6 +108,7 @@ internal fun SettingsContent(
     onOpenDebug: (() -> Unit)? = null,
     onOpenExperienceDebug: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    menu: @Composable () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
@@ -117,6 +120,7 @@ internal fun SettingsContent(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                actions = { menu() },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },

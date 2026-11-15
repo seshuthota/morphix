@@ -9,12 +9,14 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
- * The JSON configuration for definitions and patches. Same rules as `MorphixJson` (discriminator
- * `type`, defaults encoded, unknown keys rejected) so a definition re-encodes to identical bytes.
+ * The JSON configuration for definitions and patches. Values equal to their schema default are not
+ * written, so the stored form, the docs and the agent all see canonical, minimal JSON. Decoding
+ * accepts both the canonical form and a fully expanded one (defaults are filled in). Unknown keys
+ * are rejected and the `type` discriminator stays pinned.
  */
 val DefinitionJson: Json = Json {
     classDiscriminator = "type"
-    encodeDefaults = true
+    encodeDefaults = false
     explicitNulls = false
     ignoreUnknownKeys = false
 }
@@ -160,8 +162,12 @@ object DefinitionPipeline {
     ): PatchResult = when (val applied = PatchApplier.apply(experience, patch)) {
         is PatchResult.Rejected -> applied
         is PatchResult.Applied -> {
-            val errors = ExperienceValidator.validate(applied.experience, catalog)
-            if (errors.isEmpty()) applied else PatchResult.Rejected(errors)
+            val report = ExperienceValidator.check(applied.experience, catalog)
+            if (report.isValid) {
+                PatchResult.Applied(applied.experience, report.warnings)
+            } else {
+                PatchResult.Rejected(report.errors)
+            }
         }
     }
 }

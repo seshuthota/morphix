@@ -46,7 +46,7 @@ class MigrationsTest {
         // A hypothetical v0 that called contentRules "filters". The chain renames it and bumps the
         // version, then the current classes decode it.
         val v0 = Json.parseToJsonElement(v1).jsonObject.let { obj ->
-            val rules = obj["contentRules"]!!
+            val rules = obj["contentRules"] ?: JsonObject(emptyMap())
             JsonObject(obj - "contentRules" + ("filters" to rules) + ("schemaVersion" to JsonPrimitive(0)))
         }
         val migrations = ExperienceMigrations(

@@ -20,8 +20,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.morphix.runtime.engine.ApplyResult
 import com.morphix.runtime.engine.DefinitionEngine
 import com.morphix.runtime.engine.EngineState
+import com.morphix.runtime.engine.UndoResult
 
 /**
  * Shell state only: the definition engine state, playback settings, playback mirror, deep links and the kernel's foreground command
@@ -39,8 +41,34 @@ class AppViewModel @Inject constructor(
     /** The Experience Definition drives tabs and theme; null experience means "still loading". */
     val engineState: StateFlow<EngineState> = definitionEngine.state
 
+    /** The snackbar's one-tap Undo. */
     fun undoDefinition() {
         viewModelScope.launch { definitionEngine.undoLast() }
+    }
+
+    /** Shell overflow menu: undo and report the outcome. */
+    fun undoDefinition(onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            onResult(
+                when (val result = definitionEngine.undoLast()) {
+                    is UndoResult.Undone -> "Undid: ${result.summary}"
+                    UndoResult.NothingToUndo -> "Nothing to undo"
+                    is UndoResult.Failed -> "Undo failed: ${result.errors.first().message}"
+                },
+            )
+        }
+    }
+
+    /** Shell overflow menu: reset and report the outcome. */
+    fun resetDefinition(onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            onResult(
+                when (val result = definitionEngine.resetToDefault()) {
+                    is ApplyResult.Committed -> "Reset to default"
+                    is ApplyResult.Rejected -> "Reset failed: ${result.errors.first().message}"
+                },
+            )
+        }
     }
 
 

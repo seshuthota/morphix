@@ -1,6 +1,7 @@
 package com.morphix.runtime.definition
 
 import com.morphix.core.api.Query
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
@@ -18,6 +19,9 @@ const val SCHEMA_VERSION: Int = 1
  */
 @Serializable
 data class Experience(
+    // Always written: it is the first thing every reader needs, and decoding a stored version
+    // without it cannot pick a migration.
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val schemaVersion: Int = SCHEMA_VERSION,
     val theme: ThemeSpec = ThemeSpec(),
     val navigation: Navigation,

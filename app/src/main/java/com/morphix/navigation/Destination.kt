@@ -20,6 +20,10 @@ data object LibraryDestination : Destination
 @Serializable
 data object SettingsDestination : Destination
 
+/** Native Version history: list stored definitions and restore one (committed as a new version). */
+@Serializable
+data object VersionHistoryDestination : Destination
+
 /** Debug-build-only proof screen for Contract 1. */
 @Serializable
 data object DebugDestination : Destination

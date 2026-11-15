@@ -62,6 +62,7 @@ import com.morphix.core.designsystem.component.MiniPlayerProps
 import com.morphix.core.model.ParsedLink
 import com.morphix.debug.DebugScreen
 import com.morphix.debug.ExperienceDebugScreen
+import com.morphix.history.VersionHistoryScreen
 import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.NativeScreens
@@ -91,6 +92,7 @@ import com.morphix.navigation.ExperienceDebugDestination
 import com.morphix.navigation.LibraryDestination
 import com.morphix.navigation.SearchDestination
 import com.morphix.navigation.SettingsDestination
+import com.morphix.navigation.VersionHistoryDestination
 import com.morphix.navigation.VideoDestination
 import kotlinx.coroutines.launch
 
@@ -169,6 +171,21 @@ private fun Shell(
         val lifecycleOwner = LocalLifecycleOwner.current
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
+
+        // Always reachable, whatever the definition's tabs look like.
+        val shellMenu: @Composable () -> Unit = {
+            ShellOverflowMenu(
+                canUndo = head?.parentId != null,
+                onSettings = { stack.add(SettingsDestination) },
+                onUndo = {
+                    viewModel.undoDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
+                },
+                onVersionHistory = { stack.add(VersionHistoryDestination) },
+                onReset = {
+                    viewModel.resetDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
+                },
+            )
+        }
 
         LaunchedEffect(current) {
             current?.let { viewModel.onScreenOpened(it.screenId()) }
@@ -334,6 +351,7 @@ private fun Shell(
                             DynamicScreen(
                                 screenId = destination.screenId,
                                 stateOwner = activity as? androidx.lifecycle.ViewModelStoreOwner,
+                                topBarActions = { shellMenu() },
                             )
                         }
                         entry<SearchDestination> {
@@ -342,6 +360,7 @@ private fun Shell(
                                 onInitialQueryConsumed = { pendingSearch = null },
                                 onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
                                 onChannelClick = { url -> stack.add(ChannelDestination(url)) },
+                                menu = shellMenu,
                             )
                         }
                         entry<LibraryDestination> {
@@ -351,6 +370,7 @@ private fun Shell(
                                 },
                                 onChannelClick = { url -> stack.add(ChannelDestination(url)) },
                                 onOpenSettings = { stack.add(SettingsDestination) },
+                                menu = shellMenu,
                             )
                         }
                         entry<SettingsDestination> {
@@ -366,6 +386,13 @@ private fun Shell(
                                 } else {
                                     null
                                 },
+                                menu = shellMenu,
+                            )
+                        }
+                        entry<VersionHistoryDestination> {
+                            VersionHistoryScreen(
+                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                menu = shellMenu,
                             )
                         }
                         entry<ExperienceDebugDestination> {
@@ -420,6 +447,7 @@ private fun NavKey.screenId(): String = when (this) {
     SearchDestination -> "search"
     LibraryDestination -> "library"
     SettingsDestination -> "settings"
+    VersionHistoryDestination -> "versions"
     DebugDestination -> "debug"
     is VideoDestination -> "video"
     is ChannelDestination -> "channel"

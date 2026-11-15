@@ -36,24 +36,45 @@ val ID_PATTERN: Regex = Regex("^[a-zA-Z][a-zA-Z0-9_-]{0,39}$")
 private val SEED_COLOR = Regex("^#[0-9A-Fa-f]{6}$")
 
 /**
+ * The two channels of a validation run. Errors block a commit; warnings are advice an agent or the
+ * user can follow up on, and a definition with warnings is still committed.
+ */
+data class ValidationReport(
+    val errors: List<DefinitionError> = emptyList(),
+    val warnings: List<DefinitionError> = emptyList(),
+) {
+    val isValid: Boolean get() = errors.isEmpty()
+}
+
+/**
  * Static validation of a whole definition (plan §4.5). The order is structural → referential →
  * semantic; every problem is reported, not just the first, so an agent can fix them in one turn.
  */
 object ExperienceValidator {
 
-    fun validate(
+    fun check(
         experience: Experience,
         catalog: CapabilityCatalog = CapabilityCatalog.Default,
-    ): List<DefinitionError> {
+    ): ValidationReport {
         val errors = mutableListOf<DefinitionError>()
-        val add: (String, String, String, String) -> Unit = { code, target, message, hint ->
+        val warnings = mutableListOf<DefinitionError>()
+        val add: Add = { code, target, message, hint ->
             errors += DefinitionError(code, target, message, hint)
+        }
+        val warn: Add = { code, target, message, hint ->
+            warnings += DefinitionError(code, target, message, hint)
         }
         structural(experience, add)
         referential(experience, catalog, add)
         semantic(experience, add)
-        return errors
+        warningPass(experience, warn)
+        return ValidationReport(errors, warnings)
     }
+
+    fun validate(
+        experience: Experience,
+        catalog: CapabilityCatalog = CapabilityCatalog.Default,
+    ): List<DefinitionError> = check(experience, catalog).errors
 
     // -----------------------------------------------------------------------------------------
     // Structural
@@ -341,14 +362,6 @@ object ExperienceValidator {
         if (tabs.none { it.screen == e.navigation.startScreen }) {
             add(Codes.START_SCREEN_NOT_TAB, "navigation.startScreen", "Start screen '${e.navigation.startScreen}' is not a tab.", "Use the screen of one of the tabs.")
         }
-        if (tabs.none { it.screen == NativeScreens.LIBRARY }) {
-            add(
-                Codes.REQUIRED_TAB_MISSING,
-                "navigation.tabs",
-                "The Library tab must stay: Settings, the debug panel and Undo live behind it.",
-                "Keep a tab whose screen is ${NativeScreens.LIBRARY}.",
-            )
-        }
 
         e.screens.forEach { screen ->
             val paginating = mutableListOf<Node.Component>()
@@ -379,6 +392,40 @@ object ExperienceValidator {
                 )
             }
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Warnings
+
+    /** Advice, not rules: a definition with warnings still commits. */
+    private fun warningPass(e: Experience, warn: Add) {
+        e.screens.forEach { screen ->
+            val order = screen.root.allNodes()
+            order.filterIsInstance<Node.Component>().forEach { node ->
+                val spec = if (node.component == ComponentNames.VIDEO_LIST) VideoListSpec.of(node) else null
+                if (spec?.paginate != true || spec.layout == ListLayout.Carousel) return@forEach
+                val rest = order.dropWhile { it !== node }.drop(1)
+                val after = rest.filter { it.hasContent() }
+                if (after.isNotEmpty()) {
+                    warn(
+                        Codes.CONTENT_AFTER_PAGINATING_LIST,
+                        node.id,
+                        "Content follows the paginating list '${node.id}' (${after.joinToString { it.id }}); it sits below a list that can grow to hundreds of rows.",
+                        "Move the paginating list last on the screen.",
+                    )
+                }
+            }
+        }
+    }
+
+    /** Whether a node can render something, ignoring decorations and blank text. */
+    private fun Node.hasContent(): Boolean = when (this) {
+        is Node.Component -> when (component) {
+            ComponentNames.SPACER -> false
+            ComponentNames.TEXT -> TextSpec.of(this).text.isNotBlank()
+            else -> true
+        }
+        is Node.Container -> children.any { it.hasContent() }
     }
 
     // -----------------------------------------------------------------------------------------

@@ -132,20 +132,12 @@ Seeded on first start. The only thing copied from the old settings is `theme.mod
 ```json
 {
   "schemaVersion": 1,
-  "theme": {
-    "mode": "system",
-    "dynamicColor": true,
-    "density": "comfortable",
-    "cornerRadius": "medium",
-    "typeScale": "default"
-  },
   "navigation": {
     "tabs": [
       {
         "id": "home",
         "screen": "home",
-        "label": "Home",
-        "icon": "home"
+        "label": "Home"
       },
       {
         "id": "search",
@@ -162,38 +154,18 @@ Seeded on first start. The only thing copied from the old settings is `theme.mod
     ],
     "startScreen": "home"
   },
-  "contentRules": {
-    "hideShorts": false,
-    "blockedKeywords": [],
-    "blockedChannels": []
-  },
   "dataSources": {
     "continueWatching": {
       "source": "history",
-      "params": {},
       "filters": {
-        "titleContainsAny": [],
-        "titleContainsNone": [],
-        "channelIn": [],
-        "channelNotIn": [],
-        "watchState": "inProgress",
-        "fieldEquals": {}
+        "watchState": "inProgress"
       },
       "sort": {
         "field": "lastWatchedAt"
-      },
-      "limit": 20
+      }
     },
     "latest": {
       "source": "feed",
-      "params": {},
-      "filters": {
-        "titleContainsAny": [],
-        "titleContainsNone": [],
-        "channelIn": [],
-        "channelNotIn": [],
-        "fieldEquals": {}
-      },
       "sort": {
         "field": "uploadedAt"
       },

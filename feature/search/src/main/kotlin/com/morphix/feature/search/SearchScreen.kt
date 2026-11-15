@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -65,6 +66,7 @@ fun SearchScreen(
     /** A query handed over by a SearchBar elsewhere; submitted once, then consumed. */
     initialQuery: String? = null,
     onInitialQueryConsumed: () -> Unit = {},
+    menu: @Composable () -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -103,6 +105,7 @@ fun SearchScreen(
         onVideoClick = onVideoClick,
         onChannelClick = onChannelClick,
         modifier = modifier,
+        menu = menu,
     )
 }
 
@@ -123,6 +126,7 @@ internal fun SearchContent(
     onVideoClick: (String) -> Unit,
     onChannelClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    menu: @Composable () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
@@ -143,26 +147,29 @@ internal fun SearchContent(
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = onTextChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Search YouTube") },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (text.isNotEmpty()) {
-                            IconButton(onClick = onClear) {
-                                Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = onTextChange,
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Search YouTube") },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (text.isNotEmpty()) {
+                                IconButton(onClick = onClear) {
+                                    Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                                }
                             }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        focusManager.clearFocus()
-                        onSubmit()
-                    }),
-                )
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            focusManager.clearFocus()
+                            onSubmit()
+                        }),
+                    )
+                    menu()
+                }
                 FilterChipRow(
                     labels = filterLabels,
                     selectedIndex = filters.indexOf(state.filter),

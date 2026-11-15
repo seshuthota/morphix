@@ -51,6 +51,7 @@ fun LibraryScreen(
     onChannelClick: (channelUrl: String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    menu: @Composable () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -107,6 +108,7 @@ fun LibraryScreen(
         onClearHistory = viewModel::clearHistory,
         onUnsubscribe = viewModel::unsubscribe,
         modifier = modifier,
+        menu = menu,
     )
 }
 
@@ -124,6 +126,7 @@ internal fun LibraryContent(
     onClearHistory: () -> Unit,
     onUnsubscribe: (String) -> Unit,
     modifier: Modifier = Modifier,
+    menu: @Composable () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
@@ -134,6 +137,7 @@ internal fun LibraryContent(
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
+                    menu()
                 },
             )
         },
