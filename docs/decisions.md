@@ -19,6 +19,9 @@
   existing add-to-collection sheet) and a More menu with Open in YouTube and Copy link. There is no
   like/dislike button: Morphix is not signed in to YouTube, so the like count is shown but not
   actionable. No account data is touched.
+- **Chapters come from the description.** Lines that start with a timestamp and a title become
+  chips above the description; tapping one seeks there. The parser ignores prose and URLs, drops
+  duplicate starts and caps the list at 12. The seek bar does not draw chapter markers yet.
 - **Trending is a real source, not a fake feed.** `trending` reads YouTube's default kiosk through
   NewPipe, is remote and paginated in 50-row chunks, applies the same post-filters as other remote
   video sources, and takes no parameters. Personalised YouTube home needs an account, which Morphix

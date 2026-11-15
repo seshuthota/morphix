@@ -1,8 +1,14 @@
 package com.morphix.feature.video
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,8 +40,29 @@ fun DescriptionSection(
         linkify(description, linkColor, onTimestampClick)
     }
     val long = description.length > 220
+    val chapters = remember(description) { parseChapters(description) }
 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (chapters.size >= 2) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                chapters.forEach { chapter ->
+                    AssistChip(
+                        onClick = { onTimestampClick(chapter.startSec) },
+                        label = {
+                            Text(
+                                text = "${formatTimestamp(chapter.startSec)}  ${chapter.label}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        modifier = Modifier.widthIn(max = 240.dp),
+                    )
+                }
+            }
+        }
         Text(
             text = annotated,
             style = MaterialTheme.typography.bodyMedium,
@@ -84,14 +111,5 @@ private fun linkify(
             cursor = match.range.last + 1
         }
         if (cursor < text.length) append(text.substring(cursor))
-    }
-}
-
-private fun parseTimestamp(value: String): Int? {
-    val parts = value.split(':').mapNotNull { it.toIntOrNull() }
-    return when (parts.size) {
-        2 -> parts[0] * 60 + parts[1]
-        3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
-        else -> null
     }
 }

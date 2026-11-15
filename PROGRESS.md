@@ -30,9 +30,12 @@ Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review
   and completion; collections and subscriptions are untouched.
 - **Video action row.** Share (system sheet), Save (add-to-collection sheet) and More (Open in
   YouTube / Copy link). Verified the share sheet, the menu and the collection sheet on the phone.
+- **Chapters.** Timestamp-led description lines become clickable chips above the description
+  (`ChaptersTest`); the row stays hidden when a description has fewer than two chapters.
+- **Channel header** now shows the channel description under the name/subscriber count.
 - **Tab icon fixed.** `AgentTools` now preserves existing tab icons when a navigation patch omits
   them, and the prompt names the icons. The Library tab uses the library icon again.
-- Next: chapters or a queue if time allows; search/channel polish after that.
+- Next: a playback queue, then a native Shorts player or history date grouping.
 
 ## Phase 6 — agent (part A `f96a77c`, part B and eval fixes after it)
 
