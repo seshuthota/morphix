@@ -202,4 +202,5 @@ adb shell am start -n com.morphix/.MainActivity
 1. `P2: add core/api contract and local schema v3 with query execution`
 2. `P2: implement MorphixKernel with remote paging, actions, events and app-scoped playback observers`
 3. `P2: re-point Home at MorphixCore, add shell command bus and debug capability screen`
-4. `P2: accept the contract fixes — PageResult, per-source limits, ActionResult payload, live local windows`
+4. `P2: document the core API, schema v3 and verified exit demo`
+5. `P2: accept the contract fixes — PageResult, per-source limits, ActionResult payload, live local windows`
