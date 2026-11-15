@@ -1,6 +1,6 @@
 # Phase 5 report — Workflows, run log and Demo 3
 
-Status: **implemented and run on the device; review fixes applied (see below), awaiting their device run.** Branch `phase5-workflows`
+Status: **implemented and run on the device; review fixes applied and run on the device (see below).** Branch `phase5-workflows`
 from `phase4-custom-screens`, not pushed or merged. Build: `./gradlew lint test assembleDebug`
 passes (344 JVM tests, 0 failures).
 
@@ -50,5 +50,15 @@ Applied after the P5 review; details in `docs/decisions.md`.
   skipped run.
 - Exceptions inside a workflow run are logged as `failed` instead of being dropped.
 
-**Not yet verified on the device:** the 3 → 4 upgrade of the real head, related autoplay for a
-video outside a collection, and the end of a track stopping.
+Device run of the review fixes (vivo I2401, 2026-11-15):
+
+- The real schema 3 head upgraded once: `Upgraded(fromVersion=3, previousId=e61a29a5…,
+  versionId=4a6fcd30…)`, summary "Upgrade to schema 4". Workflows afterwards: `track-autoplay`
+  (kept) and `autoplayRelated` (added). Demo 2 tabs and screens, 3 subscriptions, 5 history rows and
+  both collections were unchanged.
+- End of a track: the last "Rust Fundamentals" video played to its end and playback stopped. Run
+  log: `track-autoplay | skipped | playNextInCollection: end of collection`. The earlier log shows
+  the old behaviour, the two track videos restarting each other.
+- Related autoplay: with Autoplay next switched on, a video outside every collection ended and a
+  related video started by itself. Run log: `autoplayRelated | ran | 1 actions`. The setting was
+  switched back off afterwards, as the user had it.

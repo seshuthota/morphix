@@ -95,8 +95,8 @@ Build state: `./gradlew lint test assembleDebug` **passes** (356 JVM tests, 0 fa
 - The workflow loop guard keeps one expectation per event name and is not reset by unrelated
   events; `workflow_cycle` is a validation warning for workflows that can trigger each other.
 - Exceptions inside a workflow run are logged as `failed`.
-- **Not yet run on the device**: the 3 → 4 upgrade of the real head, related autoplay, and a track
-  stopping after its last video.
+- Run on the device on 2026-11-15: the 3 → 4 upgrade of the real head, a track stopping after its
+  last video, and related autoplay. Details in `docs/phase5-report.md`.
 
 ## Known limits
 

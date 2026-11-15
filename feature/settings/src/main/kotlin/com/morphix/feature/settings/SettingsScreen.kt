@@ -230,7 +230,7 @@ internal fun SettingsContent(
             )
             SwitchRow(
                 title = "Autoplay next",
-                subtitle = "Play the next video in a collection when one ends",
+                subtitle = "When a video ends, play the next one in its collection, or a related video",
                 checked = settings.autoplayNext,
                 onCheckedChange = onAutoplayNext,
             )
