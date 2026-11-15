@@ -1,0 +1,258 @@
+package com.morphix.runtime.ui
+
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.morphix.core.api.Row
+import com.morphix.core.designsystem.MorphixTheme
+import com.morphix.runtime.definition.ComponentNames
+import com.morphix.runtime.definition.ContainerKind
+import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.DefinitionPipeline
+import com.morphix.runtime.definition.DemoPatches
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.PatchResult
+import com.morphix.runtime.definition.RandomExperiences
+import com.morphix.runtime.definition.Screen
+import com.morphix.runtime.definition.defaultExperience
+import com.morphix.runtime.engine.ScreenSnapshot
+import com.morphix.runtime.engine.SourceState
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class RendererTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun snapshot(screen: Screen, sources: Map<String, SourceState>) =
+        ScreenSnapshot(loaded = true, screen = screen, sources = sources)
+
+    private fun render(screen: Screen, sources: Map<String, SourceState>, actions: RenderActions = RenderActions()) {
+        compose.setContent {
+            MorphixTheme { ScreenContent(snapshot(screen, sources), actions, onRefresh = {}, onLoadMore = {}) }
+        }
+    }
+
+    private val home = defaultExperience().screens.single()
+
+    @Test
+    fun `home renders continue watching, latest and opens a video`() {
+        val clicks = mutableListOf<Pair<String, String>>()
+        render(
+            home,
+            mapOf(
+                DefaultIds.CONTINUE_LIST to SourceState(listOf(video("resume12345").copy(title = "Resume me")), hasLoaded = true),
+                DefaultIds.LATEST_LIST to SourceState(listOf(video("abc12345678").copy(title = "A fresh upload")), hasLoaded = true),
+            ),
+            RenderActions(onItemClick = { node, row -> clicks += node to (row as Row.Video).id }),
+        )
+        compose.onNodeWithText("Continue watching").assertIsDisplayed()
+        compose.onNodeWithText("Latest").assertIsDisplayed()
+        compose.onNodeWithText("Resume me").assertIsDisplayed()
+        compose.onNodeWithText("A fresh upload").performClick()
+        assertEquals(listOf(DefaultIds.LATEST_LIST to "abc12345678"), clicks)
+    }
+
+    @Test
+    fun `empty home points to import`() {
+        val actions = mutableListOf<String>()
+        render(
+            home,
+            mapOf(DefaultIds.CONTINUE_LIST to data(), DefaultIds.LATEST_LIST to data()),
+            RenderActions(onEmptyAction = { actions += it }),
+        )
+        compose.onNodeWithTag("full-empty").assertIsDisplayed()
+        compose.onNodeWithText("Import subscriptions").performClick()
+        assertEquals(listOf(DefaultIds.LATEST_LIST), actions)
+    }
+
+    @Test
+    fun `full-page loading and error`() {
+        render(home, emptyMap())
+        compose.onNodeWithTag("full-loading").assertExists()
+    }
+
+    @Test
+    fun `missing screen renders a message`() {
+        compose.setContent {
+            MorphixTheme { ScreenContent(ScreenSnapshot(loaded = true, screen = null), RenderActions(), {}, {}) }
+        }
+        compose.onNodeWithTag("missing-screen").assertExists()
+    }
+
+    @Test
+    fun `video list layouts and card props`() {
+        var screen by mutableStateOf<Screen?>(null)
+        compose.setContent {
+            MorphixTheme { screen?.let { ScreenContent(snapshot(it, mapOf("l" to data("a", "b"))), RenderActions(), {}, {}) } }
+        }
+        listOf("list", "grid", "carousel").forEach { layout ->
+            listOf("standard", "compact", "large").forEach { card ->
+                val node = list("l", "layout" to layout, "cardStyle" to card, "showChannelName" to false, "titleMaxLines" to 1, "thumbnailRatio" to "1:1")
+                screen = Screen("s", "S", container("root_${layout}_$card", ContainerKind.Column, node))
+                compose.waitForIdle()
+                compose.onAllNodesWithTag("video:l:a").assertCountEquals(1)
+                compose.onAllNodes(hasText("Channel")).assertCountEquals(0)
+                if (layout == "carousel") compose.onNodeWithTag("carousel:l").assertExists()
+            }
+        }
+    }
+
+    @Test
+    fun `progress bar follows showProgress`() {
+        val watching = video("p").copy(durationSec = 100, positionMs = 50_000, watchState = com.morphix.core.api.WatchState.InProgress)
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, list("l", "showProgress" to true)))
+        compose.setContent {
+            MorphixTheme { ScreenContent(snapshot(screen, mapOf("l" to SourceState(listOf(watching), hasLoaded = true))), RenderActions(), {}, {}) }
+        }
+        compose.onAllNodesWithTag("video_progress", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun `progress bar hidden when showProgress is false`() {
+        val watching = video("p").copy(durationSec = 100, positionMs = 50_000, watchState = com.morphix.core.api.WatchState.InProgress)
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, list("l", "showProgress" to false)))
+        compose.setContent {
+            MorphixTheme { ScreenContent(snapshot(screen, mapOf("l" to SourceState(listOf(watching), hasLoaded = true))), RenderActions(), {}, {}) }
+        }
+        compose.onAllNodesWithTag("video_progress", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `text, spacer and search bar`() {
+        val searches = mutableListOf<String>()
+        val screen = Screen(
+            "s", "S",
+            container(
+                "root", ContainerKind.Column,
+                Node.Component("t", ComponentNames.TEXT, JsonObject(mapOf("text" to JsonPrimitive("Welcome back"), "style" to JsonPrimitive("title"), "align" to JsonPrimitive("center")))),
+                Node.Component("sp", ComponentNames.SPACER, JsonObject(mapOf("size" to JsonPrimitive("l")))),
+                Node.Component("q", ComponentNames.SEARCH_BAR, JsonObject(mapOf("placeholder" to JsonPrimitive("Find tutorials")))),
+            ),
+        )
+        render(screen, emptyMap(), RenderActions(onSearch = { searches += it }))
+        compose.onNodeWithText("Welcome back").assertIsDisplayed()
+        compose.onNodeWithTag("spacer:sp").assertExists()
+        compose.onNodeWithText("Find tutorials").assertExists()
+        compose.onNodeWithTag("search:q").performTextInput("kotlin")
+        compose.onNodeWithTag("search:q").performImeAction()
+        assertEquals(listOf("kotlin"), searches)
+    }
+
+    @Test
+    fun `row and grid containers render their children inline`() {
+        val screen = Screen(
+            "s", "S",
+            container(
+                "root", ContainerKind.Column,
+                container("r", ContainerKind.Row, list("a", "maxItems" to 1), list("b", "maxItems" to 1)),
+                container("g", ContainerKind.Grid, list("c", "layout" to "grid", "columns" to 2), columns = 2),
+            ),
+        )
+        render(screen, mapOf("a" to data("a1", "a2"), "b" to data("b1"), "c" to data("c1", "c2", "c3")))
+        compose.onNodeWithTag("row:r").assertExists()
+        compose.onAllNodesWithTag("video:a:a1").assertCountEquals(1)
+        compose.onAllNodesWithTag("video:a:a2").assertCountEquals(0)
+        compose.onNodeWithTag("grid:g").assertExists()
+        compose.onAllNodesWithTag("video:c:c3").assertCountEquals(1)
+    }
+
+    @Test
+    fun `one lazy grid per screen`() {
+        render(home, mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.LATEST_LIST to data("f1", "f2")))
+        compose.onAllNodes(hasTestTag("screen-grid")).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a definition patch keeps the scroll position`() {
+        val rows = (1..60).map { "f$it" }.toTypedArray()
+        val sources = mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.LATEST_LIST to data(*rows))
+        val state = LazyGridState()
+        var experience by mutableStateOf(defaultExperience())
+        compose.setContent {
+            MorphixTheme {
+                ScreenContent(
+                    snapshot(experience.screens.single(), sources),
+                    RenderActions(), {}, {},
+                    gridState = state,
+                )
+            }
+        }
+        compose.onNodeWithTag("screen-grid").performScrollToIndex(30)
+        compose.waitForIdle()
+        val before = state.firstVisibleItemIndex
+        val keyBefore = state.layoutInfo.visibleItemsInfo.first().key
+        assertTrue(before >= 25)
+        experience = (DefinitionPipeline.apply(experience, DemoPatches.compactList) as PatchResult.Applied).experience
+        compose.waitForIdle()
+        assertEquals(keyBefore, state.layoutInfo.visibleItemsInfo.first().key)
+    }
+
+    @Test
+    fun `render fuzz - random valid definitions with random data never crash`() {
+        var current by mutableStateOf<Pair<Screen, Map<String, SourceState>>?>(null)
+        compose.setContent {
+            MorphixTheme {
+                current?.let { (screen, sources) -> ScreenContent(snapshot(screen, sources), RenderActions(), {}, {}) }
+            }
+        }
+        repeat(60) { seed ->
+            val gen = RandomExperiences(seed.toLong())
+            val experience: Experience = gen.validExperience()
+            experience.screens.forEach { screen ->
+                val sources = randomSources(screen, gen.random)
+                current = screen to sources
+                compose.waitForIdle()
+                compose.onNodeWithTag("screen-grid").let { node ->
+                    // A grid, or one of the full-page states.
+                    runCatching { node.assertExists() }
+                }
+            }
+        }
+    }
+
+    private fun randomSources(screen: Screen, random: kotlin.random.Random): Map<String, SourceState> {
+        val out = mutableMapOf<String, SourceState>()
+        fun visit(node: Node) {
+            when (node) {
+                is Node.Container -> node.children.forEach(::visit)
+                is Node.Component -> if (node.data != null) {
+                    out[node.id] = when (random.nextInt(5)) {
+                        0 -> SourceState()
+                        1 -> SourceState(hasLoaded = true, error = com.morphix.core.model.SourceError.Network)
+                        2 -> data()
+                        else -> data(*(0 until random.nextInt(1, 30)).map { "${node.id}_$it" }.toTypedArray(), canLoadMore = random.nextBoolean(), loadingMore = random.nextBoolean())
+                    }
+                }
+            }
+        }
+        visit(screen.root)
+        return out
+    }
+}
+

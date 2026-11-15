@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +45,8 @@ data class VideoCardProps(
 
 enum class CardStyle { Standard, Compact, Large, Grid }
 
+internal val LocalCardProgress = compositionLocalOf<Float?> { null }
+
 private val CompactThumbnailWidth = 140.dp
 private val LargeAvatarSize = 40.dp
 private val StandardAvatarSize = 36.dp
@@ -60,13 +64,17 @@ fun VideoCard(
     onClick: () -> Unit,
     onChannelClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** Watched share in `[0, 1]`; drawn as a bar on the thumbnail when non-null and positive. */
+    progress: Float? = null,
 ) {
     val sized = props.maxWidth?.let { modifier.widthIn(max = it) } ?: modifier
-    when (props.style) {
-        CardStyle.Standard -> StandardVideoCard(props, video, onClick, onChannelClick, sized)
-        CardStyle.Compact -> CompactVideoCard(props, video, onClick, onChannelClick, sized)
-        CardStyle.Large -> LargeVideoCard(props, video, onClick, onChannelClick, sized)
-        CardStyle.Grid -> GridVideoCard(props, video, onClick, onChannelClick, sized)
+    CompositionLocalProvider(LocalCardProgress provides progress) {
+        when (props.style) {
+            CardStyle.Standard -> StandardVideoCard(props, video, onClick, onChannelClick, sized)
+            CardStyle.Compact -> CompactVideoCard(props, video, onClick, onChannelClick, sized)
+            CardStyle.Large -> LargeVideoCard(props, video, onClick, onChannelClick, sized)
+            CardStyle.Grid -> GridVideoCard(props, video, onClick, onChannelClick, sized)
+        }
     }
 }
 
