@@ -1,0 +1,71 @@
+package com.morphix.core.api
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
+
+/**
+ * One result row. Sealed so a renderer can match exhaustively; serializable so the agent and the
+ * debug screen can see exactly what the core returned.
+ *
+ * A [Video] from a `collection` source carries the item's typed [fields]. Video rows from other
+ * sources carry an empty map.
+ */
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface Row {
+    @Serializable
+    @SerialName("video")
+    data class Video(
+        val id: String,
+        val url: String,
+        val title: String,
+        val channelId: String? = null,
+        val channelName: String? = null,
+        val channelUrl: String? = null,
+        val channelAvatarUrl: String? = null,
+        val thumbnailUrl: String? = null,
+        val durationSec: Long? = null,
+        val uploadedAt: Long? = null,
+        val viewCount: Long? = null,
+        val isShort: Boolean = false,
+        val isLive: Boolean = false,
+        val watchState: WatchState = WatchState.Unwatched,
+        /** Furthest watched position in millis. Zero when there is no history row. */
+        val positionMs: Long = 0L,
+        /** Collection item fields, empty outside the `collection` source. */
+        val fields: Map<String, String> = emptyMap(),
+    ) : Row
+
+    @Serializable
+    @SerialName("channel")
+    data class Channel(
+        val id: String,
+        val url: String,
+        val name: String,
+        val avatarUrl: String? = null,
+        val subscriberCount: Long? = null,
+        val description: String? = null,
+        /** Epoch millis when the user subscribed, null when the channel is not followed. */
+        val subscribedAt: Long? = null,
+    ) : Row
+
+    @Serializable
+    @SerialName("collection")
+    data class Collection(
+        val id: String,
+        val name: String,
+        /** The collection type id. Serialized as `collectionType` to leave `type` to the discriminator. */
+        @SerialName("collectionType")
+        val type: String? = null,
+        val parentId: String? = null,
+        val position: Int = 0,
+        val itemCount: Int = 0,
+        val completedCount: Int = 0,
+        val createdAt: Long = 0L,
+    ) : Row {
+        /** Completed share in `[0, 1]`; zero for an empty collection. */
+        val progress: Double
+            get() = if (itemCount <= 0) 0.0 else completedCount.toDouble() / itemCount
+    }
+}

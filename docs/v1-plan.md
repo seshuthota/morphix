@@ -1,5 +1,8 @@
 # Morphix — V1 Plan
 
+> **Superseded by `docs/v2-plan.md` (2026-11-15).** Kept for history; §1 (stack, renderer performance
+> rules), §5.2 (agent loop) and §5.6 (provider abstraction) are still referenced by the V2 plan.
+
 An Android YouTube client whose UI and behaviour are reshaped by an AI agent through
 **typed configuration changes**, never code changes.
 

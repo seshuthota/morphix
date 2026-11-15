@@ -44,6 +44,13 @@ interface FeedRepository {
     suspend fun clearCache()
 }
 
+/** A compact history projection used to enrich remote rows. */
+data class WatchSnapshot(
+    val positionMs: Long,
+    val durationMs: Long,
+    val completedAt: Long?,
+)
+
 interface HistoryRepository {
     val history: Flow<List<HistoryEntry>>
 
@@ -52,11 +59,66 @@ interface HistoryRepository {
 
     suspend fun getPosition(videoId: String): Long?
 
-    suspend fun record(video: VideoItem, positionMs: Long, durationMs: Long)
+    /**
+     * Saves progress. [completed] forces completion (playback ended); a position at or beyond 90 %
+     * of a known duration completes it too. Completion is never cleared by a later progress save.
+     */
+    suspend fun record(
+        video: VideoItem,
+        positionMs: Long,
+        durationMs: Long,
+        completed: Boolean = false,
+    )
+
+    /** Marks an existing history row completed. Returns false when the video was never watched. */
+    suspend fun markCompleted(videoId: String): Boolean
+
+    suspend fun watchStates(videoIds: List<String>): Map<String, WatchSnapshot>
 
     suspend fun delete(videoId: String)
 
     suspend fun clear()
+}
+
+/** One metadata row per video referenced by history or a collection. */
+interface VideoRepository {
+    suspend fun upsert(video: VideoItem)
+
+    suspend fun find(videoId: String): VideoItem?
+}
+
+/**
+ * User collections and their typed item fields. Deleting a collection deletes its items and
+ * fields, never the `videos` metadata or watch history (plan D6).
+ */
+interface CollectionRepository {
+    suspend fun create(
+        name: String,
+        type: String? = null,
+        parentId: String? = null,
+        id: String? = null,
+        position: Int? = null,
+    ): String
+
+    suspend fun rename(collectionId: String, name: String): Boolean
+
+    suspend fun delete(collectionId: String): Boolean
+
+    suspend fun addItem(collectionId: String, videoId: String, position: Int? = null): Boolean
+
+    suspend fun removeItem(collectionId: String, videoId: String): Boolean
+
+    suspend fun moveItem(collectionId: String, videoId: String, position: Int): Boolean
+
+    suspend fun setField(collectionId: String, videoId: String, key: String, value: String)
+
+    suspend fun fields(collectionId: String, videoId: String): Map<String, String>
+
+    /** Ids from [videoIds] that are in the collection. Used to post-filter remote rows. */
+    suspend fun containedVideoIds(collectionId: String, videoIds: List<String>): Set<String>
+
+    /** The item after [afterVideoId] (or the first item when null/not found). */
+    suspend fun nextVideoId(collectionId: String, afterVideoId: String?): String?
 }
 
 interface SearchHistoryRepository {

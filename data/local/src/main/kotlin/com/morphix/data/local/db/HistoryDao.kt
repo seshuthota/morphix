@@ -12,7 +12,8 @@ interface HistoryDao {
 
     @Query(
         "SELECT * FROM watch_history " +
-            "WHERE positionMs > 5000 AND (durationMs <= 0 OR positionMs < durationMs - 30000) " +
+            "WHERE completedAt IS NULL AND positionMs > 5000 " +
+            "AND (durationMs <= 0 OR positionMs < durationMs - 30000) " +
             "ORDER BY lastWatchedAt DESC LIMIT 20",
     )
     fun observeContinueWatching(): Flow<List<WatchHistoryEntity>>
@@ -25,6 +26,19 @@ interface HistoryDao {
 
     @Upsert
     suspend fun upsert(row: WatchHistoryEntity)
+
+    @Query(
+        "UPDATE watch_history SET completedAt = :at, " +
+            "positionMs = CASE WHEN durationMs > 0 THEN durationMs ELSE positionMs END " +
+            "WHERE videoId = :videoId",
+    )
+    suspend fun markCompleted(videoId: String, at: Long): Int
+
+    @Query(
+        "SELECT videoId, positionMs, durationMs, completedAt FROM watch_history " +
+            "WHERE videoId IN (:videoIds)",
+    )
+    suspend fun watchStates(videoIds: List<String>): List<WatchStateRow>
 
     @Query("DELETE FROM watch_history WHERE videoId = :videoId")
     suspend fun delete(videoId: String): Int

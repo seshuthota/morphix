@@ -2,12 +2,14 @@ package com.morphix.data.local.di
 
 import android.content.Context
 import androidx.room.Room
+import com.morphix.data.local.db.CollectionDao
 import com.morphix.data.local.db.FeedDao
 import com.morphix.data.local.db.HistoryDao
 import com.morphix.data.local.db.MorphixDatabase
 import com.morphix.data.local.db.SearchHistoryDao
 import com.morphix.data.local.db.SettingsDao
 import com.morphix.data.local.db.SubscriptionDao
+import com.morphix.data.local.db.VideoDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -22,7 +24,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MorphixDatabase =
         Room.databaseBuilder(context, MorphixDatabase::class.java, MorphixDatabase.NAME)
-            .addMigrations(MorphixDatabase.MIGRATION_1_2)
+            .addMigrations(MorphixDatabase.MIGRATION_1_2, MorphixDatabase.MIGRATION_2_3)
             .build()
 
     @Provides
@@ -33,6 +35,12 @@ object DatabaseModule {
 
     @Provides
     fun provideHistoryDao(database: MorphixDatabase): HistoryDao = database.historyDao()
+
+    @Provides
+    fun provideVideoDao(database: MorphixDatabase): VideoDao = database.videoDao()
+
+    @Provides
+    fun provideCollectionDao(database: MorphixDatabase): CollectionDao = database.collectionDao()
 
     @Provides
     fun provideSearchHistoryDao(database: MorphixDatabase): SearchHistoryDao =

@@ -1,0 +1,178 @@
+package com.morphix.core.api
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class QueryValidatorTest {
+    @Test
+    fun `a valid feed query passes`() {
+        val errors = QueryValidator.validate(
+            Query(source = Sources.FEED, limit = 50, sort = SortSpec("uploadedAt")),
+        )
+        assertTrue(errors.isEmpty(), errors.toString())
+    }
+
+    @Test
+    fun `missing and unknown sources are reported`() {
+        val missing = QueryValidator.validate(Query(source = " "))
+        assertEquals(QueryErrorCodes.MISSING_SOURCE, missing.single().code)
+
+        val unknown = QueryValidator.validate(Query(source = "nope"))
+        assertEquals(QueryErrorCodes.UNKNOWN_SOURCE, unknown.single().code)
+    }
+
+    @Test
+    fun `a required parameter is required`() {
+        val errors = QueryValidator.validate(Query(source = Sources.SEARCH))
+        assertEquals(QueryErrorCodes.MISSING_PARAM, errors.single().code)
+        assertEquals("params.text", errors.single().field)
+    }
+
+    @Test
+    fun `unknown parameters are errors`() {
+        val errors = QueryValidator.validate(
+            Query(source = Sources.FEED, params = mapOf("sort" to "newest")),
+        )
+        assertEquals(QueryErrorCodes.UNKNOWN_PARAM, errors.single().code)
+    }
+
+    @Test
+    fun `limit is capped at fifty`() {
+        val tooBig = QueryValidator.validate(Query(source = Sources.FEED, limit = 51))
+        assertEquals(QueryErrorCodes.INVALID_LIMIT, tooBig.single().code)
+
+        val zero = QueryValidator.validate(Query(source = Sources.FEED, limit = 0))
+        assertEquals(QueryErrorCodes.INVALID_LIMIT, zero.single().code)
+
+        assertTrue(QueryValidator.validate(Query(source = Sources.FEED, limit = 50)).isEmpty())
+    }
+
+    @Test
+    fun `sorting a remote source is a validation error`() {
+        val errors = QueryValidator.validate(
+            Query(
+                source = Sources.SEARCH,
+                params = mapOf("text" to "kotlin"),
+                sort = SortSpec("uploadedAt"),
+            ),
+        )
+        assertEquals(QueryErrorCodes.SORT_REMOTE, errors.single().code)
+    }
+
+    @Test
+    fun `an unknown local sort is an error`() {
+        val errors = QueryValidator.validate(
+            Query(source = Sources.HISTORY, sort = SortSpec("durationMinSec")),
+        )
+        assertEquals(QueryErrorCodes.UNKNOWN_SORT, errors.single().code)
+    }
+
+    @Test
+    fun `a declared collection field sort is allowed`() {
+        val errors = QueryValidator.validate(
+            Query(
+                source = Sources.COLLECTION,
+                params = mapOf("collectionId" to "c1"),
+                sort = SortSpec("finished"),
+            ),
+        )
+        assertTrue(errors.isEmpty(), errors.toString())
+    }
+
+    @Test
+    fun `a filter the source forbids is filter_not_allowed`() {
+        val errors = QueryValidator.validate(
+            Query(
+                source = Sources.SEARCH,
+                params = mapOf("text" to "kotlin"),
+                filters = VideoFilters(uploadedWithinDays = 7),
+            ),
+        )
+        assertEquals(QueryErrorCodes.FILTER_NOT_ALLOWED, errors.single().code)
+        assertEquals("filters.uploadedWithinDays", errors.single().field)
+    }
+
+    @Test
+    fun `a video filter on a non-video source is unknown`() {
+        val errors = QueryValidator.validate(
+            Query(source = Sources.SUBSCRIPTIONS, filters = VideoFilters(watchState = WatchState.InProgress)),
+        )
+        assertEquals(QueryErrorCodes.UNKNOWN_FILTER, errors.single().code)
+    }
+
+    @Test
+    fun `field equality is only allowed on the collection source`() {
+        val errors = QueryValidator.validate(
+            Query(source = Sources.FEED, filters = VideoFilters(fieldEquals = mapOf("finished" to "true"))),
+        )
+        assertEquals(QueryErrorCodes.FILTER_NOT_ALLOWED, errors.single().code)
+    }
+
+    @Test
+    fun `invalid search kinds are rejected`() {
+        val errors = QueryValidator.validate(
+            Query(source = Sources.SEARCH, params = mapOf("text" to "x", "kind" to "shorts")),
+        )
+        assertEquals(QueryErrorCodes.INVALID_PARAM, errors.single().code)
+    }
+
+    @Test
+    fun `invalid filter values are rejected`() {
+        val negative = QueryValidator.validate(
+            Query(source = Sources.FEED, filters = VideoFilters(durationMinSec = -1)),
+        )
+        assertEquals(QueryErrorCodes.INVALID_FILTER, negative.single().code)
+
+        val inverted = QueryValidator.validate(
+            Query(
+                source = Sources.FEED,
+                filters = VideoFilters(durationMinSec = 600, durationMaxSec = 60),
+            ),
+        )
+        assertEquals(QueryErrorCodes.INVALID_FILTER, inverted.single().code)
+
+        val days = QueryValidator.validate(
+            Query(source = Sources.FEED, filters = VideoFilters(uploadedWithinDays = 0)),
+        )
+        assertEquals(QueryErrorCodes.INVALID_FILTER, days.single().code)
+    }
+
+    @Test
+    fun `validation is catalog driven`() {
+        val feed = CapabilityCatalog.Default.sources.single { it.name == Sources.FEED }
+        val trimmed = CapabilityCatalog.Default.copy(
+            sources = CapabilityCatalog.Default.sources.map {
+                if (it.name == Sources.FEED) {
+                    feed.copy(filters = feed.filters.filterNot { f -> f.name == "isShort" })
+                } else {
+                    it
+                }
+            },
+        )
+
+        val errors = QueryValidator.validate(
+            Query(source = Sources.FEED, filters = VideoFilters(isShort = false)),
+            trimmed,
+        )
+        assertEquals(QueryErrorCodes.FILTER_NOT_ALLOWED, errors.single().code)
+    }
+
+    @Test
+    fun `every error carries a hint`() {
+        val errors = QueryValidator.validate(
+            Query(
+                source = Sources.SEARCH,
+                limit = 100,
+                params = mapOf("text" to "x", "kind" to "nope", "bogus" to "1"),
+                sort = SortSpec("uploadedAt"),
+                filters = VideoFilters(uploadedWithinDays = 3, durationMinSec = 10, durationMaxSec = 5),
+            ),
+        )
+        assertTrue(errors.size >= 6)
+        errors.forEach {
+            assertTrue(it.hint.isNotBlank(), it.toString())
+            assertTrue(it.message.isNotBlank(), it.toString())
+        }
+    }
+}

@@ -19,10 +19,13 @@ data class HistoryEntry(
     val durationMs: Long = 0L,
     val positionMs: Long = 0L,
     val lastWatchedAt: Long = System.currentTimeMillis(),
+    /** Set when playback reached 90 % or ended (plan §3.4). */
+    val completedAt: Long? = null,
 ) {
-    /** A video is resumable when it was started but not effectively finished. */
+    /** A video is resumable when it was started, not completed, and not effectively finished. */
     val isUnfinished: Boolean
-        get() = positionMs > 5_000 && (durationMs <= 0 || positionMs < durationMs - 30_000)
+        get() = completedAt == null && positionMs > 5_000 &&
+            (durationMs <= 0 || positionMs < durationMs - 30_000)
 }
 
 data class ImportResult(

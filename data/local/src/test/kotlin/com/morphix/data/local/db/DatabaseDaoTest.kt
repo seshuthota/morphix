@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.morphix.core.model.AppSettings
 import com.morphix.core.model.ThemeMode
 import com.morphix.core.model.VideoQuality
+import com.morphix.data.local.WatchSnapshot
 import com.morphix.data.local.repo.HistoryRepositoryImpl
 import com.morphix.data.local.repo.SearchHistoryRepositoryImpl
 import com.morphix.data.local.repo.SettingsRepositoryImpl
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -80,6 +82,7 @@ class DatabaseDaoTest {
         dao.upsert(history("barely-started", positionMs = 3_000, durationMs = 100_000))
         dao.upsert(history("live", positionMs = 10_000, durationMs = 0))
         dao.upsert(history("finished", positionMs = 80_000, durationMs = 100_000))
+        dao.upsert(history("completed", positionMs = 100_000, durationMs = 100_000, completedAt = 1))
         dao.upsert(history("resume", positionMs = 20_000, durationMs = 100_000, lastWatchedAt = 500))
 
         val continueWatching = dao.observeContinueWatching().first()
@@ -89,7 +92,7 @@ class DatabaseDaoTest {
 
     @Test
     fun `record keeps the furthest position except for a restart`() = runTest {
-        val repository = HistoryRepositoryImpl(database, database.historyDao())
+        val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
         val video = com.morphix.core.model.VideoItem(
             id = "v1",
             url = "https://youtube.com/watch?v=v1",
@@ -103,6 +106,85 @@ class DatabaseDaoTest {
         // A position near the start means the user restarted playback.
         repository.record(video, positionMs = 1_000, durationMs = 120_000)
         assertEquals(1_000L, repository.getPosition("v1"))
+    }
+
+    @Test
+    fun `completion is set at ninety percent and survives later progress`() = runTest {
+        val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
+        val video = com.morphix.core.model.VideoItem(
+            id = "v1",
+            url = "https://youtube.com/watch?v=v1",
+            title = "Video",
+        )
+
+        repository.record(video, positionMs = 89_000, durationMs = 100_000)
+        assertNull(database.historyDao().find("v1")!!.completedAt)
+
+        repository.record(video, positionMs = 90_000, durationMs = 100_000)
+        val completed = database.historyDao().find("v1")!!
+        assertNotNull(completed.completedAt)
+        assertTrue(!completed.toModel().isUnfinished)
+        assertTrue(repository.continueWatching.first().none { it.videoId == "v1" })
+
+        repository.record(video, positionMs = 1_000, durationMs = 100_000)
+        assertNotNull(database.historyDao().find("v1")!!.completedAt)
+    }
+
+    @Test
+    fun `an ended video is stored at its duration and marked completed`() = runTest {
+        val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
+        val video = com.morphix.core.model.VideoItem(
+            id = "v2",
+            url = "https://youtube.com/watch?v=v2",
+            title = "Video",
+        )
+
+        repository.record(video, positionMs = 0, durationMs = 120_000, completed = true)
+
+        val row = database.historyDao().find("v2")!!
+        assertEquals(120_000L, row.positionMs)
+        assertNotNull(row.completedAt)
+    }
+
+    @Test
+    fun `markCompleted only succeeds for an existing history row`() = runTest {
+        val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
+        repository.record(
+            com.morphix.core.model.VideoItem("v3", "url", "Video"),
+            positionMs = 10_000,
+            durationMs = 100_000,
+        )
+
+        assertTrue(repository.markCompleted("v3"))
+        val row = database.historyDao().find("v3")!!
+        assertNotNull(row.completedAt)
+        assertEquals(100_000L, row.positionMs)
+
+        assertFalse(repository.markCompleted("never-watched"))
+        val states = repository.watchStates(listOf("v3"))
+        assertEquals(WatchSnapshot(100_000, 100_000, row.completedAt), states["v3"])
+    }
+
+    @Test
+    fun `recording history upserts video metadata`() = runTest {
+        val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
+        repository.record(
+            com.morphix.core.model.VideoItem(
+                id = "v4",
+                url = "https://youtube.com/watch?v=v4",
+                title = "Metadata",
+                channelId = "UC4",
+                channelName = "Channel",
+                durationSec = 42,
+            ),
+            positionMs = 1_000,
+            durationMs = 42_000,
+        )
+
+        val video = database.videoDao().find("v4")!!
+        assertEquals("Metadata", video.title)
+        assertEquals("UC4", video.channelId)
+        assertEquals(42L, video.durationSec)
     }
 
     @Test
@@ -188,6 +270,7 @@ class DatabaseDaoTest {
         positionMs: Long = 10_000,
         durationMs: Long = 100_000,
         lastWatchedAt: Long = 100,
+        completedAt: Long? = null,
     ) = WatchHistoryEntity(
         videoId = videoId,
         title = videoId,
@@ -197,6 +280,7 @@ class DatabaseDaoTest {
         durationMs = durationMs,
         positionMs = positionMs,
         lastWatchedAt = lastWatchedAt,
+        completedAt = completedAt,
     )
 
     private fun feed(videoId: String, uploadedAt: Long?, fetchedAt: Long) = FeedItemEntity(

@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Keeps the exported schema honest and proves the v1 -> v2 migration adds the avatar column. */
+/** Keeps the exported schemas honest and proves every migration on a real SQLite file. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class RoomSchemaV1Test {
@@ -39,6 +39,10 @@ class RoomSchemaV1Test {
                 "subscriptions",
                 "feed_items",
                 "watch_history",
+                "videos",
+                "collections",
+                "collection_items",
+                "item_fields",
                 "search_history",
                 "settings",
                 "feed_meta",
@@ -65,33 +69,89 @@ class RoomSchemaV1Test {
         assertTrue("channelId" in indexedColumns)
         assertTrue("uploadedAt" in indexedColumns)
         assertTrue("channelAvatarUrl" in columns)
+        assertTrue("isLive" in columns)
     }
 
     @Test
     fun `migration one to two adds the avatar column`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val helper = FrameworkSQLiteOpenHelperFactory().create(
-            SupportSQLiteOpenHelper.Configuration.builder(context)
-                .name(MIGRATION_DATABASE)
-                .callback(object : SupportSQLiteOpenHelper.Callback(1) {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        v1FeedCreateStatements().forEach(db::execSQL)
-                    }
-
-                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-                })
-                .build(),
-        )
+        val helper = openHelper(context, MIGRATION_DATABASE, 1, "feed_items")
         try {
             val database = helper.writableDatabase
             MorphixDatabase.MIGRATION_1_2.migrate(database)
-            val columns = database.query("PRAGMA table_info(feed_items)").use { cursor ->
-                buildSet {
-                    val nameIndex = cursor.getColumnIndexOrThrow("name")
-                    while (cursor.moveToNext()) add(cursor.getString(nameIndex))
-                }
+            assertTrue("channelAvatarUrl" in columns(database, "feed_items"))
+        } finally {
+            helper.close()
+            context.deleteDatabase(MIGRATION_DATABASE)
+        }
+    }
+
+    @Test
+    fun `migration two to three keeps history and backfills videos`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = openHelper(
+            context,
+            MIGRATION_DATABASE,
+            2,
+            "subscriptions",
+            "feed_items",
+            "watch_history",
+            "search_history",
+            "settings",
+            "feed_meta",
+        )
+        try {
+            val database = helper.writableDatabase
+            database.execSQL(
+                "INSERT INTO watch_history (videoId, title, channelName, channelUrl, " +
+                    "thumbnailUrl, durationMs, positionMs, lastWatchedAt) " +
+                    "VALUES ('hist1', 'Historic video', 'Old channel', NULL, 'thumb', 600000, 120000, 5000)",
+            )
+            database.execSQL(
+                "INSERT INTO feed_items (videoId, channelId, channelName, channelUrl, " +
+                    "channelAvatarUrl, title, url, thumbnailUrl, durationSec, uploadedAt, " +
+                    "viewCount, isShort, fetchedAt) " +
+                    "VALUES ('feed1', 'UC1', 'Channel', 'https://youtube.com/@c', 'avatar', " +
+                    "'Fresh video', 'https://youtube.com/watch?v=feed1', NULL, 300, 9000, 10, 0, 9500)",
+            )
+
+            MorphixDatabase.MIGRATION_2_3.migrate(database)
+
+            assertTrue("completedAt" in columns(database, "watch_history"))
+            assertTrue("isLive" in columns(database, "feed_items"))
+            assertTrue(tableExists(database, "videos"))
+            assertTrue(tableExists(database, "collections"))
+            assertTrue(tableExists(database, "collection_items"))
+            assertTrue(tableExists(database, "item_fields"))
+
+            database.query("SELECT COUNT(*) FROM watch_history").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(1, cursor.getInt(0))
             }
-            assertTrue("channelAvatarUrl" in columns)
+            database.query("SELECT COUNT(*) FROM videos").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(2, cursor.getInt(0))
+            }
+            database.query(
+                "SELECT title, channelId, durationSec, updatedAt FROM videos WHERE id = 'feed1'",
+            ).use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("Fresh video", cursor.getString(0))
+                assertEquals("UC1", cursor.getString(1))
+                assertEquals(300L, cursor.getLong(2))
+                assertEquals(9500L, cursor.getLong(3))
+            }
+            database.query(
+                "SELECT title, channelName, positionMs, completedAt, durationMs FROM watch_history " +
+                    "WHERE videoId = 'hist1'",
+            ).use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("Historic video", cursor.getString(0))
+                assertEquals("Old channel", cursor.getString(1))
+                assertEquals(120000L, cursor.getLong(2))
+                assertTrue(cursor.isNull(3))
+                assertEquals(600000L, cursor.getLong(4))
+            }
         } finally {
             helper.close()
             context.deleteDatabase(MIGRATION_DATABASE)
@@ -103,7 +163,7 @@ class RoomSchemaV1Test {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.databaseBuilder(context, MorphixDatabase::class.java, TEST_DATABASE)
             .allowMainThreadQueries()
-            .addMigrations(MorphixDatabase.MIGRATION_1_2)
+            .addMigrations(MorphixDatabase.MIGRATION_1_2, MorphixDatabase.MIGRATION_2_3)
             .build()
         try {
             assertEquals(CURRENT_VERSION, database.openHelper.readableDatabase.version)
@@ -114,21 +174,60 @@ class RoomSchemaV1Test {
         }
     }
 
-    private fun v1FeedCreateStatements(): List<String> {
-        val entities = schemaJson(1)["database"]!!.jsonObject["entities"]!!.jsonArray
-        val feed = entities
-            .map { it.jsonObject }
-            .single { it["tableName"]!!.jsonPrimitive.content == "feed_items" }
-        val create = feed["createSql"]?.jsonPrimitive?.content?.replace("${'$'}{TABLE_NAME}", "feed_items")
-            ?: error("v1 schema has no createSql for feed_items")
-        val indices = feed["indices"]!!.jsonArray.map { index ->
-            index.jsonObject["createSql"]!!.jsonPrimitive.content
-                .replace("${'$'}{TABLE_NAME}", "feed_items")
+    private fun openHelper(
+        context: Context,
+        name: String,
+        version: Int,
+        vararg tables: String,
+    ): SupportSQLiteOpenHelper = FrameworkSQLiteOpenHelperFactory().create(
+        SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(name)
+            .callback(object : SupportSQLiteOpenHelper.Callback(version) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    createStatements(version, tables.toSet()).forEach(db::execSQL)
+                }
+
+                override fun onUpgrade(
+                    db: SupportSQLiteDatabase,
+                    oldVersion: Int,
+                    newVersion: Int,
+                ) = Unit
+            })
+            .build(),
+    )
+
+    private fun columns(database: SupportSQLiteDatabase, table: String): Set<String> =
+        database.query("PRAGMA table_info($table)").use { cursor ->
+            buildSet {
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                while (cursor.moveToNext()) add(cursor.getString(nameIndex))
+            }
         }
-        return listOf(create) + indices
+
+    private fun tableExists(database: SupportSQLiteDatabase, table: String): Boolean =
+        database.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            arrayOf(table),
+        ).use { it.moveToFirst() }
+
+    private fun createStatements(version: Int, tables: Set<String>): List<String> {
+        val entities = schemaJson(version)["database"]!!.jsonObject["entities"]!!.jsonArray
+        return entities
+            .map { it.jsonObject }
+            .filter { it["tableName"]!!.jsonPrimitive.content in tables }
+            .flatMap { entity ->
+                val table = entity["tableName"]!!.jsonPrimitive.content
+                val create = entity["createSql"]!!.jsonPrimitive.content
+                    .replace("${'$'}{TABLE_NAME}", table)
+                listOf(create) + entity["indices"]?.jsonArray.orEmpty().map { index ->
+                    index.jsonObject["createSql"]!!.jsonPrimitive.content
+                        .replace("${'$'}{TABLE_NAME}", table)
+                }
+            }
     }
 
-    private fun schemaJson(version: Int) = Json.parseToJsonElement(schemaFile(version).readText()).jsonObject
+    private fun schemaJson(version: Int) =
+        Json.parseToJsonElement(schemaFile(version).readText()).jsonObject
 
     private fun schemaFile(version: Int): File {
         val relative = "schemas/${MorphixDatabase::class.java.name}/$version.json"
@@ -138,7 +237,7 @@ class RoomSchemaV1Test {
     }
 
     private companion object {
-        const val CURRENT_VERSION = 2
+        const val CURRENT_VERSION = 3
         const val TEST_DATABASE = "schema-test.db"
         const val MIGRATION_DATABASE = "migration-test.db"
     }

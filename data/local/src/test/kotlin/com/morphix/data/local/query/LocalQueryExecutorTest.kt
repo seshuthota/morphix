@@ -1,0 +1,352 @@
+package com.morphix.data.local.query
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.morphix.core.api.CursorExpiredException
+import com.morphix.core.api.Page
+import com.morphix.core.api.Query
+import com.morphix.core.api.QueryState
+import com.morphix.core.api.Row
+import com.morphix.core.api.SortSpec
+import com.morphix.core.api.Sources
+import com.morphix.core.api.VideoFilters
+import com.morphix.core.api.WatchState
+import com.morphix.data.local.db.CollectionEntity
+import com.morphix.data.local.db.CollectionItemEntity
+import com.morphix.data.local.db.FeedItemEntity
+import com.morphix.data.local.db.ItemFieldEntity
+import com.morphix.data.local.db.MorphixDatabase
+import com.morphix.data.local.db.SubscriptionEntity
+import com.morphix.data.local.db.VideoEntity
+import com.morphix.data.local.db.WatchHistoryEntity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class LocalQueryExecutorTest {
+    private lateinit var database: MorphixDatabase
+    private lateinit var executor: RoomLocalQueryExecutor
+
+    private val now = 1_800_000_000_000L
+
+    @Before
+    fun setUp() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, MorphixDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        executor = RoomLocalQueryExecutor(database, database.collectionDao())
+        seed()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun `feed defaults to newest upload first and paginates`() = runTest {
+        val query = Query(source = Sources.FEED, limit = 2, sort = SortSpec("uploadedAt"))
+        val first = data(query)
+        assertEquals(listOf("v2", "v1"), first.rows.ids())
+        assertNotNull(first.cursor)
+
+        val next: Page = executor.loadMore(query, first.cursor!!)
+        assertEquals(listOf("v3"), next.rows.ids())
+        assertNull(next.cursor)
+
+        val all = data(query.copy(limit = 50))
+        assertEquals(listOf("v2", "v1", "v3"), all.rows.ids())
+        assertNull(all.cursor)
+    }
+
+    @Test
+    fun `feed filters by duration and unknown duration fails`() = runTest {
+        val minimum = data(Query(Sources.FEED, filters = VideoFilters(durationMinSec = 500)))
+        assertEquals(listOf("v1"), minimum.rows.ids())
+
+        val maximum = data(Query(Sources.FEED, filters = VideoFilters(durationMaxSec = 500)))
+        assertEquals(listOf("v2"), maximum.rows.ids())
+
+        // v3 has no duration at all and must fail a duration filter.
+        val unknown = data(Query(Sources.FEED, filters = VideoFilters(durationMinSec = 1)))
+        assertTrue("v3" !in unknown.rows.ids())
+    }
+
+    @Test
+    fun `feed filters titles case-insensitively`() = runTest {
+        val any = data(
+            Query(Sources.FEED, filters = VideoFilters(titleContainsAny = listOf("KOTLIN", "rust"))),
+        )
+        assertEquals(setOf("v1", "v2"), any.rows.ids().toSet())
+
+        val none = data(
+            Query(Sources.FEED, filters = VideoFilters(titleContainsNone = listOf("rust"))),
+        )
+        assertEquals(setOf("v1", "v3"), none.rows.ids().toSet())
+    }
+
+    @Test
+    fun `feed filters channels and shorts and live`() = runTest {
+        val channelIn = data(Query(Sources.FEED, filters = VideoFilters(channelIn = listOf("UC1"))))
+        assertEquals(setOf("v1", "v2"), channelIn.rows.ids().toSet())
+
+        val channelNotIn = data(
+            Query(Sources.FEED, filters = VideoFilters(channelNotIn = listOf("UC1"))),
+        )
+        assertEquals(listOf("v3"), channelNotIn.rows.ids())
+
+        val noShorts = data(Query(Sources.FEED, filters = VideoFilters(isShort = false)))
+        assertEquals(setOf("v1", "v2"), noShorts.rows.ids().toSet())
+
+        val liveOnly = data(Query(Sources.FEED, filters = VideoFilters(isLive = true)))
+        assertEquals(listOf("v2"), liveOnly.rows.ids())
+    }
+
+    @Test
+    fun `feed filters by upload window and unknown dates fail`() = runTest {
+        val recent = data(Query(Sources.FEED, filters = VideoFilters(uploadedWithinDays = 10)))
+        assertEquals(setOf("v1", "v2"), recent.rows.ids().toSet())
+    }
+
+    @Test
+    fun `feed filters by watch state`() = runTest {
+        val inProgress = data(
+            Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.InProgress)),
+        )
+        assertEquals(listOf("v1"), inProgress.rows.ids())
+
+        val completed = data(
+            Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.Completed)),
+        )
+        assertEquals(listOf("v2"), completed.rows.ids())
+
+        val unwatched = data(
+            Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.Unwatched)),
+        )
+        assertEquals(listOf("v3"), unwatched.rows.ids())
+    }
+
+    @Test
+    fun `feed filters membership of a collection`() = runTest {
+        val rows = data(
+            Query(Sources.FEED, filters = VideoFilters(inCollection = "c1")),
+        )
+        assertEquals(setOf("v1", "v2"), rows.rows.ids().toSet())
+    }
+
+    @Test
+    fun `history sorts by last watched and filters by state`() = runTest {
+        val all = data(Query(Sources.HISTORY, limit = 50))
+        assertEquals(listOf("v2", "v1"), all.rows.ids())
+
+        val completed = data(
+            Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.Completed)),
+        )
+        assertEquals(listOf("v2"), completed.rows.ids())
+
+        val inProgress = data(
+            Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.InProgress)),
+        )
+        assertEquals(listOf("v1"), inProgress.rows.ids())
+
+        val title = data(
+            Query(Sources.HISTORY, filters = VideoFilters(titleContainsAny = listOf("kotlin"))),
+        )
+        assertEquals(listOf("v1"), title.rows.ids())
+    }
+
+    @Test
+    fun `a history row without metadata fails an upload date filter`() = runTest {
+        database.historyDao().upsert(
+            WatchHistoryEntity(
+                videoId = "orphan",
+                title = "No metadata",
+                channelName = null,
+                channelUrl = null,
+                thumbnailUrl = null,
+                durationMs = 100_000,
+                positionMs = 20_000,
+                lastWatchedAt = now,
+            ),
+        )
+        val rows = data(Query(Sources.HISTORY, filters = VideoFilters(uploadedWithinDays = 3650)))
+        assertTrue("orphan" !in rows.rows.ids())
+    }
+
+    @Test
+    fun `collection rows carry fields and filter by field equality`() = runTest {
+        val query = Query(
+            source = Sources.COLLECTION,
+            params = mapOf("collectionId" to "c1"),
+            limit = 50,
+        )
+        val rows = data(query)
+        assertEquals(listOf("v1", "v2"), rows.rows.ids())
+        val first = rows.rows.first() as Row.Video
+        assertEquals(mapOf("finished" to "true", "score" to "9"), first.fields)
+
+        val finished = data(query.copy(filters = VideoFilters(fieldEquals = mapOf("finished" to "true"))))
+        assertEquals(listOf("v1"), finished.rows.ids())
+
+        val byField = data(query.copy(sort = SortSpec("finished")))
+        assertEquals(listOf("v2", "v1"), byField.rows.ids())
+    }
+
+    @Test
+    fun `collection defaults to manual position and can sort by added date`() = runTest {
+        val query = Query(Sources.COLLECTION, params = mapOf("collectionId" to "c1"), limit = 50)
+        assertEquals(listOf("v1", "v2"), data(query).rows.ids())
+
+        val byAdded = data(query.copy(sort = SortSpec("addedAt")))
+        assertEquals(listOf("v2", "v1"), byAdded.rows.ids())
+    }
+
+    @Test
+    fun `collections filter by type and parent and compute progress`() = runTest {
+        val all = data(Query(Sources.COLLECTIONS, limit = 50))
+        assertEquals(listOf("c1", "c2", "c3"), all.rows.ids())
+        val progress = all.rows.filterIsInstance<Row.Collection>().associate { it.id to it.progress }
+        assertEquals(0.5, progress["c1"]!!, 0.0001)
+        assertEquals(0.0, progress["c2"]!!, 0.0001)
+
+        val typed = data(Query(Sources.COLLECTIONS, params = mapOf("type" to "track")))
+        assertEquals(listOf("c1", "c2"), typed.rows.ids())
+
+        val child = data(Query(Sources.COLLECTIONS, params = mapOf("parentId" to "c1")))
+        assertEquals(listOf("c3"), child.rows.ids())
+
+        val byProgress = data(Query(Sources.COLLECTIONS, sort = SortSpec("progress")))
+        assertEquals(listOf("c1", "c2", "c3"), byProgress.rows.ids())
+    }
+
+    @Test
+    fun `subscriptions sort by name and are not video rows`() = runTest {
+        val rows = data(Query(Sources.SUBSCRIPTIONS, sort = SortSpec("name", descending = true)))
+        assertEquals(listOf("UC2", "UC1"), rows.rows.ids())
+        assertTrue(rows.rows.all { it is Row.Channel })
+    }
+
+    @Test
+    fun `an invalid cursor is rejected`() = runTest {
+        val query = Query(Sources.FEED, limit = 10)
+        val failure = runCatching { executor.loadMore(query, "not-a-cursor") }
+        assertTrue(failure.exceptionOrNull() is CursorExpiredException)
+
+        val wrongSource = LocalCursor.encode(0, Sources.HISTORY)
+        val mismatch = runCatching { executor.loadMore(query, wrongSource) }
+        assertTrue(mismatch.exceptionOrNull() is CursorExpiredException)
+    }
+
+    @Test
+    fun `an unvalidated query fails instead of crashing`() = runTest {
+        val state = executor.observe(Query(source = Sources.SEARCH, params = mapOf("text" to "x"))).first()
+        assertTrue(state is QueryState.Failed)
+    }
+
+    private suspend fun data(query: Query): QueryState.Data =
+        executor.observe(query).first { it !is QueryState.Loading } as QueryState.Data
+
+    private fun List<Row>.ids(): List<String> = map { row ->
+        when (row) {
+            is Row.Video -> row.id
+            is Row.Channel -> row.id
+            is Row.Collection -> row.id
+        }
+    }
+
+    private suspend fun seed() {
+        database.subscriptionDao().insert(
+            SubscriptionEntity("UC1", "https://youtube.com/@one", "One", null, 100),
+        )
+        database.subscriptionDao().insert(
+            SubscriptionEntity("UC2", "https://youtube.com/@two", "Two", null, 200),
+        )
+
+        database.feedDao().upsertAll(
+            listOf(
+                feed("v1", "UC1", "Kotlin coroutines", duration = 900, uploadedAt = now - 2 * DAY, fetchedAt = 10),
+                feed("v2", "UC1", "Rust live", duration = 300, uploadedAt = now - DAY, fetchedAt = 20, isLive = true),
+                feed("v3", "UC2", "Shorts clip", duration = null, uploadedAt = now - 100 * DAY, fetchedAt = 30, isShort = true),
+            ),
+        )
+
+        database.videoDao().upsert(video("v1", "UC1", "Kotlin coroutines"))
+        database.videoDao().upsert(video("v2", "UC1", "Rust live"))
+        database.historyDao().upsert(
+            WatchHistoryEntity("v1", "Kotlin coroutines", "One", null, null, 900_000, 120_000, now - 1000),
+        )
+        database.historyDao().upsert(
+            WatchHistoryEntity("v2", "Rust live", "One", null, null, 300_000, 300_000, now, completedAt = now),
+        )
+
+        database.collectionDao().insert(CollectionEntity("c1", "Learning", "track", null, 0, 1))
+        database.collectionDao().insert(CollectionEntity("c2", "Watch later", "track", null, 1, 2))
+        database.collectionDao().insert(CollectionEntity("c3", "Child", "note", "c1", 2, 3))
+        database.collectionDao().insertItem(CollectionItemEntity("c1", "v1", 0, 100))
+        database.collectionDao().insertItem(CollectionItemEntity("c1", "v2", 1, 200))
+        database.collectionDao().insertItem(CollectionItemEntity("c2", "v3", 0, 300))
+        database.collectionDao().upsertField(ItemFieldEntity("c1", "v1", "finished", "true"))
+        database.collectionDao().upsertField(ItemFieldEntity("c1", "v1", "score", "9"))
+        database.collectionDao().upsertField(ItemFieldEntity("c1", "v2", "finished", "false"))
+        database.collectionDao().upsertField(ItemFieldEntity("c1", "v2", "score", "3"))
+    }
+
+    private fun feed(
+        id: String,
+        channelId: String,
+        title: String,
+        duration: Long?,
+        uploadedAt: Long?,
+        fetchedAt: Long,
+        isShort: Boolean = false,
+        isLive: Boolean = false,
+    ) = FeedItemEntity(
+        videoId = id,
+        channelId = channelId,
+        channelName = if (channelId == "UC1") "One" else "Two",
+        channelUrl = "https://youtube.com/@$channelId",
+        title = title,
+        url = "https://youtube.com/watch?v=$id",
+        thumbnailUrl = null,
+        durationSec = duration,
+        uploadedAt = uploadedAt,
+        viewCount = 1,
+        isShort = isShort,
+        isLive = isLive,
+        fetchedAt = fetchedAt,
+    )
+
+    private fun video(id: String, channelId: String, title: String) = VideoEntity(
+        id = id,
+        url = "https://youtube.com/watch?v=$id",
+        title = title,
+        channelId = channelId,
+        channelName = "Channel",
+        channelUrl = null,
+        channelAvatarUrl = null,
+        thumbnailUrl = null,
+        durationSec = 100,
+        uploadedAt = now,
+        viewCount = 1,
+        isShort = false,
+        isLive = false,
+        updatedAt = now,
+    )
+
+    private companion object {
+        const val DAY = 24 * 60 * 60 * 1000L
+    }
+}

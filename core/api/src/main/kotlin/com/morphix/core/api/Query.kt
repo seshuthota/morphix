@@ -1,0 +1,143 @@
+package com.morphix.core.api
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Stable source names. The catalog is the authority; these constants stop typos in code. */
+object Sources {
+    const val FEED = "feed"
+    const val HISTORY = "history"
+    const val COLLECTION = "collection"
+    const val COLLECTIONS = "collections"
+    const val SUBSCRIPTIONS = "subscriptions"
+    const val SEARCH = "search"
+    const val CHANNEL_VIDEOS = "channelVideos"
+    const val RELATED = "related"
+
+    val all: List<String> = listOf(
+        FEED,
+        HISTORY,
+        COLLECTION,
+        COLLECTIONS,
+        SUBSCRIPTIONS,
+        SEARCH,
+        CHANNEL_VIDEOS,
+        RELATED,
+    )
+}
+
+/** The row type a source produces. */
+@Serializable
+enum class RowType {
+    @SerialName("video")
+    Video,
+
+    @SerialName("channel")
+    Channel,
+
+    @SerialName("collection")
+    Collection,
+}
+
+/** Whether a source is served from Room (live) or YouTube (paged, best effort). */
+@Serializable
+enum class SourceKind {
+    @SerialName("local")
+    Local,
+
+    @SerialName("remote")
+    Remote,
+}
+
+/** How much of a video the user has watched. Derived from `watch_history`. */
+@Serializable
+enum class WatchState {
+    @SerialName("unwatched")
+    Unwatched,
+
+    @SerialName("inProgress")
+    InProgress,
+
+    @SerialName("completed")
+    Completed,
+}
+
+/** A sort field and an optional direction. `null` means "use the catalog default". */
+@Serializable
+data class SortSpec(
+    val field: String,
+    val descending: Boolean? = null,
+)
+
+/**
+ * The video filters shared by every source that returns videos (plan §3.2).
+ *
+ * All fields are nullable/empty by default, meaning "no constraint". A row whose value is
+ * unknown for an active filter **fails** that filter; this is enforced in SQL and in the remote
+ * post-filter.
+ *
+ * [fieldEquals] is the typed per-item field equality available on `collection` rows. It is a map
+ * rather than a list so a JSON object is the natural encoding; duplicate keys are impossible.
+ */
+@Serializable
+data class VideoFilters(
+    val durationMinSec: Long? = null,
+    val durationMaxSec: Long? = null,
+    val isShort: Boolean? = null,
+    val isLive: Boolean? = null,
+    val titleContainsAny: List<String> = emptyList(),
+    val titleContainsNone: List<String> = emptyList(),
+    val channelIn: List<String> = emptyList(),
+    val channelNotIn: List<String> = emptyList(),
+    val uploadedWithinDays: Int? = null,
+    val watchState: WatchState? = null,
+    /** Only rows that belong to this collection. */
+    val inCollection: String? = null,
+    /** Collection item field equality (`collection` source only). */
+    val fieldEquals: Map<String, String> = emptyMap(),
+) {
+    /** True when no constraint is active, used by validators and remote fast paths. */
+    val isEmpty: Boolean
+        get() = durationMinSec == null &&
+            durationMaxSec == null &&
+            isShort == null &&
+            isLive == null &&
+            titleContainsAny.isEmpty() &&
+            titleContainsNone.isEmpty() &&
+            channelIn.isEmpty() &&
+            channelNotIn.isEmpty() &&
+            uploadedWithinDays == null &&
+            watchState == null &&
+            inCollection == null &&
+            fieldEquals.isEmpty()
+
+    /** Names of the active filters, in declaration order. */
+    fun activeNames(): List<String> = buildList {
+        if (durationMinSec != null) add("durationMinSec")
+        if (durationMaxSec != null) add("durationMaxSec")
+        if (isShort != null) add("isShort")
+        if (isLive != null) add("isLive")
+        if (titleContainsAny.isNotEmpty()) add("titleContainsAny")
+        if (titleContainsNone.isNotEmpty()) add("titleContainsNone")
+        if (channelIn.isNotEmpty()) add("channelIn")
+        if (channelNotIn.isNotEmpty()) add("channelNotIn")
+        if (uploadedWithinDays != null) add("uploadedWithinDays")
+        if (watchState != null) add("watchState")
+        if (inCollection != null) add("inCollection")
+        if (fieldEquals.isNotEmpty()) add("fieldEquals")
+    }
+}
+
+/**
+ * A request for rows. [params] carries source-specific required inputs (`collectionId`, `text`,
+ * `channel`, `videoId`) and optional ones (`kind`, `type`, `parentId`). [limit] is a page size and
+ * is capped by the catalog at 50.
+ */
+@Serializable
+data class Query(
+    val source: String,
+    val params: Map<String, String> = emptyMap(),
+    val filters: VideoFilters = VideoFilters(),
+    val sort: SortSpec? = null,
+    val limit: Int = 20,
+)

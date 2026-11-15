@@ -1,15 +1,21 @@
 package com.morphix.data.local.di
 
+import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.SearchHistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.local.VideoRepository
+import com.morphix.data.local.repo.CollectionRepositoryImpl
 import com.morphix.data.local.repo.FeedRepositoryImpl
 import com.morphix.data.local.repo.HistoryRepositoryImpl
 import com.morphix.data.local.repo.SearchHistoryRepositoryImpl
 import com.morphix.data.local.repo.SettingsRepositoryImpl
 import com.morphix.data.local.repo.SubscriptionRepositoryImpl
+import com.morphix.data.local.repo.VideoRepositoryImpl
+import com.morphix.data.local.query.LocalQueryExecutor
+import com.morphix.data.local.query.RoomLocalQueryExecutor
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -28,8 +34,17 @@ abstract class RepositoryModule {
     abstract fun bindHistoryRepository(impl: HistoryRepositoryImpl): HistoryRepository
 
     @Binds
+    abstract fun bindVideoRepository(impl: VideoRepositoryImpl): VideoRepository
+
+    @Binds
+    abstract fun bindCollectionRepository(impl: CollectionRepositoryImpl): CollectionRepository
+
+    @Binds
     abstract fun bindSearchHistoryRepository(impl: SearchHistoryRepositoryImpl): SearchHistoryRepository
 
     @Binds
     abstract fun bindSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository
+
+    @Binds
+    abstract fun bindLocalQueryExecutor(impl: RoomLocalQueryExecutor): LocalQueryExecutor
 }

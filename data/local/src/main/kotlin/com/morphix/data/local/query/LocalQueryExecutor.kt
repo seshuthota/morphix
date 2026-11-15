@@ -1,0 +1,613 @@
+package com.morphix.data.local.query
+
+import android.database.Cursor
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SimpleSQLiteQuery
+import com.morphix.core.api.CursorExpiredException
+import com.morphix.core.api.Page
+import com.morphix.core.api.Query
+import com.morphix.core.api.QueryError
+import com.morphix.core.api.QueryState
+import com.morphix.core.api.QueryValidator
+import com.morphix.core.api.Row
+import com.morphix.core.api.SortSpec
+import com.morphix.core.api.SourceKind
+import com.morphix.core.api.Sources
+import com.morphix.core.api.VideoFilters
+import com.morphix.core.api.WatchState
+import com.morphix.core.model.SourceError
+import com.morphix.data.local.db.CollectionDao
+import com.morphix.data.local.db.MorphixDatabase
+import java.util.Base64
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+/** Local half of Contract 1: SQL execution for the Room-backed sources (plan §3.2). */
+interface LocalQueryExecutor {
+    fun observe(query: Query): Flow<QueryState>
+
+    suspend fun loadMore(query: Query, cursor: String): Page
+}
+
+/**
+ * Builds every local query with `?` placeholders and keeps the live part inside Room's
+ * [androidx.room.InvalidationTracker], so a feed refresh or a history write updates an open screen
+ * without polling.
+ */
+@Singleton
+class RoomLocalQueryExecutor @Inject constructor(
+    private val database: MorphixDatabase,
+    private val collectionDao: CollectionDao,
+) : LocalQueryExecutor {
+
+    override fun observe(query: Query): Flow<QueryState> {
+        val problem = validate(query)
+        if (problem != null) {
+            return flow { emit(QueryState.Failed(SourceError.Unknown(problem))) }
+        }
+        val tables = tablesFor(query.source)
+        return flow {
+            emit(QueryState.Loading)
+            emitAll(
+                database.invalidationTracker.createFlow(*tables)
+                    .map { execute(query, offset = 0) },
+            )
+        }
+            .flowOn(Dispatchers.IO)
+            .distinctUntilChanged()
+    }
+
+    override suspend fun loadMore(query: Query, cursor: String): Page = withContext(Dispatchers.IO) {
+        validate(query)?.let { throw CursorExpiredException(it) }
+        val offset = LocalCursor.decode(cursor, query.source)
+            ?: throw CursorExpiredException("Unknown cursor for source '${query.source}'")
+        when (val state = execute(query, offset)) {
+            is QueryState.Data -> Page(state.rows, state.cursor)
+            is QueryState.Failed -> throw CursorExpiredException(
+                state.error.technicalMessage ?: "The cursor can no longer be used",
+            )
+            QueryState.Loading -> Page(emptyList(), null)
+        }
+    }
+
+    private fun validate(query: Query): String? {
+        val source = com.morphix.core.api.CapabilityCatalog.Default.source(query.source)
+            ?: return "Unknown source '${query.source}'"
+        if (source.kind != SourceKind.Local) return "Source '${query.source}' is not local"
+        val errors: List<QueryError> =
+            QueryValidator.validate(query, com.morphix.core.api.CapabilityCatalog.Default)
+        return errors.firstOrNull()?.let { "${it.code}: ${it.message}" }
+    }
+
+    private fun tablesFor(source: String): Array<String> = when (source) {
+        Sources.FEED -> arrayOf("feed_items", "videos", "watch_history", "collection_items")
+        Sources.HISTORY -> arrayOf("watch_history", "videos", "feed_items", "collection_items")
+        Sources.COLLECTION -> arrayOf(
+            "collection_items",
+            "collections",
+            "videos",
+            "feed_items",
+            "watch_history",
+            "item_fields",
+        )
+        Sources.COLLECTIONS -> arrayOf("collections", "collection_items", "watch_history")
+        Sources.SUBSCRIPTIONS -> arrayOf("subscriptions")
+        else -> arrayOf("settings")
+    }
+
+    private suspend fun execute(query: Query, offset: Int): QueryState {
+        val limit = query.limit
+        val sql = when (query.source) {
+            Sources.FEED -> feedSql(query, offset, limit)
+            Sources.HISTORY -> historySql(query, offset, limit)
+            Sources.COLLECTION -> collectionSql(query, offset, limit)
+            Sources.COLLECTIONS -> collectionsSql(query, offset, limit)
+            Sources.SUBSCRIPTIONS -> subscriptionsSql(query, offset, limit)
+            else -> return QueryState.Failed(SourceError.Unknown("Unknown local source"))
+        }
+        return try {
+            val rows = database.query(SimpleSQLiteQuery(sql.text, sql.args.toTypedArray())).use { cursor ->
+                cursor.readRows(query.source)
+            }
+            val page = withFields(query, rows.take(limit))
+            val cursor = if (rows.size > limit) LocalCursor.encode(offset + limit, query.source) else null
+            QueryState.Data(page, cursor)
+        } catch (error: Exception) {
+            QueryState.Failed(SourceError.Unknown(error.message ?: "Local query failed"))
+        }
+    }
+
+    private suspend fun withFields(query: Query, rows: List<Row>): List<Row> {
+        if (query.source != Sources.COLLECTION) return rows
+        val collectionId = query.params["collectionId"].orEmpty()
+        val ids = rows.mapNotNull { (it as? Row.Video)?.id }
+        if (ids.isEmpty()) return rows
+        val fields = collectionDao.fieldsFor(collectionId, ids)
+            .groupBy({ it.videoId }, { it.key to it.value })
+            .mapValues { (_, pairs) -> pairs.toMap() }
+        return rows.map { row ->
+            if (row is Row.Video) row.copy(fields = fields[row.id].orEmpty()) else row
+        }
+    }
+
+    private fun Cursor.readRows(source: String): List<Row> {
+        val rows = mutableListOf<Row>()
+        while (moveToNext()) {
+            rows += when (source) {
+                Sources.SUBSCRIPTIONS -> Row.Channel(
+                    id = string("id"),
+                    url = string("url"),
+                    name = string("name"),
+                    avatarUrl = stringOrNull("avatarUrl"),
+                    subscriberCount = longOrNull("subscriberCount"),
+                    description = null,
+                    subscribedAt = longOrNull("subscribedAt"),
+                )
+                Sources.COLLECTIONS -> Row.Collection(
+                    id = string("id"),
+                    name = string("name"),
+                    type = stringOrNull("collectionType"),
+                    parentId = stringOrNull("parentId"),
+                    position = int("position"),
+                    itemCount = int("itemCount"),
+                    completedCount = int("completedCount"),
+                    createdAt = long("createdAt"),
+                )
+                else -> Row.Video(
+                    id = string("id"),
+                    url = string("url"),
+                    title = string("title"),
+                    channelId = stringOrNull("channelId"),
+                    channelName = stringOrNull("channelName"),
+                    channelUrl = stringOrNull("channelUrl"),
+                    channelAvatarUrl = stringOrNull("channelAvatarUrl"),
+                    thumbnailUrl = stringOrNull("thumbnailUrl"),
+                    durationSec = longOrNull("durationSec"),
+                    uploadedAt = longOrNull("uploadedAt"),
+                    viewCount = longOrNull("viewCount"),
+                    isShort = intOrNull("isShort") == 1,
+                    isLive = intOrNull("isLive") == 1,
+                    watchState = watchState(
+                        completedAt = longOrNull("completedAt"),
+                        positionMs = longOrNull("positionMs"),
+                    ),
+                    positionMs = longOrNull("positionMs") ?: 0L,
+                )
+            }
+        }
+        return rows
+    }
+
+    private fun feedSql(query: Query, offset: Int, limit: Int): Sql {
+        val where = mutableListOf<String>()
+        val args = mutableListOf<Any?>()
+        val columns = VideoColumns(
+            duration = "COALESCE(f.durationSec, v.durationSec)",
+            title = "COALESCE(f.title, v.title)",
+            channelId = "COALESCE(f.channelId, v.channelId)",
+            isShort = "COALESCE(f.isShort, v.isShort)",
+            isLive = "COALESCE(f.isLive, v.isLive)",
+            uploadedAt = "COALESCE(f.uploadedAt, v.uploadedAt)",
+            videoId = "f.videoId",
+            positionMs = "h.positionMs",
+            durationMs = "h.durationMs",
+            completedAt = "h.completedAt",
+        )
+        appendVideoFilters(where, args, query.filters, columns)
+        val sort = sortClause(
+            query.sort,
+            defaultClause = "COALESCE(f.uploadedAt, v.uploadedAt) DESC, f.fetchedAt DESC",
+            ascending = mapOf("uploadedAt" to "COALESCE(f.uploadedAt, v.uploadedAt)"),
+            descending = mapOf("fetchedAt" to "f.fetchedAt"),
+            defaultDescending = mapOf("uploadedAt" to true, "fetchedAt" to true),
+        )
+        val sql = buildString {
+            append(
+                """
+                SELECT f.videoId AS id,
+                       COALESCE(f.url, v.url) AS url,
+                       COALESCE(f.title, v.title) AS title,
+                       COALESCE(f.channelId, v.channelId) AS channelId,
+                       COALESCE(f.channelName, v.channelName) AS channelName,
+                       COALESCE(f.channelUrl, v.channelUrl) AS channelUrl,
+                       COALESCE(f.channelAvatarUrl, v.channelAvatarUrl) AS channelAvatarUrl,
+                       COALESCE(f.thumbnailUrl, v.thumbnailUrl) AS thumbnailUrl,
+                       COALESCE(f.durationSec, v.durationSec) AS durationSec,
+                       COALESCE(f.uploadedAt, v.uploadedAt) AS uploadedAt,
+                       COALESCE(f.viewCount, v.viewCount) AS viewCount,
+                       COALESCE(f.isShort, v.isShort) AS isShort,
+                       COALESCE(f.isLive, v.isLive) AS isLive,
+                       h.positionMs AS positionMs,
+                       h.durationMs AS durationMs,
+                       h.completedAt AS completedAt
+                FROM feed_items f
+                LEFT JOIN videos v ON v.id = f.videoId
+                LEFT JOIN watch_history h ON h.videoId = f.videoId
+                """.trimIndent(),
+            )
+            if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
+            append("\nORDER BY ").append(sort)
+            append("\nLIMIT ? OFFSET ?")
+        }
+        args += limit + 1
+        args += offset
+        return Sql(sql, args)
+    }
+
+    private fun historySql(query: Query, offset: Int, limit: Int): Sql {
+        val where = mutableListOf<String>()
+        val args = mutableListOf<Any?>()
+        val columns = VideoColumns(
+            duration = "CASE WHEN h.durationMs > 0 THEN h.durationMs / 1000 " +
+                "ELSE COALESCE(v.durationSec, f.durationSec) END",
+            title = "COALESCE(v.title, f.title, h.title)",
+            channelId = "COALESCE(v.channelId, f.channelId)",
+            isShort = "COALESCE(v.isShort, f.isShort)",
+            isLive = "COALESCE(v.isLive, f.isLive)",
+            uploadedAt = "COALESCE(v.uploadedAt, f.uploadedAt)",
+            videoId = "h.videoId",
+            positionMs = "h.positionMs",
+            durationMs = "h.durationMs",
+            completedAt = "h.completedAt",
+        )
+        appendVideoFilters(where, args, query.filters, columns)
+        val sort = sortClause(
+            query.sort,
+            defaultClause = "h.lastWatchedAt DESC",
+            ascending = mapOf("lastWatchedAt" to "h.lastWatchedAt"),
+            descending = emptyMap(),
+            defaultDescending = mapOf("lastWatchedAt" to true),
+        )
+        val sql = buildString {
+            append(
+                """
+                SELECT h.videoId AS id,
+                       COALESCE(v.url, f.url, 'https://www.youtube.com/watch?v=' || h.videoId) AS url,
+                       COALESCE(v.title, f.title, h.title) AS title,
+                       COALESCE(v.channelId, f.channelId) AS channelId,
+                       COALESCE(v.channelName, f.channelName, h.channelName) AS channelName,
+                       COALESCE(v.channelUrl, f.channelUrl, h.channelUrl) AS channelUrl,
+                       COALESCE(v.channelAvatarUrl, f.channelAvatarUrl) AS channelAvatarUrl,
+                       COALESCE(v.thumbnailUrl, f.thumbnailUrl, h.thumbnailUrl) AS thumbnailUrl,
+                       CASE WHEN h.durationMs > 0 THEN h.durationMs / 1000
+                            ELSE COALESCE(v.durationSec, f.durationSec) END AS durationSec,
+                       COALESCE(v.uploadedAt, f.uploadedAt) AS uploadedAt,
+                       COALESCE(v.viewCount, f.viewCount) AS viewCount,
+                       COALESCE(v.isShort, f.isShort) AS isShort,
+                       COALESCE(v.isLive, f.isLive) AS isLive,
+                       h.positionMs AS positionMs,
+                       h.durationMs AS durationMs,
+                       h.completedAt AS completedAt
+                FROM watch_history h
+                LEFT JOIN videos v ON v.id = h.videoId
+                LEFT JOIN feed_items f ON f.videoId = h.videoId
+                """.trimIndent(),
+            )
+            if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
+            append("\nORDER BY ").append(sort)
+            append("\nLIMIT ? OFFSET ?")
+        }
+        args += limit + 1
+        args += offset
+        return Sql(sql, args)
+    }
+
+    private fun collectionSql(query: Query, offset: Int, limit: Int): Sql {
+        val collectionId = query.params["collectionId"].orEmpty()
+        val where = mutableListOf("ci.collectionId = ?")
+        val args = mutableListOf<Any?>(collectionId)
+        val columns = VideoColumns(
+            duration = "COALESCE(v.durationSec, f.durationSec)",
+            title = "COALESCE(v.title, f.title)",
+            channelId = "COALESCE(v.channelId, f.channelId)",
+            isShort = "COALESCE(v.isShort, f.isShort)",
+            isLive = "COALESCE(v.isLive, f.isLive)",
+            uploadedAt = "COALESCE(v.uploadedAt, f.uploadedAt)",
+            videoId = "ci.videoId",
+            positionMs = "h.positionMs",
+            durationMs = "h.durationMs",
+            completedAt = "h.completedAt",
+            collectionId = "ci.collectionId",
+        )
+        appendVideoFilters(where, args, query.filters, columns)
+        val sort = collectionSort(query.sort, args)
+
+        val sql = buildString {
+            append(
+                """
+                SELECT ci.videoId AS id,
+                       COALESCE(v.url, f.url, 'https://www.youtube.com/watch?v=' || ci.videoId) AS url,
+                       COALESCE(v.title, f.title, ci.videoId) AS title,
+                       COALESCE(v.channelId, f.channelId) AS channelId,
+                       COALESCE(v.channelName, f.channelName) AS channelName,
+                       COALESCE(v.channelUrl, f.channelUrl) AS channelUrl,
+                       COALESCE(v.channelAvatarUrl, f.channelAvatarUrl) AS channelAvatarUrl,
+                       COALESCE(v.thumbnailUrl, f.thumbnailUrl) AS thumbnailUrl,
+                       COALESCE(v.durationSec, f.durationSec) AS durationSec,
+                       COALESCE(v.uploadedAt, f.uploadedAt) AS uploadedAt,
+                       COALESCE(v.viewCount, f.viewCount) AS viewCount,
+                       COALESCE(v.isShort, f.isShort) AS isShort,
+                       COALESCE(v.isLive, f.isLive) AS isLive,
+                       ci.position AS position,
+                       ci.addedAt AS addedAt,
+                       h.positionMs AS positionMs,
+                       h.durationMs AS durationMs,
+                       h.completedAt AS completedAt
+                FROM collection_items ci
+                LEFT JOIN collections c ON c.id = ci.collectionId
+                LEFT JOIN videos v ON v.id = ci.videoId
+                LEFT JOIN feed_items f ON f.videoId = ci.videoId
+                LEFT JOIN watch_history h ON h.videoId = ci.videoId
+                """.trimIndent(),
+            )
+            if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
+            append("\nORDER BY ").append(sort)
+            append("\nLIMIT ? OFFSET ?")
+        }
+        args += limit + 1
+        args += offset
+        return Sql(sql, args)
+    }
+
+    private fun collectionSort(sort: SortSpec?, args: MutableList<Any?>): String {
+        if (sort == null) return "ci.position ASC"
+        val descending = sort.descending ?: (sort.field == "addedAt")
+        val direction = if (descending) "DESC" else "ASC"
+        return when (sort.field) {
+            "position" -> "ci.position $direction"
+            "addedAt" -> "ci.addedAt $direction"
+            else -> {
+                // A declared item field. Values are stored as text; typed sorting is the definition
+                // runtime's job in P3.
+                args += sort.field
+                "(SELECT value FROM item_fields fsort " +
+                    "WHERE fsort.collectionId = ci.collectionId " +
+                    "AND fsort.videoId = ci.videoId AND fsort.key = ?) $direction"
+            }
+        }
+    }
+
+    private fun collectionsSql(query: Query, offset: Int, limit: Int): Sql {
+        val where = mutableListOf<String>()
+        val args = mutableListOf<Any?>()
+        query.params["type"]?.takeIf { it.isNotBlank() }?.let {
+            where += "c.type = ?"
+            args += it
+        }
+        query.params["parentId"]?.takeIf { it.isNotBlank() }?.let {
+            where += "c.parentId = ?"
+            args += it
+        }
+        val sort = when (query.sort?.field) {
+            null -> "c.position ASC, c.createdAt ASC"
+            "position" -> "c.position ${direction(query.sort)}"
+            "name" -> "c.name COLLATE NOCASE ${direction(query.sort)}"
+            "progress" -> progressExpression() + " " + direction(query.sort, defaultDescending = true)
+            else -> "c.position ASC"
+        }
+        val sql = buildString {
+            append(
+                """
+                SELECT c.id AS id,
+                       c.name AS name,
+                       c.type AS collectionType,
+                       c.parentId AS parentId,
+                       c.position AS position,
+                       c.createdAt AS createdAt,
+                       (SELECT COUNT(*) FROM collection_items ci
+                         WHERE ci.collectionId = c.id) AS itemCount,
+                       (SELECT COUNT(*) FROM collection_items ci
+                         JOIN watch_history h ON h.videoId = ci.videoId
+                         WHERE ci.collectionId = c.id AND h.completedAt IS NOT NULL) AS completedCount
+                FROM collections c
+                """.trimIndent(),
+            )
+            if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
+            append("\nORDER BY ").append(sort)
+            append("\nLIMIT ? OFFSET ?")
+        }
+        args += limit + 1
+        args += offset
+        return Sql(sql, args)
+    }
+
+    private fun subscriptionsSql(query: Query, offset: Int, limit: Int): Sql {
+        val sort = when (query.sort?.field) {
+            null -> "name COLLATE NOCASE ASC, subscribedAt ASC"
+            "name" -> "name COLLATE NOCASE ${direction(query.sort)}"
+            "subscribedAt" -> "subscribedAt ${direction(query.sort, defaultDescending = true)}"
+            else -> "name COLLATE NOCASE ASC"
+        }
+        val sql = buildString {
+            append(
+                """
+                SELECT channelId AS id, url, name, avatarUrl, subscribedAt,
+                       NULL AS subscriberCount
+                FROM subscriptions
+                """.trimIndent(),
+            )
+            append("\nORDER BY ").append(sort)
+            append("\nLIMIT ? OFFSET ?")
+        }
+        return Sql(sql, listOf(limit + 1, offset))
+    }
+
+    private fun progressExpression(): String =
+        "(CAST((SELECT COUNT(*) FROM collection_items ci " +
+            "JOIN watch_history h ON h.videoId = ci.videoId " +
+            "WHERE ci.collectionId = c.id AND h.completedAt IS NOT NULL) AS REAL) / " +
+            "NULLIF((SELECT COUNT(*) FROM collection_items ci WHERE ci.collectionId = c.id), 0))"
+
+    private fun direction(sort: SortSpec?, defaultDescending: Boolean = false): String =
+        if (sort?.descending ?: defaultDescending) "DESC" else "ASC"
+
+    private fun appendVideoFilters(
+        where: MutableList<String>,
+        args: MutableList<Any?>,
+        filters: VideoFilters,
+        columns: VideoColumns,
+    ) {
+        filters.durationMinSec?.let {
+            where += "${columns.duration} >= ?"
+            args += it
+        }
+        filters.durationMaxSec?.let {
+            where += "${columns.duration} <= ?"
+            args += it
+        }
+        filters.isShort?.let {
+            where += "${columns.isShort} = ?"
+            args += if (it) 1 else 0
+        }
+        filters.isLive?.let {
+            where += "${columns.isLive} = ?"
+            args += if (it) 1 else 0
+        }
+        if (filters.titleContainsAny.isNotEmpty()) {
+            where += "(" + filters.titleContainsAny.joinToString(" OR ") {
+                "LOWER(${columns.title}) LIKE ? ESCAPE '\\'"
+            } + ")"
+            filters.titleContainsAny.forEach { args += likePattern(it) }
+        }
+        if (filters.titleContainsNone.isNotEmpty()) {
+            where += "NOT (" + filters.titleContainsNone.joinToString(" OR ") {
+                "LOWER(${columns.title}) LIKE ? ESCAPE '\\'"
+            } + ")"
+            filters.titleContainsNone.forEach { args += likePattern(it) }
+        }
+        if (filters.channelIn.isNotEmpty()) {
+            where += "${columns.channelId} IN (${placeholders(filters.channelIn.size)})"
+            args.addAll(filters.channelIn)
+        }
+        if (filters.channelNotIn.isNotEmpty()) {
+            where += "${columns.channelId} IS NOT NULL AND " +
+                "${columns.channelId} NOT IN (${placeholders(filters.channelNotIn.size)})"
+            args.addAll(filters.channelNotIn)
+        }
+        filters.uploadedWithinDays?.let { days ->
+            where += "${columns.uploadedAt} >= ?"
+            args += System.currentTimeMillis() - days.toLong() * 24 * 60 * 60 * 1000
+        }
+        filters.watchState?.let { state ->
+            when (state) {
+                WatchState.Completed -> where += "${columns.completedAt} IS NOT NULL"
+                WatchState.InProgress -> where += "${columns.completedAt} IS NULL AND " +
+                    "${columns.positionMs} IS NOT NULL AND ${columns.positionMs} > 5000"
+                WatchState.Unwatched -> where += "${columns.completedAt} IS NULL AND " +
+                    "(${columns.positionMs} IS NULL OR ${columns.positionMs} <= 5000)"
+            }
+        }
+        filters.inCollection?.let { collectionId ->
+            where += "EXISTS (SELECT 1 FROM collection_items cic " +
+                "WHERE cic.videoId = ${columns.videoId} AND cic.collectionId = ?)"
+            args += collectionId
+        }
+        filters.fieldEquals.forEach { (key, value) ->
+            val collectionId = columns.collectionId
+            if (collectionId != null) {
+                where += "EXISTS (SELECT 1 FROM item_fields fif " +
+                    "WHERE fif.collectionId = $collectionId " +
+                    "AND fif.videoId = ${columns.videoId} AND fif.key = ? AND fif.value = ?)"
+                args += key
+                args += value
+            }
+        }
+    }
+
+    private fun sortClause(
+        sort: SortSpec?,
+        defaultClause: String,
+        ascending: Map<String, String>,
+        descending: Map<String, String>,
+        defaultDescending: Map<String, Boolean>,
+    ): String {
+        if (sort == null) return defaultClause
+        val expression = ascending[sort.field] ?: descending[sort.field] ?: return defaultClause
+        val isDescending = sort.descending ?: defaultDescending[sort.field] ?: false
+        val direction = if (isDescending) "DESC" else "ASC"
+        return if (sort.field == "uploadedAt" && defaultClause.contains("fetchedAt")) {
+            "$expression $direction, f.fetchedAt DESC"
+        } else {
+            "$expression $direction"
+        }
+    }
+
+    private fun placeholders(count: Int): String = List(count) { "?" }.joinToString(", ")
+
+    private fun likePattern(term: String): String = "%" +
+        term.lowercase()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_") +
+        "%"
+
+    private fun watchState(completedAt: Long?, positionMs: Long?): WatchState = when {
+        completedAt != null -> WatchState.Completed
+        positionMs != null && positionMs > 5_000 -> WatchState.InProgress
+        else -> WatchState.Unwatched
+    }
+
+    private fun Cursor.string(column: String): String = getString(getColumnIndexOrThrow(column))
+
+    private fun Cursor.stringOrNull(column: String): String? {
+        val index = getColumnIndexOrThrow(column)
+        return if (isNull(index)) null else getString(index)
+    }
+
+    private fun Cursor.long(column: String): Long = getLong(getColumnIndexOrThrow(column))
+
+    private fun Cursor.longOrNull(column: String): Long? {
+        val index = getColumnIndexOrThrow(column)
+        return if (isNull(index)) null else getLong(index)
+    }
+
+    private fun Cursor.int(column: String): Int = getInt(getColumnIndexOrThrow(column))
+
+    private fun Cursor.intOrNull(column: String): Int? {
+        val index = getColumnIndexOrThrow(column)
+        return if (isNull(index)) null else getInt(index)
+    }
+
+    private data class Sql(val text: String, val args: List<Any?>)
+
+    private data class VideoColumns(
+        val duration: String,
+        val title: String,
+        val channelId: String,
+        val isShort: String,
+        val isLive: String,
+        val uploadedAt: String,
+        val videoId: String,
+        val positionMs: String,
+        val durationMs: String,
+        val completedAt: String,
+        val collectionId: String? = null,
+    )
+}
+
+/** Opaque local cursors: a source check plus a row offset, base64url encoded. */
+internal object LocalCursor {
+    fun encode(offset: Int, source: String): String =
+        Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("$source:$offset".toByteArray(Charsets.UTF_8))
+
+    fun decode(cursor: String, source: String): Int? = try {
+        val decoded = String(Base64.getUrlDecoder().decode(cursor), Charsets.UTF_8)
+        val prefix = "$source:"
+        if (!decoded.startsWith(prefix)) {
+            null
+        } else {
+            decoded.removePrefix(prefix).toIntOrNull()?.takeIf { it >= 0 }
+        }
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}

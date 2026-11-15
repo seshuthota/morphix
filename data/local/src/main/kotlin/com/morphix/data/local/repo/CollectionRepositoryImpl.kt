@@ -1,0 +1,165 @@
+package com.morphix.data.local.repo
+
+import androidx.room.withTransaction
+import com.morphix.data.local.CollectionRepository
+import com.morphix.data.local.db.CollectionDao
+import com.morphix.data.local.db.CollectionEntity
+import com.morphix.data.local.db.CollectionItemEntity
+import com.morphix.data.local.db.ItemFieldEntity
+import com.morphix.data.local.db.MorphixDatabase
+import com.morphix.data.local.db.VideoEntity
+import com.morphix.data.local.db.VideoDao
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Singleton
+class CollectionRepositoryImpl @Inject constructor(
+    private val database: MorphixDatabase,
+    private val dao: CollectionDao,
+    private val videoDao: VideoDao,
+) : CollectionRepository {
+
+    override suspend fun create(
+        name: String,
+        type: String?,
+        parentId: String?,
+        id: String?,
+        position: Int?,
+    ): String = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val newId = id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val nextPosition = position ?: ((dao.maxPosition() ?: -1) + 1)
+        dao.insert(
+            CollectionEntity(
+                id = newId,
+                name = name,
+                type = type,
+                parentId = parentId,
+                position = nextPosition,
+                createdAt = now,
+            ),
+        )
+        newId
+    }
+
+    override suspend fun rename(collectionId: String, name: String): Boolean =
+        withContext(Dispatchers.IO) {
+            dao.updateName(collectionId, name) > 0
+        }
+
+    override suspend fun delete(collectionId: String): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            dao.deleteCollectionFields(collectionId)
+            dao.deleteItems(collectionId)
+            dao.delete(collectionId) > 0
+        }
+    }
+
+    override suspend fun addItem(
+        collectionId: String,
+        videoId: String,
+        position: Int?,
+    ): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            if (dao.find(collectionId) == null) return@withTransaction false
+            val now = System.currentTimeMillis()
+            videoDao.insertIfAbsent(placeholderVideo(videoId, now))
+            val nextPosition = position ?: ((dao.maxItemPosition(collectionId) ?: -1) + 1)
+            dao.insertItem(
+                CollectionItemEntity(
+                    collectionId = collectionId,
+                    videoId = videoId,
+                    position = nextPosition,
+                    addedAt = now,
+                ),
+            )
+            true
+        }
+    }
+
+    override suspend fun removeItem(collectionId: String, videoId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val removed = dao.deleteItem(collectionId, videoId) > 0
+                if (removed) dao.deleteFields(collectionId, videoId)
+                removed
+            }
+        }
+
+    override suspend fun moveItem(
+        collectionId: String,
+        videoId: String,
+        position: Int,
+    ): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val items = dao.items(collectionId)
+            val currentIndex = items.indexOfFirst { it.videoId == videoId }
+            if (currentIndex < 0) return@withTransaction false
+            val reordered = items.toMutableList()
+            val moved = reordered.removeAt(currentIndex)
+            val target = position.coerceIn(0, reordered.size)
+            reordered.add(target, moved)
+            reordered.forEachIndexed { index, item ->
+                if (item.position != index) {
+                    dao.updateItemPosition(collectionId, item.videoId, index)
+                }
+            }
+            true
+        }
+    }
+
+    override suspend fun setField(
+        collectionId: String,
+        videoId: String,
+        key: String,
+        value: String,
+    ) = withContext(Dispatchers.IO) {
+        dao.upsertField(ItemFieldEntity(collectionId, videoId, key, value))
+    }
+
+    override suspend fun fields(collectionId: String, videoId: String): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            dao.fields(collectionId, videoId).associate { it.key to it.value }
+        }
+
+    override suspend fun containedVideoIds(
+        collectionId: String,
+        videoIds: List<String>,
+    ): Set<String> = withContext(Dispatchers.IO) {
+        if (videoIds.isEmpty()) {
+            emptySet()
+        } else {
+            dao.containedVideoIds(collectionId, videoIds.distinct()).toSet()
+        }
+    }
+
+    override suspend fun nextVideoId(
+        collectionId: String,
+        afterVideoId: String?,
+    ): String? = withContext(Dispatchers.IO) {
+        val items = dao.items(collectionId)
+        if (items.isEmpty()) return@withContext null
+        val index = items.indexOfFirst { it.videoId == afterVideoId }
+        items.getOrNull(index + 1)?.videoId ?: items.first().videoId
+    }
+
+    private fun placeholderVideo(videoId: String, now: Long) = VideoEntity(
+        id = videoId,
+        url = "https://www.youtube.com/watch?v=$videoId",
+        title = videoId,
+        channelId = null,
+        channelName = null,
+        channelUrl = null,
+        channelAvatarUrl = null,
+        thumbnailUrl = null,
+        durationSec = null,
+        uploadedAt = null,
+        viewCount = null,
+        isShort = false,
+        isLive = false,
+        updatedAt = now,
+    )
+}

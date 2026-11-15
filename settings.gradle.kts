@@ -28,6 +28,7 @@ rootProject.name = "Morphix"
 include(
     ":app",
     ":core:model",
+    ":core:api",
     ":core:designsystem",
     ":data:youtube",
     ":data:local",

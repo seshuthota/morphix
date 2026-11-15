@@ -203,6 +203,7 @@ class FeedRepositoryImpl @Inject constructor(
         uploadedAt = uploadedAt,
         viewCount = viewCount,
         isShort = isShort,
+        isLive = isLive,
         fetchedAt = fetchedAt,
     )
 

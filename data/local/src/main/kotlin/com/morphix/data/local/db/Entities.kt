@@ -1,5 +1,6 @@
 package com.morphix.data.local.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -40,7 +41,36 @@ data class FeedItemEntity(
     val uploadedAt: Long?,
     val viewCount: Long?,
     val isShort: Boolean,
+    /** v3: live streams are remembered so the `isLive` filter can be answered honestly. */
+    @ColumnInfo(defaultValue = "0")
+    val isLive: Boolean = false,
     val fetchedAt: Long,
+)
+
+/**
+ * One metadata row per video that history or a collection references (plan §3.4).
+ *
+ * It is a cache, not an authority: deleting a video row never deletes history or collection items.
+ */
+@Entity(
+    tableName = "videos",
+    indices = [Index(value = ["channelId"]), Index(value = ["updatedAt"])],
+)
+data class VideoEntity(
+    @PrimaryKey val id: String,
+    val url: String,
+    val title: String,
+    val channelId: String?,
+    val channelName: String?,
+    val channelUrl: String?,
+    val channelAvatarUrl: String?,
+    val thumbnailUrl: String?,
+    val durationSec: Long?,
+    val uploadedAt: Long?,
+    val viewCount: Long?,
+    val isShort: Boolean,
+    val isLive: Boolean,
+    val updatedAt: Long,
 )
 
 /** Playback progress for a video the user has opened at least once. */
@@ -57,6 +87,48 @@ data class WatchHistoryEntity(
     val durationMs: Long,
     val positionMs: Long,
     val lastWatchedAt: Long,
+    /** v3: set at >= 90 % or when playback ends; null means not completed. */
+    val completedAt: Long? = null,
+)
+
+/** A user collection. [type] points at a definition collection type; it is not a foreign key. */
+@Entity(
+    tableName = "collections",
+    indices = [Index(value = ["parentId"]), Index(value = ["type"]), Index(value = ["position"])],
+)
+data class CollectionEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val type: String?,
+    val parentId: String?,
+    val position: Int,
+    val createdAt: Long,
+)
+
+/** Ordered membership of a video in a collection. */
+@Entity(
+    tableName = "collection_items",
+    primaryKeys = ["collectionId", "videoId"],
+    indices = [Index(value = ["videoId"]), Index(value = ["collectionId", "position"])],
+)
+data class CollectionItemEntity(
+    val collectionId: String,
+    val videoId: String,
+    val position: Int,
+    val addedAt: Long,
+)
+
+/** A typed value attached to a collection item. Entity definitions live in the experience. */
+@Entity(
+    tableName = "item_fields",
+    primaryKeys = ["collectionId", "videoId", "key"],
+    indices = [Index(value = ["videoId"])],
+)
+data class ItemFieldEntity(
+    val collectionId: String,
+    val videoId: String,
+    val key: String,
+    val value: String,
 )
 
 /** A previously typed search query. */
@@ -87,6 +159,14 @@ data class FeedRetentionRow(
     val videoId: String,
     val uploadedAt: Long?,
     val fetchedAt: Long,
+)
+
+/** Projection used to enrich remote rows with watch state. */
+data class WatchStateRow(
+    val videoId: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val completedAt: Long?,
 )
 
 object SettingsKeys {

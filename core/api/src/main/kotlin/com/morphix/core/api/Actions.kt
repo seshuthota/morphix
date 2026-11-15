@@ -1,0 +1,164 @@
+package com.morphix.core.api
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
+
+/**
+ * Every side effect the runtime may request. The catalog in [CapabilityCatalog] is the authority on
+ * their names and parameters; this hierarchy is their typed form.
+ *
+ * Navigation actions are delivered to the app shell through a foreground-only command bus. Data
+ * actions run in the kernel even while the app is in the background.
+ */
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface Action {
+    @Serializable
+    @SerialName("navigate")
+    data class Navigate(
+        val screen: String,
+        val params: Map<String, String> = emptyMap(),
+    ) : Action
+
+    @Serializable
+    @SerialName("openVideo")
+    data class OpenVideo(
+        val videoId: String,
+        val startMs: Long? = null,
+    ) : Action
+
+    @Serializable
+    @SerialName("openChannel")
+    data class OpenChannel(val url: String) : Action
+
+    @Serializable
+    @SerialName("back")
+    data object Back : Action
+
+    @Serializable
+    @SerialName("play")
+    data class Play(val videoId: String) : Action
+
+    @Serializable
+    @SerialName("playNextInCollection")
+    data class PlayNextInCollection(val collectionId: String) : Action
+
+    @Serializable
+    @SerialName("subscribe")
+    data class Subscribe(
+        val channelId: String,
+        val url: String,
+        val name: String,
+        val avatarUrl: String? = null,
+        val subscriberCount: Long? = null,
+    ) : Action
+
+    @Serializable
+    @SerialName("unsubscribe")
+    data class Unsubscribe(val channelId: String) : Action
+
+    @Serializable
+    @SerialName("collection.create")
+    data class CollectionCreate(
+        /** Optional caller-chosen id; the kernel generates one when absent. */
+        val id: String? = null,
+        val name: String,
+        /** Collection type id. Serialized as `collectionType` to leave `type` to the discriminator. */
+        @SerialName("collectionType")
+        val type: String? = null,
+        val parentId: String? = null,
+        val position: Int? = null,
+    ) : Action
+
+    @Serializable
+    @SerialName("collection.rename")
+    data class CollectionRename(
+        val collectionId: String,
+        val name: String,
+    ) : Action
+
+    @Serializable
+    @SerialName("collection.delete")
+    data class CollectionDelete(val collectionId: String) : Action
+
+    @Serializable
+    @SerialName("collection.addItem")
+    data class CollectionAddItem(
+        val collectionId: String,
+        val videoId: String,
+        /** Append when null. */
+        val position: Int? = null,
+    ) : Action
+
+    @Serializable
+    @SerialName("collection.removeItem")
+    data class CollectionRemoveItem(
+        val collectionId: String,
+        val videoId: String,
+    ) : Action
+
+    @Serializable
+    @SerialName("collection.moveItem")
+    data class CollectionMoveItem(
+        val collectionId: String,
+        val videoId: String,
+        val position: Int,
+    ) : Action
+
+    @Serializable
+    @SerialName("item.setField")
+    data class ItemSetField(
+        val collectionId: String,
+        val videoId: String,
+        val key: String,
+        val value: String,
+    ) : Action
+
+    @Serializable
+    @SerialName("history.markCompleted")
+    data class HistoryMarkCompleted(val videoId: String) : Action
+
+    @Serializable
+    @SerialName("history.remove")
+    data class HistoryRemove(val videoId: String) : Action
+
+    @Serializable
+    @SerialName("feed.refresh")
+    data object FeedRefresh : Action
+
+    @Serializable
+    @SerialName("showMessage")
+    data class ShowMessage(val text: String) : Action
+}
+
+/** A navigation-ish command for the shell. Only these are dropped when the app is backgrounded. */
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface UiCommand {
+    @Serializable
+    @SerialName("navigate")
+    data class Navigate(
+        val screen: String,
+        val params: Map<String, String> = emptyMap(),
+    ) : UiCommand
+
+    @Serializable
+    @SerialName("openVideo")
+    data class OpenVideo(
+        val videoId: String,
+        val startMs: Long? = null,
+    ) : UiCommand
+
+    @Serializable
+    @SerialName("openChannel")
+    data class OpenChannel(val url: String) : UiCommand
+
+    @Serializable
+    @SerialName("back")
+    data object Back : UiCommand
+
+    @Serializable
+    @SerialName("showMessage")
+    data class ShowMessage(val text: String) : UiCommand
+}

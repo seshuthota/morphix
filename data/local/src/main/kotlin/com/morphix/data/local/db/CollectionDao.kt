@@ -1,0 +1,76 @@
+package com.morphix.data.local.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Upsert
+
+@Dao
+interface CollectionDao {
+    @Query("SELECT * FROM collections WHERE id = :id")
+    suspend fun find(id: String): CollectionEntity?
+
+    @Query("SELECT * FROM collections ORDER BY position ASC, createdAt ASC")
+    suspend fun all(): List<CollectionEntity>
+
+    @Query("SELECT COUNT(*) FROM collections")
+    suspend fun count(): Int
+
+    @Query("SELECT MAX(position) FROM collections")
+    suspend fun maxPosition(): Int?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(row: CollectionEntity)
+
+    @Query("UPDATE collections SET name = :name WHERE id = :id")
+    suspend fun updateName(id: String, name: String): Int
+
+    @Query("DELETE FROM collections WHERE id = :id")
+    suspend fun delete(id: String): Int
+
+    @Query("SELECT * FROM collection_items WHERE collectionId = :collectionId ORDER BY position ASC")
+    suspend fun items(collectionId: String): List<CollectionItemEntity>
+
+    @Query("SELECT * FROM collection_items WHERE collectionId = :collectionId AND videoId = :videoId")
+    suspend fun findItem(collectionId: String, videoId: String): CollectionItemEntity?
+
+    @Query("SELECT MAX(position) FROM collection_items WHERE collectionId = :collectionId")
+    suspend fun maxItemPosition(collectionId: String): Int?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertItem(row: CollectionItemEntity)
+
+    @Query("DELETE FROM collection_items WHERE collectionId = :collectionId AND videoId = :videoId")
+    suspend fun deleteItem(collectionId: String, videoId: String): Int
+
+    @Query("DELETE FROM collection_items WHERE collectionId = :collectionId")
+    suspend fun deleteItems(collectionId: String): Int
+
+    @Query("UPDATE collection_items SET position = :position WHERE collectionId = :collectionId AND videoId = :videoId")
+    suspend fun updateItemPosition(collectionId: String, videoId: String, position: Int): Int
+
+    @Query(
+        "SELECT videoId FROM collection_items WHERE collectionId = :collectionId " +
+            "AND videoId IN (:videoIds)",
+    )
+    suspend fun containedVideoIds(collectionId: String, videoIds: List<String>): List<String>
+
+    @Upsert
+    suspend fun upsertField(row: ItemFieldEntity)
+
+    @Query("SELECT * FROM item_fields WHERE collectionId = :collectionId AND videoId = :videoId")
+    suspend fun fields(collectionId: String, videoId: String): List<ItemFieldEntity>
+
+    @Query(
+        "SELECT * FROM item_fields WHERE collectionId = :collectionId " +
+            "AND videoId IN (:videoIds)",
+    )
+    suspend fun fieldsFor(collectionId: String, videoIds: List<String>): List<ItemFieldEntity>
+
+    @Query("DELETE FROM item_fields WHERE collectionId = :collectionId AND videoId = :videoId")
+    suspend fun deleteFields(collectionId: String, videoId: String): Int
+
+    @Query("DELETE FROM item_fields WHERE collectionId = :collectionId")
+    suspend fun deleteCollectionFields(collectionId: String): Int
+}

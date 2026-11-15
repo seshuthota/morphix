@@ -1,0 +1,35 @@
+package com.morphix.core.api
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+
+/**
+ * Contract 1 (plan §3): everything the rest of the app can do, expressed as data.
+ *
+ * Later phases — the definition runtime, renderer, workflows and agent — depend on this interface
+ * only. They never see repositories, `VideoSource`, Room entities or Media3 types.
+ */
+interface MorphixCore {
+    /** Machine-readable sources, filters, actions and events. */
+    val catalog: CapabilityCatalog
+
+    /** Live for local sources; one shot for remote sources. */
+    fun observe(query: Query): Flow<QueryState>
+
+    /** Fetches the next page behind an opaque cursor from [QueryState.Data]. */
+    suspend fun loadMore(query: Query, cursor: String): Page
+
+    /** Runs a data or navigation action. Rejections are returned, not thrown. */
+    suspend fun perform(action: Action): ActionResult
+
+    /** Facts emitted at application scope, including during background playback. */
+    val events: SharedFlow<AppEvent>
+}
+
+/**
+ * The foreground-only half of [MorphixCore]. The shell subscribes while the activity is resumed;
+ * navigation actions are rejected when nobody is listening.
+ */
+interface UiCommandBus {
+    val commands: SharedFlow<UiCommand>
+}

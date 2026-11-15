@@ -1,0 +1,108 @@
+package com.morphix.core.api
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
+
+/** What happened to a collection, carried by [AppEvent.CollectionChanged]. */
+@Serializable
+enum class CollectionChange {
+    @SerialName("created")
+    Created,
+
+    @SerialName("renamed")
+    Renamed,
+
+    @SerialName("deleted")
+    Deleted,
+
+    @SerialName("itemAdded")
+    ItemAdded,
+
+    @SerialName("itemRemoved")
+    ItemRemoved,
+
+    @SerialName("itemMoved")
+    ItemMoved,
+}
+
+/**
+ * Facts the kernel emits at application scope. Workflows (P5) trigger on these names; the debug
+ * screen shows a live tail. [at] is epoch millis and is always present so the log can be ordered.
+ */
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface AppEvent {
+    val at: Long
+
+    @Serializable
+    @SerialName("playback.started")
+    data class PlaybackStarted(
+        val videoId: String,
+        val title: String? = null,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
+    @Serializable
+    @SerialName("playback.paused")
+    data class PlaybackPaused(
+        val videoId: String,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
+    @Serializable
+    @SerialName("playback.progress")
+    data class PlaybackProgress(
+        val videoId: String,
+        /** One of 25, 50, 75, 90. Never emitted twice for the same video and threshold. */
+        val percent: Int,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
+    @Serializable
+    @SerialName("playback.completed")
+    data class PlaybackCompleted(
+        val videoId: String,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
+    @Serializable
+    @SerialName("collection.changed")
+    data class CollectionChanged(
+        val collectionId: String,
+        val change: CollectionChange,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
+    @Serializable
+    @SerialName("item.fieldChanged")
+    data class ItemFieldChanged(
+        val collectionId: String,
+        val videoId: String,
+        val key: String,
+        val value: String,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
+    @Serializable
+    @SerialName("subscription.changed")
+    data class SubscriptionChanged(
+        val channelId: String,
+        val subscribed: Boolean,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
+    @Serializable
+    @SerialName("feed.refreshed")
+    data class FeedRefreshed(
+        val itemCount: Int,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
+    @Serializable
+    @SerialName("screen.opened")
+    data class ScreenOpened(
+        val screenId: String,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+}

@@ -21,6 +21,7 @@ fun WatchHistoryEntity.toModel(): HistoryEntry = HistoryEntry(
     durationMs = durationMs,
     positionMs = positionMs,
     lastWatchedAt = lastWatchedAt,
+    completedAt = completedAt,
 )
 
 fun FeedItemEntity.toVideo(): VideoItem = VideoItem(
@@ -36,4 +37,38 @@ fun FeedItemEntity.toVideo(): VideoItem = VideoItem(
     uploadedAt = uploadedAt,
     viewCount = viewCount,
     isShort = isShort,
+    isLive = isLive,
+)
+
+fun VideoEntity.toVideo(): VideoItem = VideoItem(
+    id = id,
+    url = url,
+    title = title,
+    channelId = channelId,
+    channelName = channelName,
+    channelUrl = channelUrl,
+    channelAvatarUrl = channelAvatarUrl,
+    thumbnailUrl = thumbnailUrl,
+    durationSec = durationSec,
+    uploadedAt = uploadedAt,
+    viewCount = viewCount,
+    isShort = isShort,
+    isLive = isLive,
+)
+
+fun VideoItem.toEntity(updatedAt: Long): VideoEntity = VideoEntity(
+    id = id,
+    url = url,
+    title = title,
+    channelId = channelId,
+    channelName = channelName,
+    channelUrl = channelUrl,
+    channelAvatarUrl = channelAvatarUrl,
+    thumbnailUrl = thumbnailUrl,
+    durationSec = durationSec,
+    uploadedAt = uploadedAt,
+    viewCount = viewCount,
+    isShort = isShort,
+    isLive = isLive,
+    updatedAt = updatedAt,
 )
