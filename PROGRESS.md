@@ -5,6 +5,9 @@ Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review
 
 ## Post-P6 — making it a usable YouTube app (in progress)
 
+Build state: `./gradlew lint test assembleDebug` **passes** (390 JVM tests, 0 failures, 1 skipped —
+the opt-in live eval).
+
 - **Player rebuilt** (`feature/video`): immersive video screen (bottom nav hidden), top gradient with
   back/title/channel/captions/settings, centre play and next, bottom gradient with time, a thin
   custom seek bar, ±10 s, picture-in-picture and fullscreen; one playback-settings dialog for speed,
@@ -13,8 +16,7 @@ Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review
 - Device (vivo I2401): controls, settings, fullscreen rotation, PiP, double-tap (+10 s), drag-seek
   (3:16 → 10:52) and the volume gesture were checked. The media volume was restored to 0 afterwards.
 - **Library tab restored** through the assistant, so History, Subscriptions and Collections are
-  reachable again. The model omitted the tab's `icon`, so it currently falls back to the Home icon;
-  the prompt/tool will be fixed to carry icons.
+  reachable again.
 - **Tutorials and Learn tabs removed** at the user's request. Their screens and data sources are still
   in the definition and can be cleaned up later.
 - **Trending feed added.** A new remote `trending` source (YouTube's default kiosk) and a Trending
@@ -35,12 +37,23 @@ Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review
 - **Channel header** now shows the channel description under the name/subscriber count.
 - **Tab icon fixed.** `AgentTools` now preserves existing tab icons when a navigation patch omits
   them, and the prompt names the icons. The Library tab uses the library icon again.
-- Next: a playback queue, then a native Shorts player or history date grouping.
+
+Known limits:
+- Trending, For you and the history item action are **utility patches applied to this layout**, not
+  the stock definition. A fresh install gets Continue watching + Latest; the patches are in Settings
+  → Experience debug on a debug build (10–13).
+- History is a flat compact list of up to 50 rows: no date grouping, search or "pause history".
+- Chapters come only from timestamp-led description lines; the seek bar has no chapter markers and
+  there is no playback queue, sleep timer or dedicated Shorts player yet.
+- The default definition still has Tutorials/Learn screens and data sources on this phone; only the
+  tabs were removed.
+
+Next: a playback queue, then a native Shorts player or history date grouping.
 
 ## Phase 6 — agent (part A `f96a77c`, part B and eval fixes after it)
 
-Build state: `./gradlew lint test assembleDebug` **passes** (383 JVM tests, 0 failures, 1 skipped —
-the opt-in live eval).
+Build state: `./gradlew lint test assembleDebug` **passes** (383 JVM tests at the P6 checkpoint;
+390 now, 1 skipped — the opt-in live eval).
 
 ### What was built
 

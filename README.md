@@ -12,8 +12,10 @@ screen; a native shell menu keeps Settings, Undo, Version history and Reset reac
 declarative workflows over core events, an app-scoped workflow runtime with depth/self/rate rules,
 a bounded run log and viewer, and moves autoplay next into the default definition. Phase 6 adds the
 Assistant: a chat sheet on every screen, an OpenAI-compatible model client with a Keystore-sealed
-key, agent tools that can only propose a validated patch, and an Apply/Discard change card. See
-`docs/experience-schema.md`.
+key, agent tools that can only propose a validated patch, and an Apply/Discard change card. The
+home feed also supports a local **For you** (related to recent history, cached for ten minutes) and
+**Trending** (YouTube's kiosk) alongside the subscriptions Latest feed, and the video screen is an
+immersive YouTube-style player. See `docs/experience-schema.md`.
 
 Data comes from [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor); playback uses
 Jetpack **Media3** in a `MediaSessionService`.
@@ -56,6 +58,21 @@ MORPHIX_LIVE_EVAL=1 MORPHIX_EVAL_ONLY='hide shorts|dark theme' ./gradlew :agent:
 It writes per-case lines to `agent/build/live-eval.txt` and request pacing to
 `agent/build/live-eval-progress.txt`. On the phone, the Assistant sheet's **Model** dialog stores the
 endpoint and an encrypted key; with none set it uses the scripted demo model.
+
+## Feeds, history and the player
+
+Home is a definition screen. The stock definition has Continue watching and the subscriptions
+Latest feed; utility demo patches 10–13 add a **Trending** section (YouTube's default kiosk), a
+**For you** section (related videos of the last three watched, unwatched and de-duplicated, cached
+for ten minutes), a per-row **Remove from history** action and the move that keeps Trending above
+the paginated Latest list. The patches are in `DemoPatches` and in Settings → Experience debug on a
+debug build.
+
+History lives in Library (per-row removal) and can be cleared in Settings after a confirmation.
+The video screen is immersive: top gradient with back/title/captions/settings, centre play/next, a
+thin seek bar, ±10 s, PiP and fullscreen; dragging horizontally seeks and vertically adjusts
+brightness/volume; the settings dialog holds speed, quality and captions; description timestamp
+lines become clickable chapters.
 
 Compose screen tests (device/emulator):
 
