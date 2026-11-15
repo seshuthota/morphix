@@ -3,7 +3,8 @@
 Last updated: 2026-11-15
 Branch: `phase4-custom-screens` (from `phase3-definition-renderer`; not pushed or merged)
 
-The Phase 3 record is on its branch: `git show phase3-definition-renderer:PROGRESS.md`.
+The Phase 3 record is on its branch: `git show phase3-definition-renderer:PROGRESS.md`. The
+short phase report is `docs/phase4-report.md`.
 
 ## Status
 

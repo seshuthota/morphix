@@ -28,10 +28,14 @@ class SettingsScreenTest {
                     onWifiQuality = {},
                     onMobileQuality = {},
                     onSpeed = {},
+                    defaultSpeed = 1f,
                     onBackgroundPlayback = {},
                     onAutoplayNext = {},
                     onClearFeed = {},
                     onClearSearch = {},
+                    onClearHistory = {},
+                    onImport = {},
+                    onExport = {},
                 )
             }
         }
