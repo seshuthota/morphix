@@ -62,6 +62,7 @@ dependencies {
     implementation(project(":runtime:definition"))
     implementation(project(":runtime:engine"))
     implementation(project(":runtime:ui"))
+    implementation(project(":agent"))
     implementation(project(":feature:search"))
     implementation(project(":feature:video"))
     implementation(project(":feature:channel"))

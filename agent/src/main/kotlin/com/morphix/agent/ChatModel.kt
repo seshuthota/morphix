@@ -1,0 +1,32 @@
+package com.morphix.agent
+
+import kotlinx.serialization.json.JsonObject
+
+/** One turn of a tool-calling conversation, in the shape every OpenAI-compatible API shares. */
+sealed interface ChatMessage {
+    data class System(val text: String) : ChatMessage
+
+    data class User(val text: String) : ChatMessage
+
+    data class Assistant(val text: String?, val toolCalls: List<ToolCall> = emptyList()) : ChatMessage
+
+    /** The result of one [ToolCall], always JSON text. */
+    data class Tool(val callId: String, val name: String, val content: String) : ChatMessage
+}
+
+data class ToolCall(val id: String, val name: String, val arguments: JsonObject)
+
+/** A tool the model may call. [parameters] is a JSON Schema object. */
+data class ToolSpec(val name: String, val description: String, val parameters: JsonObject)
+
+data class ChatRequest(val messages: List<ChatMessage>, val tools: List<ToolSpec>)
+
+data class ChatReply(val text: String?, val toolCalls: List<ToolCall> = emptyList())
+
+/**
+ * The only thing the agent knows about a language model. The scripted model implements it today;
+ * an OpenAI-compatible HTTP client implements it later, and nothing else in the agent changes.
+ */
+fun interface ChatModel {
+    suspend fun complete(request: ChatRequest): ChatReply
+}

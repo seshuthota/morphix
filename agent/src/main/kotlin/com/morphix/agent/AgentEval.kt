@@ -1,0 +1,66 @@
+package com.morphix.agent
+
+import com.morphix.core.api.MorphixCore
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.defaultExperience
+
+/** What a request should lead to. Cases assert on the resulting definition, never on a golden patch. */
+sealed interface Expectation {
+    /** A proposal whose preview satisfies [check]. */
+    class Changes(val check: (before: Experience, after: Experience) -> Boolean) : Expectation
+
+    /** No proposal: a question back, or "that is not possible". [mentions] must appear in the reply. */
+    class NoChange(val mentions: String? = null) : Expectation
+}
+
+data class EvalCase(
+    val name: String,
+    val request: String,
+    val expect: Expectation,
+    val start: Experience = defaultExperience(),
+)
+
+data class EvalResult(val case: EvalCase, val passed: Boolean, val detail: String, val steps: Int)
+
+data class EvalReport(val results: List<EvalResult>) {
+    val passed: Int get() = results.count { it.passed }
+    val passRate: Double get() = if (results.isEmpty()) 0.0 else passed.toDouble() / results.size
+
+    fun summary(): String = buildString {
+        appendLine("$passed/${results.size} passed (${"%.0f".format(passRate * 100)}%)")
+        results.filterNot { it.passed }.forEach { appendLine("  FAIL ${it.case.name}: ${it.detail}") }
+    }
+}
+
+/**
+ * Runs requests through the real agent loop and tools against a model. The same cases run against
+ * the scripted model in CI and, later, against a real provider profile to score it.
+ */
+object AgentEval {
+    suspend fun run(cases: List<EvalCase>, core: MorphixCore, model: () -> ChatModel): EvalReport =
+        EvalReport(
+            cases.map { case ->
+                val agent = Agent(model(), AgentTools(core, { case.start }))
+                val result = agent.run(case.request)
+                val (passed, detail) = judge(case, result.outcome)
+                EvalResult(case, passed, detail, result.steps.size)
+            },
+        )
+
+    private fun judge(case: EvalCase, outcome: AgentOutcome): Pair<Boolean, String> = when (val expect = case.expect) {
+        is Expectation.Changes -> when (outcome) {
+            is AgentOutcome.Proposed ->
+                if (expect.check(case.start, outcome.proposal.preview)) true to "ok" else false to "proposal does not do what was asked: ${outcome.proposal.summary}"
+            is AgentOutcome.Reply -> false to "expected a change, got a reply: ${outcome.text.take(80)}"
+            is AgentOutcome.Failed -> false to outcome.reason
+        }
+        is Expectation.NoChange -> when (outcome) {
+            is AgentOutcome.Proposed -> false to "expected no change, got: ${outcome.proposal.summary}"
+            is AgentOutcome.Reply -> {
+                val mentions = expect.mentions
+                if (mentions == null || mentions.lowercase() in outcome.text.lowercase()) true to "ok" else false to "reply does not mention '$mentions'"
+            }
+            is AgentOutcome.Failed -> false to outcome.reason
+        }
+    }
+}

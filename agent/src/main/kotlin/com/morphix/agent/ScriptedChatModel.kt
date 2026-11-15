@@ -1,0 +1,290 @@
+package com.morphix.agent
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * A stand-in for a language model: fixed keyword rules that answer with the same tool calls a real
+ * model would make. It understands a short list of requests and nothing else. It exists so the
+ * whole path (tools, validation, error feedback, change card, apply, undo) can be built and tested
+ * before any provider is connected. It is **not** AI and the UI must say so.
+ *
+ * Each request plays out over several turns, like a real model: read the definition, propose a
+ * patch, and react to a validation error. The "compact" request deliberately gets its first patch
+ * wrong so the error-feedback path is exercised on every run.
+ */
+class ScriptedChatModel : ChatModel {
+
+    override suspend fun complete(request: ChatRequest): ChatReply {
+        val userIndex = request.messages.indexOfLast { it is ChatMessage.User }
+        if (userIndex < 0) return ChatReply(HELP)
+        val text = (request.messages[userIndex] as ChatMessage.User).text.lowercase()
+        val results = request.messages.drop(userIndex + 1).filterIsInstance<ChatMessage.Tool>()
+        val turn = Turn(text, results)
+        return intents.firstNotNullOfOrNull { it(turn) } ?: ChatReply(HELP)
+    }
+
+    /** What the script can see: the request and the tool results so far in this request. */
+    private class Turn(val text: String, val results: List<ChatMessage.Tool>) {
+        fun has(vararg words: String) = words.any { it in text }
+
+        /** The first tool result parsed as JSON (the read step). */
+        val read: JsonElement? get() = results.firstOrNull()?.let { runCatching { Json.parseToJsonElement(it.content) }.getOrNull() }
+
+        /** How many proposals have already been rejected. */
+        val rejected: Int get() = results.count { it.name == AgentTools.PROPOSE_CHANGES }
+
+        val lastError: JsonObject?
+            get() = results.lastOrNull { it.name == AgentTools.PROPOSE_CHANGES }
+                ?.let { runCatching { Json.parseToJsonElement(it.content) as? JsonObject }.getOrNull() }
+                ?.let { (it["errors"] as? JsonArray)?.firstOrNull() as? JsonObject }
+
+        fun call(name: String, arguments: JsonObject) =
+            ChatReply(null, listOf(ToolCall("call_${results.size + 1}", name, arguments)))
+
+        fun read(scope: String) = call(AgentTools.GET_DEFINITION, buildJsonObject { put("scope", scope) })
+
+        fun propose(summary: String, vararg ops: JsonObject) = call(
+            AgentTools.PROPOSE_CHANGES,
+            buildJsonObject {
+                put("ops", JsonArray(ops.toList()))
+                put("summary", summary)
+            },
+        )
+
+        /** After a rejected proposal: explain it instead of looping. */
+        fun explainRejection(): ChatReply {
+            val error = lastError
+            return when ((error?.get("code") as? JsonPrimitive)?.content) {
+                "no_change" -> ChatReply("It is already set up that way, so there is nothing to change.")
+                else -> ChatReply(
+                    "I could not make that change here: " +
+                        ((error?.get("message") as? JsonPrimitive)?.content ?: "the patch was rejected."),
+                )
+            }
+        }
+    }
+
+    /**
+     * The usual three turns: read [scope], propose what [ops] builds from it, explain a rejection.
+     * [ops] returns null to answer in words instead (a question, or "no such tab").
+     */
+    private fun readThenPropose(
+        turn: Turn,
+        scope: String,
+        ops: (read: JsonElement?) -> Pair<String, List<JsonObject>>?,
+        otherwise: String = HELP,
+    ): ChatReply = when {
+        turn.results.isEmpty() -> turn.read(scope)
+        turn.rejected == 0 -> ops(turn.read)?.let { (summary, list) -> turn.propose(summary, *list.toTypedArray()) }
+            ?: ChatReply(otherwise)
+        else -> turn.explainRejection()
+    }
+
+    private val intents: List<(Turn) -> ChatReply?> = listOf(
+        // Things the app has no capability for: say so, do not improvise.
+        { turn ->
+            when {
+                turn.has("download", "offline") ->
+                    ChatReply("Morphix cannot download videos, so I can't add that. I can change how screens, the theme and playback behave.")
+                turn.has(" ads", "advert", "sponsor") ->
+                    ChatReply("There is no ad or sponsor control in the app, so I can't change that.")
+                turn.has("upload", "post a comment", "like the video", "live chat") ->
+                    ChatReply("Morphix is not signed in to YouTube, so it cannot upload, comment or like.")
+                else -> null
+            }
+        },
+
+        // Shorts: hide, show, or ask when the request does not say which.
+        { turn ->
+            if (!turn.has("short")) return@listOf null
+            val hide = turn.has("hide", "remove", "no ", "without", "don't", "dont", "stop", "block", "get rid")
+            val show = turn.has("show", "bring", "allow", "unhide", "restore")
+            if (!hide && !show) return@listOf ChatReply("Do you want Shorts hidden, or shown again?")
+            readThenPropose(turn, "contentRules", { _ ->
+                val summary = if (hide) "Hide Shorts in the feed, search, channels and related videos" else "Show Shorts again"
+                summary to listOf(op("set_content_rules", "rules" to buildJsonObject { put("hideShorts", hide) }))
+            })
+        },
+
+        // Card size. "compact" gets one wrong attempt first, then corrects itself from the error.
+        { turn ->
+            val style = when {
+                turn.has("compact", "dense", "smaller", "small card") -> "compact"
+                turn.has("large card", "bigger", "big card", "larger") -> "large"
+                turn.has("normal card", "standard card", "default card") -> "standard"
+                else -> return@listOf null
+            }
+            fun setStyle(value: String) = turn.propose(
+                "Show the Home feed as $style cards",
+                op("set_props", "id" to JsonPrimitive("latest_list"), "props" to buildJsonObject { put("cardStyle", value) }),
+            )
+            when {
+                turn.results.isEmpty() -> turn.read("screen:home")
+                turn.rejected == 0 -> setStyle(if (style == "compact") "tiny" else style)
+                turn.rejected == 1 && style == "compact" && turn.lastError.code() == "invalid_enum" -> setStyle("compact")
+                else -> turn.explainRejection()
+            }
+        },
+
+        // Section order on Home.
+        { turn ->
+            val first = turn.has("first", "top", "above")
+            val section = when {
+                !first -> return@listOf null
+                turn.has("continue watching") && !turn.has("subscription", "latest") -> "continue_section" to "Continue watching"
+                turn.has("subscription", "latest", "feed") -> "latest_section" to "the subscriptions feed"
+                else -> return@listOf null
+            }
+            readThenPropose(turn, "screen:home", { _ ->
+                "Put ${section.second} first on Home" to listOf(
+                    op("move", "id" to JsonPrimitive(section.first), "parentId" to JsonPrimitive("home_root"), "index" to JsonPrimitive(0)),
+                )
+            })
+        },
+
+        // Playback speed.
+        { turn ->
+            if (!turn.has("speed") && !SPEED.containsMatchIn(turn.text)) return@listOf null
+            val speed = SPEED.find(turn.text)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: NUMBER.find(turn.text)?.value?.toFloatOrNull()
+                ?: return@listOf ChatReply("Which speed should videos start at? For example 1.25x or 1.5x.")
+            readThenPropose(turn, "videoScreen", { _ ->
+                "Start videos at ${speed}x" to listOf(
+                    op("set_video_screen", "videoScreen" to buildJsonObject {
+                        put("player", buildJsonObject { put("defaultSpeed", speed) })
+                    }),
+                )
+            })
+        },
+
+        // Video screen sections.
+        { turn ->
+            val focus = turn.has("distraction", "focus", "slim", "minimal")
+            val comments = turn.has("comment")
+            val related = turn.has("related", "recommend", "suggest")
+            if (!focus && !comments && !related) return@listOf null
+            val show = turn.has("show", "bring", "restore") && !turn.has("hide", "remove", "no ", "without", "don't")
+            readThenPropose(turn, "videoScreen", { read ->
+                val current = ((read as? JsonObject)?.get("sections") as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                    ?: DEFAULT_SECTIONS
+                val named = buildList {
+                    if (comments || focus) add("comments")
+                    if (related || focus) add("related")
+                }
+                // Keep the canonical order when adding sections back.
+                val sections = if (show) DEFAULT_SECTIONS.filter { it in current || it in named } else current - named.toSet()
+                val verb = if (show) "Show" else "Hide"
+                "$verb ${named.joinToString(" and ")} on the video screen" to listOf(
+                    op("set_video_screen", "videoScreen" to buildJsonObject {
+                        put("sections", buildJsonArray { sections.forEach { add(JsonPrimitive(it)) } })
+                    }),
+                )
+            })
+        },
+
+        // Remove a tab named in the request.
+        { turn ->
+            if (!turn.has("tab") || !turn.has("remove", "hide", "delete", "get rid")) return@listOf null
+            var listed = "the tabs"
+            readThenPropose(
+                turn,
+                "navigation",
+                { read ->
+                    val navigation = read as? JsonObject
+                    val tabs = (navigation?.get("tabs") as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+                    listed = tabs.joinToString { it.text("label") ?: it.text("id").orEmpty() }
+                    val target = tabs.firstOrNull { tab ->
+                        listOfNotNull(tab.text("label"), tab.text("id")).any { it.lowercase() in turn.text }
+                    } ?: return@readThenPropose null
+                    val remaining = tabs - target
+                    if (remaining.isEmpty()) return@readThenPropose null
+                    val change = buildJsonObject {
+                        put("tabs", JsonArray(remaining))
+                        // The app must still open on a screen that is a tab.
+                        val start = navigation?.text("startScreen")
+                        if (start == null || start == target.text("screen")) {
+                            put("startScreen", remaining.first().text("screen").orEmpty())
+                        }
+                    }
+                    "Remove the ${target.text("label") ?: target.text("id")} tab" to listOf(op("set_navigation", "navigation" to change))
+                },
+                otherwise = "",
+            ).let { reply ->
+                if (reply.text == "") ChatReply("I could not tell which tab you mean. The tabs are: $listed.") else reply
+            }
+        },
+
+        // Theme: mode, colour and corners, whichever the request names.
+        { turn ->
+            val colour = COLOURS.entries.firstOrNull { it.key in turn.text }
+            val mode = when {
+                turn.has("dark") -> "dark"
+                turn.has("light") -> "light"
+                turn.has("system theme", "follow the system", "follow system") -> "system"
+                else -> null
+            }
+            val corners = when {
+                turn.has("square", "sharp") -> "none"
+                turn.has("round") -> "large"
+                else -> null
+            }
+            val about = turn.has("theme", "colour", "color", "corner", "mode") || colour != null || mode != null
+            if (!about) return@listOf null
+            if (colour == null && mode == null && corners == null) {
+                return@listOf ChatReply("What should the theme look like? You can name a mode (dark, light), a colour (teal, blue, red, purple, green, orange) or corners (rounded, square).")
+            }
+            readThenPropose(turn, "theme", { _ ->
+                val theme = buildJsonObject {
+                    mode?.let { put("mode", it) }
+                    colour?.let {
+                        put("seedColor", it.value)
+                        put("dynamicColor", false)
+                    }
+                    corners?.let { put("cornerRadius", it) }
+                }
+                val words = listOfNotNull(mode, colour?.key, corners?.let { if (it == "none") "square corners" else "rounded corners" })
+                "Change the theme: ${words.joinToString()}" to listOf(op("set_theme", "theme" to theme))
+            })
+        },
+    )
+
+    private fun JsonObject?.code(): String? = (this?.get("code") as? JsonPrimitive)?.content
+
+    companion object {
+        const val NAME = "Scripted demo model"
+
+        val HELP = """
+            I'm a scripted stand-in, not a real AI model, so I only understand a few requests:
+            • hide or show Shorts
+            • compact, large or standard cards
+            • put subscriptions (or Continue watching) first
+            • a dark, light, teal, blue… theme, rounded or square corners
+            • start videos at 1.5x
+            • hide comments or related videos, or a distraction-free video screen
+            • remove a tab by name
+        """.trimIndent()
+
+        private val SPEED = Regex("""(\d(?:\.\d+)?)\s*x""")
+        private val NUMBER = Regex("""\d(?:\.\d+)?""")
+        private val DEFAULT_SECTIONS = listOf("player", "info", "description", "comments", "related")
+        private val COLOURS = mapOf(
+            "teal" to "#00897B",
+            "blue" to "#1E88E5",
+            "red" to "#E53935",
+            "purple" to "#8E24AA",
+            "green" to "#43A047",
+            "orange" to "#FB8C00",
+        )
+
+        private fun op(name: String, vararg fields: Pair<String, JsonElement>): JsonObject =
+            JsonObject(mapOf("op" to JsonPrimitive(name)) + fields.toMap())
+    }
+}

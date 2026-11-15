@@ -1,5 +1,29 @@
 # Decisions
 
+## Phase 6, part A — agent against a scripted model
+
+- **P6 is split.** Part A builds the agent, tools, change card and eval harness against a scripted
+  model; part B connects a real provider. The user asked to keep the AI provider aside for now.
+- **`ChatModel` is the only seam.** `app` binds it to `ScriptedChatModel` in `RuntimeModule`. A
+  provider client replaces that one binding.
+- **The scripted model is not AI and says so.** It is keyword rules that emit the tool calls a
+  model would. The sheet shows "Scripted demo, not a real AI model". Its "compact" request sends a
+  wrong value first on purpose, so the error-feedback path runs in tests and on the device.
+- **The model cannot commit.** `propose_changes` validates a patch with `DefinitionPipeline` and
+  returns a proposal; a proposal ends the turn. Only `AssistantViewModel.apply`, triggered by the
+  Apply button, calls `DefinitionEngine.apply` (source `agent`, the request stored with the
+  version). The plan's `apply_changes(dry_run)` tool is replaced by this.
+- **A stale proposal fails safely.** Apply re-validates against the head at that moment; if the
+  definition changed and the patch no longer fits, the card shows the error and nothing is stored.
+- **The change card is written from the patch**, by `PatchDescriber`, not from the model's summary,
+  so the user sees what will really change. Workflow changes list trigger, conditions and actions.
+- **The agent sees summaries of user data only**: collection names and counts, and counts of
+  subscriptions and history. `preview_query` returns a count and up to five titles.
+- **The eval result against the scripted model proves the harness, not the idea.** Whether a real
+  model writes valid patches is still open until part B.
+- **Conversations are in memory.** They survive closing the sheet but not the process; persisted,
+  resumable conversations are P7.
+
 ## Phase 5 review fixes — autoplay, loop guard, end of collection (schema v4)
 
 - **Related-video autoplay is back, as a second default workflow.** P5 made autoplay

@@ -1,5 +1,7 @@
 package com.morphix.di
 
+import com.morphix.agent.ChatModel
+import com.morphix.agent.ScriptedChatModel
 import com.morphix.core.api.MorphixCore
 import com.morphix.data.local.SettingsRepository
 import com.morphix.runtime.definition.DefinitionVersionStore
@@ -55,4 +57,12 @@ object RuntimeModule {
         },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     )
+
+    /**
+     * The model behind the assistant. Today it is the scripted stand-in; a provider-backed
+     * OpenAI-compatible client replaces this one binding and nothing else changes.
+     */
+    @Provides
+    @Singleton
+    fun provideChatModel(): ChatModel = ScriptedChatModel()
 }

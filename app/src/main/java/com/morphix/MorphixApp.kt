@@ -62,6 +62,7 @@ import com.morphix.core.designsystem.component.MiniPlayerProps
 import com.morphix.core.model.ParsedLink
 import com.morphix.debug.DebugScreen
 import com.morphix.debug.ExperienceDebugScreen
+import com.morphix.assistant.AssistantSheet
 import com.morphix.history.VersionHistoryScreen
 import com.morphix.workflows.WorkflowRunsScreen
 import com.morphix.core.designsystem.LocalThemeTokens
@@ -182,10 +183,13 @@ private fun Shell(
             viewModel.screenRegistry.retain(liveKeys, experience)
         }
 
+        var assistantOpen by rememberSaveable { mutableStateOf(false) }
+
         // Always reachable, whatever the definition's tabs look like.
         val shellMenu: @Composable () -> Unit = {
             ShellOverflowMenu(
                 canUndo = head?.parentId != null,
+                onAssistant = { assistantOpen = true },
                 onSettings = { stack.add(SettingsDestination) },
                 onUndo = {
                     viewModel.undoDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
@@ -434,6 +438,10 @@ private fun Shell(
                     },
                 )
             }
+        }
+
+        if (assistantOpen) {
+            AssistantSheet(onDismiss = { assistantOpen = false })
         }
 
         addToCollectionVideo?.let { videoId ->

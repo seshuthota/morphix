@@ -1,0 +1,146 @@
+package com.morphix.assistant
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.morphix.agent.Agent
+import com.morphix.agent.AgentOutcome
+import com.morphix.agent.AgentTools
+import com.morphix.agent.ChatMessage
+import com.morphix.agent.ChatModel
+import com.morphix.agent.PatchDescriber
+import com.morphix.agent.Proposal
+import com.morphix.agent.ScriptedChatModel
+import com.morphix.core.api.MorphixCore
+import com.morphix.runtime.definition.VersionSource
+import com.morphix.runtime.engine.ApplyResult
+import com.morphix.runtime.engine.DefinitionEngine
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class ChangeStatus { Pending, Applied, Discarded, Failed }
+
+/** One row of the assistant conversation as the user sees it. */
+sealed interface AssistantEntry {
+    val id: Int
+
+    data class User(override val id: Int, val text: String) : AssistantEntry
+
+    data class Reply(override val id: Int, val text: String, val isError: Boolean = false) : AssistantEntry
+
+    /** A proposed change. Nothing is committed until [ChangeStatus.Applied]. */
+    data class Change(
+        override val id: Int,
+        val summary: String,
+        val lines: List<String>,
+        val warnings: List<String>,
+        val status: ChangeStatus = ChangeStatus.Pending,
+        val failure: String? = null,
+    ) : AssistantEntry
+}
+
+data class AssistantState(
+    val entries: List<AssistantEntry> = emptyList(),
+    val busy: Boolean = false,
+    /** Shown in the sheet so nobody mistakes the scripted model for a real one. */
+    val modelNote: String? = null,
+)
+
+/**
+ * The assistant conversation. It runs the agent loop and holds proposals; the **only** place a
+ * proposal becomes a definition version is [apply], which the user triggers from the change card.
+ * Applying goes through [DefinitionEngine.apply] like every other change, so it is validated
+ * against the head at that moment and can be undone from the shell menu.
+ */
+@HiltViewModel
+class AssistantViewModel @Inject constructor(
+    core: MorphixCore,
+    private val engine: DefinitionEngine,
+    model: ChatModel,
+) : ViewModel() {
+    private val agent = Agent(model, AgentTools(core, { engine.current }))
+    private var conversation: List<ChatMessage> = emptyList()
+    private val proposals = mutableMapOf<Int, Pair<Proposal, String>>()
+    private var nextId = 0
+
+    private val _state = MutableStateFlow(
+        AssistantState(modelNote = if (model is ScriptedChatModel) "Scripted demo, not a real AI model" else null),
+    )
+    val state: StateFlow<AssistantState> = _state
+
+    fun send(text: String) {
+        val request = text.trim()
+        if (request.isEmpty() || _state.value.busy) return
+        add(AssistantEntry.User(nextId++, request))
+        _state.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val result = agent.run(request, conversation)
+            conversation = result.conversation.takeLast(MAX_HISTORY)
+            when (val outcome = result.outcome) {
+                is AgentOutcome.Reply -> add(AssistantEntry.Reply(nextId++, outcome.text))
+                is AgentOutcome.Failed -> add(AssistantEntry.Reply(nextId++, outcome.reason, isError = true))
+                is AgentOutcome.Proposed -> {
+                    outcome.note?.let { add(AssistantEntry.Reply(nextId++, it)) }
+                    val id = nextId++
+                    proposals[id] = outcome.proposal to request
+                    add(
+                        AssistantEntry.Change(
+                            id = id,
+                            summary = outcome.proposal.summary,
+                            lines = PatchDescriber.describe(outcome.proposal.patch),
+                            warnings = outcome.proposal.warnings.map { it.message },
+                        ),
+                    )
+                }
+            }
+            _state.update { it.copy(busy = false) }
+        }
+    }
+
+    fun apply(id: Int) {
+        val (proposal, request) = proposals[id] ?: return
+        if (status(id) != ChangeStatus.Pending) return
+        viewModelScope.launch {
+            when (val result = engine.apply(proposal.patch, VersionSource.Agent, proposal.summary, request)) {
+                is ApplyResult.Committed -> setStatus(id, ChangeStatus.Applied)
+                // The definition changed since the proposal was made and the patch no longer fits.
+                is ApplyResult.Rejected -> setStatus(id, ChangeStatus.Failed, result.errors.firstOrNull()?.message)
+            }
+            proposals.remove(id)
+        }
+    }
+
+    fun discard(id: Int) {
+        if (status(id) != ChangeStatus.Pending) return
+        proposals.remove(id)
+        setStatus(id, ChangeStatus.Discarded)
+    }
+
+    fun clear() {
+        if (_state.value.busy) return
+        conversation = emptyList()
+        proposals.clear()
+        _state.update { it.copy(entries = emptyList()) }
+    }
+
+    private fun status(id: Int) =
+        (_state.value.entries.firstOrNull { it.id == id } as? AssistantEntry.Change)?.status
+
+    private fun setStatus(id: Int, status: ChangeStatus, failure: String? = null) = _state.update { state ->
+        state.copy(
+            entries = state.entries.map { entry ->
+                if (entry is AssistantEntry.Change && entry.id == id) entry.copy(status = status, failure = failure) else entry
+            },
+        )
+    }
+
+    private fun add(entry: AssistantEntry) = _state.update { it.copy(entries = it.entries + entry) }
+
+    private companion object {
+        /** Enough for follow-ups; resumable, persisted conversations are P7. */
+        const val MAX_HISTORY = 40
+    }
+}

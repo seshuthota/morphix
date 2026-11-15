@@ -1,0 +1,197 @@
+package com.morphix.agent
+
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
+import com.morphix.runtime.definition.CardStyleSpec
+import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.ExperienceValidator
+import com.morphix.runtime.definition.ThemeMode
+import com.morphix.runtime.definition.VideoListSpec
+import com.morphix.runtime.definition.components
+import com.morphix.runtime.definition.defaultExperience
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class AgentTest {
+
+    private val start = defaultExperience()
+    private val core = FakeCore(
+        mapOf(
+            Sources.COLLECTIONS to listOf(Row.Collection("c1", "Rust", type = "course", itemCount = 4, completedCount = 1)),
+            Sources.FEED to (1..8).map { Row.Video("v$it", "https://youtube.com/watch?v=v$it", "Video $it") },
+        ),
+    )
+
+    private fun tools(experience: Experience? = start) = AgentTools(core, { experience })
+
+    private fun call(name: String, vararg args: Pair<String, Any>) = ToolCall(
+        "c",
+        name,
+        buildJsonObject {
+            args.forEach { (key, value) ->
+                when (value) {
+                    is String -> put(key, value)
+                    is kotlinx.serialization.json.JsonElement -> put(key, value)
+                    else -> error("unsupported")
+                }
+            }
+        },
+    )
+
+    private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
+
+    private fun latestStyle(e: Experience) =
+        VideoListSpec.of(e.screen(DefaultIds.HOME)!!.root.components().first { it.id == DefaultIds.LATEST_LIST }).cardStyle
+
+    // Tools ---------------------------------------------------------------------------------------
+
+    @Test
+    fun `get_definition returns the outline, a scope and a screen`() = runTest {
+        val outline = json(tools().execute(call("get_definition", "scope" to "outline")).content)
+        assertEquals("home", outline["screens"]!!.jsonArray.first().jsonObject["id"]!!.let { (it as JsonPrimitive).content })
+        assertTrue(outline.toString().contains(DefaultIds.LATEST_LIST))
+
+        val workflows = Json.parseToJsonElement(tools().execute(call("get_definition", "scope" to "workflows")).content)
+        assertEquals(2, (workflows as JsonArray).size)
+
+        val screen = json(tools().execute(call("get_definition", "scope" to "screen:home")).content)
+        assertEquals("home", (screen["id"] as JsonPrimitive).content)
+
+        val unknown = json(tools().execute(call("get_definition", "scope" to "screen:nope")).content)
+        assertEquals(false, (unknown["ok"] as JsonPrimitive).content.toBoolean())
+    }
+
+    @Test
+    fun `get_capabilities lists sources, actions and the patch schema`() = runTest {
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "sources")).content.contains("\"feed\""))
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "actions")).content.contains("playRelated"))
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "patch")).content.contains("set_props"))
+    }
+
+    @Test
+    fun `list_user_data gives summaries only`() = runTest {
+        val collections = json(tools().execute(call("list_user_data", "kind" to "collections")).content)
+        assertEquals("1", (collections["count"] as JsonPrimitive).content)
+        assertTrue(collections.toString().contains("Rust"))
+        val history = json(tools().execute(call("list_user_data", "kind" to "history")).content)
+        assertEquals(setOf("count"), history.keys)
+    }
+
+    @Test
+    fun `preview_query validates, then returns a count and at most five samples`() = runTest {
+        val ok = json(tools().execute(call("preview_query", "query" to buildJsonObject { put("source", "feed") })).content)
+        assertEquals("8", (ok["count"] as JsonPrimitive).content)
+        assertEquals(5, ok["sample"]!!.jsonArray.size)
+
+        val bad = json(tools().execute(call("preview_query", "query" to buildJsonObject { put("source", "nope") })).content)
+        assertEquals("false", (bad["ok"] as JsonPrimitive).content)
+        assertTrue(core.observed.none { it.source == "nope" })
+    }
+
+    @Test
+    fun `propose_changes validates and never commits or performs anything`() = runTest {
+        val ops = Json.parseToJsonElement("""[{"op":"set_content_rules","rules":{"hideShorts":true}}]""")
+        val outcome = tools().execute(call("propose_changes", "ops" to ops, "summary" to "Hide Shorts"))
+        val proposal = outcome.proposal!!
+        assertTrue(proposal.preview.contentRules.hideShorts)
+        assertTrue(ExperienceValidator.validate(proposal.preview).isEmpty())
+        assertEquals(false, start.contentRules.hideShorts)
+        assertTrue(core.performed.isEmpty())
+
+        // The array as a JSON string is accepted too.
+        val asString = tools().execute(call("propose_changes", "ops" to ops.toString(), "summary" to "Hide Shorts"))
+        assertTrue(asString.proposal != null)
+    }
+
+    @Test
+    fun `propose_changes returns structured errors, no_change and missing summary`() = runTest {
+        val badEnum = Json.parseToJsonElement("""[{"op":"set_props","id":"latest_list","props":{"cardStyle":"tiny"}}]""")
+        val rejected = tools().execute(call("propose_changes", "ops" to badEnum, "summary" to "x"))
+        assertNull(rejected.proposal)
+        val error = json(rejected.content)["errors"]!!.jsonArray.first().jsonObject
+        assertEquals("invalid_enum", (error["code"] as JsonPrimitive).content)
+        assertTrue((error["hint"] as JsonPrimitive).content.isNotBlank())
+
+        val same = Json.parseToJsonElement("""[{"op":"set_content_rules","rules":{"hideShorts":false}}]""")
+        assertTrue(tools().execute(call("propose_changes", "ops" to same, "summary" to "x")).content.contains("no_change"))
+
+        assertTrue(tools().execute(call("propose_changes", "ops" to same)).content.contains("missing_summary"))
+        assertTrue(tools().execute(call("propose_changes", "ops" to "not json", "summary" to "x")).content.contains("invalid_ops"))
+        assertTrue(tools().execute(call("nope")).content.contains("unknown_tool"))
+    }
+
+    // Loop ----------------------------------------------------------------------------------------
+
+    @Test
+    fun `a request ends in a proposal after reading the definition`() = runTest {
+        val result = Agent(ScriptedChatModel(), tools()).run("please hide shorts")
+        val proposed = assertIs<AgentOutcome.Proposed>(result.outcome)
+        assertTrue(proposed.proposal.preview.contentRules.hideShorts)
+        assertEquals(listOf("get_definition", "propose_changes"), result.steps.map { it.tool })
+        assertTrue(result.conversation.none { it is ChatMessage.System })
+    }
+
+    @Test
+    fun `a validation error is fed back and the model corrects itself`() = runTest {
+        val result = Agent(ScriptedChatModel(), tools()).run("make the list compact")
+        val proposed = assertIs<AgentOutcome.Proposed>(result.outcome)
+        assertEquals(CardStyleSpec.Compact, latestStyle(proposed.proposal.preview))
+        assertEquals(listOf(true, false, true), result.steps.map { it.ok })
+    }
+
+    @Test
+    fun `the loop stops at the iteration cap`() = runTest {
+        var calls = 0
+        val spinning = ChatModel {
+            calls++
+            ChatReply(null, listOf(ToolCall("c$calls", "get_definition", buildJsonObject { put("scope", "theme") })))
+        }
+        val result = Agent(spinning, tools(), maxIterations = 4).run("anything")
+        assertIs<AgentOutcome.Failed>(result.outcome)
+        assertEquals(4, calls)
+    }
+
+    @Test
+    fun `a model failure and an empty reply are reported, not thrown`() = runTest {
+        val broken = Agent(ChatModel { error("timeout") }, tools()).run("x")
+        assertTrue(assertIs<AgentOutcome.Failed>(broken.outcome).reason.contains("timeout"))
+        val silent = Agent(ChatModel { ChatReply("  ") }, tools()).run("x")
+        assertIs<AgentOutcome.Failed>(silent.outcome)
+    }
+
+    @Test
+    fun `history is passed to the model so a follow-up can answer a question`() = runTest {
+        val agent = Agent(ScriptedChatModel(), tools())
+        val first = agent.run("what about shorts?")
+        assertTrue(assertIs<AgentOutcome.Reply>(first.outcome).text.contains("hidden"))
+        val second = agent.run("hide the shorts", first.conversation)
+        assertIs<AgentOutcome.Proposed>(second.outcome)
+        assertTrue(second.conversation.size > first.conversation.size)
+    }
+
+    @Test
+    fun `the change card describes a patch in plain words`() = runTest {
+        val result = Agent(ScriptedChatModel(), tools()).run("dark teal theme with rounded corners")
+        val proposal = assertIs<AgentOutcome.Proposed>(result.outcome).proposal
+        assertEquals(ThemeMode.Dark, proposal.preview.theme.mode)
+        val lines = PatchDescriber.describe(proposal.patch)
+        assertEquals(1, lines.size)
+        assertTrue(lines.single().startsWith("Theme: mode = dark"), lines.single())
+
+        val workflow = PatchDescriber.describe(com.morphix.runtime.definition.DemoPatches.continueLearningTrack)
+        assertTrue(workflow.last().contains("on playback.completed, if the video is in a course collection"), workflow.last())
+    }
+}

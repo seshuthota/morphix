@@ -34,6 +34,7 @@ include(
     ":runtime:definition",
     ":runtime:engine",
     ":runtime:ui",
+    ":agent",
     ":data:youtube",
     ":data:local",
     ":media",

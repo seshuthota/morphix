@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.testTag
 @Composable
 fun ShellOverflowMenu(
     canUndo: Boolean,
+    onAssistant: () -> Unit,
     onSettings: () -> Unit,
     onUndo: () -> Unit,
     onVersionHistory: () -> Unit,
@@ -39,6 +40,13 @@ fun ShellOverflowMenu(
             Icon(Icons.Filled.MoreVert, contentDescription = "More")
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Assistant") },
+                onClick = {
+                    open = false
+                    onAssistant()
+                },
+            )
             DropdownMenuItem(
                 text = { Text("Settings") },
                 onClick = {

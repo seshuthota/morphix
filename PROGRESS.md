@@ -1,10 +1,22 @@
-# Morphix — Phase 5 progress
+# Morphix — progress
 
 Last updated: 2026-11-15
-Branch: `phase5-workflows` (from `phase4-custom-screens`; not pushed or merged)
+Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
 
-The Phase 4 record is on its branch: `git show phase4-custom-screens:PROGRESS.md`. The short P5
-report is `docs/phase5-report.md`.
+## Phase 6, part A — agent against a scripted model (in progress, part A done)
+
+- New `agent` module: `ChatModel`, five tools, the agent loop (cap of 6 steps, errors fed back),
+  `PatchDescriber`, `ScriptedChatModel` and the eval harness.
+- App: "Assistant" in the shell menu opens a sheet with the conversation, example chips and change
+  cards (Apply / Discard). Applied changes are stored with source `agent` and the request text.
+- Tests: 13 in `agent` (tools, loop, 24 eval cases against the scripted model) and 4 for the
+  assistant view model. `./gradlew lint test assembleDebug` passes.
+- Device (vivo I2401): opened the sheet from Home, typed "I want bigger cards", got a change card,
+  tapped Apply (version `b5d6225b`, source `agent`), then Undo from the menu restored `4a6fcd30`.
+- Not done: a real model, provider profiles and keys, the 60-case suite, `perform_actions`
+  (see `docs/prompts/phase6-agent.md`, part B).
+
+The Phase 5 record follows.
 
 ## Status
 
