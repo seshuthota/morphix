@@ -1184,6 +1184,51 @@ Moves the Trending section to the top of Home, above the paginated Latest list.
 }
 ```
 
+### 13. For you
+
+Adds a personalised section at the top of Home: related videos from the last few watched videos,
+excluding anything already watched and cached for ten minutes.
+
+```json
+{
+  "ops": [
+    {
+      "op": "set_data_source",
+      "name": "recommended",
+      "query": {
+        "source": "recommended",
+        "limit": 50
+      }
+    },
+    {
+      "op": "insert",
+      "parentId": "home_root",
+      "node": {
+        "type": "container",
+        "id": "for_you_section",
+        "kind": "section",
+        "title": "For you",
+        "children": [
+          {
+            "type": "component",
+            "id": "for_you_list",
+            "component": "VideoList",
+            "props": {
+              "layout": "list",
+              "cardStyle": "standard",
+              "maxItems": 20,
+              "whenEmpty": "hide"
+            },
+            "data": "recommended"
+          }
+        ]
+      },
+      "index": 0
+    }
+  ]
+}
+```
+
 ## Migrations
 
 A stored older head decodes through `ExperienceMigrations` and is **committed as a new version**

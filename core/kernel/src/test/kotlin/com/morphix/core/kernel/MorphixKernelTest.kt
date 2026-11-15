@@ -96,6 +96,28 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `recommended uses recent history, removes watched videos and de-duplicates`() = runTest {
+        val history = FakeHistoryRepository()
+        history.historyFlow.value = listOf(
+            com.morphix.core.model.HistoryEntry("seed", "Seed"),
+            com.morphix.core.model.HistoryEntry("older", "Older"),
+        )
+        val source = FakeVideoSource().apply {
+            relatedVideos = listOf(
+                testVideo("r1").item,
+                testVideo("seed").item,
+                testVideo("r2").item,
+                testVideo("r1").item,
+            )
+        }
+        val kernel = testKernel(videoSource = source, history = history)
+        val rows = data(
+            kernel.observe(Query(Sources.RECOMMENDED, limit = 50)).first { it !is QueryState.Loading },
+        ).rows.map { it.videoIds() }
+        assertEquals(listOf("r1", "r2"), rows)
+    }
+
+    @Test
     fun `remote rows are enriched with watch state`() = runTest {
         val history = FakeHistoryRepository()
         history.states["v1"] = WatchSnapshot(positionMs = 20_000, durationMs = 100_000, completedAt = null)

@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,6 +61,7 @@ fun SettingsScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    var confirmClearHistory by remember { mutableStateOf(false) }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -99,7 +101,7 @@ fun SettingsScreen(
         onAutoplayNext = viewModel::setAutoplayNext,
         onClearFeed = viewModel::clearFeedCache,
         onClearSearch = viewModel::clearSearchHistory,
-        onClearHistory = viewModel::clearWatchHistory,
+        onClearHistory = { confirmClearHistory = true },
         onImport = {
             importLauncher.launch(
                 android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -124,6 +126,30 @@ fun SettingsScreen(
         modifier = modifier,
         menu = menu,
     )
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("Clear watch history?") },
+            text = {
+                Text(
+                    "Progress and completion for every video will be removed. Collections and " +
+                        "subscriptions are kept. This cannot be undone.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearHistory = false
+                        viewModel.clearWatchHistory()
+                    },
+                ) { Text("Clear history") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

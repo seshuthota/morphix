@@ -14,6 +14,7 @@ object Sources {
     const val CHANNEL_VIDEOS = "channelVideos"
     const val RELATED = "related"
     const val TRENDING = "trending"
+    const val RECOMMENDED = "recommended"
 
     val all: List<String> = listOf(
         FEED,
@@ -25,6 +26,7 @@ object Sources {
         CHANNEL_VIDEOS,
         RELATED,
         TRENDING,
+        RECOMMENDED,
     )
 }
 

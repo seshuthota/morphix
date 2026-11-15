@@ -19,6 +19,16 @@
   NewPipe, is remote and paginated in 50-row chunks, applies the same post-filters as other remote
   video sources, and takes no parameters. Personalised YouTube home needs an account, which Morphix
   does not have; Trending plus the subscriptions feed and watch history is the local substitute.
+- **“For you” is local personalisation.** `recommended` takes related videos of the last three
+  watched videos, de-duplicates them, drops anything already in history, and caches the result for
+  ten minutes because each seed costs a stream extraction. With no history it returns nothing and
+  the section hides. No account, no server-side profile.
+- **The agent preserves tab icons.** `set_navigation` replaces the whole list; when the model omits
+  an `icon`, `AgentTools` fills it from the current tab with the same id or screen. An explicit icon
+  always wins. The prompt also names the available icons.
+- **Clearing watch history asks first.** Settings' “Clear watch history” now opens a confirmation
+  that names what is lost (progress and completion; collections and subscriptions stay) before it
+  calls `history.clear()`. Removing one row is the separate `history.remove` item action.
 - **History removal uses the existing action.** `history.remove` was already in the catalog and kernel.
   The Library History list now carries an `ItemAction` (a node field, not a VideoList prop) whose
   `videoId` is `item.id`; the list shows up to 50 rows.

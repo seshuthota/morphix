@@ -23,6 +23,7 @@ import com.morphix.data.local.WatchSnapshot
 import com.morphix.data.youtube.VideoSource
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.encodeToString
 
@@ -38,6 +39,7 @@ internal class RemoteQueryRunner(
     capacity: Int = CURSOR_CAPACITY,
 ) {
     private val cursors = CursorCache(capacity)
+    private var recommendedCache: Pair<Long, List<VideoItem>>? = null
 
     fun first(query: Query): Flow<QueryState> = flow {
         emit(QueryState.Loading)
@@ -134,7 +136,31 @@ internal class RemoteQueryRunner(
 
         Sources.TRENDING -> PagedRemotePager(videoSource.trending()) { RemoteItem.Video(it) }
 
+        Sources.RECOMMENDED -> SingleRemotePager(recommended().map { RemoteItem.Video(it) })
+
         else -> error("Source '${query.source}' is not remote")
+    }
+
+    /**
+     * A local recommendation feed: related videos from the last few watched videos, de-duplicated
+     * and without anything already in history. It is cached for ten minutes because each seed costs
+     * a stream extraction.
+     */
+    private suspend fun recommended(): List<VideoItem> {
+        val now = System.currentTimeMillis()
+        recommendedCache?.let { (at, items) ->
+            if (now - at < RECOMMENDED_TTL_MS) return items
+        }
+        val history = historyRepository.history.first()
+        val watched = history.map { it.videoId }.toSet()
+        val seen = mutableSetOf<String>()
+        val items = history.take(RECOMMENDED_SEEDS)
+            .flatMap { entry ->
+                runCatching { videoSource.related(entry.videoId).items }.getOrDefault(emptyList())
+            }
+            .filter { it.id !in watched && seen.add(it.id) }
+        recommendedCache = now to items
+        return items
     }
 
     private suspend fun process(items: List<RemoteItem>, query: Query): List<Row> {
@@ -308,5 +334,7 @@ internal class RemoteQueryRunner(
         const val CURSOR_CAPACITY = 32
         const val MAX_PROVIDER_PAGES = 3
         const val DAY_MS = 24 * 60 * 60 * 1000L
+        const val RECOMMENDED_SEEDS = 3
+        const val RECOMMENDED_TTL_MS = 10 * 60 * 1000L
     }
 }

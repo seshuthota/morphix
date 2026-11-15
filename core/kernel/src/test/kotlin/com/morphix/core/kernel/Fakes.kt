@@ -129,7 +129,8 @@ internal class FakePlaybackController : PlaybackController {
 }
 
 internal class FakeHistoryRepository : HistoryRepository {
-    override val history: Flow<List<HistoryEntry>> = MutableStateFlow(emptyList())
+    val historyFlow = MutableStateFlow<List<HistoryEntry>>(emptyList())
+    override val history: Flow<List<HistoryEntry>> = historyFlow
     override val continueWatching: Flow<List<HistoryEntry>> = MutableStateFlow(emptyList())
     val records = mutableListOf<Record>()
     val states = mutableMapOf<String, WatchSnapshot>()

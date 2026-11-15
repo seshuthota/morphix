@@ -319,6 +319,35 @@ object DemoPatches {
         ),
     )
 
+    /** A personalised section at the top of Home: related videos from the last few watched. */
+    val forYou = Patch(
+        listOf(
+            PatchOp.SetDataSource("recommended", QuerySpec.of(Sources.RECOMMENDED, limit = 50)),
+            PatchOp.Insert(
+                Ids.HOME_ROOT,
+                Node.Container(
+                    id = "for_you_section",
+                    kind = ContainerKind.Section,
+                    title = "For you",
+                    children = listOf(
+                        Node.Component(
+                            id = "for_you_list",
+                            component = ComponentNames.VIDEO_LIST,
+                            props = buildJsonObject {
+                                put("layout", "list")
+                                put("cardStyle", "standard")
+                                put("maxItems", 20)
+                                put("whenEmpty", "hide")
+                            },
+                            data = "recommended",
+                        ),
+                    ),
+                ),
+                index = 0,
+            ),
+        ),
+    )
+
     /** Moves the Trending section to the top of Home, above the paginated Latest list. */
     val trendingFirst = Patch(
         listOf(PatchOp.Move("trending_section", Ids.HOME_ROOT, 0)),
@@ -374,5 +403,6 @@ object DemoPatches {
         "10. Trending feed" to trendingFeed,
         "11. History actions" to historyActions,
         "12. Trending first" to trendingFirst,
+        "13. For you" to forYou,
     )
 }

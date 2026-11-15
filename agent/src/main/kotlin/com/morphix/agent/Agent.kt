@@ -148,8 +148,10 @@ class Agent(
                player merges key by key and sections replaces the whole list. A distraction-free
                video screen keeps player, info and description and hides comments and related.
             - {"op":"set_navigation","navigation":{"tabs":[...],"startScreen":"<screenId>"}}
-               tabs replaces the whole list, so send every tab you want to keep. To remove a tab,
-               read get_definition(navigation) and send the remaining tabs; startScreen can stay as is.
+               tabs replaces the whole list, so send every tab you want to keep, each with its id,
+               screen, label and icon (home, search, library, list, star, favorite, person, settings).
+               To remove a tab, read get_definition(navigation) and send the remaining tabs;
+               startScreen can stay as is.
             - add_screen, remove_screen, set_data_source, remove_data_source,
               upsert_collection_type, remove_collection_type, upsert_workflow, remove_workflow
 

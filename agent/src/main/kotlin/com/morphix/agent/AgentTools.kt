@@ -266,11 +266,12 @@ class AgentTools(
             return ToolOutcome(error("missing_summary", "summary is required.", "Describe the change in one plain sentence."))
         }
         // Models sometimes send the array as a JSON string; accept both.
-        val ops = when (val raw = arguments["ops"]) {
+        val rawOps = when (val raw = arguments["ops"]) {
             is JsonArray -> raw
             is JsonPrimitive -> runCatching { Json.parseToJsonElement(raw.content) as? JsonArray }.getOrNull()
             else -> null
         } ?: return ToolOutcome(error("invalid_ops", "ops must be an array of patch operations.", "See get_capabilities(patch)."))
+        val ops = preserveTabIcons(rawOps)
 
         val patch = when (val decoded = PatchCodec.decode(JsonObject(mapOf("ops" to ops)).toString())) {
             is DecodeResult.Failed -> return ToolOutcome(errors(decoded.errors))
@@ -292,6 +293,34 @@ class AgentTools(
                     )
                 }
         }
+    }
+
+    /**
+     * `set_navigation` replaces the whole tab list, so a model that only changes labels or order can
+     * silently lose the icons. Fill any missing icon from the tab with the same id or screen; an
+     * explicit icon always wins.
+     */
+    private fun preserveTabIcons(ops: JsonArray): JsonArray {
+        val currentTabs = currentExperience()?.navigation?.tabs.orEmpty()
+        return JsonArray(
+            ops.map { element ->
+                val op = element as? JsonObject ?: return@map element
+                if (op.text("op") != "set_navigation") return@map element
+                val navigation = op["navigation"] as? JsonObject ?: return@map element
+                val tabs = navigation["tabs"] as? JsonArray ?: return@map element
+                val fixed = JsonArray(
+                    tabs.map { tabElement ->
+                        val tab = tabElement as? JsonObject ?: return@map tabElement
+                        if (tab["icon"] != null) return@map tab
+                        val match = currentTabs.firstOrNull {
+                            it.id == tab.text("id") || it.screen == tab.text("screen")
+                        } ?: return@map tab
+                        JsonObject(tab + ("icon" to JsonPrimitive(match.icon.name.lowercase())))
+                    },
+                )
+                JsonObject(op + ("navigation" to JsonObject(navigation + ("tabs" to fixed))))
+            },
+        )
     }
 
     // -----------------------------------------------------------------------------------------

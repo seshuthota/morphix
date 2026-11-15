@@ -218,7 +218,8 @@ class DefinitionEngineTest {
         DemoPatches.all.forEach { (name, patch) -> assertIs<ApplyResult.Committed>(engine.apply(patch, summary = name)) }
         val home = engine.current!!.screen(DefaultIds.HOME)!!
         val children = (home.root as com.morphix.runtime.definition.Node.Container).children
-        assertEquals("trending_section", children.first().id)
-        assertEquals(DefaultIds.LATEST_SECTION, children[1].id)
+        assertEquals("for_you_section", children[0].id)
+        assertEquals("trending_section", children[1].id)
+        assertEquals(DefaultIds.LATEST_SECTION, children[2].id)
     }
 }

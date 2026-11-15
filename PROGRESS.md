@@ -23,8 +23,15 @@ Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review
   it is a utility patch on this layout.
 - **History actions.** The Library History list now has a per-row "Remove from history" item action
   (the existing `history.remove`, `item.id`), verified in the overflow menu without deleting a row.
-- Next: fix the Library tab icon (the agent omitted `icon`), add clear-history with confirmation,
-  then a personalised "For you" section and search/channel polish.
+- **For you.** A local `recommended` source (related videos of the last three watched, unwatched and
+  de-duplicated, cached for ten minutes) and a top Home section. Verified on the phone with real
+  personalised rows. It hides when there is no history.
+- **Clear history asks first.** Settings' Clear watch history now confirms before clearing progress
+  and completion; collections and subscriptions are untouched.
+- **Tab icon fixed.** `AgentTools` now preserves existing tab icons when a navigation patch omits
+  them, and the prompt names the icons. The Library tab uses the library icon again.
+- Next: a YouTube-style action row on the video screen (share/save), then chapters or a queue if
+  time allows; search/channel polish after that.
 
 ## Phase 6 — agent (part A `f96a77c`, part B and eval fixes after it)
 

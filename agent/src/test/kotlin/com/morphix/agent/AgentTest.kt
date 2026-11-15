@@ -7,6 +7,7 @@ import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.ExperienceValidator
 import com.morphix.runtime.definition.ThemeMode
+import com.morphix.runtime.definition.TabIcon
 import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.components
 import com.morphix.runtime.definition.defaultExperience
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -222,6 +224,56 @@ class AgentTest {
         assertTrue(sent.last().content.length > 50)
         // The result the UI keeps still has the real content.
         assertTrue(result.conversation.filterIsInstance<ChatMessage.Tool>().first().content.length > 50)
+    }
+
+    @Test
+    fun `set_navigation keeps existing tab icons when the model omits them`() = runTest {
+        val model = ChatModel {
+            ChatReply(
+                null,
+                listOf(
+                    ToolCall(
+                        "c",
+                        "propose_changes",
+                        buildJsonObject {
+                            put("summary", "Keep the tabs")
+                            put(
+                                "ops",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("op", "set_navigation")
+                                            put(
+                                                "navigation",
+                                                buildJsonObject {
+                                                    put(
+                                                        "tabs",
+                                                        buildJsonArray {
+                                                            listOf("home", "search", "library").forEach { id ->
+                                                                add(
+                                                                    buildJsonObject {
+                                                                        put("id", id)
+                                                                        put("screen", if (id == "search") "native.search" else id)
+                                                                        put("label", id)
+                                                                    },
+                                                                )
+                                                            }
+                                                        },
+                                                    )
+                                                },
+                                            )
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    ),
+                )
+            )
+        }
+        val result = Agent(model, tools()).run("keep the tabs")
+        val proposal = assertIs<AgentOutcome.Proposed>(result.outcome).proposal
+        assertEquals(TabIcon.Library, proposal.preview.navigation.tabs.single { it.id == "library" }.icon)
     }
 
     @Test
