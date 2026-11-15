@@ -1,4 +1,4 @@
-# Experience Definition — schema reference (P5, schema v3)
+# Experience Definition — schema reference (P5, schema v4)
 
 The Experience Definition is the JSON document that describes Morphix's UI: theme, bottom tabs,
 content rules, collection types, named data sources, screens built from containers and components,
@@ -33,7 +33,7 @@ fully expanded one; defaults are filled in.
 
 | Field | Type | Notes |
 |---|---|---|
-| `schemaVersion` | int | `3`. Older versions are migrated on load; newer ones are rejected (`schema_too_new`). |
+| `schemaVersion` | int | `4`. Older versions are migrated on load; newer ones are rejected (`schema_too_new`). |
 | `theme` | ThemeSpec | The single source of the app theme (Settings theme rows write `set_theme`). |
 | `navigation` | `{tabs, startScreen}` | 1–5 tabs. At least one tab, and `startScreen` must be one of their screens. |
 | `contentRules` | ContentRules | Merged into discovery sources only. |
@@ -203,8 +203,10 @@ screen without interrupting playback. The 1→2 upgrade and first seed copy the 
 ## Workflows
 
 A workflow is one event trigger, fixed conditions and an ordered list of core actions. It never
-executes code and cannot create loops: the engine stops caused events above depth 3, blocks a
-workflow from re-running itself in one chain and allows at most one run per workflow per second.
+executes code and cannot loop without end: an event a run is expected to cause, arriving within
+five seconds, belongs to that run's chain; a chain stops above depth 3 and never runs the same
+workflow twice, whatever other events arrive in between; and a workflow runs at most once per
+second. Workflows that can trigger each other get a `workflow_cycle` warning at validation.
 
 ```json
 {
@@ -225,7 +227,8 @@ workflow from re-running itself in one chain and allows at most one run per work
 - `trigger.event` is one event name from the core catalog (`playback.completed`, `screen.opened`,
   `collection.changed`, …).
 - Conditions (≤10): `inCollectionOfType(type)`, `inCollection(collectionId)`,
-  `fieldEquals(key, value)`, `watchStateIs(unwatched|inProgress|completed)` and
+  `fieldEquals(key, value)`, `watchStateIs(unwatched|inProgress|completed)`,
+  `notInAnyCollection` (no fields) and
   `settingEnabled(backgroundPlayback|autoplayNext|captionsEnabled)`.
 - Actions (1–5) are core actions. Args accept literals and `event.*` refs for fields of the trigger
   event: `event.videoId`, `event.percent`, `event.collectionId`, `event.collectionType`,
@@ -233,6 +236,9 @@ workflow from re-running itself in one chain and allows at most one run per work
   refs.
 - A condition that needs a video is false when the event has no `videoId`; that run is logged as
   skipped.
+- `playNextInCollection` never wraps around, and `playRelated(videoId)` plays the first related
+  video. When either has nothing to play (the last item of a collection, no related video) the run
+  is logged as skipped with that reason, not failed.
 - Limits: 20 workflows, 5 actions and 10 conditions per workflow.
 - Every attempt is logged to `workflow_runs` (newest 200) with `ran`, `skipped`, `failed` or
   `blocked`, a short reason, the event summary and the chain depth. Settings → Workflows →
@@ -267,8 +273,8 @@ a parent; Undo moves the head back to the parent.
 Errors are `{code, targetId, message, hint}`; warnings have the same shape and never block a
 commit. Codes are listed in `Errors.kt` (for example `unknown_target`, `unknown_prop`,
 `invalid_enum`, `unknown_collection_type`, `unknown_screen_param`, `unknown_event`,
-`workflow_self_trigger`, `unknown_setting`, `multiple_paginating`,
-`content_after_paginating_list`).
+`workflow_self_trigger`, `unknown_setting`, `multiple_paginating`). The warning codes are
+`content_after_paginating_list` and `workflow_cycle`.
 
 ## Default definition
 
@@ -276,13 +282,15 @@ Seeded on first start. The only things copied from the old settings are `theme.m
 `theme.dynamicColor` and the default speed; afterwards the definition is the only source. "Reset to
 default" commits this built-in definition as a new version (so it can be undone). The Library screen
 is a `tabs` root: History, Subscriptions and Collections, each one tap from a video, a channel or a
-collection detail screen. It also contains the default autoplay workflow: on `playback.completed`,
-when `autoplayNext` is enabled, it marks the video completed and plays the next item in its
-collection (skipped when the video is not in one).
+collection detail screen. It also contains the two default autoplay workflows, both on
+`playback.completed` and both gated by the `autoplayNext` setting: `autoplayNext` marks the video
+completed and plays the next item in its collection (skipped when the video is not in one, and at
+the end of the collection); `autoplayRelated` plays the first related video when the video is in no
+collection.
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "navigation": {
     "tabs": [
       {
@@ -332,6 +340,32 @@ collection (skipped when the video is not in one).
           "args": {
             "collectionId": {
               "ref": "event.collectionId"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "autoplayRelated",
+      "name": "Autoplay a related video",
+      "trigger": {
+        "event": "playback.completed"
+      },
+      "conditions": [
+        {
+          "condition": "settingEnabled",
+          "key": "autoplayNext"
+        },
+        {
+          "condition": "notInAnyCollection"
+        }
+      ],
+      "actions": [
+        {
+          "action": "playRelated",
+          "args": {
+            "videoId": {
+              "ref": "event.videoId"
             }
           }
         }
@@ -1041,7 +1075,7 @@ progress changes and Workflow runs shows a `ran` entry.
 ## Migrations
 
 A stored older head decodes through `ExperienceMigrations` and is **committed as a new version**
-(source `default`, summary "Upgrade to schema 3"), so the upgrade runs once and can be undone.
+(source `default`, summary "Upgrade to schema 4"), so the upgrade runs once and can be undone.
 
 - **1 → 2** adds the built-in Library screen and its data sources (with unique ids if the definition
   already used them), adds the per-collection detail screen, repoints a `native.library` tab at the
@@ -1049,3 +1083,6 @@ A stored older head decodes through `ExperienceMigrations` and is **committed as
   adds the default `videoScreen`. The engine copies the user's old default speed into it once.
 - **2 → 3** adds the default autoplay workflow unless the definition already has a workflow with
   that id. Everything else is unchanged.
+- **3 → 4** adds the `autoplayRelated` workflow (with the new `notInAnyCollection` condition and
+  `playRelated` action) unless a workflow with that id exists or the definition already has 20
+  workflows. Everything else, including a removed `autoplayNext`, is left as the user had it.

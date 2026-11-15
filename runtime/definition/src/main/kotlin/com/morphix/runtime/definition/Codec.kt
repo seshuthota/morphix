@@ -80,6 +80,7 @@ class ExperienceMigrations(
             steps = mapOf(
                 1 to MigrationStep(::upgradeV1ToV2),
                 2 to MigrationStep(::upgradeV2ToV3),
+                3 to MigrationStep(::upgradeV3ToV4),
             ),
         )
     }
@@ -152,6 +153,23 @@ private fun upgradeV2ToV3(json: JsonObject): JsonObject {
     val migrated = v2.copy(
         schemaVersion = 3,
         workflows = if (v2.workflows.any { it.id == workflow.id }) v2.workflows else v2.workflows + workflow,
+    )
+    return DefinitionJson.encodeToJsonElement(Experience.serializer(), migrated).jsonObject
+}
+
+/**
+ * Schema 3 → 4. v3 dropped related-video autoplay; v4 brings it back as a second default workflow
+ * (and adds the `notInAnyCollection` condition and `playRelated` action it uses). It is added
+ * unless a workflow with that id exists, or the workflow limit is already reached.
+ */
+private fun upgradeV3ToV4(json: JsonObject): JsonObject {
+    val v3 = runCatching { DefinitionJson.decodeFromJsonElement(Experience.serializer(), json) }
+        .getOrElse { return json }
+    val workflow = defaultRelatedAutoplayWorkflow()
+    val skip = v3.workflows.any { it.id == workflow.id } || v3.workflows.size >= Limits.MAX_WORKFLOWS
+    val migrated = v3.copy(
+        schemaVersion = 4,
+        workflows = if (skip) v3.workflows else v3.workflows + workflow,
     )
     return DefinitionJson.encodeToJsonElement(Experience.serializer(), migrated).jsonObject
 }

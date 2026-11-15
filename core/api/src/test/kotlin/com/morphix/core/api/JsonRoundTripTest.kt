@@ -81,6 +81,7 @@ class JsonRoundTripTest {
             Action.Back,
             Action.Play("v1"),
             Action.PlayNextInCollection("col1"),
+            Action.PlayRelated("v1"),
             Action.Subscribe("c1", "https://youtube.com/@c", "Channel", "https://img", 10L),
             Action.Unsubscribe("c1"),
             Action.CollectionCreate(id = "col1", name = "Learning", type = "track"),

@@ -5,6 +5,7 @@ import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CollectionChange
 import com.morphix.core.api.MorphixCore
 import com.morphix.core.api.Query
+import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
@@ -20,6 +21,7 @@ import com.morphix.runtime.definition.WorkflowRunStore
 import com.morphix.runtime.definition.WorkflowSettingsKeys
 import com.morphix.runtime.definition.refPath
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,8 +39,9 @@ fun interface WorkflowSettings {
  * over the user's data and runs core actions through [MorphixCore.perform]. Rules:
  *
  * - one event is processed at a time;
- * - events caused by a run carry depth + 1 and stop above depth 3;
- * - a workflow never re-runs itself within one chain;
+ * - an event a run is expected to cause, arriving within five seconds, carries depth + 1 and
+ *   stops above depth 3; unrelated events in between do not reset this;
+ * - a workflow never re-runs within one chain;
  * - at most one run per workflow per second;
  * - every attempt is logged with an outcome and a short reason.
  *
@@ -56,15 +59,27 @@ class WorkflowRuntime(
     private var job: Job? = null
     private val lastRunAt = mutableMapOf<String, Long>()
 
-    private var chainDepth = 0
-    private var chainWorkflows = mutableSetOf<String>()
-    private var expectedEvents: Set<String> = emptySet()
-    private var expectUntil = 0L
+    /**
+     * What a finished run makes the runtime expect: an event with that name arriving before
+     * [until] is treated as caused by that run, at [depth] + 1, and may not re-run [workflows].
+     */
+    private class Expectation(val depth: Int, val workflows: Set<String>, val until: Long)
+
+    /** Open expectations by event name. Unrelated events never clear them; they only expire. */
+    private val expectations = mutableMapOf<String, Expectation>()
 
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch {
-            core.events.collect { event -> runCatching { onEvent(event) } }
+            core.events.collect { event ->
+                try {
+                    onEvent(event)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A broken event must not stop the runtime; workflow errors are logged per run.
+                }
+            }
         }
     }
 
@@ -76,66 +91,71 @@ class WorkflowRuntime(
     private suspend fun onEvent(event: AppEvent) {
         val experience = currentExperience() ?: return
         val name = eventName(event)
-        val possible = experience.workflows.filter { it.enabled && it.trigger.event == name }
-        if (possible.isEmpty()) {
-            endChain()
-            return
-        }
         val now = clock()
-        val descendant = name in expectedEvents && now <= expectUntil
-        val depth = if (descendant) chainDepth + 1 else 0
+        expectations.values.removeAll { it.until < now }
+        val possible = experience.workflows.filter { it.enabled && it.trigger.event == name }
+        if (possible.isEmpty()) return
+
+        val parent = expectations[name]
+        val depth = if (parent == null) 0 else parent.depth + 1
         if (depth > MAX_DEPTH) {
             possible.forEach { workflow ->
-                log(event, workflow, WorkflowOutcome.Blocked, "depth $depth exceeds $MAX_DEPTH", depth)
+                log(event, workflow, WorkflowOutcome.Blocked, "depth $depth exceeds $MAX_DEPTH", depth, now)
             }
-            endChain()
             return
         }
-        if (depth == 0) chainWorkflows.clear()
-        chainDepth = depth
+        val chain = parent?.workflows.orEmpty()
 
         val refs = eventRefs(event)
+        val ran = mutableSetOf<String>()
         val emittedEvents = mutableSetOf<String>()
         possible.forEach { workflow ->
-            if (depth > 0 && workflow.id in chainWorkflows) {
-                log(event, workflow, WorkflowOutcome.Blocked, "would re-trigger itself in this chain", depth)
+            if (workflow.id in chain) {
+                log(event, workflow, WorkflowOutcome.Blocked, "would re-trigger itself in this chain", depth, now)
                 return@forEach
             }
             val previous = lastRunAt[workflow.id]
             if (previous != null && now - previous < RATE_LIMIT_MS) {
-                log(event, workflow, WorkflowOutcome.Blocked, "rate limited (one run per second)", depth)
+                log(event, workflow, WorkflowOutcome.Blocked, "rate limited (one run per second)", depth, now)
                 return@forEach
             }
-            val failedCondition = workflow.conditions.firstNotNullOfOrNull { conditionFailure(it, event) }
-            if (failedCondition != null) {
-                log(event, workflow, WorkflowOutcome.Skipped, failedCondition, depth)
-                return@forEach
+            try {
+                val failedCondition = workflow.conditions.firstNotNullOfOrNull { conditionFailure(it, event) }
+                if (failedCondition != null) {
+                    log(event, workflow, WorkflowOutcome.Skipped, failedCondition, depth, now)
+                    return@forEach
+                }
+                val missingRef = missingEventRef(workflow, refs)
+                if (missingRef != null) {
+                    log(event, workflow, WorkflowOutcome.Skipped, "$missingRef has no value for this event", depth, now)
+                    return@forEach
+                }
+                lastRunAt[workflow.id] = now
+                ran += workflow.id
+                val result = runActions(workflow, refs)
+                emittedEvents += result.emittedEvents
+                when {
+                    result.failure != null -> log(event, workflow, WorkflowOutcome.Failed, result.failure, depth, now)
+                    result.nothingNext != null -> log(event, workflow, WorkflowOutcome.Skipped, result.nothingNext, depth, now)
+                    else -> log(event, workflow, WorkflowOutcome.Ran, "${workflow.actions.size} actions", depth, now)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log(event, workflow, WorkflowOutcome.Failed, "error: ${e.message ?: e.javaClass.simpleName}", depth, now)
             }
-            val missingRef = missingEventRef(workflow, refs)
-            if (missingRef != null) {
-                log(event, workflow, WorkflowOutcome.Skipped, "$missingRef has no value for this event", depth)
-                return@forEach
-            }
-            lastRunAt[workflow.id] = now
-            val result = runActions(workflow, refs)
-            if (result.failure != null) {
-                log(event, workflow, WorkflowOutcome.Failed, result.failure, depth)
-            } else {
-                log(event, workflow, WorkflowOutcome.Ran, "${workflow.actions.size} actions", depth)
-            }
-            chainWorkflows += workflow.id
-            emittedEvents += result.emittedEvents
         }
-        expectedEvents = emittedEvents
-        expectUntil = if (emittedEvents.isEmpty()) 0L else now + DESCENDANT_WINDOW_MS
-        if (emittedEvents.isEmpty()) endChain()
-    }
 
-    private fun endChain() {
-        expectedEvents = emptySet()
-        expectUntil = 0L
-        chainDepth = 0
-        chainWorkflows.clear()
+        if (emittedEvents.isEmpty()) return
+        val until = now + DESCENDANT_WINDOW_MS
+        emittedEvents.forEach { emitted ->
+            val open = expectations[emitted]
+            expectations[emitted] = Expectation(
+                depth = maxOf(depth, open?.depth ?: 0),
+                workflows = chain + ran + open?.workflows.orEmpty(),
+                until = until,
+            )
+        }
     }
 
     /** An optional event field referenced by an action but absent from this event. */
@@ -155,7 +175,15 @@ class WorkflowRuntime(
             .firstOrNull()
     }
 
-    private data class ActionRun(val emittedEvents: Set<String>, val failure: String?)
+    /**
+     * [failure] ends the run as failed. [nothingNext] ends it as skipped: a play-next action had
+     * nothing to play (end of a collection, no related video), which is expected, not an error.
+     */
+    private data class ActionRun(
+        val emittedEvents: Set<String>,
+        val failure: String? = null,
+        val nothingNext: String? = null,
+    )
 
     private suspend fun runActions(workflow: Workflow, refs: Map<String, String>): ActionRun {
         val emitted = mutableSetOf<String>()
@@ -163,15 +191,18 @@ class WorkflowRuntime(
             val resolution = ActionResolver.resolve(spec, item = null, eventRefs = refs)
             when (resolution) {
                 is Resolution.Unresolved ->
-                    return ActionRun(emitted, "${spec.action}: ${resolution.reason}")
+                    return ActionRun(emitted, failure = "${spec.action}: ${resolution.reason}")
                 is Resolution.Resolved -> when (val result = core.perform(resolution.action)) {
-                    is ActionResult.Rejected ->
-                        return ActionRun(emitted, "${spec.action}: ${result.message}")
+                    is ActionResult.Rejected -> return if (result.code == RejectCodes.NO_NEXT) {
+                        ActionRun(emitted, nothingNext = "${spec.action}: ${result.message}")
+                    } else {
+                        ActionRun(emitted, failure = "${spec.action}: ${result.message}")
+                    }
                     is ActionResult.Ok -> emitted += WorkflowActionEvents.byAction[spec.action].orEmpty()
                 }
             }
         }
-        return ActionRun(emitted, null)
+        return ActionRun(emitted)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -221,6 +252,18 @@ class WorkflowRuntime(
         }
 
         is WorkflowCondition.SettingEnabled -> settings.isEnabled(condition.key)
+
+        WorkflowCondition.NotInAnyCollection -> {
+            val videoId = videoId(event) ?: return false
+            // The kernel names the first collection of a completed video; none named means none.
+            if (event is AppEvent.PlaybackCompleted) {
+                event.collectionId == null
+            } else {
+                queryRows(Query(Sources.COLLECTIONS, limit = LIMIT))
+                    .filterIsInstance<Row.Collection>()
+                    .none { collectionContains(it.id, videoId) }
+            }
+        }
     }
 
     private suspend fun collectionContains(collectionId: String, videoId: String): Boolean =
@@ -245,6 +288,7 @@ class WorkflowRuntime(
         is WorkflowCondition.FieldEquals -> "fieldEquals(${condition.key})"
         is WorkflowCondition.WatchStateIs -> "watchStateIs(${condition.state.name.lowercase()})"
         is WorkflowCondition.SettingEnabled -> "settingEnabled(${condition.key})"
+        WorkflowCondition.NotInAnyCollection -> "notInAnyCollection"
     }
 
     // -----------------------------------------------------------------------------------------
@@ -252,7 +296,14 @@ class WorkflowRuntime(
 
     private fun videoId(event: AppEvent): String? = eventRefs(event)["${Refs.EVENT_PREFIX}videoId"]
 
-    private fun log(event: AppEvent, workflow: Workflow, outcome: WorkflowOutcome, reason: String, depth: Int) {
+    private fun log(
+        event: AppEvent,
+        workflow: Workflow,
+        outcome: WorkflowOutcome,
+        reason: String,
+        depth: Int,
+        at: Long,
+    ) {
         val record = WorkflowRunRecord(
             id = newId(),
             workflowId = workflow.id,
@@ -261,7 +312,7 @@ class WorkflowRuntime(
             outcome = outcome,
             detail = "${eventDetail(event)}; $reason",
             depth = depth,
-            at = clock(),
+            at = at,
         )
         scope.launch { runCatching { runs.record(record) } }
     }

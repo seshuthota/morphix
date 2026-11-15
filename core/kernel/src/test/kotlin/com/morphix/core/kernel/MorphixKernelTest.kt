@@ -346,11 +346,35 @@ class MorphixKernelTest {
         assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayNextInCollection("c1")))
         assertEquals(listOf("v1", "v2"), playback.played)
 
+        // The last item has no next: nothing plays and the collection does not wrap around.
+        playback.emit(PlaybackInfo(videoId = "v2"))
+        val end = kernel.perform(Action.PlayNextInCollection("c1"))
+        assertEquals(RejectCodes.NO_NEXT, (end as ActionResult.Rejected).code)
+        assertEquals(listOf("v1", "v2"), playback.played)
+
         testScheduler.advanceUntilIdle()
         assertTrue(events.any { it is AppEvent.SubscriptionChanged })
         assertTrue(events.any { it is AppEvent.CollectionChanged })
         assertTrue(events.any { it is AppEvent.ItemFieldChanged })
         assertTrue(events.any { it is AppEvent.FeedRefreshed })
+    }
+
+    @Test
+    fun `playRelated plays the first related video or reports nothing next`() = runTest {
+        val source = FakeVideoSource()
+        val playback = FakePlaybackController()
+        val kernel = testKernel(videoSource = source, playback = playback)
+
+        val none = kernel.perform(Action.PlayRelated("v1"))
+        assertEquals(RejectCodes.NO_NEXT, (none as ActionResult.Rejected).code)
+        assertTrue(playback.played.isEmpty())
+
+        source.relatedVideos = listOf(testVideo("r1").item, testVideo("r2").item)
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayRelated("v1")))
+        assertEquals(listOf("r1"), playback.played)
+
+        val blank = kernel.perform(Action.PlayRelated(" "))
+        assertEquals(RejectCodes.INVALID_ARGUMENT, (blank as ActionResult.Rejected).code)
     }
 
     @Test

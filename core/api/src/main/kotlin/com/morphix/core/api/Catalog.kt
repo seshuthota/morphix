@@ -238,7 +238,14 @@ private fun defaultActions(): List<ActionCapability> = listOf(
     ActionCapability(
         "playNextInCollection",
         listOf(ParamCapability("collectionId", "string")),
-        "Play the item after the currently playing video, or the first item.",
+        "Play the item after the currently playing video, or the first item when that video is " +
+            "not in the collection. After the last item nothing plays (rejected with no_next).",
+    ),
+    ActionCapability(
+        "playRelated",
+        listOf(ParamCapability("videoId", "string")),
+        "Play the first video YouTube lists as related to this one (rejected with no_next when " +
+            "there is none).",
     ),
     ActionCapability(
         "subscribe",

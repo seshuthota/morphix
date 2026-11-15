@@ -131,7 +131,10 @@ interface CollectionRepository {
     /** Ids from [videoIds] that are in the collection. Used to post-filter remote rows. */
     suspend fun containedVideoIds(collectionId: String, videoIds: List<String>): Set<String>
 
-    /** The item after [afterVideoId] (or the first item when null/not found). */
+    /**
+     * The item after [afterVideoId], or the first item when it is null or not in the collection.
+     * Null after the last item: a collection never wraps around.
+     */
     suspend fun nextVideoId(collectionId: String, afterVideoId: String?): String?
 }
 

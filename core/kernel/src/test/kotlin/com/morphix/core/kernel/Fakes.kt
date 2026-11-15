@@ -245,7 +245,7 @@ internal class FakeCollectionRepository : CollectionRepository {
     override suspend fun nextVideoId(collectionId: String, afterVideoId: String?): String? {
         val list = items[collectionId] ?: return null
         val index = list.indexOf(afterVideoId)
-        return list.getOrNull(index + 1) ?: list.firstOrNull()
+        return list.getOrNull(index + 1)
     }
 }
 

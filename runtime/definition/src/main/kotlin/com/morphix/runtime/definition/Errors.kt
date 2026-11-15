@@ -73,6 +73,7 @@ object DefinitionErrorCodes {
 
     // Warnings (never block a commit)
     const val CONTENT_AFTER_PAGINATING_LIST = "content_after_paginating_list"
+    const val WORKFLOW_CYCLE = "workflow_cycle"
 
     // Patch application
     const val EMPTY_PATCH = "empty_patch"

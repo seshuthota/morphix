@@ -294,8 +294,11 @@ class PatchTest {
         val withTracks = DefinitionPipeline.apply(tutorials, DemoPatches.learningTracks).applied()
         val experience = DefinitionPipeline.apply(withTracks, DemoPatches.continueLearningTrack).applied()
         experience.assertValid()
-        assertEquals(1, experience.workflows.size)
-        val workflow = experience.workflows.single()
+        assertEquals(
+            listOf("autoplayRelated", "track-autoplay"),
+            experience.workflows.map { it.id },
+        )
+        val workflow = experience.workflows.last()
         assertEquals("track-autoplay", workflow.id)
         assertEquals("playback.completed", workflow.trigger.event)
         assertEquals(WorkflowCondition.InCollectionOfType("course"), workflow.conditions.single())

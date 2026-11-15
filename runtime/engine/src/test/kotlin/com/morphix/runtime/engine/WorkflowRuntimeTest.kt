@@ -4,6 +4,7 @@ import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CollectionChange
+import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
 import com.morphix.core.api.WatchState
@@ -302,9 +303,162 @@ class WorkflowRuntimeTest {
                 ),
                 core.performed,
             )
-            assertEquals(WorkflowOutcome.Ran, runs.all.single().outcome)
+            assertEquals(WorkflowOutcome.Ran, runs.all.single { it.workflowId == DefaultIds.WORKFLOW_AUTOPLAY }.outcome)
+            val related = runs.all.single { it.workflowId == DefaultIds.WORKFLOW_AUTOPLAY_RELATED }
+            assertEquals(WorkflowOutcome.Skipped, related.outcome)
+            assertTrue(related.detail.contains("notInAnyCollection"))
             runtime.stop()
         }
+
+    @Test
+    fun `a video outside every collection autoplays a related video`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val runtime = sandbox(
+            defaultExperience(),
+            core,
+            runs,
+            settings = { it == WorkflowSettingsKeys.AUTOPLAY_NEXT },
+            scope = scope,
+        )
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        advanceUntilIdle()
+        assertEquals(listOf<Action>(Action.PlayRelated("v1")), core.performed)
+        assertEquals(WorkflowOutcome.Ran, runs.all.single { it.workflowId == DefaultIds.WORKFLOW_AUTOPLAY_RELATED }.outcome)
+        runtime.stop()
+    }
+
+    @Test
+    fun `autoplay off runs neither default workflow`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val runtime = sandbox(defaultExperience(), core, runs, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        core.emit(AppEvent.PlaybackCompleted("v2", collectionId = "c1"))
+        advanceUntilIdle()
+        assertTrue(core.performed.isEmpty())
+        assertTrue(runs.all.all { it.outcome == WorkflowOutcome.Skipped })
+        runtime.stop()
+    }
+
+    @Test
+    fun `the end of a collection is a skipped run, not a failure`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.performHandler = { action ->
+            if (action is Action.PlayNextInCollection) {
+                ActionResult.Rejected(RejectCodes.NO_NEXT, "end of collection")
+            } else {
+                ActionResult.Ok()
+            }
+        }
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val runtime = sandbox(
+            defaultExperience(),
+            core,
+            runs,
+            settings = { it == WorkflowSettingsKeys.AUTOPLAY_NEXT },
+            scope = scope,
+        )
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v3", collectionId = "c1"))
+        advanceUntilIdle()
+        val run = runs.all.single { it.workflowId == DefaultIds.WORKFLOW_AUTOPLAY }
+        assertEquals(WorkflowOutcome.Skipped, run.outcome)
+        assertTrue(run.detail.contains("end of collection"), run.detail)
+        assertTrue(runs.all.none { it.outcome == WorkflowOutcome.Failed })
+        runtime.stop()
+    }
+
+    @Test
+    fun `two workflows that trigger each other stop even with unrelated events in between`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val core = FakeCore()
+            // Each caused event is preceded by an unrelated one that a third workflow listens to.
+            core.performHandler = { action ->
+                when (action) {
+                    is Action.Subscribe -> {
+                        core.emit(AppEvent.ScreenOpened("home"))
+                        core.emit(AppEvent.SubscriptionChanged("UC1", true))
+                    }
+                    is Action.CollectionCreate -> {
+                        core.emit(AppEvent.ScreenOpened("home"))
+                        core.emit(AppEvent.CollectionChanged("c1", CollectionChange.Created))
+                    }
+                    else -> Unit
+                }
+                ActionResult.Ok()
+            }
+            val runs = FakeRuns()
+            val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+            val workflows = listOf(
+                workflow("a", "collection.changed", actions = arrayOf(action("subscribe", "channelId" to "UC1", "url" to "u", "name" to "N"))),
+                workflow("b", "subscription.changed", actions = arrayOf(action("collection.create", "name" to "C"))),
+                workflow("noise", "screen.opened", actions = arrayOf(action("history.markCompleted", "videoId" to "v1"))),
+            )
+            var now = 0L
+            val runtime = sandbox(
+                defaultExperience().copy(workflows = workflows),
+                core,
+                runs,
+                // Two seconds per event: the rate limit never applies, only the chain rule can stop it.
+                clock = { now.also { now += 2_000 } },
+                scope = scope,
+            )
+            runtime.start()
+            core.emit(AppEvent.CollectionChanged("c0", CollectionChange.Created))
+            advanceUntilIdle()
+            val chain = runs.all.filter { it.workflowId != "noise" }
+            assertEquals(listOf("a", "b"), chain.filter { it.outcome == WorkflowOutcome.Ran }.map { it.workflowId })
+            val blocked = chain.single { it.outcome == WorkflowOutcome.Blocked }
+            assertEquals("a", blocked.workflowId)
+            assertTrue(blocked.detail.contains("re-trigger"))
+            runtime.stop()
+        }
+
+    @Test
+    fun `an expectation expires, so a later independent event starts a new chain`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow("refresh", "feed.refreshed", actions = arrayOf(action("history.markCompleted", "videoId" to "v1")))
+        val emitter = workflow("emit", "playback.completed", actions = arrayOf(action("feed.refresh")))
+        var now = 0L
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf, emitter)), core, runs, clock = { now }, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        advanceUntilIdle()
+        now = 10_000
+        core.emit(AppEvent.FeedRefreshed(3))
+        advanceUntilIdle()
+        val later = runs.all.last { it.workflowId == "refresh" }
+        assertEquals(WorkflowOutcome.Ran, later.outcome)
+        assertEquals(0, later.depth)
+        runtime.stop()
+    }
+
+    @Test
+    fun `a throwing action is logged as failed and the runtime keeps going`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        var calls = 0
+        core.performHandler = { if (calls++ == 0) error("boom") else ActionResult.Ok() }
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow("w", "feed.refreshed", actions = arrayOf(action("history.markCompleted", "videoId" to "v1")))
+        var now = 0L
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, clock = { now.also { now += 2_000 } }, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.FeedRefreshed(1))
+        core.emit(AppEvent.FeedRefreshed(2))
+        advanceUntilIdle()
+        assertEquals(listOf(WorkflowOutcome.Failed, WorkflowOutcome.Ran), runs.all.map { it.outcome })
+        assertTrue(runs.all.first().detail.contains("boom"))
+        runtime.stop()
+    }
 
     @Test
     fun `a missing optional event field skips instead of failing`() = runTest(UnconfinedTestDispatcher()) {
@@ -321,9 +475,10 @@ class WorkflowRuntimeTest {
         runtime.start()
         core.emit(AppEvent.PlaybackCompleted("v1"))
         advanceUntilIdle()
-        assertTrue(core.performed.isEmpty())
-        assertEquals(WorkflowOutcome.Skipped, runs.all.single().outcome)
-        assertTrue(runs.all.single().detail.contains("event.collectionId"))
+        assertTrue(core.performed.none { it is Action.PlayNextInCollection || it is Action.HistoryMarkCompleted })
+        val next = runs.all.single { it.workflowId == DefaultIds.WORKFLOW_AUTOPLAY }
+        assertEquals(WorkflowOutcome.Skipped, next.outcome)
+        assertTrue(next.detail.contains("event.collectionId"))
         runtime.stop()
     }
 }

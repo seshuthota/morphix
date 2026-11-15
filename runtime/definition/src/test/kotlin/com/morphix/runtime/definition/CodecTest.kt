@@ -38,7 +38,7 @@ class CodecTest {
         ).forEach {
             assertTrue(!json.contains(it), "expected $it to be omitted from $json")
         }
-        assertTrue(json.contains("\"schemaVersion\":3"))
+        assertTrue(json.contains("\"schemaVersion\":4"))
         assertTrue(json.contains("\"tabs\""))
     }
 

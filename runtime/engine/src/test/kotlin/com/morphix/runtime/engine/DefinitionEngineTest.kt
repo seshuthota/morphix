@@ -115,7 +115,7 @@ class DefinitionEngineTest {
         val good = ExperienceCodec.encode(defaultExperience().copy(contentRules = defaultExperience().contentRules.copy(hideShorts = true)))
         store.commit(StoredVersion("good", null, good, VersionSource.Manual, "good", null, 1))
         store.commit(StoredVersion("bad1", "good", "{broken", VersionSource.Agent, "bad", null, 2))
-        store.commit(StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":3", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3))
+        store.commit(StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":4", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3))
 
         val report = assertIs<LoadReport.FellBack>(engine.start())
         assertEquals("bad2", report.brokenId)
@@ -194,7 +194,7 @@ class DefinitionEngineTest {
         assertEquals(1, report.fromVersion)
         assertEquals("old", report.previousId)
         assertEquals("old", store.head()!!.parentId)
-        assertEquals("Upgrade to schema 3", store.head()!!.summary)
+        assertEquals("Upgrade to schema 4", store.head()!!.summary)
         assertEquals(1.5f, engine.current!!.videoScreen.player.defaultSpeed)
         assertEquals(2, store.commits)
 

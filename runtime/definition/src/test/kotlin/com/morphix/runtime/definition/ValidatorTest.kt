@@ -23,7 +23,7 @@ class ValidatorTest {
 
     @Test
     fun `schema version`() {
-        base.copy(schemaVersion = 4).assertError(Codes.SCHEMA_UNSUPPORTED)
+        base.copy(schemaVersion = SCHEMA_VERSION + 1).assertError(Codes.SCHEMA_UNSUPPORTED)
     }
 
     @Test
@@ -510,6 +510,51 @@ class ValidatorTest {
                 valid.copy(actions = (1..Limits.MAX_WORKFLOW_ACTIONS + 1).map { valid.actions.first() }),
             ),
         ).assertError(Codes.LIMIT_EXCEEDED)
+    }
+
+    @Test
+    fun `workflows that can trigger each other are a warning, not an error`() {
+        val setField = Workflow(
+            id = "tag",
+            name = "Tag new items",
+            trigger = WorkflowTrigger("collection.changed"),
+            actions = listOf(ActionSpec("item.setField", buildJsonObject {
+                put("collectionId", ref("event.collectionId"))
+                put("videoId", "v1")
+                put("key", "status")
+                put("value", "todo")
+            })),
+        )
+        val move = Workflow(
+            id = "sink",
+            name = "Move changed items down",
+            trigger = WorkflowTrigger("item.fieldChanged"),
+            actions = listOf(ActionSpec("collection.moveItem", buildJsonObject {
+                put("collectionId", ref("event.collectionId"))
+                put("videoId", ref("event.videoId"))
+                put("position", 0)
+            })),
+        )
+        val looping = base.copy(workflows = listOf(setField, move))
+        val report = ExperienceValidator.check(looping)
+        assertTrue(report.isValid, report.errors.toString())
+        val warning = report.warnings.single { it.code == Codes.WORKFLOW_CYCLE }
+        assertEquals("tag", warning.targetId)
+        assertTrue(warning.message.contains("tag → sink → tag"), warning.message)
+
+        // A disabled workflow breaks the loop; the default definition has none.
+        val broken = base.copy(workflows = listOf(setField, move.copy(enabled = false)))
+        assertTrue(ExperienceValidator.check(broken).warnings.none { it.code == Codes.WORKFLOW_CYCLE })
+        assertTrue(ExperienceValidator.check(defaultExperience()).warnings.none { it.code == Codes.WORKFLOW_CYCLE })
+    }
+
+    @Test
+    fun `notInAnyCollection is a field-less condition`() {
+        val workflow = defaultRelatedAutoplayWorkflow()
+        val json = DefinitionJson.encodeToString(Workflow.serializer(), workflow)
+        assertTrue(json.contains("{\"condition\":\"notInAnyCollection\"}"), json)
+        assertEquals(workflow, DefinitionJson.decodeFromString(Workflow.serializer(), json))
+        base.copy(workflows = listOf(workflow)).assertValid()
     }
 
     @Test

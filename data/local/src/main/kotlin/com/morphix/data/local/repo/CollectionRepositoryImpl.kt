@@ -157,7 +157,8 @@ class CollectionRepositoryImpl @Inject constructor(
         val items = dao.items(collectionId)
         if (items.isEmpty()) return@withContext null
         val index = items.indexOfFirst { it.videoId == afterVideoId }
-        items.getOrNull(index + 1)?.videoId ?: items.first().videoId
+        // Not in the collection starts at the first item; the last item has no next (no wrap).
+        items.getOrNull(index + 1)?.videoId
     }
 
     private fun placeholderVideo(videoId: String, now: Long) = VideoEntity(

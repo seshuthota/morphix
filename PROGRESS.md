@@ -13,7 +13,7 @@ evaluate fixed conditions over the user's collections, fields, history and setti
 actions. Autoplay-next is the default workflow, not kernel code. Every attempt is logged in Room and
 shown in a native Workflow runs screen.
 
-Build state: `./gradlew lint test assembleDebug` **passes** (344 JVM tests, 0 failures).
+Build state: `./gradlew lint test assembleDebug` **passes** (356 JVM tests, 0 failures, after the review fixes).
 
 ## What was built
 
@@ -86,12 +86,23 @@ Build state: `./gradlew lint test assembleDebug` **passes** (344 JVM tests, 0 fa
 - **P4 still works.** Demo 2's Learn screen opened the Course track through the `collectionId`
   param, progress updated, and the slim video screen still showed only player/info/description.
 
+## Review fixes after P5 (schema v4)
+
+- `playRelated` action, `notInAnyCollection` condition and the `autoplayRelated` default workflow
+  restore related-video autoplay for videos outside every collection; migration 3 → 4 adds it.
+- `nextVideoId` no longer wraps around; `playNextInCollection` and `playRelated` reject with
+  `no_next` when there is nothing to play, and the runtime logs that as a skipped run.
+- The workflow loop guard keeps one expectation per event name and is not reset by unrelated
+  events; `workflow_cycle` is a validation warning for workflows that can trigger each other.
+- Exceptions inside a workflow run are logged as `failed`.
+- **Not yet run on the device**: the 3 → 4 upgrade of the real head, related autoplay, and a track
+  stopping after its last video.
+
 ## Known limits
 
-- Workflow cause is not carried by core events; depth uses the set of events the run’s actions can
-  emit plus a one-second window. This is best effort but stable because the kernel emits events
-  synchronously during `perform`.
-- Autoplay is collection-only now; the old related-video autoplay is removed.
+- Workflow cause is not carried by core events; a chain is tracked by the event names a run's
+  actions can emit plus a five-second window. A user action that emits one of those names inside the
+  window is treated as part of the chain and may be logged `blocked`.
 - If a video is in several collections, the completion event names the first by position; membership
   conditions still check all collections.
 - Workflows cannot be authored in the UI (patches only, until P6).

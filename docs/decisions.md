@@ -1,5 +1,39 @@
 # Decisions
 
+## Phase 5 review fixes — autoplay, loop guard, end of collection (schema v4)
+
+- **Related-video autoplay is back, as a second default workflow.** P5 made autoplay
+  collection-only, so a video outside every collection autoplayed nothing. Schema v4 adds the core
+  action `playRelated(videoId)` (the old kernel behaviour: first related video), the condition
+  `notInAnyCollection`, and the default workflow `autoplayRelated`. The two defaults are separate so
+  either can be removed or replaced by patch. Migration 3 → 4 adds `autoplayRelated` unless that id
+  exists or the workflow limit is reached; it does not restore an `autoplayNext` the user removed.
+  This supersedes "Relative autoplay is no longer available" below.
+- **A collection never wraps around.** `nextVideoId` returned the first item after the last one, so
+  a finished track restarted from the top for ever. It now returns null after the last item (a
+  video that is not in the collection still starts it at the first item).
+- **"Nothing to play next" is its own reject code.** `playNextInCollection` at the end of a
+  collection and `playRelated` with no related video return `Rejected(no_next)`. The workflow
+  runtime logs that run as `skipped` with the reason, not `failed`; earlier actions in the same
+  workflow have still run.
+- **The loop guard no longer resets on unrelated events.** The runtime kept one chain and cleared
+  it whenever an event arrived that no workflow listened to, or that was not expected, so
+  A → B → A with another event in between restarted at depth 0 and could loop once per second
+  indefinitely. It now keeps an expectation per event name (depth, the workflows already run in
+  the chain, an expiry five seconds out). Only time removes an expectation. A chain therefore runs
+  each workflow at most once and stops above depth 3 regardless of interleaving.
+- **Known cost of that guard.** Core events still carry no cause id, so a user action that emits
+  an expected event name within the five-second window is treated as part of the chain and can be
+  logged `blocked`. The correct fix is a cause id on core events; deferred until it bites.
+- **Workflow cycles are a warning, not an error.** `workflow_cycle` is reported when enabled
+  workflows can trigger each other through the action → event map. It does not block the commit:
+  conditions often break such a loop (tag new items / move changed items is a legitimate pair) and
+  the runtime guard bounds it either way. `workflow_self_trigger` stays an error.
+- **Play actions are known to cause `playback.started`** (not `playback.completed`, which follows
+  from the user watching). This feeds the self-trigger rule, the cycle warning and chain depth.
+- **Run-log rows use the event's timestamp**, so all rows from one event share a time, and an
+  exception inside one workflow is logged as that workflow's `failed` run instead of being dropped.
+
 ## Phase 5 — Workflows
 
 - **Autoplay is a workflow now, and it means "next in the collection".** The kernel's

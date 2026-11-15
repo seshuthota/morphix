@@ -163,10 +163,25 @@ class MorphixKernel @Inject constructor(
                 val current = playbackController.playback.value.videoId
                 val next = collectionRepository.nextVideoId(action.collectionId, current)
                 if (next == null) {
-                    reject(RejectCodes.NOT_FOUND, "This collection has no items")
+                    reject(RejectCodes.NO_NEXT, "end of collection")
                 } else {
                     playbackController.play(next)
                     ActionResult.Ok()
+                }
+            }
+
+            is Action.PlayRelated -> {
+                if (action.videoId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+                } else {
+                    // A failed lookup throws and becomes Rejected(failed) below.
+                    val related = videoSource.streamDetails(action.videoId).related.firstOrNull()
+                    if (related == null) {
+                        reject(RejectCodes.NO_NEXT, "no related video")
+                    } else {
+                        playbackController.play(related.id)
+                        ActionResult.Ok()
+                    }
                 }
             }
 

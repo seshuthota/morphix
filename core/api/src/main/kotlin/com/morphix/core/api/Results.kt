@@ -84,5 +84,8 @@ object RejectCodes {
     const val NOT_FOUND = "not_found"
     const val INVALID_ARGUMENT = "invalid_argument"
     const val NOT_FOREGROUND = "not_foreground"
+
+    /** A "play next" action had nothing to play: the end of a collection, or no related video. */
+    const val NO_NEXT = "no_next"
     const val FAILED = "failed"
 }

@@ -164,6 +164,7 @@ object JsonSchemaGenerator {
                 add(condition("inCollection", "collectionId" to text(200, min = 1), description = "The video is in this collection."))
                 add(condition("fieldEquals", "key" to ref("Id"), "value" to text(200, min = 1), description = "The video's item field equals value."))
                 add(condition("watchStateIs", "state" to enumOf(WatchState.entries.map { it.name.lowercase() }), description = "The video's watch state is this."))
+                add(condition("notInAnyCollection", description = "The video is in none of the user's collections."))
                 add(condition("settingEnabled", "key" to enumOf(WorkflowSettingsKeys.all.toList()), description = "An app preference is on."))
             }
         })

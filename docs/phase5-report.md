@@ -1,6 +1,6 @@
 # Phase 5 report — Workflows, run log and Demo 3
 
-Status: **implemented, awaiting the device run and review before P6.** Branch `phase5-workflows`
+Status: **implemented and run on the device; review fixes applied (see below), awaiting their device run.** Branch `phase5-workflows`
 from `phase4-custom-screens`, not pushed or merged. Build: `./gradlew lint test assembleDebug`
 passes (344 JVM tests, 0 failures).
 
@@ -37,3 +37,18 @@ and the verbatim Demo 1/2/3 patches are in `docs/experience-schema.md`.
   and the next video started with the screen asleep. The Workflow runs screen showed three `ran`
   entries for `track-autoplay` with the video id, collection id, "2 actions" and depth 0.
 - Demo 2's per-track screen and the slim video screen still work.
+
+## Review fixes (schema v4)
+
+Applied after the P5 review; details in `docs/decisions.md`.
+
+- Related-video autoplay restored as a second default workflow (`autoplayRelated`), using the new
+  `playRelated` action and `notInAnyCollection` condition. Migration 3 → 4 adds it.
+- The workflow loop guard no longer resets when unrelated events arrive; mutually triggering
+  workflows also get a `workflow_cycle` validation warning.
+- A collection no longer wraps around after its last item; "nothing to play next" is logged as a
+  skipped run.
+- Exceptions inside a workflow run are logged as `failed` instead of being dropped.
+
+**Not yet verified on the device:** the 3 → 4 upgrade of the real head, related autoplay for a
+video outside a collection, and the end of a track stopping.

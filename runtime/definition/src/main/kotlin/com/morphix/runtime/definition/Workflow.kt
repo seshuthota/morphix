@@ -50,11 +50,23 @@ sealed interface WorkflowCondition {
     @Serializable
     @SerialName("settingEnabled")
     data class SettingEnabled(val key: String) : WorkflowCondition
+
+    /** True when the event's video is in none of the user's collections. */
+    @Serializable
+    @SerialName("notInAnyCollection")
+    data object NotInAnyCollection : WorkflowCondition
 }
 
-/** Known actions and the events the kernel emits because of them. Used for the self-trigger rule. */
+/**
+ * Known actions and the events that follow from them. Used for the self-trigger rule, the cycle
+ * warning and the runtime's chain tracking. The play actions lead to `playback.started` only: the
+ * `playback.completed` that follows minutes later is the user's watching, not the workflow's doing.
+ */
 object WorkflowActionEvents {
     val byAction: Map<String, Set<String>> = mapOf(
+        "play" to setOf("playback.started"),
+        "playNextInCollection" to setOf("playback.started"),
+        "playRelated" to setOf("playback.started"),
         "subscribe" to setOf("subscription.changed"),
         "unsubscribe" to setOf("subscription.changed"),
         "collection.create" to setOf("collection.changed"),
@@ -76,6 +88,28 @@ object WorkflowSettingsKeys {
 
     val all: Set<String> = setOf(BACKGROUND_PLAYBACK, AUTOPLAY_NEXT, CAPTIONS_ENABLED)
 }
+
+/**
+ * Default workflow: after a video that is in no collection ends, play the first related video when
+ * the setting is on. Together with [defaultAutoplayWorkflow] this is the app's "autoplay next".
+ */
+fun defaultRelatedAutoplayWorkflow(): Workflow = Workflow(
+    id = DefaultIds.WORKFLOW_AUTOPLAY_RELATED,
+    name = "Autoplay a related video",
+    trigger = WorkflowTrigger("playback.completed"),
+    conditions = listOf(
+        WorkflowCondition.SettingEnabled(WorkflowSettingsKeys.AUTOPLAY_NEXT),
+        WorkflowCondition.NotInAnyCollection,
+    ),
+    actions = listOf(
+        ActionSpec(
+            action = "playRelated",
+            args = buildJsonObject {
+                put("videoId", buildJsonObject { put("ref", "event.videoId") })
+            },
+        ),
+    ),
+)
 
 /** Default workflow: continue a collection after a video ends, when the setting is on. */
 fun defaultAutoplayWorkflow(): Workflow = Workflow(

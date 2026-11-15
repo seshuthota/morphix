@@ -45,6 +45,10 @@ sealed interface Action {
     data class PlayNextInCollection(val collectionId: String) : Action
 
     @Serializable
+    @SerialName("playRelated")
+    data class PlayRelated(val videoId: String) : Action
+
+    @Serializable
     @SerialName("subscribe")
     data class Subscribe(
         val channelId: String,

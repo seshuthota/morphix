@@ -278,6 +278,7 @@ object ExperienceValidator {
                 )
             }
             is WorkflowCondition.WatchStateIs -> Unit
+            WorkflowCondition.NotInAnyCollection -> Unit
         }
     }
 
@@ -802,7 +803,46 @@ object ExperienceValidator {
     // Warnings
 
     /** Advice, not rules: a definition with warnings still commits. */
+    /**
+     * Workflows that can trigger each other in a loop (A's actions emit B's trigger, B's emit A's).
+     * A warning, not an error: conditions often break the loop, and the runtime stops a chain after
+     * each workflow has run once. One warning per cycle, on its first workflow in definition order.
+     */
+    private fun workflowCycles(e: Experience, warn: Add) {
+        val enabled = e.workflows.filter { it.enabled }
+        val emits = enabled.associate { workflow ->
+            workflow.id to workflow.actions.flatMap { WorkflowActionEvents.byAction[it.action].orEmpty() }.toSet()
+        }
+        val next = enabled.associate { workflow ->
+            workflow.id to enabled.filter { it.trigger.event in emits.getValue(workflow.id) }.map { it.id }
+        }
+        val reported = mutableSetOf<Set<String>>()
+        enabled.forEach { start ->
+            // Shortest path from start back to itself through at least one other workflow.
+            val queue = ArrayDeque(next.getValue(start.id).filter { it != start.id }.map { listOf(start.id, it) })
+            val seen = mutableSetOf(start.id)
+            while (queue.isNotEmpty()) {
+                val path = queue.removeFirst()
+                val last = path.last()
+                if (!seen.add(last)) continue
+                if (start.id in next.getValue(last)) {
+                    if (reported.add(path.toSet())) {
+                        warn(
+                            Codes.WORKFLOW_CYCLE,
+                            start.id,
+                            "Workflows ${(path + start.id).joinToString(" → ")} can trigger each other in a loop.",
+                            "Each runs at most once per chain. Add a condition or change a trigger if the loop is not intended.",
+                        )
+                    }
+                    break
+                }
+                next.getValue(last).forEach { queue.addLast(path + it) }
+            }
+        }
+    }
+
     private fun warningPass(e: Experience, warn: Add) {
+        workflowCycles(e, warn)
         e.screens.forEach { screen ->
             val order = screen.root.allNodes()
             order.filterIsInstance<Node.Component>().forEach { node ->

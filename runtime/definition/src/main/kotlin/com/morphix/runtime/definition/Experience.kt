@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** The schema version this build writes. Older versions migrate (see [ExperienceMigrations]). */
-const val SCHEMA_VERSION: Int = 3
+const val SCHEMA_VERSION: Int = 4
 
 /**
  * Contract 2 (plan §4): the one document that decides what the dynamic part of the app is.
