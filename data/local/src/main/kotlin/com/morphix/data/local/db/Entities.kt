@@ -198,3 +198,20 @@ data class DefinitionHeadEntity(
     @PrimaryKey val slot: Int = 0,
     val versionId: String,
 )
+
+
+/** One workflow attempt (P5). Pruned to the newest 200 by the runtime's store. */
+@Entity(
+    tableName = "workflow_runs",
+    indices = [Index(value = ["at"]), Index(value = ["workflowId"])],
+)
+data class WorkflowRunEntity(
+    @PrimaryKey val id: String,
+    val workflowId: String,
+    val workflowName: String,
+    val trigger: String,
+    val outcome: String,
+    val detail: String,
+    val depth: Int,
+    val at: Long,
+)

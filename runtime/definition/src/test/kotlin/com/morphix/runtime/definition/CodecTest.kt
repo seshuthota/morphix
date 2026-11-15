@@ -38,7 +38,7 @@ class CodecTest {
         ).forEach {
             assertTrue(!json.contains(it), "expected $it to be omitted from $json")
         }
-        assertTrue(json.contains("\"schemaVersion\":2"))
+        assertTrue(json.contains("\"schemaVersion\":3"))
         assertTrue(json.contains("\"tabs\""))
     }
 
@@ -62,7 +62,7 @@ class CodecTest {
     @Test
     fun `unknown keys are rejected, including later-phase concepts`() {
         val json = ExperienceCodec.encode(defaultExperience())
-        listOf("workflows", "triggers", "presets").forEach { key ->
+        listOf("triggers", "presets", "agent").forEach { key ->
             val element = kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject
             val withKey = JsonObject(element + (key to JsonObject(emptyMap())))
             val result = ExperienceCodec.decode(withKey.toString())

@@ -41,6 +41,7 @@ object DefinitionErrorCodes {
     const val INVALID_COLLECTION_TYPE = "invalid_collection_type"
     const val INVALID_VIDEO_SCREEN = "invalid_video_screen"
     const val INVALID_TABS = "invalid_tabs"
+    const val INVALID_WORKFLOW = "invalid_workflow"
 
     // Referential
     const val MISSING_DATA_SOURCE = "missing_data_source"
@@ -51,6 +52,7 @@ object DefinitionErrorCodes {
     const val UNKNOWN_SCREEN = "unknown_screen"
     const val UNKNOWN_NATIVE_SCREEN = "unknown_native_screen"
     const val UNKNOWN_ACTION = "unknown_action"
+    const val UNKNOWN_EVENT = "unknown_event"
     const val UNKNOWN_ARG = "unknown_arg"
     const val MISSING_ARG = "missing_arg"
     const val INVALID_ARG = "invalid_arg"
@@ -58,6 +60,8 @@ object DefinitionErrorCodes {
     const val UNKNOWN_SCREEN_PARAM = "unknown_screen_param"
     const val UNKNOWN_COLLECTION_TYPE = "unknown_collection_type"
     const val UNKNOWN_COLLECTION_FIELD = "unknown_collection_field"
+    const val UNKNOWN_SETTING = "unknown_setting"
+    const val WORKFLOW_SELF_TRIGGER = "workflow_self_trigger"
 
     // Semantic
     const val NO_TABS = "no_tabs"

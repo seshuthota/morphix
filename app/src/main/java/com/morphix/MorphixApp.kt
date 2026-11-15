@@ -63,6 +63,7 @@ import com.morphix.core.model.ParsedLink
 import com.morphix.debug.DebugScreen
 import com.morphix.debug.ExperienceDebugScreen
 import com.morphix.history.VersionHistoryScreen
+import com.morphix.workflows.WorkflowRunsScreen
 import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.NativeScreens
@@ -92,6 +93,7 @@ import com.morphix.navigation.ExperienceDebugDestination
 import com.morphix.navigation.SearchDestination
 import com.morphix.navigation.SettingsDestination
 import com.morphix.navigation.VersionHistoryDestination
+import com.morphix.navigation.WorkflowRunsDestination
 import com.morphix.navigation.VideoDestination
 import kotlinx.coroutines.launch
 
@@ -389,6 +391,13 @@ private fun Shell(
                                     null
                                 },
                                 menu = shellMenu,
+                                onOpenWorkflowRuns = { stack.add(WorkflowRunsDestination) },
+                            )
+                        }
+                        entry<WorkflowRunsDestination> {
+                            WorkflowRunsScreen(
+                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                menu = shellMenu,
                             )
                         }
                         entry<VersionHistoryDestination> {
@@ -455,6 +464,7 @@ private fun NavKey.screenId(): String = when (this) {
     SearchDestination -> "search"
     SettingsDestination -> "settings"
     VersionHistoryDestination -> "versions"
+    WorkflowRunsDestination -> "workflows"
     DebugDestination -> "debug"
     is VideoDestination -> "video"
     is ChannelDestination -> "channel"

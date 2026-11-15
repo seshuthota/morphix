@@ -4,6 +4,7 @@ import android.net.Uri
 import com.morphix.core.model.AppSettings
 import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.FeedRefreshResult
+import com.morphix.core.model.CollectionRef
 import com.morphix.core.model.HistoryEntry
 import com.morphix.core.model.ImportResult
 import com.morphix.core.model.Subscription
@@ -107,6 +108,9 @@ interface CollectionRepository {
     ): String
 
     suspend fun exists(collectionId: String): Boolean
+
+    /** The first collection (by position) that contains [videoId], or null. */
+    suspend fun firstForVideo(videoId: String): CollectionRef?
 
     suspend fun containsItem(collectionId: String, videoId: String): Boolean
 

@@ -1,5 +1,49 @@
 # Decisions
 
+## Phase 5 — Workflows
+
+- **Autoplay is a workflow now, and it means "next in the collection".** The kernel's
+  `maybeAutoplay` (first related video) is gone. The default definition has an `autoplayNext`
+  workflow: on `playback.completed`, if the `autoplayNext` setting is on, it marks the video
+  completed and calls `playNextInCollection` with the completed video's collection. Relative
+  autoplay is no longer available; the P5 exit criterion and the action catalog are collection
+  based. A video outside a collection logs a skipped run.
+- **`playback.completed` carries the collection.** The kernel looks up the first collection (by
+  position) containing the completed video and adds optional `collectionId`/`collectionType` to the
+  event. The catalog lists both as optional. If a video is in several collections, only the first is
+  named; the condition `inCollection*` still checks membership independently.
+- **Workflow actions use `event.*` refs, not screen or item refs.** Each trigger event's catalog
+  payload is the ref vocabulary. Workflow refs resolve to strings; validation rejects a ref where
+  the action parameter is not a string. Missing optional event fields make a run `skipped`, not
+  `failed`, so a completed video outside a collection is not an error.
+- **Workflow conditions read the same core queries the UI does.** `inCollectionOfType`,
+  `inCollection`, `fieldEquals` and `watchStateIs` issue one-shot observations (`history`,
+  `collections`, `collection`) with the catalog's 500-row local limit. A condition that needs a
+  `videoId` is false when the event has none. `settingEnabled` reads app preferences
+  (`backgroundPlayback`, `autoplayNext`, `captionsEnabled`), not definition props.
+- **Depth is carried by expected event names and a short window.** The runtime is app-scoped and
+  processes one event at a time. After a run it remembers which events its successful actions can
+  emit; an event with one of those names inside a five-second window is treated as its descendant and
+  gets depth + 1. Events above depth 3 are logged `blocked`. This is best effort because core events
+  carry no cause id; it is stable in practice because kernel events are emitted synchronously by the
+  action that caused them.
+- **Chain rules.** A workflow that already ran in a chain is blocked from running again in it. Each
+  workflow runs at most once per second. `workflow_self_trigger` rejects a workflow at validation
+  time when every action can only re-emit its own trigger.
+- **Every relevant attempt is logged, and the log is bounded.** Trigger-matching workflows log
+  `ran`, `skipped`, `failed` or `blocked` with a short reason and the event summary; non-matching or
+  disabled workflows do no work and log nothing. Room keeps the newest 200 rows in `workflow_runs`
+  (Room v5, `MIGRATION_4_5`). Settings → Workflows → Workflow runs shows them; clearing removes only
+  the log.
+- **Schema 2 → 3 only adds behaviour.** The migration adds the default autoplay workflow unless the
+  definition already has a workflow with that id (the author's wins). The engine commits the
+  migrated head once as "Upgrade to schema 3". Removing a workflow never touches user data.
+- **The Add-to-collection sheet can choose a declared collection type** when types exist. A new
+  collection created from a video can therefore be a Course track; without a type it stays
+  untyped. This closes the P4 limit that made typed collections unreachable from the native UI.
+- **No workflow editor in P5.** Workflows are authored by patches (debug panel or agent later).
+  The UI only surfaces the run log.
+
 ## Phase 4 — Custom screens and user state
 
 - **Feed durations (P3-D2).** Cause: the channel RSS feed works again (P1 recorded it as gone, so

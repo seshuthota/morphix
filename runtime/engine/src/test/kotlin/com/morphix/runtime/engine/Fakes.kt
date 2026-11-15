@@ -59,6 +59,7 @@ class FakeCore : MorphixCore {
     val performed = mutableListOf<Action>()
     var expireNextCursor = false
     var performResult: ActionResult = ActionResult.Ok()
+    var performHandler: ((Action) -> ActionResult)? = null
 
     fun localRows(source: String) = local.getOrPut(source) { MutableStateFlow(emptyList()) }
 
@@ -102,8 +103,13 @@ class FakeCore : MorphixCore {
 
     override suspend fun perform(action: Action): ActionResult {
         performed += action
-        return performResult
+        return performHandler?.invoke(action) ?: performResult
     }
 
-    override val events: SharedFlow<AppEvent> = MutableSharedFlow()
+    private val eventBus = MutableSharedFlow<AppEvent>(extraBufferCapacity = 64)
+    override val events: SharedFlow<AppEvent> = eventBus
+
+    fun emit(event: AppEvent) {
+        eventBus.tryEmit(event)
+    }
 }

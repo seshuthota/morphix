@@ -80,6 +80,14 @@ sealed interface PatchOp {
     @Serializable
     @SerialName("remove_collection_type")
     data class RemoveCollectionType(val id: String) : PatchOp
+
+    @Serializable
+    @SerialName("upsert_workflow")
+    data class UpsertWorkflow(val workflow: Workflow) : PatchOp
+
+    @Serializable
+    @SerialName("remove_workflow")
+    data class RemoveWorkflow(val id: String) : PatchOp
 }
 
 sealed interface PatchResult {
@@ -178,6 +186,21 @@ object PatchApplier {
                 fail(Codes.UNKNOWN_TARGET, name, op.id, "Collection type '${op.id}' does not exist.", "Types: ${e.collectionTypes.joinToString { it.id }}.")
             } else {
                 OpOutcome.Ok(e.copy(collectionTypes = e.collectionTypes.filterNot { it.id == op.id }))
+            }
+        }
+
+        is PatchOp.UpsertWorkflow -> {
+            val index = e.workflows.indexOfFirst { it.id == op.workflow.id }
+            val workflows = e.workflows.toMutableList()
+            if (index >= 0) workflows[index] = op.workflow else workflows += op.workflow
+            OpOutcome.Ok(e.copy(workflows = workflows))
+        }
+
+        is PatchOp.RemoveWorkflow -> {
+            if (e.workflows.none { it.id == op.id }) {
+                fail(Codes.UNKNOWN_TARGET, name, op.id, "Workflow '${op.id}' does not exist.", "Workflows: ${e.workflows.joinToString { it.id }}.")
+            } else {
+                OpOutcome.Ok(e.copy(workflows = e.workflows.filterNot { it.id == op.id }))
             }
         }
     }

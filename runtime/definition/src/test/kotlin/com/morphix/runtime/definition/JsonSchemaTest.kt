@@ -59,29 +59,38 @@ class JsonSchemaTest {
     @Test
     fun `no later-phase concepts leak into the schema`() {
         val text = schema.toString() + patchSchema.toString()
-        listOf("workflow", "trigger", "condition", "runLog", "event.", "remove_workflow", "preset")
+        listOf("agent", "llm", "chat", "preset", "prompt")
             .forEach { assertFalse(text.contains(it), "schema mentions $it") }
         val kinds = defs["Container"].toString()
         assertTrue(kinds.contains("\"tabs\""))
+        assertTrue(schema.toString().contains("workflow"))
     }
 
     @Test
     fun `schema covers every schema v2 concept`() {
-        listOf("CollectionType", "CollectionField", "VideoScreen", "Player", "ScreenParam", "ItemAction").forEach {
+        listOf("CollectionType", "CollectionField", "VideoScreen", "Player", "ScreenParam", "ItemAction", "Workflow", "WorkflowTrigger", "WorkflowCondition").forEach {
             assertTrue(it in defs, "missing $it")
         }
         val experience = defs["Experience"]!!.jsonObject["properties"]!!.jsonObject
         assertTrue("collectionTypes" in experience)
         assertTrue("videoScreen" in experience)
+        assertTrue("workflows" in experience)
         val screen = defs["Screen"]!!.jsonObject["properties"]!!.jsonObject
         assertTrue("params" in screen)
         val patch = patchSchema.toString()
-        listOf("set_video_screen", "upsert_collection_type", "remove_collection_type").forEach {
+        listOf(
+            "set_video_screen",
+            "upsert_collection_type",
+            "remove_collection_type",
+            "upsert_workflow",
+            "remove_workflow",
+        ).forEach {
             assertTrue(patch.contains(it), "missing op $it")
         }
         val component = defs["Component_VideoList"]!!.jsonObject["properties"]!!.jsonObject
         assertTrue("itemActions" in component)
         assertTrue(defs["Ref"].toString().contains("screen\\\\.param"))
+        assertTrue(defs["Ref"].toString().contains("event"))
     }
 
     @Test
@@ -112,7 +121,7 @@ class JsonSchemaTest {
         )
         assertTrue(MiniSchema(schema).validate(bad).isNotEmpty())
         val extra = Json.parseToJsonElement(
-            ExperienceCodec.encode(defaultExperience()).replace("\"schemaVersion\":2", "\"schemaVersion\":2,\"workflows\":[]"),
+            ExperienceCodec.encode(defaultExperience()).replace("\"schemaVersion\":3", "\"schemaVersion\":3,\"agents\":[]"),
         )
         assertTrue(MiniSchema(schema).validate(extra).isNotEmpty())
     }

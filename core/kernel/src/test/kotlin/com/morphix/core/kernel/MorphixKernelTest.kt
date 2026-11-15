@@ -235,20 +235,15 @@ class MorphixKernelTest {
     }
 
     @Test
-    fun `autoplay next still runs in the kernel when the setting is on`() = runTest {
+    fun `completion carries the collection and autoplay is left to workflows`() = runTest {
         val playback = FakePlaybackController()
-        val source = FakeVideoSource()
-        source.relatedVideos = listOf(
-            com.morphix.core.model.VideoItem(
-                id = "next",
-                url = "https://youtube.com/watch?v=next",
-                title = "Next",
-            ),
-        )
-        val settings = FakeSettingsRepository()
-        settings.set(com.morphix.core.model.AppSettings(autoplayNext = true))
-        val kernel = testKernel(playback = playback, videoSource = source, settings = settings)
+        val collections = FakeCollectionRepository()
+        val collectionId = collections.create("Track", "course", null, null, null)
+        collections.addItem(collectionId, "v1")
+        val kernel = testKernel(playback = playback, collections = collections)
         val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        val events = mutableListOf<AppEvent>()
+        val collector = kernelScope.launch { kernel.events.collect { events += it } }
         kernel.start(kernelScope)
 
         playback.emit(
@@ -259,8 +254,14 @@ class MorphixKernelTest {
                 isEnded = true,
             ),
         )
+        testScheduler.advanceUntilIdle()
 
-        assertEquals(listOf("next"), playback.played)
+        val completed = events.filterIsInstance<AppEvent.PlaybackCompleted>().single()
+        assertEquals("v1", completed.videoId)
+        assertEquals(collectionId, completed.collectionId)
+        assertEquals("course", completed.collectionType)
+        assertTrue(playback.played.isEmpty())
+        collector.cancel()
         kernelScope.cancel()
     }
 

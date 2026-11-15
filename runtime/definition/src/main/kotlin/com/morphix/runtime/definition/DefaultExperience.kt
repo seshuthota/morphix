@@ -40,6 +40,8 @@ object DefaultIds {
     const val COLLECTION_LIST = "collection_items"
     const val COLLECTION_ITEMS_SOURCE = "collectionItems"
 
+    const val WORKFLOW_AUTOPLAY = "autoplayNext"
+
     const val TAB_HOME = "home"
     const val TAB_SEARCH = "search"
     const val TAB_LIBRARY = "library"
@@ -65,6 +67,7 @@ fun defaultExperience(
         startScreen = DefaultIds.HOME,
     ),
     contentRules = ContentRules(),
+    workflows = listOf(defaultAutoplayWorkflow()),
     dataSources = linkedMapOf(
         DefaultIds.CONTINUE_SOURCE to QuerySpec.of(
             Sources.HISTORY,

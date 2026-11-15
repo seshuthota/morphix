@@ -9,6 +9,7 @@ import com.morphix.runtime.definition.DefinitionErrorCodes as Codes
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -22,7 +23,7 @@ class ValidatorTest {
 
     @Test
     fun `schema version`() {
-        base.copy(schemaVersion = 3).assertError(Codes.SCHEMA_UNSUPPORTED)
+        base.copy(schemaVersion = 4).assertError(Codes.SCHEMA_UNSUPPORTED)
     }
 
     @Test
@@ -481,5 +482,74 @@ class ValidatorTest {
         base.copy(
             screens = base.screens.map { if (it.id == Ids.HOME) it.copy(params = listOf(ScreenParam("bad name"))) else it },
         ).assertError(Codes.INVALID_SCREEN_PARAM)
+    }
+
+    @Test
+    fun `workflow shape and triggers`() {
+        val valid = defaultAutoplayWorkflow()
+        base.copy(workflows = listOf(valid)).assertValid()
+        base.copy(workflows = listOf(valid.copy(name = ""))).assertError(Codes.INVALID_WORKFLOW)
+        base.copy(workflows = listOf(valid.copy(actions = emptyList()))).assertError(Codes.INVALID_WORKFLOW)
+        base.copy(workflows = listOf(valid, valid)).assertError(Codes.DUPLICATE_ID)
+        base.copy(workflows = listOf(valid.copy(id = "bad id"))).assertError(Codes.INVALID_ID)
+        base.copy(workflows = listOf(valid.copy(trigger = WorkflowTrigger("nope.happened")))).assertError(Codes.UNKNOWN_EVENT)
+        base.copy(
+            workflows = listOf(
+                valid.copy(
+                    conditions = listOf(WorkflowCondition.SettingEnabled("nope")),
+                ),
+            ),
+        ).assertError(Codes.UNKNOWN_SETTING)
+        base.copy(
+            workflows = listOf(
+                valid.copy(conditions = listOf(WorkflowCondition.InCollectionOfType("missing"))),
+            ),
+        ).assertError(Codes.UNKNOWN_COLLECTION_TYPE)
+        base.copy(
+            workflows = listOf(
+                valid.copy(actions = (1..Limits.MAX_WORKFLOW_ACTIONS + 1).map { valid.actions.first() }),
+            ),
+        ).assertError(Codes.LIMIT_EXCEEDED)
+    }
+
+    @Test
+    fun `workflow event refs and self-trigger`() {
+        val complete = defaultAutoplayWorkflow()
+        val unknownRef = complete.copy(
+            actions = listOf(
+                ActionSpec("play", buildJsonObject { put("videoId", ref("event.nope")) }),
+            ),
+        )
+        base.copy(workflows = listOf(unknownRef)).assertError(Codes.UNKNOWN_REF)
+
+        val knownRef = complete.copy(
+            actions = listOf(
+                ActionSpec("play", buildJsonObject { put("videoId", ref("event.videoId")) }),
+                ActionSpec("history.markCompleted", buildJsonObject { put("videoId", ref("event.videoId")) }),
+            ),
+        )
+        base.copy(workflows = listOf(knownRef)).assertValid()
+
+        val selfTrigger = Workflow(
+            id = "loop",
+            name = "Loop",
+            trigger = WorkflowTrigger("subscription.changed"),
+            actions = listOf(ActionSpec("subscribe", buildJsonObject {
+                put("channelId", "UC1")
+                put("url", "https://youtube.com/@one")
+                put("name", "One")
+            })),
+        )
+        base.copy(workflows = listOf(selfTrigger)).assertError(Codes.WORKFLOW_SELF_TRIGGER)
+
+        val ownEventRef = ActionSpec(
+            "navigate",
+            buildJsonObject {
+                put("screen", Ids.COLLECTION_SCREEN)
+                putJsonObject("params") { put("collectionId", buildJsonObject { put("ref", "event.videoId") }) }
+            },
+        )
+        val navigate = complete.copy(actions = listOf(ownEventRef))
+        base.copy(workflows = listOf(navigate)).assertValid()
     }
 }

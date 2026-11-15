@@ -76,8 +76,42 @@ class RandomExperiences(seed: Long) {
             ),
             dataSources = dataSources,
             screens = screens,
+            workflows = List(random.nextInt(3)) { index -> randomWorkflow("wf$index") },
         )
     }
+
+    private fun randomWorkflow(id: String): Workflow =
+        when (random.nextInt(3)) {
+            0 -> Workflow(
+                id = id,
+                name = "Continue",
+                trigger = WorkflowTrigger("playback.completed"),
+                conditions = listOf(WorkflowCondition.SettingEnabled(WorkflowSettingsKeys.AUTOPLAY_NEXT)),
+                actions = listOf(
+                    ActionSpec(
+                        "history.markCompleted",
+                        buildJsonObject { put("videoId", buildJsonObject { put("ref", "event.videoId") }) },
+                    ),
+                ),
+            )
+            1 -> Workflow(
+                id = id,
+                name = "Refresh",
+                trigger = WorkflowTrigger("collection.changed"),
+                actions = listOf(ActionSpec("feed.refresh")),
+            )
+            else -> Workflow(
+                id = id,
+                name = "Message",
+                trigger = WorkflowTrigger("screen.opened"),
+                actions = listOf(
+                    ActionSpec(
+                        "showMessage",
+                        buildJsonObject { put("text", "Screen ${'$'}id") },
+                    ),
+                ),
+            )
+        }
 
     private class NodeBudget(var remaining: Int)
 
@@ -213,7 +247,7 @@ class RandomExperiences(seed: Long) {
         val components = nodes.filterIsInstance<Node.Component>()
         val anyId = { if (nodes.isEmpty() || random.nextInt(8) == 0) "ghost_${random.nextInt(9)}" else pick(nodes).id }
         val ops = List(1 + random.nextInt(3)) {
-            when (random.nextInt(14)) {
+            when (random.nextInt(16)) {
                 0 -> PatchOp.SetProps(
                     if (components.isEmpty()) anyId() else pick(components).id,
                     randomProps(pick(ComponentRegistry.components)),
@@ -243,6 +277,8 @@ class RandomExperiences(seed: Long) {
                     ),
                 )
                 12 -> PatchOp.RemoveCollectionType(if (experience.collectionTypes.isEmpty()) "ghost" else pick(experience.collectionTypes).id)
+                13 -> PatchOp.UpsertWorkflow(randomWorkflow("w${random.nextInt(100_000)}"))
+                14 -> PatchOp.RemoveWorkflow(if (experience.workflows.isEmpty()) "ghost" else pick(experience.workflows).id)
                 else -> PatchOp.SetProps(
                     if (containers.isEmpty()) anyId() else pick(containers).id,
                     buildJsonObject { put("title", pick(listOf("New title", ""))) },

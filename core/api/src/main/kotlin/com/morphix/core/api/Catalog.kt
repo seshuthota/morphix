@@ -332,7 +332,15 @@ private fun defaultEvents(): List<EventCapability> = listOf(
     EventCapability("playback.started", listOf(ParamCapability("videoId", "string"), ParamCapability("title", "string", required = false)), "A new video began playing."),
     EventCapability("playback.paused", listOf(ParamCapability("videoId", "string")), "Playback paused."),
     EventCapability("playback.progress", listOf(ParamCapability("videoId", "string"), ParamCapability("percent", "int", values = listOf("25", "50", "75", "90"))), "A progress threshold was crossed."),
-    EventCapability("playback.completed", listOf(ParamCapability("videoId", "string")), "Playback ended."),
+    EventCapability(
+        "playback.completed",
+        listOf(
+            ParamCapability("videoId", "string"),
+            ParamCapability("collectionId", "string", required = false, description = "First collection containing the video."),
+            ParamCapability("collectionType", "string", required = false),
+        ),
+        "Playback ended.",
+    ),
     EventCapability("collection.changed", listOf(ParamCapability("collectionId", "string"), ParamCapability("change", "enum", values = listOf("created", "renamed", "deleted", "itemAdded", "itemRemoved", "itemMoved"))), "A collection or its items changed."),
     EventCapability("item.fieldChanged", listOf(ParamCapability("collectionId", "string"), ParamCapability("videoId", "string"), ParamCapability("key", "string"), ParamCapability("value", "string")), "A collection item field was set."),
     EventCapability("subscription.changed", listOf(ParamCapability("channelId", "string"), ParamCapability("subscribed", "bool")), "A subscription was added or removed."),

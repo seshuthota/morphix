@@ -1,5 +1,11 @@
 package com.morphix.core.model
 
+/** The collection a video belongs to, as far as a workflow event needs it. */
+data class CollectionRef(
+    val id: String,
+    val type: String? = null,
+)
+
 /** A channel the user follows. Persisted by data/local. */
 data class Subscription(
     val channelId: String,

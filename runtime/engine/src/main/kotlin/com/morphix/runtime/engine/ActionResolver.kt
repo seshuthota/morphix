@@ -4,6 +4,7 @@ import com.morphix.core.api.Action
 import com.morphix.core.api.MorphixJson
 import com.morphix.core.api.Row
 import com.morphix.runtime.definition.ActionSpec
+import com.morphix.runtime.definition.Refs
 import com.morphix.runtime.definition.ScreenParamRefs
 import com.morphix.runtime.definition.ScreenParams
 import com.morphix.runtime.definition.refPath
@@ -31,13 +32,15 @@ object ActionResolver {
         screenParams: ScreenParams = emptyMap(),
         /** Row refs the row itself does not carry, such as `item.collectionId`. */
         extraItemRefs: Map<String, String> = emptyMap(),
+        /** Workflow event fields, keyed by their full ref (`event.videoId`). */
+        eventRefs: Map<String, String> = emptyMap(),
     ): Resolution {
         val args = mutableMapOf<String, JsonElement>()
         spec.args.forEach { (key, value) ->
             if (key == "params" && value is JsonObject) {
                 val params = mutableMapOf<String, String>()
                 value.forEach { (name, paramValue) ->
-                    params[name] = resolveText(paramValue, item, screenParams, extraItemRefs)
+                    params[name] = resolveText(paramValue, item, screenParams, extraItemRefs, eventRefs)
                         ?: return Resolution.Unresolved("'${refPath(paramValue) ?: name}' has no value here")
                 }
                 args[key] = JsonObject(params.mapValues { JsonPrimitive(it.value) })
@@ -48,7 +51,7 @@ object ActionResolver {
                 args[key] = value
             } else {
                 args[key] = JsonPrimitive(
-                    resolveText(value, item, screenParams, extraItemRefs)
+                    resolveText(value, item, screenParams, extraItemRefs, eventRefs)
                         ?: return Resolution.Unresolved("'$ref' has no value here"),
                 )
             }
@@ -67,8 +70,10 @@ object ActionResolver {
         item: Row?,
         screenParams: ScreenParams,
         extraItemRefs: Map<String, String> = emptyMap(),
+        eventRefs: Map<String, String> = emptyMap(),
     ): String? {
         val ref = refPath(value) ?: return (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        if (ref.startsWith(Refs.EVENT_PREFIX)) return eventRefs[ref]
         ScreenParamRefs.name(ref)?.let { return screenParams[it] }
         extraItemRefs[ref]?.let { return it }
         return item?.let { refValue(it, ref) }

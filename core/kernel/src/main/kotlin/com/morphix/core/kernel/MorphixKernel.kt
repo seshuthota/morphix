@@ -395,7 +395,6 @@ class MorphixKernel @Inject constructor(
         var lastVideoId: String? = null
         var lastWasPlaying = false
         var completedFor: String? = null
-        var autoplayFor: String? = null
         val thresholdsFired = mutableSetOf<Int>()
 
         var lastSavedVideoId: String? = null
@@ -419,14 +418,12 @@ class MorphixKernel @Inject constructor(
                     thresholdsFired.addAll(PROGRESS_THRESHOLDS.filter { initialPercent >= it })
                 }
                 completedFor = null
-                autoplayFor = null
                 emit(AppEvent.PlaybackStarted(videoId, info.title))
             }
 
             // Replaying the same video (or seeking back to the start) starts a new pass.
             if (!info.isEnded && info.positionMs < 1_000) {
                 completedFor = null
-                autoplayFor = null
                 thresholdsFired.clear()
             }
 
@@ -444,11 +441,6 @@ class MorphixKernel @Inject constructor(
                 }
             }
 
-            if (info.isEnded && completedFor != videoId) {
-                completedFor = videoId
-                emit(AppEvent.PlaybackCompleted(videoId))
-            }
-
             recordHistory(info, videoId, lastSavedVideoId, lastSavedPosition, lastSaveTick)
                 .let { saved ->
                     if (saved != null) {
@@ -458,10 +450,14 @@ class MorphixKernel @Inject constructor(
                     }
                 }
 
-            if (info.isEnded && autoplayFor != videoId) {
-                autoplayFor = videoId
-                maybeAutoplay(videoId)
+            // Emit after the history write so a completion workflow can act on a stored row.
+            if (info.isEnded && completedFor != videoId) {
+                completedFor = videoId
+                val collection = runCatching { collectionRepository.firstForVideo(videoId) }.getOrNull()
+                emit(AppEvent.PlaybackCompleted(videoId, collection?.id, collection?.type))
             }
+
+
         }
     }
 
@@ -492,13 +488,6 @@ class MorphixKernel @Inject constructor(
             completed = info.isEnded,
         )
         return Triple(videoId, info.positionMs, now)
-    }
-
-    private suspend fun maybeAutoplay(videoId: String) {
-        if (!settingsRepository.settings.first().autoplayNext) return
-        val next = runCatching { videoSource.streamDetails(videoId).related.firstOrNull() }
-            .getOrNull() ?: return
-        playbackController.play(next.id)
     }
 
     private fun PlaybackInfo.toVideoItem(): VideoItem = VideoItem(

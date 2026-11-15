@@ -1,133 +1,97 @@
-# Morphix — Phase 4 progress
+# Morphix — Phase 5 progress
 
 Last updated: 2026-11-15
-Branch: `phase4-custom-screens` (from `phase3-definition-renderer`; not pushed or merged)
+Branch: `phase5-workflows` (from `phase4-custom-screens`; not pushed or merged)
 
-The Phase 3 record is on its branch: `git show phase3-definition-renderer:PROGRESS.md`. The
-short phase report is `docs/phase4-report.md`.
+The Phase 4 record is on its branch: `git show phase4-custom-screens:PROGRESS.md`. The short P5
+report is `docs/phase5-report.md`.
 
 ## Status
 
-Phase 4 (custom screens and user state) is implemented and **awaiting review before P5**. The
-definition can now describe screens over the user's own data: screen params, typed collection
-types, six new components plus a `tabs` container, per-item actions, a configurable video screen,
-and a Library that is itself a definition screen. A native shell overflow menu carries Settings,
-Undo, Version history and Reset, so the definition cannot lock the user out. `feature/library` is
-deleted.
+Phase 5 (workflows, run log and Demo 3) is implemented in code and awaiting the device run /
+review before P6. The definition now describes behaviour: workflows trigger on core events,
+evaluate fixed conditions over the user's collections, fields, history and settings, and run core
+actions. Autoplay-next is the default workflow, not kernel code. Every attempt is logged in Room and
+shown in a native Workflow runs screen.
 
-Demo 2 was run by hand on the test phone (vivo I2401, Android 16 / API 36) over the user's real
-database: Tutorials tab, Learning tracks list, per-track detail through `collectionId`, and removal
-of the Library tab with the shell menu still reachable. The exact patches are in
-`docs/experience-schema.md`.
-
-Build state: `./gradlew lint test assembleDebug` **passes** (324 JVM tests, 0 failures).
+Build state: `./gradlew lint test assembleDebug` **passes** (344 JVM tests, 0 failures).
 
 ## What was built
 
-### Opening fixes
+### `core/api` and `core/model`
 
-- **Feed durations.** A feed refresh now also reads each channel's Videos tab (one request per
-  channel) and fills durations by video id; RSS still decides feed membership. Playback writes the
-  stream duration into `videos`, and feed rows read `COALESCE(v.durationSec, f.durationSec)`.
-  Unknown durations still fail duration filters. Device: 1 of 27 feed rows had a duration before,
-  20 of 27 after (every regular video; the 7 Shorts are not on the Videos tab).
-- **Validation warnings.** A second channel next to errors with the same shape; warnings never block
-  a commit and are returned with the committed version. First warning: content after a paginating
-  list. The debug panel shows warnings.
-- **HCT seed colours.** Seed schemes now come from `material-color-utilities` 6.0.0
-  (`SchemeTonalSpot` + `Hct`), replacing the HSL approximation. `SeedColorSchemeTest` checks 16
-  text/background pairs at WCAG AA (4.5:1) across 12 seeds, light and dark.
-- **Shell overflow menu.** Settings, Undo last change, Version history and Reset to default on every
-  top-level screen. The required `native.library` tab rule is gone; navigation needs at least one tab
-  and a valid `startScreen`. A native Version history screen lists versions and restores one as a
-  new, undoable version.
-- **Canonical JSON.** Definitions and patches encode without values equal to their defaults;
-  `schemaVersion` is always written; decoding accepts minimal and expanded forms. Docs and
-  `DocsSyncTest` use the canonical text.
+- `AppEvent.PlaybackCompleted` carries optional `collectionId` and `collectionType`, filled by the
+  kernel from the first collection containing the completed video; the event catalog lists both as
+  optional.
+- `CollectionRepository.firstForVideo` and a matching DAO join return that collection.
+- The kernel's `maybeAutoplay` and its related-video playback are gone. The `autoplayNext`
+  preference remains and is read by the default workflow.
 
-### `runtime/definition` — schema v2
+### `runtime/definition` — schema v3
 
-- `SCHEMA_VERSION = 2`. The 1→2 migration adds the default Library screen (History, Subscriptions,
-  Collections) and its per-collection detail screen with unique ids, repoints a `native.library`
-  tab, moves `navigate` targets to `native.settings`, and adds the default `videoScreen`.
-- **Screen params** (`{name, required}`) and `screen.param.*` refs in data-source query params and
-  action args. Data sources are `QuerySpec` templates resolved per screen before content rules.
-- **`navigate.params`**: literals or refs, validated against the target's declared params; a
-  non-tab screen is pushed on the current tab's back stack.
-- **Collection types** (`bool | int | text | enum | timestamp`) with field/value validation, tied to
-  `collections` queries, `collection.create` and, when unambiguous, `item.setField`.
-- **Components**: `ChannelList`, `CollectionList`, `CollectionProgress`, `Stat`, `Button`,
-  `EmptyHint`, plus `Tabs` (root-only, 2–5 sections, selected tab is screen state).
-- **`itemActions`** (≤3) on the three list components, with `item.collectionId` available inside a
-  `collection` source.
-- **`videoScreen`**: section order/visibility and player defaults. `set_video_screen` merges player
-  keys and replaces sections; Settings' speed row writes it; seeding and the upgrade copy the old
-  speed once.
-- **New ops**: `set_video_screen`, `upsert_collection_type`, `remove_collection_type`.
-- Warnings, canonical encoding, every new validation code, the JSON Schema, fuzz/property tests and
-  the schema doc are covered by tests.
+- `SCHEMA_VERSION = 3`, `Experience.workflows`.
+- `Workflow {id, name, enabled, trigger, conditions, actions}`; conditions are
+  `inCollectionOfType`, `inCollection`, `fieldEquals`, `watchStateIs`, `settingEnabled`.
+- Validation: ids/names/limits, event names, declared collection types, known setting keys,
+  single-type field checks, action args, `event.*` refs against the trigger payload, and a
+  `workflow_self_trigger` rule. New codes: `unknown_event`, `unknown_setting`,
+  `workflow_self_trigger`, `invalid_workflow`.
+- Ops `upsert_workflow`, `remove_workflow`.
+- Migration 2→3 adds the default autoplay workflow (an author workflow with the same id wins).
+- The default definition contains the autoplay workflow: on completion, when `autoplayNext` is on,
+  mark completed and play the next item in the collection; a missing collection skips.
+- JSON Schema and canonical encoding cover workflows; `docs/experience-schema.md` has schema v3 and
+  every demo patch, checked by `DocsSyncTest`.
+- Demo 3 patch “Continue the learning track”.
 
 ### `runtime/engine`
 
-- `ScreenController` takes screen params and resolves refs before building queries/actions.
-- `ScreenStateRegistry` holds one controller per (screen id, params); the shell retains exactly the
-  keys on all back stacks, and popped or removed screens are released (scope cancelled, handles
-  closed).
-- Apply returns warnings; version restore commits as a new version; schema upgrades commit once.
-- Item actions, `Button`/`EmptyHint` actions and `screen.param.*` refs dispatch through the action
-  resolver.
+- `ActionResolver` accepts `event.*` refs.
+- `WorkflowRuntime`, app-scoped: one event at a time, latest definition at event time, conditions
+  over core queries/settings, ordered actions, depth ≤3, no self re-trigger in a chain, one run per
+  workflow per second, and run records for `ran`/`skipped`/`failed`/`blocked`.
+- Missing optional event fields skip a run instead of failing it.
+- `WorkflowRunStore` port.
+- Tests cover every condition, refs, rejection, depth, self-trigger, rate limit, settings, the
+  default workflow and the missing-collection skip.
 
-### `runtime/ui`
+### `data/local` — Room v5
 
-- Renderers for all ten components, Tabs (tab row + selected section flattened into the same lazy
-  grid), card overflow menus and the native "Add to collection" entry on video cards.
-- The default Library screen passed the Library equivalence test (history, subscriptions,
-  collections, all click-throughs) before `feature/library` was deleted.
+- `workflow_runs` table and DAO; the store keeps the newest 200.
+- `MIGRATION_4_5` creates the table; schema v5 is exported and the migration test applies it.
 
-### App shell and native screens
+### App
 
-- `DynamicDestination(screenId, params)`; the shell acquires controllers from the registry and
-  retains only live keys.
-- Shell overflow menu, native Version history (list + restore), native Add-to-collection bottom
-  sheet (pick or create), Settings import/export and Clear watch history.
-- Video screen reads `videoScreen` for section order/visibility, default speed and double-tap seek;
-  a patch during playback keeps playing.
+- `WorkflowRuntime` is started at application scope in `MorphixApplication`, so it runs during
+  background playback.
+- Settings → Workflows → Workflow runs opens the native log viewer (newest first, clear).
+- Add-to-collection can choose a declared collection type for a new collection.
+- Settings’ autoplay subtitle now describes collection autoplay.
 
-## Verified on device (vivo I2401, Android 16 / API 36)
+## Device verification
 
-- **1→2 upgrade of the real head.** The stored v1 head (Demo 1, dark teal) loaded as
-  `Upgraded(fromVersion=1, previousId=d3985f14…)`; a new version `f2ddd09e…`, source `default`,
-  summary "Upgrade to schema 2" became the head. Tabs point at `library`, screens are
-  home/library/collection, data sources include the library ones, `collection` declares
-  `collectionId`, the empty action now targets `native.settings`, and the head is schema 2.
-- **Library equivalence.** History, Subscriptions and Collections tabs all render live data; a
-  video/channel/collection tap opens the right destination, and a collection opens its detail
-  screen with `Watched: 0 of 2` and the collection's videos through the `collectionId` param.
-- **Demo 2 by hand.** Patches 5 (Unfinished tutorials), 6 (Learning tracks) and 7 (Remove the
-  Library tab) applied in the debug panel. Tabs became Home/Search/Tutorials/Learn; Learn listed the
-  user's collection and opened the per-track detail screen with progress and videos; after removing
-  Library, the shell menu still offered Settings, Undo last change, Version history and Reset.
-- **Video-screen patch during playback.** `set_video_screen` (player/info/description only) applied
-  while a video played: playback went from 93.8 s to 110.1 s without restarting; the video screen
-  showed only the three sections, and the mini player kept its position.
-- **Add to collection.** The native sheet from the video screen added the playing video to the
-  user's collection.
-- **Version history.** Listed stored versions; Restore created a new head ("Restore ab8dda0b"), and
-  Undo returned to the slim-video head.
+Pending: the test phone left the network during the P5 device pass. The steps are:
 
-## Known risks and limits
+- install the build -> 2→3 upgrade of the real head, committed once, undoable;
+- DB 4→5 migration, log table present, user data unchanged;
+- create a Course collection with two videos through the sheet (typed creation);
+- apply Demo 3 patch 9, finish a track video with the screen off, confirm the next video starts and
+  the run log shows `ran`;
+- confirm Demo 2 and the video-screen patch still work.
 
-- The Tutorials demo can be empty unless the user has in-progress videos whose title contains
-  "tutorial"; that is the demo's filter, not a bug.
-- `item.setField` is type-checked only when the definition declares one collection type (the core
-  action has no type id).
-- A collection created from the native "Add to collection" sheet is untyped; typed collections are
-  created through definitions/actions.
-- Tabs selection and scroll are screen state and are lost on process death (as before).
-- Warnings are returned by apply but are not stored in the definition version; the debug panel
-  shows them for the last apply.
-- Removing a collection type or screen never touches user collections, fields or history (D6).
+## Known limits
+
+- Workflow cause is not carried by core events; depth uses the set of events the run’s actions can
+  emit plus a one-second window. This is best effort but stable because the kernel emits events
+  synchronously during `perform`.
+- Autoplay is collection-only now; the old related-video autoplay is removed.
+- If a video is in several collections, the completion event names the first by position; membership
+  conditions still check all collections.
+- Workflows cannot be authored in the UI (patches only, until P6).
+- `event.percent` and other non-string fields cannot be passed to an action parameter that is not a
+  string; the workflow must compute with literals or use a string parameter.
 
 ## Next
 
-Stop for review. P5 adds workflows, triggers and the run log on top of this schema.
+Stop for review. P6 adds the agent, tools and natural-language editing over this definition and
+workflow surface.

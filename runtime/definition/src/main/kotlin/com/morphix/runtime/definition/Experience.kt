@@ -11,14 +11,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** The schema version this build writes. Older versions migrate (see [ExperienceMigrations]). */
-const val SCHEMA_VERSION: Int = 2
+const val SCHEMA_VERSION: Int = 3
 
 /**
  * Contract 2 (plan §4): the one document that decides what the dynamic part of the app is.
  *
- * Schema v2 adds screen params, collection types, the video screen, per-item actions and the Tabs
- * container on top of v1. Workflows and `event.*` refs stay out until P5; an unknown key is a
- * decode error rather than a silently ignored field.
+ * Schema v3 adds declarative workflows and `event.*` refs on top of v2. An unknown key is a decode
+ * error rather than a silently ignored field.
  */
 @Serializable
 data class Experience(
@@ -31,6 +30,8 @@ data class Experience(
     val contentRules: ContentRules = ContentRules(),
     /** Typed collections the user can create (plan §4.1). */
     val collectionTypes: List<CollectionType> = emptyList(),
+    /** Declarative behaviour over core events (plan §4.3). */
+    val workflows: List<Workflow> = emptyList(),
     /** Data source name → query template. Components bind by name only. */
     val dataSources: Map<String, QuerySpec> = emptyMap(),
     val screens: List<Screen> = emptyList(),

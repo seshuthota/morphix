@@ -1,0 +1,100 @@
+package com.morphix.runtime.definition
+
+import com.morphix.core.api.WatchState
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * Declarative behaviour (plan §4.3). A workflow is one event trigger, fixed predicates over the
+ * user's data, and an ordered list of core actions. It can never run arbitrary code.
+ */
+@Serializable
+data class Workflow(
+    val id: String,
+    val name: String,
+    val enabled: Boolean = true,
+    val trigger: WorkflowTrigger,
+    val conditions: List<WorkflowCondition> = emptyList(),
+    val actions: List<ActionSpec> = emptyList(),
+)
+
+@Serializable
+data class WorkflowTrigger(
+    /** An event name from [com.morphix.core.api.CapabilityCatalog.events]. */
+    val event: String,
+)
+
+/** Fixed predicates a workflow may check. There is no expression language. */
+@Serializable
+@JsonClassDiscriminator("condition")
+sealed interface WorkflowCondition {
+    @Serializable
+    @SerialName("inCollectionOfType")
+    data class InCollectionOfType(val type: String) : WorkflowCondition
+
+    @Serializable
+    @SerialName("inCollection")
+    data class InCollection(val collectionId: String) : WorkflowCondition
+
+    @Serializable
+    @SerialName("fieldEquals")
+    data class FieldEquals(val key: String, val value: String) : WorkflowCondition
+
+    @Serializable
+    @SerialName("watchStateIs")
+    data class WatchStateIs(val state: WatchState) : WorkflowCondition
+
+    @Serializable
+    @SerialName("settingEnabled")
+    data class SettingEnabled(val key: String) : WorkflowCondition
+}
+
+/** Known actions and the events the kernel emits because of them. Used for the self-trigger rule. */
+object WorkflowActionEvents {
+    val byAction: Map<String, Set<String>> = mapOf(
+        "subscribe" to setOf("subscription.changed"),
+        "unsubscribe" to setOf("subscription.changed"),
+        "collection.create" to setOf("collection.changed"),
+        "collection.rename" to setOf("collection.changed"),
+        "collection.delete" to setOf("collection.changed"),
+        "collection.addItem" to setOf("collection.changed"),
+        "collection.removeItem" to setOf("collection.changed"),
+        "collection.moveItem" to setOf("collection.changed"),
+        "item.setField" to setOf("item.fieldChanged"),
+        "feed.refresh" to setOf("feed.refreshed"),
+    )
+}
+
+/** App preferences a workflow may test with `settingEnabled`. Not definition props. */
+object WorkflowSettingsKeys {
+    const val BACKGROUND_PLAYBACK = "backgroundPlayback"
+    const val AUTOPLAY_NEXT = "autoplayNext"
+    const val CAPTIONS_ENABLED = "captionsEnabled"
+
+    val all: Set<String> = setOf(BACKGROUND_PLAYBACK, AUTOPLAY_NEXT, CAPTIONS_ENABLED)
+}
+
+/** Default workflow: continue a collection after a video ends, when the setting is on. */
+fun defaultAutoplayWorkflow(): Workflow = Workflow(
+    id = DefaultIds.WORKFLOW_AUTOPLAY,
+    name = "Autoplay next in a collection",
+    trigger = WorkflowTrigger("playback.completed"),
+    conditions = listOf(WorkflowCondition.SettingEnabled(WorkflowSettingsKeys.AUTOPLAY_NEXT)),
+    actions = listOf(
+        ActionSpec(
+            action = "history.markCompleted",
+            args = buildJsonObject {
+                put("videoId", buildJsonObject { put("ref", "event.videoId") })
+            },
+        ),
+        ActionSpec(
+            action = "playNextInCollection",
+            args = buildJsonObject {
+                put("collectionId", buildJsonObject { put("ref", "event.collectionId") })
+            },
+        ),
+    ),
+)

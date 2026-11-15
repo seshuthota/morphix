@@ -1,38 +1,39 @@
-# Experience Definition — schema reference (P4, schema v2)
+# Experience Definition — schema reference (P5, schema v3)
 
 The Experience Definition is the JSON document that describes Morphix's UI: theme, bottom tabs,
 content rules, collection types, named data sources, screens built from containers and components,
-and the native video screen's order and player defaults. The runtime interprets it; nothing in it
-is code. This page covers **schema version 2 as shipped in P4**.
+the native video screen's order and player defaults, and declarative workflows. The runtime
+interprets it; nothing in it is code. This page covers **schema version 3 as shipped in P5**.
 
 Sources of truth, in code (`runtime/definition`):
 
 | What | Where |
 |---|---|
-| Model | `Experience.kt`, `QuerySpec.kt` |
+| Model | `Experience.kt`, `QuerySpec.kt`, `Workflow.kt` |
 | Components, props, defaults | `Registry.kt` (`ComponentRegistry`) |
 | Validation rules and limits | `Validator.kt` (`Limits`), `Errors.kt` (`DefinitionErrorCodes`) |
 | Patch ops | `Patch.kt` |
+| Workflow run log port | `WorkflowRunStore.kt` |
 | Migrations | `Codec.kt` (`ExperienceMigrations`) |
 | Machine-readable JSON Schema | `JsonSchemaGenerator.experienceSchema()` / `.patchSchema()` |
 | Default definition | `DefaultExperience.kt` |
 | Demo patches | `DemoPatches.kt` |
 
-`DocsSyncTest` fails if the default definition or any Demo 1 or Demo 2 patch below stops matching
-the code.
+`DocsSyncTest` fails if the default definition or any Demo 1, Demo 2 or Demo 3 patch below
+stops matching the code.
 
 ## Canonical JSON
 
 Definitions and patches are written **without values that equal their schema defaults**: no empty
-`params`, filter arrays or `fieldEquals` maps, no default theme, no default `videoScreen`, no empty
-`props`. `schemaVersion` is always written. Decoding accepts both the canonical, minimal form and a
+`params`, filter arrays or `fieldEquals` maps, no default theme, no default `videoScreen`, no
+empty `props`, no empty workflow lists. `schemaVersion` is always written. Decoding accepts both the canonical, minimal form and a
 fully expanded one; defaults are filled in.
 
 ## Top level
 
 | Field | Type | Notes |
 |---|---|---|
-| `schemaVersion` | int | `2`. Older versions are migrated on load; newer ones are rejected (`schema_too_new`). |
+| `schemaVersion` | int | `3`. Older versions are migrated on load; newer ones are rejected (`schema_too_new`). |
 | `theme` | ThemeSpec | The single source of the app theme (Settings theme rows write `set_theme`). |
 | `navigation` | `{tabs, startScreen}` | 1–5 tabs. At least one tab, and `startScreen` must be one of their screens. |
 | `contentRules` | ContentRules | Merged into discovery sources only. |
@@ -40,6 +41,7 @@ fully expanded one; defaults are filled in.
 | `dataSources` | map name → Query | Up to 30. Same shape as the P2 core query, except `params` values may be refs. |
 | `screens` | Screen[] | Up to 20. Ids must not use the `native.` prefix. |
 | `videoScreen` | VideoScreen | Section order/visibility and player defaults for the native video screen. |
+| `workflows` | Workflow[] | Up to 20 declarative event → conditions → actions rules. |
 
 ### Theme
 
@@ -54,8 +56,8 @@ Tab: `id`, `screen` (definition screen id, `native.search` or `native.settings`)
 chars), `icon` home \| search \| library \| star \| favorite \| person \| list \| settings.
 `startScreen` must be one of the tabs' screens.
 
-`native.library` existed in schema v1 and is migrated to the default Library screen. Schema 2
-definitions cannot use it (`unknown_native_screen`). Settings, Undo, Version history and Reset are
+`native.library` existed in schema v1 and is migrated to the default Library screen. Schema 2 and
+3 definitions cannot use it (`unknown_native_screen`). Settings, Undo, Version history and Reset are
 always reachable from the shell's overflow menu, so the definition does not have to keep a Library
 tab.
 
@@ -198,6 +200,45 @@ related; `player` is required. `player.defaultSpeed` is 0.25–3 and `player.dou
 5–60. Settings' default-speed row writes `set_video_screen`; a patch during playback changes the
 screen without interrupting playback. The 1→2 upgrade and first seed copy the old setting once.
 
+## Workflows
+
+A workflow is one event trigger, fixed conditions and an ordered list of core actions. It never
+executes code and cannot create loops: the engine stops caused events above depth 3, blocks a
+workflow from re-running itself in one chain and allows at most one run per workflow per second.
+
+```json
+{
+  "id": "track-autoplay",
+  "name": "Continue the learning track",
+  "enabled": true,
+  "trigger": {"event": "playback.completed"},
+  "conditions": [
+    {"condition": "inCollectionOfType", "type": "course"}
+  ],
+  "actions": [
+    {"action": "history.markCompleted", "args": {"videoId": {"ref": "event.videoId"}}},
+    {"action": "playNextInCollection", "args": {"collectionId": {"ref": "event.collectionId"}}}
+  ]
+}
+```
+
+- `trigger.event` is one event name from the core catalog (`playback.completed`, `screen.opened`,
+  `collection.changed`, …).
+- Conditions (≤10): `inCollectionOfType(type)`, `inCollection(collectionId)`,
+  `fieldEquals(key, value)`, `watchStateIs(unwatched|inProgress|completed)` and
+  `settingEnabled(backgroundPlayback|autoplayNext|captionsEnabled)`.
+- Actions (1–5) are core actions. Args accept literals and `event.*` refs for fields of the trigger
+  event: `event.videoId`, `event.percent`, `event.collectionId`, `event.collectionType`,
+  `event.change`, `event.value`, and so on. A `navigate` action also accepts `params` with event
+  refs.
+- A condition that needs a video is false when the event has no `videoId`; that run is logged as
+  skipped.
+- Limits: 20 workflows, 5 actions and 10 conditions per workflow.
+- Every attempt is logged to `workflow_runs` (newest 200) with `ran`, `skipped`, `failed` or
+  `blocked`, a short reason, the event summary and the chain depth. Settings → Workflows →
+  Workflow runs shows the log.
+- Removing a workflow never deletes user data.
+
 ## Patches
 
 A patch is `{"ops": [...]}` (1–50 ops), applied atomically: every op applies and the result validates,
@@ -220,10 +261,13 @@ a parent; Undo moves the head back to the parent.
 | `set_video_screen` | `videoScreen` | Merge; `player` merges key by key, `sections` replaces |
 | `upsert_collection_type` | `collectionType` | Add or replace a collection type |
 | `remove_collection_type` | `id` | Remove a type; collections and fields are kept |
+| `upsert_workflow` | `workflow` | Add or replace a workflow by id |
+| `remove_workflow` | `id` | Remove a workflow; user data is untouched |
 
 Errors are `{code, targetId, message, hint}`; warnings have the same shape and never block a
 commit. Codes are listed in `Errors.kt` (for example `unknown_target`, `unknown_prop`,
-`invalid_enum`, `unknown_collection_type`, `unknown_screen_param`, `multiple_paginating`,
+`invalid_enum`, `unknown_collection_type`, `unknown_screen_param`, `unknown_event`,
+`workflow_self_trigger`, `unknown_setting`, `multiple_paginating`,
 `content_after_paginating_list`).
 
 ## Default definition
@@ -232,11 +276,13 @@ Seeded on first start. The only things copied from the old settings are `theme.m
 `theme.dynamicColor` and the default speed; afterwards the definition is the only source. "Reset to
 default" commits this built-in definition as a new version (so it can be undone). The Library screen
 is a `tabs` root: History, Subscriptions and Collections, each one tap from a video, a channel or a
-collection detail screen.
+collection detail screen. It also contains the default autoplay workflow: on `playback.completed`,
+when `autoplayNext` is enabled, it marks the video completed and plays the next item in its
+collection (skipped when the video is not in one).
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "navigation": {
     "tabs": [
       {
@@ -259,6 +305,39 @@ collection detail screen.
     ],
     "startScreen": "home"
   },
+  "workflows": [
+    {
+      "id": "autoplayNext",
+      "name": "Autoplay next in a collection",
+      "trigger": {
+        "event": "playback.completed"
+      },
+      "conditions": [
+        {
+          "condition": "settingEnabled",
+          "key": "autoplayNext"
+        }
+      ],
+      "actions": [
+        {
+          "action": "history.markCompleted",
+          "args": {
+            "videoId": {
+              "ref": "event.videoId"
+            }
+          }
+        },
+        {
+          "action": "playNextInCollection",
+          "args": {
+            "collectionId": {
+              "ref": "event.collectionId"
+            }
+          }
+        }
+      ]
+    }
+  ],
   "dataSources": {
     "continueWatching": {
       "source": "history",
@@ -905,11 +984,68 @@ video is playing changes the section list and player defaults without interrupti
 }
 ```
 
-## Schema 1 → 2 migration
+## Demo 3 patches
 
-A stored schema-1 head decodes through `ExperienceMigrations` and is **committed as a new version**
-(source `default`, summary "Upgrade to schema 2"), so the upgrade runs once and can be undone. The
-migration adds the built-in Library screen and its data sources (with unique ids if the definition
-already used them), adds the per-collection detail screen, repoints a `native.library` tab at the
-new screen, repoints `navigate` actions that targeted `native.library` to `native.settings`, and
-adds the default `videoScreen`. The engine copies the user's old default speed into it once.
+### 9. Continue the learning track
+
+Demo 3 runs this patch by hand after creating a Course collection with at least two videos. It
+removes the default autoplay workflow and replaces it with one that always continues a Course
+track. Finish the first video, including with the screen off: the next item starts, the track
+progress changes and Workflow runs shows a `ran` entry.
+
+```json
+{
+  "ops": [
+    {
+      "op": "remove_workflow",
+      "id": "autoplayNext"
+    },
+    {
+      "op": "upsert_workflow",
+      "workflow": {
+        "id": "track-autoplay",
+        "name": "Continue the learning track",
+        "trigger": {
+          "event": "playback.completed"
+        },
+        "conditions": [
+          {
+            "condition": "inCollectionOfType",
+            "type": "course"
+          }
+        ],
+        "actions": [
+          {
+            "action": "history.markCompleted",
+            "args": {
+              "videoId": {
+                "ref": "event.videoId"
+              }
+            }
+          },
+          {
+            "action": "playNextInCollection",
+            "args": {
+              "collectionId": {
+                "ref": "event.collectionId"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+## Migrations
+
+A stored older head decodes through `ExperienceMigrations` and is **committed as a new version**
+(source `default`, summary "Upgrade to schema 3"), so the upgrade runs once and can be undone.
+
+- **1 → 2** adds the built-in Library screen and its data sources (with unique ids if the definition
+  already used them), adds the per-collection detail screen, repoints a `native.library` tab at the
+  new screen, repoints `navigate` actions that targeted `native.library` to `native.settings`, and
+  adds the default `videoScreen`. The engine copies the user's old default speed into it once.
+- **2 → 3** adds the default autoplay workflow unless the definition already has a workflow with
+  that id. Everything else is unchanged.

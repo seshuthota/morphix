@@ -63,6 +63,9 @@ sealed interface AppEvent {
     @SerialName("playback.completed")
     data class PlaybackCompleted(
         val videoId: String,
+        /** The first collection (by position) containing the video, when it is in one. */
+        val collectionId: String? = null,
+        val collectionType: String? = null,
         override val at: Long = System.currentTimeMillis(),
     ) : AppEvent
 

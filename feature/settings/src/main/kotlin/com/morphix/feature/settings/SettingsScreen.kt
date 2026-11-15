@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -48,6 +49,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenDebug: (() -> Unit)? = null,
     onOpenExperienceDebug: (() -> Unit)? = null,
+    onOpenWorkflowRuns: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -118,6 +120,7 @@ fun SettingsScreen(
         busy = busy,
         onOpenDebug = onOpenDebug,
         onOpenExperienceDebug = onOpenExperienceDebug,
+        onOpenWorkflowRuns = onOpenWorkflowRuns,
         modifier = modifier,
         menu = menu,
     )
@@ -148,6 +151,7 @@ internal fun SettingsContent(
     busy: Boolean = false,
     onOpenDebug: (() -> Unit)? = null,
     onOpenExperienceDebug: (() -> Unit)? = null,
+    onOpenWorkflowRuns: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
 ) {
@@ -226,7 +230,7 @@ internal fun SettingsContent(
             )
             SwitchRow(
                 title = "Autoplay next",
-                subtitle = "Play the first related video when one ends",
+                subtitle = "Play the next video in a collection when one ends",
                 checked = settings.autoplayNext,
                 onCheckedChange = onAutoplayNext,
             )
@@ -270,6 +274,15 @@ internal fun SettingsContent(
                     TextButton(onClick = onClearSearch) { Text("Clear") }
                 },
             )
+            HorizontalDivider()
+            SettingsSection("Workflows")
+            if (onOpenWorkflowRuns != null) {
+                ListItem(
+                    headlineContent = { Text("Workflow runs") },
+                    supportingContent = { Text("What ran, what was skipped and why") },
+                    modifier = Modifier.clickable(onClick = onOpenWorkflowRuns).testTag("settings-workflow-runs"),
+                )
+            }
             if (onOpenDebug != null) {
                 ListItem(
                     headlineContent = { Text("Capability API debug") },

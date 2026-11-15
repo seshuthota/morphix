@@ -9,6 +9,7 @@ import com.morphix.data.local.db.ItemFieldEntity
 import com.morphix.data.local.db.MorphixDatabase
 import com.morphix.data.local.db.VideoEntity
 import com.morphix.data.local.db.VideoDao
+import com.morphix.core.model.CollectionRef
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,6 +48,10 @@ class CollectionRepositoryImpl @Inject constructor(
 
     override suspend fun exists(collectionId: String): Boolean = withContext(Dispatchers.IO) {
         dao.find(collectionId) != null
+    }
+
+    override suspend fun firstForVideo(videoId: String): CollectionRef? = withContext(Dispatchers.IO) {
+        dao.firstForVideo(videoId)?.let { CollectionRef(it.id, it.type) }
     }
 
     override suspend fun containsItem(collectionId: String, videoId: String): Boolean =

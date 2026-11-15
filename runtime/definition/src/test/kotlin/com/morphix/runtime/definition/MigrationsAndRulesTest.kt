@@ -25,7 +25,7 @@ class MigrationsTest {
 
     @Test
     fun `newer version is rejected`() {
-        val newer = v2.replace("\"schemaVersion\":2", "\"schemaVersion\":7")
+        val newer = v2.replace("\"schemaVersion\":3", "\"schemaVersion\":7")
         val failed = assertIs<DecodeResult.Failed>(ExperienceCodec.decode(newer))
         assertEquals(DefinitionErrorCodes.SCHEMA_TOO_NEW, failed.errors.single().code)
     }
@@ -46,7 +46,7 @@ class MigrationsTest {
     @Test
     fun `v1 upgrades to v2 with a Library screen and a Settings navigate target`() {
         val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v1)).value
-        assertEquals(2, decoded.schemaVersion)
+        assertEquals(3, decoded.schemaVersion)
         assertEquals(DefaultIds.LIBRARY, decoded.navigation.tabs.single { it.id == "library" }.screen)
         assertTrue(decoded.screen(DefaultIds.LIBRARY) != null)
         assertTrue(decoded.screen(DefaultIds.COLLECTION_SCREEN) != null)
@@ -73,6 +73,33 @@ class MigrationsTest {
         assertEquals("Mine", decoded.screen("library")!!.title)
         assertTrue(decoded.screen("library-2") != null)
         assertTrue(decoded.dataSources.containsKey("libraryHistory-2"))
+        decoded.assertValid()
+    }
+
+    @Test
+    fun `v2 upgrades to v3 with the default autoplay workflow`() {
+        val v2 = ExperienceCodec.encode(defaultExperience().copy(schemaVersion = 2, workflows = emptyList()))
+        val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v2)).value
+        assertEquals(3, decoded.schemaVersion)
+        assertEquals(listOf(DefaultIds.WORKFLOW_AUTOPLAY), decoded.workflows.map { it.id })
+        assertEquals("playback.completed", decoded.workflows.single().trigger.event)
+        decoded.assertValid()
+    }
+
+    @Test
+    fun `v2 upgrade keeps an author workflow with the default id`() {
+        val own = defaultAutoplayWorkflow().copy(name = "Mine")
+        val v2 = ExperienceCodec.encode(defaultExperience().copy(schemaVersion = 2, workflows = listOf(own)))
+        val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v2)).value
+        assertEquals(listOf("Mine"), decoded.workflows.map { it.name })
+    }
+
+    @Test
+    fun `v1 upgrades through v2 to v3`() {
+        val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v1)).value
+        assertEquals(3, decoded.schemaVersion)
+        assertTrue(decoded.workflows.any { it.id == DefaultIds.WORKFLOW_AUTOPLAY })
+        assertTrue(decoded.screen(DefaultIds.LIBRARY) != null)
         decoded.assertValid()
     }
 

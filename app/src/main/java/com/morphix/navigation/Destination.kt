@@ -20,6 +20,10 @@ data object SearchDestination : Destination
 @Serializable
 data object SettingsDestination : Destination
 
+/** Native workflow run log. */
+@Serializable
+data object WorkflowRunsDestination : Destination
+
 /** Native Version history: list stored definitions and restore one (committed as a new version). */
 @Serializable
 data object VersionHistoryDestination : Destination

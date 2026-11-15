@@ -224,6 +224,34 @@ object DemoPatches {
         ),
     )
 
+    /**
+     * Demo 3 — finishing a video in a Course track marks it completed and starts the next one.
+     * Replaces the default autoplay workflow so the two cannot both advance the track.
+     */
+    val continueLearningTrack = Patch(
+        listOf(
+            PatchOp.RemoveWorkflow(Ids.WORKFLOW_AUTOPLAY),
+            PatchOp.UpsertWorkflow(
+                Workflow(
+                    id = "track-autoplay",
+                    name = "Continue the learning track",
+                    trigger = WorkflowTrigger("playback.completed"),
+                    conditions = listOf(WorkflowCondition.InCollectionOfType("course")),
+                    actions = listOf(
+                        ActionSpec(
+                            "history.markCompleted",
+                            buildJsonObject { put("videoId", buildJsonObject { put("ref", "event.videoId") }) },
+                        ),
+                        ActionSpec(
+                            "playNextInCollection",
+                            buildJsonObject { put("collectionId", buildJsonObject { put("ref", "event.collectionId") }) },
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
     /** Home, Search, optionally Library and the named Demo 2 screens as tab specs. */
     private fun tabs(extra: List<String>, includeLibrary: Boolean = true): JsonArray {
         val specs = listOf(
@@ -270,5 +298,6 @@ object DemoPatches {
         "6. Learning tracks" to learningTracks,
         "7. Remove the Library tab" to removeLibraryTab,
         "8. Slim video screen" to slimVideoScreen,
+        "9. Continue the learning track" to continueLearningTrack,
     )
 }

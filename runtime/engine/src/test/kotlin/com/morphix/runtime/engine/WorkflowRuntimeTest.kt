@@ -1,0 +1,329 @@
+package com.morphix.runtime.engine
+
+import com.morphix.core.api.Action
+import com.morphix.core.api.ActionResult
+import com.morphix.core.api.AppEvent
+import com.morphix.core.api.CollectionChange
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
+import com.morphix.core.api.WatchState
+import com.morphix.runtime.definition.ActionSpec
+import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.Workflow
+import com.morphix.runtime.definition.WorkflowCondition
+import com.morphix.runtime.definition.WorkflowOutcome
+import com.morphix.runtime.definition.WorkflowRunRecord
+import com.morphix.runtime.definition.WorkflowRunStore
+import com.morphix.runtime.definition.WorkflowSettingsKeys
+import com.morphix.runtime.definition.WorkflowTrigger
+import com.morphix.runtime.definition.defaultExperience
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class WorkflowRuntimeTest {
+
+    private class FakeRuns : WorkflowRunStore {
+        val all = mutableListOf<WorkflowRunRecord>()
+        override suspend fun record(run: WorkflowRunRecord) {
+            all += run
+        }
+        override suspend fun recent(limit: Int) = all.sortedByDescending { it.at }.take(limit)
+        override suspend fun clear() {
+            all.clear()
+        }
+    }
+
+    private fun workflow(
+        id: String,
+        event: String,
+        conditions: List<WorkflowCondition> = emptyList(),
+        vararg actions: ActionSpec,
+    ) = Workflow(id, id, trigger = WorkflowTrigger(event), conditions = conditions, actions = actions.toList())
+
+    private fun action(name: String, vararg args: Pair<String, Any>) = ActionSpec(
+        name,
+        buildJsonObject {
+            args.forEach { (key, value) ->
+                when (value) {
+                    is String -> put(key, value)
+                    is Int -> put(key, value)
+                    is Boolean -> put(key, value)
+                    is kotlinx.serialization.json.JsonObject -> put(key, value)
+                    else -> error("unsupported arg $value")
+                }
+            }
+        },
+    )
+
+    private fun ref(name: String) = buildJsonObject { put("ref", name) }
+
+    private fun sandbox(
+        experience: Experience,
+        core: FakeCore,
+        runs: FakeRuns = FakeRuns(),
+        settings: (String) -> Boolean = { false },
+        clock: () -> Long = { 1_000L },
+        scope: CoroutineScope,
+    ) = WorkflowRuntime(
+        core = core,
+        currentExperience = { experience },
+        runs = runs,
+        settings = WorkflowSettings { settings(it) },
+        clock = clock,
+        newId = { "run${runs.all.size}" },
+        scope = scope,
+    )
+
+    @Test
+    fun `matching event runs actions with event refs and logs ran`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow(
+            "mark",
+            "playback.completed",
+            actions = arrayOf(action("history.markCompleted", "videoId" to ref("event.videoId"))),
+        )
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        advanceUntilIdle()
+        assertEquals(Action.HistoryMarkCompleted("v1"), core.performed.single())
+        assertEquals(WorkflowOutcome.Ran, runs.all.single().outcome)
+        runtime.stop()
+    }
+
+    @Test
+    fun `disabled workflows and non-matching triggers do nothing`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val disabled = workflow("off", "playback.completed", actions = arrayOf(action("feed.refresh"))).copy(enabled = false)
+        val other = workflow("other", "screen.opened", actions = arrayOf(action("feed.refresh")))
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(disabled, other)), core, runs, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        advanceUntilIdle()
+        assertTrue(core.performed.isEmpty())
+        assertTrue(core.observed.isEmpty())
+        assertTrue(runs.all.isEmpty())
+        runtime.stop()
+    }
+
+    @Test
+    fun `a false condition skips the run and says why`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow(
+            "setting",
+            "playback.completed",
+            conditions = listOf(WorkflowCondition.SettingEnabled(WorkflowSettingsKeys.AUTOPLAY_NEXT)),
+            actions = arrayOf(action("feed.refresh")),
+        )
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, settings = { false }, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        advanceUntilIdle()
+        assertTrue(core.performed.isEmpty())
+        assertEquals(WorkflowOutcome.Skipped, runs.all.single().outcome)
+        assertTrue(runs.all.single().detail.contains("settingEnabled"))
+        runtime.stop()
+    }
+
+    @Test
+    fun `an action rejection fails the run and stops later actions`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.performHandler = { ActionResult.Rejected("not_found", "gone") }
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow(
+            "two",
+            "playback.completed",
+            actions = arrayOf(
+                action("history.markCompleted", "videoId" to "v1"),
+                action("feed.refresh"),
+            ),
+        )
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        advanceUntilIdle()
+        assertEquals(1, core.performed.size)
+        assertEquals(WorkflowOutcome.Failed, runs.all.single().outcome)
+        runtime.stop()
+    }
+
+    @Test
+    fun `conditions read collections, item fields and history`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.localRows(Sources.COLLECTIONS).value = listOf(Row.Collection("c1", "Track", type = "course"))
+        core.localRows(Sources.COLLECTION).value = listOf(
+            Row.Video(
+                id = "v1",
+                url = "url",
+                title = "Video",
+                watchState = WatchState.Completed,
+                fields = mapOf("level" to "advanced"),
+            ),
+        )
+        core.localRows(Sources.HISTORY).value = listOf(
+            Row.Video(id = "v1", url = "url", title = "Video", watchState = WatchState.Completed),
+        )
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow(
+            "conditions",
+            "playback.completed",
+            conditions = listOf(
+                WorkflowCondition.InCollectionOfType("course"),
+                WorkflowCondition.InCollection("c1"),
+                WorkflowCondition.FieldEquals("level", "advanced"),
+                WorkflowCondition.WatchStateIs(WatchState.Completed),
+            ),
+            actions = arrayOf(action("feed.refresh")),
+        )
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1", collectionId = "c1", collectionType = "course"))
+        advanceUntilIdle()
+        assertEquals(WorkflowOutcome.Ran, runs.all.single().outcome)
+        runtime.stop()
+    }
+
+    @Test
+    fun `a workflow cannot re-trigger itself in the same chain`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.performHandler = {
+            core.emit(AppEvent.FeedRefreshed(1))
+            ActionResult.Ok()
+        }
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow("loop", "feed.refreshed", actions = arrayOf(action("feed.refresh")))
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, clock = { 10_000L }, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.FeedRefreshed(1))
+        advanceUntilIdle()
+        assertEquals(WorkflowOutcome.Ran, runs.all.first().outcome)
+        assertEquals(WorkflowOutcome.Blocked, runs.all.last().outcome)
+        assertTrue(runs.all.last().detail.contains("re-trigger"))
+        runtime.stop()
+    }
+
+    @Test
+    fun `depth stops above three`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.performHandler = { action ->
+            when (action) {
+                is Action.Subscribe -> core.emit(AppEvent.SubscriptionChanged("UC1", true))
+                is Action.CollectionCreate -> core.emit(AppEvent.CollectionChanged("c1", CollectionChange.Created))
+                Action.FeedRefresh -> core.emit(AppEvent.FeedRefreshed(1))
+                else -> Unit
+            }
+            ActionResult.Ok()
+        }
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val subscribe = action("subscribe", "channelId" to "UC1", "url" to "u", "name" to "N")
+        val create = action("collection.create", "name" to "C")
+        val refresh = action("feed.refresh")
+        val workflows = listOf(
+            workflow("a", "playback.completed", actions = arrayOf(subscribe)),
+            workflow("b", "subscription.changed", actions = arrayOf(create)),
+            workflow("c", "collection.changed", actions = arrayOf(refresh)),
+            workflow("d", "feed.refreshed", actions = arrayOf(refresh)),
+        )
+        var now = 0L
+        val runtime = sandbox(
+            defaultExperience().copy(workflows = workflows),
+            core,
+            runs,
+            clock = { now.also { now += 100 } },
+            scope = scope,
+        )
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        advanceUntilIdle()
+        assertEquals(listOf("a", "b", "c", "d"), runs.all.filter { it.outcome == WorkflowOutcome.Ran }.map { it.workflowId })
+        assertTrue(runs.all.any { it.outcome == WorkflowOutcome.Blocked && it.detail.contains("depth") })
+        runtime.stop()
+    }
+
+    @Test
+    fun `a workflow runs at most once per second`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow("rate", "playback.completed", actions = arrayOf(action("feed.refresh")))
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, clock = { 5_000L }, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        advanceUntilIdle()
+        core.emit(AppEvent.PlaybackCompleted("v2"))
+        advanceUntilIdle()
+        assertEquals(1, core.performed.size)
+        assertEquals(WorkflowOutcome.Blocked, runs.all.last().outcome)
+        assertTrue(runs.all.last().detail.contains("rate"))
+        runtime.stop()
+    }
+
+    @Test
+    fun `the default autoplay workflow reads the setting and plays the next collection item`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val core = FakeCore()
+            val runs = FakeRuns()
+            val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+            val runtime = sandbox(
+                defaultExperience(),
+                core,
+                runs,
+                settings = { it == WorkflowSettingsKeys.AUTOPLAY_NEXT },
+                scope = scope,
+            )
+            runtime.start()
+            core.emit(AppEvent.PlaybackCompleted("v1", collectionId = "c1", collectionType = "course"))
+            advanceUntilIdle()
+            assertEquals(
+                listOf(
+                    Action.HistoryMarkCompleted("v1"),
+                    Action.PlayNextInCollection("c1"),
+                ),
+                core.performed,
+            )
+            assertEquals(WorkflowOutcome.Ran, runs.all.single().outcome)
+            runtime.stop()
+        }
+
+    @Test
+    fun `a missing optional event field skips instead of failing`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val runtime = sandbox(
+            defaultExperience(),
+            core,
+            runs,
+            settings = { it == WorkflowSettingsKeys.AUTOPLAY_NEXT },
+            scope = scope,
+        )
+        runtime.start()
+        core.emit(AppEvent.PlaybackCompleted("v1"))
+        advanceUntilIdle()
+        assertTrue(core.performed.isEmpty())
+        assertEquals(WorkflowOutcome.Skipped, runs.all.single().outcome)
+        assertTrue(runs.all.single().detail.contains("event.collectionId"))
+        runtime.stop()
+    }
+}

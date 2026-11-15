@@ -1,6 +1,7 @@
 package com.morphix.runtime.definition
 
 import com.morphix.core.api.CapabilityCatalog
+import com.morphix.core.api.WatchState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -47,6 +48,7 @@ object JsonSchemaGenerator {
                 },
                 "screens" to array(ref("Screen"), max = Limits.MAX_SCREENS),
                 "videoScreen" to ref("VideoScreen"),
+                "workflows" to array(ref("Workflow"), max = Limits.MAX_WORKFLOWS),
             ),
         ))
         put("Id", idSchema())
@@ -140,6 +142,31 @@ object JsonSchemaGenerator {
                 "player" to ref("Player"),
             ),
         ))
+        put("Workflow", obj(
+            required = listOf("id", "name", "trigger", "actions"),
+            properties = mapOf(
+                "id" to ref("Id"),
+                "name" to text(Limits.MAX_WORKFLOW_NAME, min = 1),
+                "enabled" to type("boolean"),
+                "trigger" to ref("WorkflowTrigger"),
+                "conditions" to array(ref("WorkflowCondition"), max = Limits.MAX_WORKFLOW_CONDITIONS),
+                "actions" to array(ref("ActionSpec"), min = 1, max = Limits.MAX_WORKFLOW_ACTIONS),
+            ),
+            description = "One event trigger, fixed conditions and ordered core actions.",
+        ))
+        put("WorkflowTrigger", obj(
+            required = listOf("event"),
+            properties = mapOf("event" to enumOf(catalog.events.map { it.name })),
+        ))
+        put("WorkflowCondition", buildJsonObject {
+            putJsonArray("oneOf") {
+                add(condition("inCollectionOfType", "type" to ref("Id"), description = "The video is in a collection of this declared type."))
+                add(condition("inCollection", "collectionId" to text(200, min = 1), description = "The video is in this collection."))
+                add(condition("fieldEquals", "key" to ref("Id"), "value" to text(200, min = 1), description = "The video's item field equals value."))
+                add(condition("watchStateIs", "state" to enumOf(WatchState.entries.map { it.name.lowercase() }), description = "The video's watch state is this."))
+                add(condition("settingEnabled", "key" to enumOf(WorkflowSettingsKeys.all.toList()), description = "An app preference is on."))
+            }
+        })
         put("Player", obj(
             properties = mapOf(
                 "defaultSpeed" to buildJsonObject {
@@ -201,11 +228,11 @@ object JsonSchemaGenerator {
             put("properties", buildJsonObject {
                 put("ref", buildJsonObject {
                     put("type", "string")
-                    put("pattern", "^(item|screen\\.param)\\.[A-Za-z0-9_-]+$")
+                    put("pattern", "^(item|screen\\.param|event)\\.[A-Za-z0-9_-]+$")
                 })
             })
             put("additionalProperties", false)
-            put("description", "A value read from the tapped row (item.*) or the screen's params (screen.param.*).")
+            put("description", "A value read from the tapped row (item.*), the screen's params (screen.param.*) or a workflow event (event.*).")
         })
         put("LabelledAction", obj(
             required = listOf("label", "action"),
@@ -326,7 +353,16 @@ object JsonSchemaGenerator {
         op("set_video_screen", "Merge the video screen; player merges key by key, sections replaces.", "videoScreen" to ref("VideoScreen")),
         op("upsert_collection_type", "Add or replace a collection type.", "collectionType" to ref("CollectionType")),
         op("remove_collection_type", "Remove a collection type; collections and fields are kept.", "id" to ref("Id")),
+        op("upsert_workflow", "Add or replace a workflow by id.", "workflow" to ref("Workflow")),
+        op("remove_workflow", "Remove a workflow; user data is untouched.", "id" to ref("Id")),
     )
+
+    private fun condition(name: String, vararg fields: Pair<String, JsonObject>, description: String): JsonObject =
+        obj(
+            required = listOf("condition") + fields.map { it.first },
+            description = description,
+            properties = mapOf("condition" to buildJsonObject { put("const", name) }) + fields.toMap(),
+        )
 
     private fun op(
         name: String,

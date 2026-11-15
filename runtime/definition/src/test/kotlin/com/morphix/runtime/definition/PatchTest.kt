@@ -287,4 +287,23 @@ class PatchTest {
         assertEquals("item.id", (params["collectionId"]!!.jsonObject["ref"] as JsonPrimitive).content)
         assertEquals("value", experience.dataSources["trackItems"]!!.forValidation()!!.params["collectionId"])
     }
+
+    @Test
+    fun `demo 3 replaces autoplay with a track workflow`() {
+        val tutorials = DefinitionPipeline.apply(base, DemoPatches.unfinishedTutorials).applied()
+        val withTracks = DefinitionPipeline.apply(tutorials, DemoPatches.learningTracks).applied()
+        val experience = DefinitionPipeline.apply(withTracks, DemoPatches.continueLearningTrack).applied()
+        experience.assertValid()
+        assertEquals(1, experience.workflows.size)
+        val workflow = experience.workflows.single()
+        assertEquals("track-autoplay", workflow.id)
+        assertEquals("playback.completed", workflow.trigger.event)
+        assertEquals(WorkflowCondition.InCollectionOfType("course"), workflow.conditions.single())
+        assertEquals(
+            listOf("history.markCompleted", "playNextInCollection"),
+            workflow.actions.map { it.action },
+        )
+        assertEquals("event.videoId", (workflow.actions[0].args["videoId"]!!.jsonObject["ref"] as JsonPrimitive).content)
+        assertEquals("event.collectionId", (workflow.actions[1].args["collectionId"]!!.jsonObject["ref"] as JsonPrimitive).content)
+    }
 }

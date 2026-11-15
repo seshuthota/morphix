@@ -1,6 +1,8 @@
 package com.morphix
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +46,8 @@ import com.morphix.core.api.QueryState
 import com.morphix.core.api.Row
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
+import com.morphix.runtime.definition.CollectionType
+import com.morphix.runtime.engine.DefinitionEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,11 +60,17 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class AddToCollectionViewModel @Inject constructor(
     private val core: MorphixCore,
+    engine: DefinitionEngine,
 ) : ViewModel() {
     val collections: StateFlow<List<Row.Collection>> = core
         .observe(Query(Sources.COLLECTIONS, sort = SortSpec("name"), limit = 100))
         .map { state -> (state as? QueryState.Data)?.rows?.filterIsInstance<Row.Collection>().orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Types the definition declares; empty means new collections stay untyped. */
+    val types: StateFlow<List<CollectionType>> = engine.state
+        .map { it.experience?.collectionTypes.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), engine.current?.collectionTypes.orEmpty())
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
@@ -114,9 +125,11 @@ fun AddToCollectionSheet(
     viewModel: AddToCollectionViewModel = hiltViewModel(),
 ) {
     val collections by viewModel.collections.collectAsStateWithLifecycle()
+    val types by viewModel.types.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember { mutableStateOf("") }
+    var selectedType by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
@@ -151,6 +164,25 @@ fun AddToCollectionSheet(
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            if (types.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = selectedType == null,
+                        onClick = { selectedType = null },
+                        label = { Text("No type") },
+                    )
+                    types.forEach { type ->
+                        FilterChip(
+                            selected = selectedType == type.id,
+                            onClick = { selectedType = type.id },
+                            label = { Text(type.name) },
+                        )
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name,
@@ -160,7 +192,7 @@ fun AddToCollectionSheet(
                     modifier = Modifier.weight(1f).testTag("collection-new-name"),
                 )
                 Button(
-                    onClick = { viewModel.createAndAdd(videoId, name, null) { onDismiss() } },
+                    onClick = { viewModel.createAndAdd(videoId, name, selectedType) { onDismiss() } },
                     enabled = name.isNotBlank(),
                     modifier = Modifier.testTag("collection-create"),
                 ) {

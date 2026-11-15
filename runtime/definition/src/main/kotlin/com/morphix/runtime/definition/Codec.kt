@@ -76,7 +76,12 @@ class ExperienceMigrations(
         DecodeResult.Failed(listOf(DefinitionError(code, "schemaVersion", message, hint)))
 
     companion object {
-        val Default = ExperienceMigrations(steps = mapOf(1 to MigrationStep(::upgradeV1ToV2)))
+        val Default = ExperienceMigrations(
+            steps = mapOf(
+                1 to MigrationStep(::upgradeV1ToV2),
+                2 to MigrationStep(::upgradeV2ToV3),
+            ),
+        )
     }
 }
 
@@ -134,6 +139,21 @@ private fun upgradeV1ToV2(json: JsonObject): JsonObject {
     )
     val encoded = DefinitionJson.encodeToJsonElement(Experience.serializer(), migrated)
     return rewriteLegacyNavigate(encoded).jsonObject
+}
+
+/**
+ * Schema 2 → 3. Adds the default autoplay workflow unless the definition already has a workflow
+ * with that id (then the author's workflow wins). Everything else is unchanged.
+ */
+private fun upgradeV2ToV3(json: JsonObject): JsonObject {
+    val v2 = runCatching { DefinitionJson.decodeFromJsonElement(Experience.serializer(), json) }
+        .getOrElse { return json }
+    val workflow = defaultAutoplayWorkflow()
+    val migrated = v2.copy(
+        schemaVersion = 3,
+        workflows = if (v2.workflows.any { it.id == workflow.id }) v2.workflows else v2.workflows + workflow,
+    )
+    return DefinitionJson.encodeToJsonElement(Experience.serializer(), migrated).jsonObject
 }
 
 /** First suffix (`""`, `-2`, `-3`, …) that keeps every added id and source name unique. */

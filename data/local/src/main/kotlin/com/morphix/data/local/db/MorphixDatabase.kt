@@ -19,8 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FeedMetaEntity::class,
         DefinitionVersionEntity::class,
         DefinitionHeadEntity::class,
+        WorkflowRunEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class MorphixDatabase : RoomDatabase() {
@@ -39,6 +40,8 @@ abstract class MorphixDatabase : RoomDatabase() {
     abstract fun settingsDao(): SettingsDao
 
     abstract fun definitionDao(): DefinitionDao
+
+    abstract fun workflowRunDao(): WorkflowRunDao
 
     companion object {
         const val NAME = "morphix.db"
@@ -209,6 +212,31 @@ abstract class MorphixDatabase : RoomDatabase() {
             }
         }
 
-        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        /**
+         * v5 stores the workflow run log. It only creates a table; no existing row is touched.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `workflow_runs` (
+                        `id` TEXT NOT NULL,
+                        `workflowId` TEXT NOT NULL,
+                        `workflowName` TEXT NOT NULL,
+                        `trigger` TEXT NOT NULL,
+                        `outcome` TEXT NOT NULL,
+                        `detail` TEXT NOT NULL,
+                        `depth` INTEGER NOT NULL,
+                        `at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_workflow_runs_at` ON `workflow_runs` (`at`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_workflow_runs_workflowId` ON `workflow_runs` (`workflowId`)")
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
     }
 }

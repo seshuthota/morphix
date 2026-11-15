@@ -14,6 +14,12 @@ interface CollectionDao {
     @Query("SELECT * FROM collections ORDER BY position ASC, createdAt ASC")
     suspend fun all(): List<CollectionEntity>
 
+    @Query(
+        "SELECT c.* FROM collections c INNER JOIN collection_items i ON i.collectionId = c.id " +
+            "WHERE i.videoId = :videoId ORDER BY c.position ASC, c.createdAt ASC LIMIT 1",
+    )
+    suspend fun firstForVideo(videoId: String): CollectionEntity?
+
     @Query("SELECT COUNT(*) FROM collections")
     suspend fun count(): Int
 

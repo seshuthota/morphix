@@ -11,6 +11,7 @@ import com.morphix.data.local.db.SearchHistoryDao
 import com.morphix.data.local.db.SettingsDao
 import com.morphix.data.local.db.SubscriptionDao
 import com.morphix.data.local.db.VideoDao
+import com.morphix.data.local.db.WorkflowRunDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -49,6 +50,9 @@ object DatabaseModule {
 
     @Provides
     fun provideDefinitionDao(database: MorphixDatabase): DefinitionDao = database.definitionDao()
+
+    @Provides
+    fun provideWorkflowRunDao(database: MorphixDatabase): WorkflowRunDao = database.workflowRunDao()
 
     @Provides
     fun provideSettingsDao(database: MorphixDatabase): SettingsDao = database.settingsDao()

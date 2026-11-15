@@ -192,6 +192,11 @@ internal class FakeCollectionRepository : CollectionRepository {
 
     override suspend fun exists(collectionId: String): Boolean = collectionId in collections
 
+    override suspend fun firstForVideo(videoId: String): com.morphix.core.model.CollectionRef? {
+        val id = collections.keys.firstOrNull { items[it]?.contains(videoId) == true } ?: return null
+        return com.morphix.core.model.CollectionRef(id, collections[id]?.type)
+    }
+
     override suspend fun containsItem(collectionId: String, videoId: String): Boolean =
         items[collectionId]?.contains(videoId) == true
 

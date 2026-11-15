@@ -88,6 +88,7 @@ object ComponentNames {
 object Refs {
     const val PREFIX = "item."
     const val SCREEN_PARAM_PREFIX = ScreenParamRefs.PREFIX
+    const val EVENT_PREFIX = "event."
 
     /** Fields of a video row an action may reference. */
     val videoItem: Set<String> = setOf(

@@ -48,6 +48,7 @@ class RoomSchemaV1Test {
                 "feed_meta",
                 "definition_versions",
                 "definition_head",
+                "workflow_runs",
             ),
             tables,
         )
@@ -238,6 +239,60 @@ class RoomSchemaV1Test {
     }
 
     @Test
+    fun `migration four to five adds the workflow run log and keeps user data`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = openHelper(
+            context,
+            MIGRATION_DATABASE,
+            4,
+            "subscriptions",
+            "feed_items",
+            "watch_history",
+            "videos",
+            "collections",
+            "collection_items",
+            "item_fields",
+            "search_history",
+            "settings",
+            "feed_meta",
+            "definition_versions",
+            "definition_head",
+        )
+        try {
+            val database = helper.writableDatabase
+            database.execSQL(
+                "INSERT INTO collections (id, name, type, parentId, position, createdAt) " +
+                    "VALUES ('track', 'Kotlin track', 'track', NULL, 0, 5)",
+            )
+            database.execSQL(
+                "INSERT INTO definition_versions (id, parentId, json, source, summary, request, createdAt) " +
+                    "VALUES ('v1', NULL, '{}', 'default', 'Default experience', NULL, 1)",
+            )
+
+            MorphixDatabase.MIGRATION_4_5.migrate(database)
+
+            assertTrue(tableExists(database, "workflow_runs"))
+            assertEquals(
+                setOf("id", "workflowId", "workflowName", "trigger", "outcome", "detail", "depth", "at"),
+                columns(database, "workflow_runs"),
+            )
+            mapOf(
+                "collections" to 1,
+                "definition_versions" to 1,
+                "workflow_runs" to 0,
+            ).forEach { (table, expected) ->
+                database.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                    cursor.moveToFirst()
+                    assertEquals(table, expected, cursor.getInt(0))
+                }
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(MIGRATION_DATABASE)
+        }
+    }
+
+    @Test
     fun `generated database opens at the current version and serves queries`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.databaseBuilder(context, MorphixDatabase::class.java, TEST_DATABASE)
@@ -316,7 +371,7 @@ class RoomSchemaV1Test {
     }
 
     private companion object {
-        const val CURRENT_VERSION = 4
+        const val CURRENT_VERSION = 5
         const val TEST_DATABASE = "schema-test.db"
         const val MIGRATION_DATABASE = "migration-test.db"
     }

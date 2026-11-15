@@ -35,6 +35,10 @@ object Limits {
     const val MAX_COLLECTION_NAME = 60
     const val MAX_ENUM_VALUES = 30
     const val MAX_SCREEN_PARAMS = 10
+    const val MAX_WORKFLOWS = 20
+    const val MAX_WORKFLOW_ACTIONS = 5
+    const val MAX_WORKFLOW_CONDITIONS = 10
+    const val MAX_WORKFLOW_NAME = 60
 }
 
 /** Identifier syntax for screens, nodes, tabs, data sources, collection types and fields. */
@@ -152,6 +156,15 @@ object ExperienceValidator {
         // Video screen
         checkVideoScreen(e.videoScreen, add)
 
+        // Workflows
+        if (e.workflows.size > Limits.MAX_WORKFLOWS) {
+            add(Codes.LIMIT_EXCEEDED, "workflows", "${e.workflows.size} workflows; the limit is ${Limits.MAX_WORKFLOWS}.", "Remove a workflow.")
+        }
+        duplicates(e.workflows.map { it.id }).forEach {
+            add(Codes.DUPLICATE_ID, it, "Workflow id '$it' is used more than once.", "Give every workflow a unique id.")
+        }
+        e.workflows.forEach { workflow -> checkWorkflowShape(workflow, add) }
+
         // Screens and nodes
         duplicates(e.screens.map { it.id }).forEach {
             add(Codes.DUPLICATE_ID, it, "Screen id '$it' is used more than once.", "Give every screen a unique id.")
@@ -223,6 +236,48 @@ object ExperienceValidator {
                 duplicates(field.values).isNotEmpty() ->
                     add(Codes.INVALID_COLLECTION_TYPE, "${type.id}.${field.key}", "Enum values must be unique.", "Remove the duplicate value.")
             }
+        }
+    }
+
+    private fun checkWorkflowShape(workflow: Workflow, add: Add) {
+        checkId(workflow.id, "workflow", add)
+        if (workflow.name.isBlank() || workflow.name.length > Limits.MAX_WORKFLOW_NAME) {
+            add(Codes.INVALID_WORKFLOW, workflow.id, "Workflow name must be 1–${Limits.MAX_WORKFLOW_NAME} characters.", "Give the workflow a short name.")
+        }
+        if (workflow.actions.isEmpty()) {
+            add(Codes.INVALID_WORKFLOW, workflow.id, "A workflow needs at least one action.", "Add an action.")
+        }
+        if (workflow.actions.size > Limits.MAX_WORKFLOW_ACTIONS) {
+            add(Codes.LIMIT_EXCEEDED, workflow.id, "${workflow.actions.size} actions; the limit is ${Limits.MAX_WORKFLOW_ACTIONS}.", "Split the workflow.")
+        }
+        if (workflow.conditions.size > Limits.MAX_WORKFLOW_CONDITIONS) {
+            add(Codes.LIMIT_EXCEEDED, workflow.id, "${workflow.conditions.size} conditions; the limit is ${Limits.MAX_WORKFLOW_CONDITIONS}.", "Remove a condition.")
+        }
+        workflow.conditions.forEach { condition -> checkCondition(workflow.id, condition, add) }
+    }
+
+    private fun checkCondition(workflowId: String, condition: WorkflowCondition, add: Add) {
+        when (condition) {
+            is WorkflowCondition.InCollectionOfType -> if (condition.type.isBlank()) {
+                add(Codes.INVALID_WORKFLOW, workflowId, "inCollectionOfType needs a type.", "Name a declared collection type.")
+            }
+            is WorkflowCondition.InCollection -> if (condition.collectionId.isBlank()) {
+                add(Codes.INVALID_WORKFLOW, workflowId, "inCollection needs a collectionId.", "Use a real collection id.")
+            }
+            is WorkflowCondition.FieldEquals -> {
+                if (condition.key.isBlank() || condition.value.isBlank()) {
+                    add(Codes.INVALID_WORKFLOW, workflowId, "fieldEquals needs a key and a value.", "Fill both in.")
+                }
+            }
+            is WorkflowCondition.SettingEnabled -> if (condition.key !in WorkflowSettingsKeys.all) {
+                add(
+                    Codes.UNKNOWN_SETTING,
+                    workflowId,
+                    "Unknown setting '${condition.key}'.",
+                    "Use one of: ${WorkflowSettingsKeys.all.joinToString()}.",
+                )
+            }
+            is WorkflowCondition.WatchStateIs -> Unit
         }
     }
 
@@ -354,6 +409,8 @@ object ExperienceValidator {
         e.navigation.tabs.forEach { tab -> checkScreenRef(tab.screen, tab.id, screenIds, add) }
         checkScreenRef(e.navigation.startScreen, "navigation.startScreen", screenIds, add)
 
+        e.workflows.forEach { workflow -> checkWorkflowReferential(workflow, e, catalog, add) }
+
         e.screens.forEach { screen ->
             val declared = screen.params.map { it.name }.toSet()
             screen.root.components().forEach { node ->
@@ -395,6 +452,48 @@ object ExperienceValidator {
                 node.itemActions.forEach { item -> checkAction(item.action, node.id, refs, e, catalog, add) }
                 emptyAndButtonActions(node, paramRefs, e, catalog, add)
             }
+        }
+    }
+
+    private fun checkWorkflowReferential(
+        workflow: Workflow,
+        e: Experience,
+        catalog: CapabilityCatalog,
+        add: Add,
+    ) {
+        val event = catalog.events.firstOrNull { it.name == workflow.trigger.event }
+        if (event == null) {
+            add(
+                Codes.UNKNOWN_EVENT,
+                workflow.id,
+                "Unknown event '${workflow.trigger.event}'.",
+                "Use one of: ${catalog.events.joinToString { it.name }}.",
+            )
+            return
+        }
+        workflow.conditions.forEach { condition ->
+            if (condition is WorkflowCondition.InCollectionOfType && e.collectionType(condition.type) == null) {
+                add(
+                    Codes.UNKNOWN_COLLECTION_TYPE,
+                    workflow.id,
+                    "Collection type '${condition.type}' is not declared.",
+                    "Declare it in collectionTypes or use one of: ${e.collectionTypes.joinToString { it.id }}.",
+                )
+            }
+            if (condition is WorkflowCondition.FieldEquals) {
+                e.collectionTypes.singleOrNull()?.let { type -> checkKnownField(type, condition.key, condition.value, workflow.id, add) }
+            }
+        }
+        val refs = event.payload.map { "event.${it.name}" }.toSet()
+        workflow.actions.forEach { action -> checkAction(action, workflow.id, refs, e, catalog, add) }
+        val emitted = workflow.actions.flatMap { WorkflowActionEvents.byAction[it.action].orEmpty() }.toSet()
+        if (emitted == setOf(workflow.trigger.event)) {
+            add(
+                Codes.WORKFLOW_SELF_TRIGGER,
+                workflow.id,
+                "These actions only re-emit '${workflow.trigger.event}', so the workflow would loop.",
+                "Trigger on a different event or add an action that changes state.",
+            )
         }
     }
 
@@ -525,6 +624,11 @@ object ExperienceValidator {
         // The type is statically known only when the definition declares exactly one.
         val type = experience.collectionTypes.singleOrNull() ?: return
         val key = (spec.args["key"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return
+        val value = (spec.args["value"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return
+        checkKnownField(type, key, value, target, add)
+    }
+
+    private fun checkKnownField(type: CollectionType, key: String, value: String, target: String, add: Add) {
         val field = type.fields.firstOrNull { it.key == key }
         if (field == null) {
             add(
@@ -535,7 +639,6 @@ object ExperienceValidator {
             )
             return
         }
-        val value = (spec.args["value"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return
         val valid = when (field.type) {
             CollectionFieldType.Enum -> value in field.values
             CollectionFieldType.Bool -> value == "true" || value == "false"

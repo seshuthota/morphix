@@ -16,6 +16,7 @@ import com.morphix.runtime.definition.PlayerSpec
 import com.morphix.runtime.definition.VideoScreenSpec
 import com.morphix.runtime.definition.defaultExperience
 import com.morphix.runtime.engine.DefinitionEngine
+import com.morphix.runtime.engine.WorkflowRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,6 +40,9 @@ class MorphixApplication : Application() {
     @Inject
     lateinit var settingsRepository: SettingsRepository
 
+    @Inject
+    lateinit var workflowRuntime: WorkflowRuntime
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
@@ -46,8 +50,9 @@ class MorphixApplication : Application() {
         // NewPipe's extractor configuration is process global; initialize once, offline-safe.
         newPipeInitializer.initializeNow()
         SingletonImageLoader.setSafe { imageLoader }
-        // History recording, progress events and autoplay are application-scoped from P2 on.
+        // History recording, progress events and workflows are application-scoped.
         kernel.start()
+        workflowRuntime.start()
         // Load (or seed) the Experience Definition. The seed copies the user's theme settings once
         // (review R3); afterwards the definition is the only source of theme.
         appScope.launch {
