@@ -189,6 +189,20 @@ class RendererTest {
     }
 
     @Test
+    fun `content loading above the first item keeps a top-of-list user at the top`() {
+        val state = LazyGridState()
+        var sources by mutableStateOf(mapOf(DefaultIds.CONTINUE_LIST to SourceState(), DefaultIds.LATEST_LIST to data("f1", "f2", "f3")))
+        compose.setContent {
+            MorphixTheme { ScreenContent(snapshot(home, sources), RenderActions(), {}, {}, gridState = state) }
+        }
+        compose.waitForIdle()
+        sources = mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.LATEST_LIST to data("f1", "f2", "f3"))
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+        assertEquals("h:continue_section", state.layoutInfo.visibleItemsInfo.first().key)
+    }
+
+    @Test
     fun `a definition patch keeps the scroll position`() {
         val rows = (1..60).map { "f$it" }.toTypedArray()
         val sources = mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.LATEST_LIST to data(*rows))
