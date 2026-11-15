@@ -68,6 +68,7 @@ import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.NativeScreens
 import com.morphix.runtime.definition.NavTab
 import com.morphix.runtime.definition.TabIcon
+import com.morphix.runtime.engine.ScreenKey
 import com.morphix.runtime.engine.VersionInfo
 import com.morphix.runtime.ui.DynamicScreen
 import com.morphix.runtime.ui.toThemeProps
@@ -97,11 +98,10 @@ import com.morphix.navigation.VideoDestination
 import kotlinx.coroutines.launch
 
 /** The shell's back stack root for a tab or navigate target. */
-private fun rootFor(screen: String): NavKey = when (screen) {
+private fun rootFor(screen: String, params: Map<String, String> = emptyMap()): NavKey = when (screen) {
     NativeScreens.SEARCH -> SearchDestination
-    NativeScreens.LIBRARY -> LibraryDestination
     NativeScreens.SETTINGS -> SettingsDestination
-    else -> DynamicDestination(screen)
+    else -> DynamicDestination(screen, params)
 }
 
 private fun TabIcon.vector(): ImageVector = when (this) {
@@ -160,6 +160,7 @@ private fun Shell(
         val tab = tabs.firstOrNull { it.id == selectedTabId } ?: startTab
         var pendingSearch by remember { mutableStateOf<String?>(null) }
         var fullscreen by remember { mutableStateOf(false) }
+        var addToCollectionVideo by remember { mutableStateOf<String?>(null) }
 
         val stack: NavBackStack<NavKey> = stacks.getValue(tab.id)
         fun selectTab(target: NavTab) {
@@ -171,6 +172,15 @@ private fun Shell(
         val lifecycleOwner = LocalLifecycleOwner.current
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
+
+        // Everything on any tab's back stack stays alive; popping or removing a screen releases it.
+        val liveKeys = stacks.values.flatMap { it.toList() }
+            .filterIsInstance<DynamicDestination>()
+            .map { ScreenKey(it.screenId, it.params) }
+            .toSet()
+        LaunchedEffect(liveKeys, experience.screens.map { it.id }) {
+            viewModel.screenRegistry.retain(liveKeys, experience)
+        }
 
         // Always reachable, whatever the definition's tabs look like.
         val shellMenu: @Composable () -> Unit = {
@@ -251,7 +261,7 @@ private fun Shell(
                             when {
                                 target != null -> selectTab(target)
                                 NativeScreens.isNative(command.screen) ||
-                                    experience.screen(command.screen) != null -> stack.add(rootFor(command.screen))
+                                    experience.screen(command.screen) != null -> stack.add(rootFor(command.screen, command.params))
                                 else -> scope.launch { snackbar.showSnackbar("Unknown screen '${command.screen}'") }
                             }
                             if (command.screen == NativeScreens.SEARCH && query != null) pendingSearch = query
@@ -348,10 +358,14 @@ private fun Shell(
                     ),
                     entryProvider = entryProvider {
                         entry<DynamicDestination> { destination ->
+                            val controller = remember(destination) {
+                                viewModel.screenRegistry.acquire(destination.screenId, destination.params)
+                            }
                             DynamicScreen(
-                                screenId = destination.screenId,
+                                controller = controller,
                                 stateOwner = activity as? androidx.lifecycle.ViewModelStoreOwner,
                                 topBarActions = { shellMenu() },
+                                onAddToCollection = { row -> addToCollectionVideo = row.id },
                             )
                         }
                         entry<SearchDestination> {
@@ -409,6 +423,8 @@ private fun Shell(
                                 onChannelClick = { url -> stack.add(ChannelDestination(url)) },
                                 onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
                                 onFullscreenChange = { fullscreen = it },
+                                videoScreen = experience.videoScreen,
+                                onAddToCollection = { videoId -> addToCollectionVideo = videoId },
                             )
                         }
                         entry<ChannelDestination> { destination ->
@@ -421,6 +437,10 @@ private fun Shell(
                     },
                 )
             }
+        }
+
+        addToCollectionVideo?.let { videoId ->
+            AddToCollectionSheet(videoId = videoId, onDismiss = { addToCollectionVideo = null })
         }
     }
 }

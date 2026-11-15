@@ -5,9 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.morphix.core.model.AppSettings
 import com.morphix.core.model.ThemeMode
 import com.morphix.core.model.VideoQuality
+import android.net.Uri
+import com.morphix.core.model.ImportResult
 import com.morphix.data.local.FeedRepository
+import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.SearchHistoryRepository
 import com.morphix.data.local.SettingsRepository
+import com.morphix.data.local.SubscriptionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +35,8 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val feedRepository: FeedRepository,
     private val searchHistory: SearchHistoryRepository,
+    private val subscriptions: SubscriptionRepository,
+    private val history: HistoryRepository,
     private val definitionEngine: DefinitionEngine,
 ) : ViewModel() {
 
@@ -42,6 +48,11 @@ class SettingsViewModel @Inject constructor(
         .map { it.experience?.theme ?: ThemeSpec() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), definitionEngine.current?.theme ?: ThemeSpec())
 
+    /** Video-screen defaults come from the definition (P4), like the theme. */
+    val videoScreen: StateFlow<com.morphix.runtime.definition.VideoScreenSpec> = definitionEngine.state
+        .map { it.experience?.videoScreen ?: com.morphix.runtime.definition.VideoScreenSpec() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), definitionEngine.current?.videoScreen ?: com.morphix.runtime.definition.VideoScreenSpec())
+
     val settings: StateFlow<AppSettings> = settingsRepository.settings.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -50,6 +61,9 @@ class SettingsViewModel @Inject constructor(
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy
 
     fun setTheme(mode: ThemeMode) {
         val (wire, label) = when (mode) {
@@ -84,13 +98,75 @@ class SettingsViewModel @Inject constructor(
 
     fun setAutoplayNext(enabled: Boolean) = update { it.copy(autoplayNext = enabled) }
 
-    fun setDefaultSpeed(speed: Float) = update { it.copy(defaultSpeed = speed) }
+    fun setDefaultSpeed(speed: Float) {
+        viewModelScope.launch {
+            val result = definitionEngine.apply(
+                Patch(
+                    listOf(
+                        PatchOp.SetVideoScreen(
+                            buildJsonObject {
+                                put(
+                                    "player",
+                                    buildJsonObject { put("defaultSpeed", speed) },
+                                )
+                            },
+                        ),
+                    ),
+                ),
+                source = VersionSource.Manual,
+                summary = "Default speed ${speed}x",
+            )
+            if (result is ApplyResult.Rejected) {
+                _message.value = "Speed not changed: ${result.errors.first().message}"
+            }
+        }
+    }
 
     fun clearFeedCache() {
         viewModelScope.launch {
             feedRepository.clearCache()
             _message.value = "Feed cache cleared"
         }
+    }
+
+    fun importSubscriptions(uri: Uri) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            val result = runCatching { subscriptions.importFrom(uri) }
+            _busy.value = false
+            _message.value = result.fold(
+                onSuccess = { describeImport(it) },
+                onFailure = { "Import failed: ${it.message ?: "unreadable file"}" },
+            )
+        }
+    }
+
+    fun exportSubscriptions(uri: Uri) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            val result = runCatching { subscriptions.exportTo(uri) }
+            _busy.value = false
+            _message.value = result.fold(
+                onSuccess = { "Exported $it subscriptions" },
+                onFailure = { "Export failed: ${it.message ?: "could not write file"}" },
+            )
+        }
+    }
+
+    fun clearWatchHistory() {
+        viewModelScope.launch {
+            history.clear()
+            _message.value = "Watch history cleared"
+        }
+    }
+
+    private fun describeImport(result: ImportResult): String = buildString {
+        append("Imported ${result.imported}")
+        if (result.skipped > 0) append(", skipped ${result.skipped}")
+        if (result.failed > 0) append(", ${result.failed} invalid")
+        result.errors.firstOrNull()?.let { append(". $it") }
     }
 
     fun clearSearchHistory() {

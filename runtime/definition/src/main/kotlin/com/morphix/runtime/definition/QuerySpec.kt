@@ -1,0 +1,105 @@
+package com.morphix.runtime.definition
+
+import com.morphix.core.api.Query
+import com.morphix.core.api.SortSpec
+import com.morphix.core.api.VideoFilters
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/**
+ * A data source as the definition writes it. Same shape as the core `Query`, except that params
+ * accept a reference (`{"ref": "screen.param.collectionId"}`) next to a literal string. The engine
+ * resolves the template into a core [Query] for the screen that binds it.
+ */
+@Serializable
+data class QuerySpec(
+    val source: String,
+    val params: Map<String, JsonElement> = emptyMap(),
+    val filters: VideoFilters = VideoFilters(),
+    val sort: SortSpec? = null,
+    val limit: Int = 20,
+) {
+    /** Param name → ref path, for params written as references. */
+    fun refs(): Map<String, String> = params.mapNotNull { (name, value) -> refPath(value)?.let { name to it } }.toMap()
+
+    /** True when the value is neither a string literal nor a `{"ref": ...}` object. */
+    fun firstMalformedParam(): Map.Entry<String, JsonElement>? =
+        params.entries.firstOrNull { (_, value) -> literal(value) == null && refPath(value) == null }
+
+    /**
+     * The core query with every reference resolved through [lookup]. Null when a reference has no
+     * value (a screen was opened without a declared or supplied param).
+     */
+    fun resolve(lookup: (String) -> String?): Query? {
+        val out = LinkedHashMap<String, String>(params.size)
+        params.forEach { (name, value) ->
+            val resolved = literal(value) ?: refPath(value)?.let(lookup) ?: return null
+            out[name] = resolved
+        }
+        return Query(source = source, params = out, filters = filters, sort = sort, limit = limit)
+    }
+
+    /** A query used for static validation: refs become a value the catalog accepts. */
+    fun forValidation(): Query? {
+        val out = LinkedHashMap<String, String>(params.size)
+        params.forEach { (name, value) ->
+            val resolved = literal(value) ?: refPath(value)?.let { placeholder(name, it) } ?: return null
+            out[name] = resolved
+        }
+        return Query(source = source, params = out, filters = filters, sort = sort, limit = limit)
+    }
+
+    private fun literal(value: JsonElement): String? =
+        (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+    private fun placeholder(param: String, ref: String): String = when {
+        ref.endsWith(".kind") -> "all"
+        else -> "value"
+    }
+
+    companion object {
+        /** Builds a template; used by the default definition and tests. */
+        fun of(
+            source: String,
+            params: Map<String, String> = emptyMap(),
+            filters: VideoFilters = VideoFilters(),
+            sort: SortSpec? = null,
+            limit: Int = 20,
+        ): QuerySpec = QuerySpec(
+            source = source,
+            params = params.mapValues { (_, value) -> JsonPrimitive(value) },
+            filters = filters,
+            sort = sort,
+            limit = limit,
+        )
+    }
+}
+
+/** `screen.param.<name>` — the only ref usable in a data source template. */
+object ScreenParamRefs {
+    const val PREFIX = "screen.param."
+
+    fun name(ref: String): String? = ref.removePrefix(PREFIX).takeIf { ref.startsWith(PREFIX) && it.isNotEmpty() }
+}
+
+/** The ref path when [value] is `{"ref": "..."}` and nothing else, else null. */
+fun refPath(value: JsonElement?): String? {
+    val obj = value as? JsonObject ?: return null
+    if (obj.keys != setOf("ref")) return null
+    return (obj["ref"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+}
+
+/** The params a screen was opened with. */
+typealias ScreenParams = Map<String, String>
+
+/** The effective query for data source [name] on a screen opened with [params], or null. */
+fun Experience.query(
+    name: String,
+    params: ScreenParams,
+    contentRules: ContentRules = this.contentRules,
+): Query? = dataSources[name]
+    ?.resolve { ref -> ScreenParamRefs.name(ref)?.let { params[it] } }
+    ?.let { contentRules.applyTo(it) }

@@ -1,70 +1,107 @@
-# Experience Definition — schema reference (P3)
+# Experience Definition — schema reference (P4, schema v2)
 
 The Experience Definition is the JSON document that describes Morphix's UI: theme, bottom tabs,
-content rules, named data sources and screens built from containers and components. The runtime
-interprets it; nothing in it is code. This page covers **schema version 1 as shipped in P3**.
-Later concepts from `docs/v2-plan.md` §4 (workflows, collection types, the video screen, a `tabs`
-container, screen params, `event.*` refs and their patch ops) are deliberately absent and are
-rejected by the validator and the JSON Schema.
+content rules, collection types, named data sources, screens built from containers and components,
+and the native video screen's order and player defaults. The runtime interprets it; nothing in it
+is code. This page covers **schema version 2 as shipped in P4**.
 
 Sources of truth, in code (`runtime/definition`):
 
 | What | Where |
 |---|---|
-| Model | `Experience.kt` |
+| Model | `Experience.kt`, `QuerySpec.kt` |
 | Components, props, defaults | `Registry.kt` (`ComponentRegistry`) |
 | Validation rules and limits | `Validator.kt` (`Limits`), `Errors.kt` (`DefinitionErrorCodes`) |
 | Patch ops | `Patch.kt` |
+| Migrations | `Codec.kt` (`ExperienceMigrations`) |
 | Machine-readable JSON Schema | `JsonSchemaGenerator.experienceSchema()` / `.patchSchema()` |
 | Default definition | `DefaultExperience.kt` |
-| Demo 1 patches | `DemoPatches.kt` |
+| Demo patches | `DemoPatches.kt` |
 
-`DocsSyncTest` fails if the default definition or any Demo 1 patch below stops matching the code.
+`DocsSyncTest` fails if the default definition or any Demo 1 or Demo 2 patch below stops matching
+the code.
+
+## Canonical JSON
+
+Definitions and patches are written **without values that equal their schema defaults**: no empty
+`params`, filter arrays or `fieldEquals` maps, no default theme, no default `videoScreen`, no empty
+`props`. `schemaVersion` is always written. Decoding accepts both the canonical, minimal form and a
+fully expanded one; defaults are filled in.
 
 ## Top level
 
 | Field | Type | Notes |
 |---|---|---|
-| `schemaVersion` | int | `1`. Older versions are migrated on load; newer ones are rejected (`schema_too_new`). |
+| `schemaVersion` | int | `2`. Older versions are migrated on load; newer ones are rejected (`schema_too_new`). |
 | `theme` | ThemeSpec | The single source of the app theme (Settings theme rows write `set_theme`). |
-| `navigation` | `{tabs, startScreen}` | 1–5 tabs. A `native.library` tab is required (it is the only way to Settings). |
+| `navigation` | `{tabs, startScreen}` | 1–5 tabs. At least one tab, and `startScreen` must be one of their screens. |
 | `contentRules` | ContentRules | Merged into discovery sources only. |
-| `dataSources` | map name → Query | Up to 30. Query is the P2 core query (`source`, `params`, `filters`, `sort`, `limit`). |
+| `collectionTypes` | CollectionType[] | Up to 20 typed collection definitions. |
+| `dataSources` | map name → Query | Up to 30. Same shape as the P2 core query, except `params` values may be refs. |
 | `screens` | Screen[] | Up to 20. Ids must not use the `native.` prefix. |
+| `videoScreen` | VideoScreen | Section order/visibility and player defaults for the native video screen. |
 
 ### Theme
 
 `mode` system \| light \| dark · `dynamicColor` bool · `seedColor` `#RRGGBB` (used when dynamic
-colour is off or unavailable) · `density` compact \| comfortable · `cornerRadius` none \| small \|
-medium \| large · `typeScale` small \| default \| large.
+colour is off or unavailable; Material HCT tonal palettes generate the scheme) · `density` compact
+\| comfortable · `cornerRadius` none \| small \| medium \| large · `typeScale` small \| default \|
+large.
 
 ### Navigation
 
-Tab: `id`, `screen` (definition screen id or `native.search` / `native.library` /
-`native.settings`), `label` (≤20 chars), `icon` home \| search \| library \| star \| favorite \|
-person \| list \| settings. `startScreen` must be one of the tabs' screens.
+Tab: `id`, `screen` (definition screen id, `native.search` or `native.settings`), `label` (≤20
+chars), `icon` home \| search \| library \| star \| favorite \| person \| list \| settings.
+`startScreen` must be one of the tabs' screens.
+
+`native.library` existed in schema v1 and is migrated to the default Library screen. Schema 2
+definitions cannot use it (`unknown_native_screen`). Settings, Undo, Version history and Reset are
+always reachable from the shell's overflow menu, so the definition does not have to keep a Library
+tab.
 
 ### Content rules
 
 `hideShorts` bool · `blockedKeywords` (≤50, each ≤60 chars) · `blockedChannels` channel ids (≤100) ·
 `minDurationSec` (optional, ≤86400). Applied to `feed`, `search`, `channelVideos` and `related`
 queries, never to `history` or collections, and on discovery sources they win over a data source's
-own filters. A video with an unknown duration fails `minDurationSec` (feed durations are often
-unknown; see `docs/decisions.md`).
+own filters. A video with an unknown duration fails `minDurationSec`.
+
+### Collection types
+
+`{id, name (≤60), fields: [{key, type, values?}]}`. Type ids and field keys are unique and match
+`^[a-zA-Z][a-zA-Z0-9_-]{0,39}$`. `type` is `bool` \| `int` \| `text` \| `enum` \| `timestamp`.
+`values` is required on an enum (1–30 unique values, each ≤60 chars) and illegal on any other type.
+
+Validation ties types to uses: a `collections` query's literal `type` param and
+`collection.create`'s `collectionType` must name a declared type. When exactly one type is
+declared, `item.setField` keys must be its fields and enum values must match; with more than one
+type the key is only checked for syntax, because the item's type is not statically known. Removing a
+type never deletes collections or their fields (D6).
+
+### Screen params
+
+A screen may declare `params: [{name, required}]` (≤10, unique, id syntax). Values are passed by
+`navigate.params`. A data source param and an action arg accept `{"ref": "screen.param.<name>"}`.
+A screen's data source that uses a param must be bound only on screens that declare it. `Text.text`
+is literal, never a ref.
 
 ### Screens and nodes
 
-A screen is `{id, title, root}`; `root` is a container. Nodes:
+A screen is `{id, title, params?, root}`; `root` is a container. Nodes:
 
 - **Container** `{"type":"container", id, kind, title?, columns?, children}`
   - `column` — children stacked; `row` — side by side, equal width; `grid` — `columns` 1–4;
-    `section` — requires `title` (≤60), hides itself when every child is empty (or still loading).
-- **Component** `{"type":"component", id, component, props, data?, onItemClick?}`
+    `section` — requires `title` (≤60), hides itself when every child is empty (or still loading);
+    `tabs` — a tab row over 2–5 section children, **only legal as a screen root**. The section
+    titles are the tab labels and the selected tab is screen state.
+- **Component** `{"type":"component", id, component, props, data?, onItemClick?, itemActions?}`
 
 Limits: 40 nodes per screen, depth ≤4, ids match `^[a-zA-Z][a-zA-Z0-9_-]{0,39}$` and are unique across the
 whole definition.
 
 ### Components
+
+All list props and defaults are also in the generated JSON Schema.
 
 **VideoList** — needs `data` (a video data source).
 
@@ -82,22 +119,84 @@ whole definition.
 | `emptyMessage` | text ≤200 | "Nothing here yet." |
 | `emptyAction` | `{label ≤40, action}` | absent |
 
-The paginating list owns the screen's full-page loading, error and empty states. Pull-to-refresh
-refreshes the feed if any data source on the screen reads `feed`, otherwise re-observes the screen's
-sources. `onItemClick` defaults to `openVideo` with `videoId = {"ref":"item.id"}`; refs available:
-`item.id`, `item.url`, `item.title`, `item.channelId`, `item.channelUrl`.
+The paginating list owns the screen's full-page loading, error and empty states. A warning
+(`content_after_paginating_list`) is returned when content follows it. `onItemClick` defaults to
+`openVideo` with `videoId = {"ref":"item.id"}`; refs: `item.id`, `item.url`, `item.title`,
+`item.channelId`, `item.channelUrl`, and `item.collectionId` when the bound source is `collection`.
+
+**ChannelList** — needs `data` (channel rows).
+
+| Prop | Type | Default |
+|---|---|---|
+| `layout` | list \| carousel | list |
+| `showSubscriberCount` | bool | true |
+| `maxItems` | 1–50 | 20 |
+| `whenEmpty` | hide \| message | hide |
+| `emptyMessage` | text ≤200 | "Nothing here yet." |
+
+Default tap opens the channel (`refs`: `item.id`, `item.channelId`, `item.url`, `item.channelUrl`,
+`item.name`).
+
+**CollectionList** — needs `data` (collection rows).
+
+| Prop | Type | Default |
+|---|---|---|
+| `layout` | list \| grid | list |
+| `columns` | 1–4 (grid only) | 2 |
+| `showProgress` | bool | true |
+| `showCount` | bool | true |
+| `maxItems` | 1–50 | 20 |
+| `whenEmpty` | hide \| message | hide |
+| `emptyMessage` | text ≤200 | "Nothing here yet." |
+
+A tap runs `onItemClick`; by default it does nothing. Refs: `item.id`, `item.name`,
+`item.collectionType`.
+
+**CollectionProgress** — needs `data` (a `collection` source). Draws a bar or ring plus
+"n of m watched". Props: `label` (≤60, default "Watched"), `style` bar \| ring.
+
+**Stat** — needs `data` (video, channel or collection rows). Shows the row count, capped at the
+query's limit. Props: `label` (≤60), `icon` star \| play \| channel \| collection \| list.
+
+**Button** — runs one action. Props: `label` (≤40, default "Continue"), `style` filled \| outlined
+\| text, `action` (`{action, args}`, **required**).
+
+**EmptyHint** — optional `data`. With data it shows only while that source is empty; without data
+it always shows. Props: `title` (≤80), `message` (≤200), `action` (`{label ≤40, action}`, optional).
 
 **SearchBar** — `placeholder` (≤60). Submitting opens `native.search` with the text.
 
-**Text** — `text` (≤200), `style` title \| body \| caption, `align` start \| center \| end.
+**Text** — `text` (≤200, literal), `style` title \| body \| caption, `align` start \| center \| end.
 
 **Spacer** — `size` s (8dp) \| m (16dp) \| l (32dp).
 
+### Item actions
+
+`VideoList`, `ChannelList` and `CollectionList` accept `itemActions: [{label, action}]` (at most
+three, label ≤40). They appear in each card's overflow menu and resolve `item.*` refs from the
+tapped row. Video cards always add the native "Add to collection" entry.
+
 ### Actions
 
-`{"action": "<core action>", "args": {...}}`. Args are literals or `{"ref": "item.…"}`. The
-action names and their arguments are the P2 core action catalog; `navigate` with
-`{"screen": "<screen id or native id>"}` is the one the default definition uses.
+`{"action": "<core action>", "args": {...}}`. Args are literals or `{"ref": "item.…"}` /
+`{"ref": "screen.param.…"}`. The action names and their arguments are the P2 core action catalog.
+
+`navigate` takes `screen` (a definition screen id or a tab id) and optional
+`params: {name: literal-or-ref}`. `params` must match the target screen's declared params, every
+required one must be present, and a non-tab definition screen is pushed on the current tab's back
+stack.
+
+### Video screen
+
+```json
+{"sections": ["player", "info", "description", "comments", "related"],
+ "player": {"defaultSpeed": 1.0, "doubleTapSeekSec": 10}}
+```
+
+`sections` is an ordered, duplicate-free subset of player \| info \| description \| comments \|
+related; `player` is required. `player.defaultSpeed` is 0.25–3 and `player.doubleTapSeekSec` is
+5–60. Settings' default-speed row writes `set_video_screen`; a patch during playback changes the
+screen without interrupting playback. The 1→2 upgrade and first seed copy the old setting once.
 
 ## Patches
 
@@ -116,22 +215,28 @@ a parent; Undo moves the head back to the parent.
 | `set_data_source` | `name`, `query` | Add or replace a data source |
 | `remove_data_source` | `name` | Remove a data source |
 | `set_theme` | `theme` | Merge into the theme (`null` resets a field) |
-| `set_navigation` | `navigation` | Merge into navigation |
+| `set_navigation` | `navigation` | Merge into navigation; `tabs` replaces the whole list |
 | `set_content_rules` | `rules` | Merge into content rules |
+| `set_video_screen` | `videoScreen` | Merge; `player` merges key by key, `sections` replaces |
+| `upsert_collection_type` | `collectionType` | Add or replace a collection type |
+| `remove_collection_type` | `id` | Remove a type; collections and fields are kept |
 
-Errors are `{code, targetId, message, hint}`; codes are listed in `Errors.kt`
-(for example `unknown_target`, `unknown_prop`, `invalid_enum`, `required_tab_missing`,
-`multiple_paginating`).
+Errors are `{code, targetId, message, hint}`; warnings have the same shape and never block a
+commit. Codes are listed in `Errors.kt` (for example `unknown_target`, `unknown_prop`,
+`invalid_enum`, `unknown_collection_type`, `unknown_screen_param`, `multiple_paginating`,
+`content_after_paginating_list`).
 
 ## Default definition
 
-Seeded on first start. The only thing copied from the old settings is `theme.mode` and
-`theme.dynamicColor`, once; after that the definition is the only source of theme.
-"Reset to default" commits this built-in definition as a new version (so it can be undone).
+Seeded on first start. The only things copied from the old settings are `theme.mode`,
+`theme.dynamicColor` and the default speed; afterwards the definition is the only source. "Reset to
+default" commits this built-in definition as a new version (so it can be undone). The Library screen
+is a `tabs` root: History, Subscriptions and Collections, each one tap from a video, a channel or a
+collection detail screen.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "navigation": {
     "tabs": [
       {
@@ -147,7 +252,7 @@ Seeded on first start. The only thing copied from the old settings is `theme.mod
       },
       {
         "id": "library",
-        "screen": "native.library",
+        "screen": "library",
         "label": "Library",
         "icon": "library"
       }
@@ -170,6 +275,39 @@ Seeded on first start. The only thing copied from the old settings is `theme.mod
         "field": "uploadedAt"
       },
       "limit": 50
+    },
+    "libraryHistory": {
+      "source": "history",
+      "sort": {
+        "field": "lastWatchedAt"
+      },
+      "limit": 50
+    },
+    "librarySubscriptions": {
+      "source": "subscriptions",
+      "sort": {
+        "field": "name"
+      },
+      "limit": 100
+    },
+    "libraryCollections": {
+      "source": "collections",
+      "sort": {
+        "field": "position"
+      },
+      "limit": 100
+    },
+    "collectionItems": {
+      "source": "collection",
+      "params": {
+        "collectionId": {
+          "ref": "screen.param.collectionId"
+        }
+      },
+      "sort": {
+        "field": "position"
+      },
+      "limit": 200
     }
   },
   "screens": [
@@ -222,7 +360,7 @@ Seeded on first start. The only thing copied from the old settings is `theme.mod
                     "action": {
                       "action": "navigate",
                       "args": {
-                        "screen": "native.library"
+                        "screen": "native.settings"
                       }
                     }
                   }
@@ -233,6 +371,126 @@ Seeded on first start. The only thing copied from the old settings is `theme.mod
           }
         ]
       }
+    },
+    {
+      "id": "library",
+      "title": "Library",
+      "root": {
+        "type": "container",
+        "id": "library_root",
+        "kind": "tabs",
+        "children": [
+          {
+            "type": "container",
+            "id": "library_history_section",
+            "kind": "section",
+            "title": "History",
+            "children": [
+              {
+                "type": "component",
+                "id": "library_history_list",
+                "component": "VideoList",
+                "props": {
+                  "layout": "list",
+                  "cardStyle": "compact",
+                  "showUploadDate": false,
+                  "maxItems": 20,
+                  "whenEmpty": "message",
+                  "emptyMessage": "Videos you watch appear here."
+                },
+                "data": "libraryHistory"
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "library_subscriptions_section",
+            "kind": "section",
+            "title": "Subscriptions",
+            "children": [
+              {
+                "type": "component",
+                "id": "library_channels",
+                "component": "ChannelList",
+                "props": {
+                  "maxItems": 20,
+                  "whenEmpty": "message",
+                  "emptyMessage": "Import your subscriptions from Settings."
+                },
+                "data": "librarySubscriptions"
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "library_collections_section",
+            "kind": "section",
+            "title": "Collections",
+            "children": [
+              {
+                "type": "component",
+                "id": "library_collections",
+                "component": "CollectionList",
+                "props": {
+                  "maxItems": 20,
+                  "whenEmpty": "message",
+                  "emptyMessage": "Collections you create appear here."
+                },
+                "data": "libraryCollections",
+                "onItemClick": {
+                  "action": "navigate",
+                  "args": {
+                    "screen": "collection",
+                    "params": {
+                      "collectionId": {
+                        "ref": "item.id"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "collection",
+      "title": "Collection",
+      "root": {
+        "type": "container",
+        "id": "collection_root",
+        "kind": "column",
+        "children": [
+          {
+            "type": "component",
+            "id": "collection_progress",
+            "component": "CollectionProgress",
+            "props": {
+              "label": "Watched"
+            },
+            "data": "collectionItems"
+          },
+          {
+            "type": "component",
+            "id": "collection_items",
+            "component": "VideoList",
+            "props": {
+              "layout": "list",
+              "cardStyle": "compact",
+              "whenEmpty": "message",
+              "emptyMessage": "This collection is empty."
+            },
+            "data": "collectionItems"
+          }
+        ]
+      },
+      "params": [
+        {
+          "name": "collectionId",
+          "required": true
+        }
+      ]
     }
   ]
 }
@@ -240,9 +498,9 @@ Seeded on first start. The only thing copied from the old settings is `theme.mod
 
 ## Demo 1 patches
 
-Applied in order on top of the default definition (debug panel: Library → Settings → Experience
-debug → chip → Apply). Each one keeps the user's scroll position on Home and can be undone with one
-tap from the snackbar.
+Applied in order on top of the default definition (shell menu → Settings → Experience debug →
+chip → Apply). Each one keeps the user's scroll position on Home and can be undone with one tap
+from the snackbar.
 
 ### 1. Hide Shorts
 
@@ -315,3 +573,322 @@ activity or interrupting playback.
   ]
 }
 ```
+
+## Demo 2 patches
+
+Applied in order after Demo 1, by hand in the debug panel, with no AI. They are also offered as
+chips.
+
+### 5. Unfinished tutorials
+
+Adds a history-backed data source filtered to in-progress videos whose title contains "tutorial",
+a screen for it, and a Tutorials tab. `set_navigation` replaces the whole tab list, so the patch
+includes the tabs that must stay.
+
+```json
+{
+  "ops": [
+    {
+      "op": "set_data_source",
+      "name": "unfinishedTutorials",
+      "query": {
+        "source": "history",
+        "filters": {
+          "titleContainsAny": [
+            "tutorial"
+          ],
+          "watchState": "inProgress"
+        },
+        "sort": {
+          "field": "lastWatchedAt"
+        },
+        "limit": 50
+      }
+    },
+    {
+      "op": "add_screen",
+      "screen": {
+        "id": "tutorials",
+        "title": "Unfinished tutorials",
+        "root": {
+          "type": "container",
+          "id": "tutorials_root",
+          "kind": "column",
+          "children": [
+            {
+              "type": "component",
+              "id": "tutorials_list",
+              "component": "VideoList",
+              "props": {
+                "layout": "list",
+                "cardStyle": "compact",
+                "showUploadDate": false,
+                "whenEmpty": "message",
+                "emptyMessage": "Start a tutorial and it will wait here."
+              },
+              "data": "unfinishedTutorials"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "set_navigation",
+      "navigation": {
+        "tabs": [
+          {
+            "id": "home",
+            "screen": "home",
+            "label": "Home",
+            "icon": "home"
+          },
+          {
+            "id": "search",
+            "screen": "native.search",
+            "label": "Search",
+            "icon": "search"
+          },
+          {
+            "id": "library",
+            "screen": "library",
+            "label": "Library",
+            "icon": "library"
+          },
+          {
+            "id": "tutorials",
+            "screen": "tutorials",
+            "label": "Tutorials",
+            "icon": "home"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+### 6. Learning tracks
+
+Declares a Course collection type, a typed list of Course collections, and one detail screen that
+serves every track through its `collectionId` param. The list's tap passes `item.id` as that param;
+the detail screen's data source resolves `screen.param.collectionId` before the query is built.
+
+```json
+{
+  "ops": [
+    {
+      "op": "upsert_collection_type",
+      "collectionType": {
+        "id": "course",
+        "name": "Course",
+        "fields": [
+          {
+            "key": "level",
+            "type": "enum",
+            "values": [
+              "beginner",
+              "advanced"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "set_data_source",
+      "name": "learningTracks",
+      "query": {
+        "source": "collections",
+        "params": {
+          "type": "course"
+        },
+        "sort": {
+          "field": "progress",
+          "descending": true
+        },
+        "limit": 50
+      }
+    },
+    {
+      "op": "set_data_source",
+      "name": "trackItems",
+      "query": {
+        "source": "collection",
+        "params": {
+          "collectionId": {
+            "ref": "screen.param.collectionId"
+          }
+        },
+        "sort": {
+          "field": "position"
+        },
+        "limit": 200
+      }
+    },
+    {
+      "op": "add_screen",
+      "screen": {
+        "id": "learn",
+        "title": "Learning tracks",
+        "root": {
+          "type": "container",
+          "id": "learn_root",
+          "kind": "column",
+          "children": [
+            {
+              "type": "component",
+              "id": "learn_list",
+              "component": "CollectionList",
+              "props": {
+                "layout": "list",
+                "whenEmpty": "message",
+                "emptyMessage": "Create a collection of type Course in Settings to see it here."
+              },
+              "data": "learningTracks",
+              "onItemClick": {
+                "action": "navigate",
+                "args": {
+                  "screen": "learnTrack",
+                  "params": {
+                    "collectionId": {
+                      "ref": "item.id"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_screen",
+      "screen": {
+        "id": "learnTrack",
+        "title": "Track",
+        "root": {
+          "type": "container",
+          "id": "track_root",
+          "kind": "column",
+          "children": [
+            {
+              "type": "component",
+              "id": "track_progress",
+              "component": "CollectionProgress",
+              "props": {
+                "label": "Watched"
+              },
+              "data": "trackItems"
+            },
+            {
+              "type": "component",
+              "id": "track_list",
+              "component": "VideoList",
+              "props": {
+                "layout": "list",
+                "whenEmpty": "message",
+                "emptyMessage": "This track has no videos yet."
+              },
+              "data": "trackItems"
+            }
+          ]
+        },
+        "params": [
+          {
+            "name": "collectionId",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "op": "set_navigation",
+      "navigation": {
+        "tabs": [
+          {
+            "id": "home",
+            "screen": "home",
+            "label": "Home",
+            "icon": "home"
+          },
+          {
+            "id": "search",
+            "screen": "native.search",
+            "label": "Search",
+            "icon": "search"
+          },
+          {
+            "id": "library",
+            "screen": "library",
+            "label": "Library",
+            "icon": "library"
+          },
+          {
+            "id": "tutorials",
+            "screen": "tutorials",
+            "label": "Tutorials",
+            "icon": "home"
+          },
+          {
+            "id": "learn",
+            "screen": "learn",
+            "label": "Learn",
+            "icon": "list"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+### 7. Remove the Library tab
+
+Removes Library from the tabs. The shell's overflow menu still offers Settings, Undo last change,
+Version history and Reset to default on every remaining screen.
+
+```json
+{
+  "ops": [
+    {
+      "op": "set_navigation",
+      "navigation": {
+        "tabs": [
+          {
+            "id": "home",
+            "screen": "home",
+            "label": "Home",
+            "icon": "home"
+          },
+          {
+            "id": "search",
+            "screen": "native.search",
+            "label": "Search",
+            "icon": "search"
+          },
+          {
+            "id": "tutorials",
+            "screen": "tutorials",
+            "label": "Tutorials",
+            "icon": "home"
+          },
+          {
+            "id": "learn",
+            "screen": "learn",
+            "label": "Learn",
+            "icon": "list"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+## Schema 1 → 2 migration
+
+A stored schema-1 head decodes through `ExperienceMigrations` and is **committed as a new version**
+(source `default`, summary "Upgrade to schema 2"), so the upgrade runs once and can be undone. The
+migration adds the built-in Library screen and its data sources (with unique ids if the definition
+already used them), adds the per-collection detail screen, repoints a `native.library` tab at the
+new screen, repoints `navigate` actions that targeted `native.library` to `native.settings`, and
+adds the default `videoScreen`. The engine copies the user's old default speed into it once.

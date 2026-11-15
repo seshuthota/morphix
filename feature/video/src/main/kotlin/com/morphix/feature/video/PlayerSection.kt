@@ -75,6 +75,7 @@ fun PlayerSection(
     onRetry: () -> Unit,
     player: Player?,
     modifier: Modifier = Modifier,
+    doubleTapSeekSec: Int = 10,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var scrubPosition by remember { mutableStateOf<Long?>(null) }
@@ -129,13 +130,17 @@ fun PlayerSection(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(doubleTapSeekSec) {
                     detectTapGestures(
                         onTap = { controlsVisible = !controlsVisible },
                         onDoubleTap = { offset ->
-                            val seekBy = if (offset.x < size.width / 2f) -10_000L else 10_000L
+                            val seekBy = if (offset.x < size.width / 2f) {
+                                -doubleTapSeekSec * 1_000L
+                            } else {
+                                doubleTapSeekSec * 1_000L
+                            }
                             onSeekBy(seekBy)
-                            seekHint = if (seekBy > 0) "+10 seconds" else "-10 seconds"
+                            seekHint = if (seekBy > 0) "+$doubleTapSeekSec seconds" else "-$doubleTapSeekSec seconds"
                         },
                     )
                 },
@@ -279,11 +284,11 @@ fun PlayerSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        IconButton(onClick = { onSeekBy(-10_000) }) {
-                            Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", tint = Color.White)
+                        IconButton(onClick = { onSeekBy(-doubleTapSeekSec * 1_000L) }) {
+                            Icon(Icons.Filled.Replay10, contentDescription = "Back $doubleTapSeekSec seconds", tint = Color.White)
                         }
-                        IconButton(onClick = { onSeekBy(10_000) }) {
-                            Icon(Icons.Filled.Forward10, contentDescription = "Forward 10 seconds", tint = Color.White)
+                        IconButton(onClick = { onSeekBy(doubleTapSeekSec * 1_000L) }) {
+                            Icon(Icons.Filled.Forward10, contentDescription = "Forward $doubleTapSeekSec seconds", tint = Color.White)
                         }
                         Box {
                             IconButton(onClick = { speedMenu = true }) {

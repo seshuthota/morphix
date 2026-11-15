@@ -7,9 +7,12 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface Destination : NavKey
 
-/** A screen rendered from the Experience Definition. */
+/** A screen rendered from the Experience Definition. [params] fill its declared screen params. */
 @Serializable
-data class DynamicDestination(val screenId: String) : Destination
+data class DynamicDestination(
+    val screenId: String,
+    val params: Map<String, String> = emptyMap(),
+) : Destination
 
 @Serializable
 data object SearchDestination : Destination

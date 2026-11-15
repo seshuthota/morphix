@@ -2,8 +2,10 @@ package com.morphix.runtime.definition
 
 import com.morphix.core.api.CapabilityCatalog
 import com.morphix.core.api.ParamCapability
+import com.morphix.core.api.Query
 import com.morphix.core.api.QueryValidator
 import com.morphix.core.api.RowType
+import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.DefinitionErrorCodes as Codes
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -28,9 +30,14 @@ object Limits {
     const val MAX_BLOCKED_CHANNELS = 100
     const val MAX_MIN_DURATION_SEC = 86_400L
     const val MAX_PATCH_OPS = 50
+    const val MAX_COLLECTION_TYPES = 20
+    const val MAX_COLLECTION_FIELDS = 30
+    const val MAX_COLLECTION_NAME = 60
+    const val MAX_ENUM_VALUES = 30
+    const val MAX_SCREEN_PARAMS = 10
 }
 
-/** Identifier syntax for screens, nodes, tabs and data sources. */
+/** Identifier syntax for screens, nodes, tabs, data sources, collection types and fields. */
 val ID_PATTERN: Regex = Regex("^[a-zA-Z][a-zA-Z0-9_-]{0,39}$")
 
 private val SEED_COLOR = Regex("^#[0-9A-Fa-f]{6}$")
@@ -133,6 +140,18 @@ object ExperienceValidator {
             }
         }
 
+        // Collection types
+        if (e.collectionTypes.size > Limits.MAX_COLLECTION_TYPES) {
+            add(Codes.LIMIT_EXCEEDED, "collectionTypes", "${e.collectionTypes.size} collection types; the limit is ${Limits.MAX_COLLECTION_TYPES}.", "Remove a type.")
+        }
+        duplicates(e.collectionTypes.map { it.id }).forEach {
+            add(Codes.DUPLICATE_ID, it, "Collection type id '$it' is used more than once.", "Give every type a unique id.")
+        }
+        e.collectionTypes.forEach { type -> checkCollectionType(type, add) }
+
+        // Video screen
+        checkVideoScreen(e.videoScreen, add)
+
         // Screens and nodes
         duplicates(e.screens.map { it.id }).forEach {
             add(Codes.DUPLICATE_ID, it, "Screen id '$it' is used more than once.", "Give every screen a unique id.")
@@ -145,24 +164,89 @@ object ExperienceValidator {
             if (screen.title.isBlank() || screen.title.length > Limits.MAX_SCREEN_TITLE) {
                 add(Codes.INVALID_VALUE, screen.id, "Screen title must be 1–${Limits.MAX_SCREEN_TITLE} characters.", "Give the screen a short title.")
             }
+            checkScreenParams(screen, add)
             val nodes = screen.root.allNodes()
             if (nodes.size > Limits.MAX_NODES_PER_SCREEN) {
                 add(Codes.LIMIT_EXCEEDED, screen.id, "Screen has ${nodes.size} nodes; the limit is ${Limits.MAX_NODES_PER_SCREEN}.", "Remove nodes or split the screen.")
             }
-            screen.root.walk { node, depth, _ ->
+            screen.root.walk { node, depth, ancestors ->
                 if (depth == Limits.MAX_DEPTH + 1) {
                     add(Codes.LIMIT_EXCEEDED, node.id, "Node is nested $depth deep; the limit is ${Limits.MAX_DEPTH}.", "Flatten the tree.")
                 }
                 checkId(node.id, "node", add)
                 when (node) {
-                    is Node.Container -> checkContainer(node, add)
+                    is Node.Container -> checkContainer(node, isRoot = depth == 1, hasAncestors = ancestors.isNotEmpty(), add)
                     is Node.Component -> checkComponent(node, add)
                 }
             }
         }
     }
 
-    private fun checkContainer(node: Node.Container, add: Add) {
+    private fun checkScreenParams(screen: Screen, add: Add) {
+        if (screen.params.size > Limits.MAX_SCREEN_PARAMS) {
+            add(Codes.LIMIT_EXCEEDED, screen.id, "Screen has ${screen.params.size} params; the limit is ${Limits.MAX_SCREEN_PARAMS}.", "Remove a param.")
+        }
+        duplicates(screen.params.map { it.name }).forEach {
+            add(Codes.DUPLICATE_ID, "$screen.id.$it", "Param '$it' is declared more than once on screen '${screen.id}'.", "Keep one declaration per param.")
+        }
+        screen.params.forEach { param ->
+            if (!ID_PATTERN.matches(param.name)) {
+                add(Codes.INVALID_SCREEN_PARAM, param.name.ifEmpty { "(empty)" }, "'${param.name}' is not a valid param name.", "Use a letter then up to 39 letters, digits, '_' or '-'.")
+            }
+        }
+    }
+
+    private fun checkCollectionType(type: CollectionType, add: Add) {
+        checkId(type.id, "collection type", add)
+        if (type.name.isBlank() || type.name.length > Limits.MAX_COLLECTION_NAME) {
+            add(Codes.INVALID_COLLECTION_TYPE, type.id, "Collection type name must be 1–${Limits.MAX_COLLECTION_NAME} characters.", "Give the type a short name.")
+        }
+        if (type.fields.size > Limits.MAX_COLLECTION_FIELDS) {
+            add(Codes.LIMIT_EXCEEDED, type.id, "Collection type has ${type.fields.size} fields; the limit is ${Limits.MAX_COLLECTION_FIELDS}.", "Remove a field.")
+        }
+        duplicates(type.fields.map { it.key }).forEach {
+            add(Codes.DUPLICATE_ID, "${type.id}.$it", "Field key '$it' is used more than once.", "Give every field a unique key.")
+        }
+        type.fields.forEach { field ->
+            if (!ID_PATTERN.matches(field.key)) {
+                add(Codes.INVALID_COLLECTION_TYPE, field.key, "'${field.key}' is not a valid field key.", "Use a letter then up to 39 letters, digits, '_' or '-'.")
+            }
+            when {
+                field.type == CollectionFieldType.Enum && field.values.isEmpty() ->
+                    add(Codes.INVALID_COLLECTION_TYPE, "${type.id}.${field.key}", "Enum field '${field.key}' needs values.", "List the allowed values.")
+                field.type != CollectionFieldType.Enum && field.values.isNotEmpty() ->
+                    add(Codes.INVALID_COLLECTION_TYPE, "${type.id}.${field.key}", "Only an enum field has values.", "Remove values or use type enum.")
+                field.values.size > Limits.MAX_ENUM_VALUES ->
+                    add(Codes.LIMIT_EXCEEDED, "${type.id}.${field.key}", "Enum field has ${field.values.size} values; the limit is ${Limits.MAX_ENUM_VALUES}.", "Use fewer values.")
+                field.values.any { it.isBlank() || it.length > 60 } ->
+                    add(Codes.INVALID_COLLECTION_TYPE, "${type.id}.${field.key}", "Enum values must be 1–60 characters.", "Fix the blank or long value.")
+                duplicates(field.values).isNotEmpty() ->
+                    add(Codes.INVALID_COLLECTION_TYPE, "${type.id}.${field.key}", "Enum values must be unique.", "Remove the duplicate value.")
+            }
+        }
+    }
+
+    private fun checkVideoScreen(spec: VideoScreenSpec, add: Add) {
+        if (spec.sections.isEmpty()) {
+            add(Codes.INVALID_VIDEO_SCREEN, "videoScreen.sections", "The video screen needs at least one section.", "Keep player and at least one more.")
+        }
+        if (VideoSection.Player !in spec.sections) {
+            add(Codes.MISSING_PLAYER_SECTION, "videoScreen.sections", "The video screen needs the player section.", "Add player to sections.")
+        }
+        duplicates(spec.sections.map { it.name.lowercase() }).forEach {
+            add(Codes.DUPLICATE_ID, "videoScreen.sections", "Section '$it' is listed more than once.", "Keep one entry per section.")
+        }
+        val speed = spec.player.defaultSpeed
+        if (speed < 0.25f || speed > 3f) {
+            add(Codes.INVALID_VALUE, "videoScreen.player.defaultSpeed", "defaultSpeed must be 0.25–3.", "Use a speed such as 1.0 or 1.5.")
+        }
+        val seek = spec.player.doubleTapSeekSec
+        if (seek !in 5..60) {
+            add(Codes.INVALID_VALUE, "videoScreen.player.doubleTapSeekSec", "doubleTapSeekSec must be 5–60.", "Use a number of seconds.")
+        }
+    }
+
+    private fun checkContainer(node: Node.Container, isRoot: Boolean, hasAncestors: Boolean, add: Add) {
         val descriptor = ComponentRegistry.container(node.kind)
         val title = node.title
         if (title != null && !descriptor.acceptsTitle) {
@@ -177,6 +261,25 @@ object ExperienceValidator {
         }
         if (descriptor.acceptsColumns && (columns == null || columns !in 1..4)) {
             add(Codes.INVALID_CONTAINER, node.id, "A grid needs columns between 1 and 4.", "Set columns to 2.")
+        }
+        if (descriptor.rootOnly && !isRoot) {
+            add(Codes.TABS_NOT_ROOT, node.id, "A tabs container is only legal as a screen root.", "Move the sections into a column.")
+        }
+        if (descriptor.rootOnly && hasAncestors) {
+            add(Codes.TABS_NOT_ROOT, node.id, "A tabs container cannot be nested.", "Use one tabs container as the screen root.")
+        }
+        if (descriptor.childrenAreSections) {
+            if (node.children.size !in descriptor.minChildren..descriptor.maxChildren) {
+                add(
+                    Codes.INVALID_TABS,
+                    node.id,
+                    "A tabs container needs ${descriptor.minChildren}–${descriptor.maxChildren} sections, not ${node.children.size}.",
+                    "Add or remove a section.",
+                )
+            }
+            node.children.filterNot { it is Node.Container && it.kind == ContainerKind.Section }.forEach {
+                add(Codes.INVALID_TABS, it.id, "A tabs child must be a section.", "Use kind section with a title.")
+            }
         }
     }
 
@@ -196,11 +299,25 @@ object ExperienceValidator {
                 }
             }
         }
+        descriptor.requiredProps.filterNot { it in node.props }.forEach {
+            add(Codes.MISSING_PROP, node.id, "${descriptor.name} needs the '$it' prop.", "Add props.$it.")
+        }
         if (node.data != null && descriptor.rowTypes.isEmpty()) {
             add(Codes.UNEXPECTED_DATA, node.id, "${descriptor.name} does not take data.", "Remove data.")
         }
         if (node.onItemClick != null && !descriptor.itemClick) {
             add(Codes.UNEXPECTED_ITEM_CLICK, node.id, "${descriptor.name} has no items to tap.", "Remove onItemClick.")
+        }
+        if (node.itemActions.isNotEmpty() && !descriptor.itemActions) {
+            add(Codes.UNEXPECTED_ITEM_ACTION, node.id, "${descriptor.name} has no item overflow menu.", "Remove itemActions.")
+        }
+        if (node.itemActions.size > ComponentRegistry.MAX_ITEM_ACTIONS) {
+            add(Codes.LIMIT_EXCEEDED, node.id, "${node.itemActions.size} item actions; the limit is ${ComponentRegistry.MAX_ITEM_ACTIONS}.", "Keep at most three.")
+        }
+        node.itemActions.forEach { item ->
+            if (item.label.isBlank() || item.label.length > ComponentRegistry.MAX_ACTION_LABEL) {
+                add(Codes.INVALID_ITEM_ACTION, node.id, "Item action label must be 1–${ComponentRegistry.MAX_ACTION_LABEL} characters.", "Use a short label.")
+            }
         }
     }
 
@@ -208,68 +325,135 @@ object ExperienceValidator {
     // Referential
 
     private fun referential(e: Experience, catalog: CapabilityCatalog, add: Add) {
+        val screenIds = e.screens.map { it.id }.toSet()
+
         // Each data source is validated as the runtime will observe it: after the content rules.
-        e.dataSources.forEach { (name, query) ->
-            val effective = e.contentRules.applyTo(query)
-            QueryValidator.validate(effective, catalog).forEach { problem ->
+        e.dataSources.forEach { (name, spec) ->
+            val resolved = spec.forValidation()
+            if (resolved == null) {
                 add(
                     Codes.INVALID_QUERY,
                     name,
-                    "Data source '$name' ${problem.field}: ${problem.message} (${problem.code})",
-                    problem.hint,
+                    "Data source '$name' has a param that is neither a string nor a {\"ref\": ...} object.",
+                    "Write a literal string or a screen.param reference.",
                 )
+            } else {
+                val effective = e.contentRules.applyTo(resolved)
+                QueryValidator.validate(effective, catalog).forEach { problem ->
+                    add(
+                        Codes.INVALID_QUERY,
+                        name,
+                        "Data source '$name' ${problem.field}: ${problem.message} (${problem.code})",
+                        problem.hint,
+                    )
+                }
+                validateCollectionTypeParam(spec, e, name, add)
             }
         }
 
-        val screenIds = e.screens.map { it.id }.toSet()
         e.navigation.tabs.forEach { tab -> checkScreenRef(tab.screen, tab.id, screenIds, add) }
         checkScreenRef(e.navigation.startScreen, "navigation.startScreen", screenIds, add)
 
         e.screens.forEach { screen ->
+            val declared = screen.params.map { it.name }.toSet()
             screen.root.components().forEach { node ->
                 val descriptor = ComponentRegistry.component(node.component) ?: return@forEach
                 val dataName = node.data
                 if (descriptor.requiresData && dataName == null) {
                     add(Codes.MISSING_DATA_SOURCE, node.id, "${descriptor.name} needs a data source.", "Set data to a name in dataSources.")
                 }
+                val itemRefs = descriptor.itemRefs.toMutableSet()
                 if (dataName != null && descriptor.rowTypes.isNotEmpty()) {
-                    val query = e.dataSources[dataName]
-                    if (query == null) {
+                    val spec = e.dataSources[dataName]
+                    if (spec == null) {
                         add(Codes.UNKNOWN_DATA_SOURCE, node.id, "Data source '$dataName' does not exist.", "Add it with set_data_source or use one of: ${e.dataSources.keys.joinToString()}.")
                     } else {
-                        val produced = catalog.source(query.source)?.rowTypes.orEmpty().toSet()
+                        val produced = catalog.source(spec.source)?.rowTypes.orEmpty().toSet()
                         if (produced.isNotEmpty() && produced.intersect(descriptor.rowTypes).isEmpty()) {
                             add(
                                 Codes.ROW_TYPE_MISMATCH,
                                 node.id,
-                                "${descriptor.name} shows ${descriptor.rowTypes.names()} but '$dataName' (${query.source}) returns ${produced.names()}.",
+                                "${descriptor.name} shows ${descriptor.rowTypes.names()} but '$dataName' (${spec.source}) returns ${produced.names()}.",
                                 "Bind a source that returns ${descriptor.rowTypes.names()}.",
                             )
                         }
+                        checkQueryRefs(spec, screen, declared, dataName, add)
+                        if (spec.source == Sources.COLLECTION) itemRefs += Refs.ITEM_COLLECTION_ID
                     }
                 }
-                node.onItemClick?.let { spec ->
-                    checkAction(spec, node.id, descriptor.itemRefs, screenIds, catalog, add)
-                }
-                if (descriptor.name == ComponentNames.VIDEO_LIST) {
-                    VideoListSpec.of(node).emptyAction?.let { action ->
-                        checkAction(action.action, node.id, emptySet(), screenIds, catalog, add)
-                    }
-                }
+                val paramRefs = declared.map { "${ScreenParamRefs.PREFIX}$it" }.toSet()
+                val refs = itemRefs + paramRefs
+                node.onItemClick?.let { spec -> checkAction(spec, node.id, refs, e, catalog, add) }
+                node.itemActions.forEach { item -> checkAction(item.action, node.id, refs, e, catalog, add) }
+                emptyAndButtonActions(node, paramRefs, e, catalog, add)
             }
         }
     }
 
+    private fun validateCollectionTypeParam(spec: QuerySpec, e: Experience, name: String, add: Add) {
+        if (spec.source != Sources.COLLECTIONS) return
+        val type = (spec.params["type"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return
+        if (e.collectionType(type) == null) {
+            add(
+                Codes.UNKNOWN_COLLECTION_TYPE,
+                name,
+                "Collection type '$type' is not declared.",
+                "Declare it in collectionTypes or use one of: ${e.collectionTypes.joinToString { it.id }}.",
+            )
+        }
+    }
+
+    private fun checkQueryRefs(spec: QuerySpec, screen: Screen, declared: Set<String>, dataName: String, add: Add) {
+        spec.refs().forEach { (param, ref) ->
+            val name = ScreenParamRefs.name(ref)
+            when {
+                name == null -> add(
+                    Codes.UNKNOWN_REF,
+                    dataName,
+                    "Data source param '$param' references '$ref'; only screen.param.* is available here.",
+                    "Use {\"ref\": \"screen.param.<name>\"}.",
+                )
+                name !in declared -> add(
+                    Codes.UNKNOWN_SCREEN_PARAM,
+                    dataName,
+                    "Screen '${screen.id}' binds '$dataName' which uses screen.param.$name, but the screen does not declare it.",
+                    "Declare the param on the screen or use another data source.",
+                )
+            }
+        }
+    }
+
+    /** Button and EmptyHint carry actions inside props, not in `onItemClick`. */
+    private fun emptyAndButtonActions(
+        node: Node.Component,
+        refs: Set<String>,
+        e: Experience,
+        catalog: CapabilityCatalog,
+        add: Add,
+    ) {
+        when (node.component) {
+            ComponentNames.VIDEO_LIST ->
+                VideoListSpec.of(node).emptyAction?.let { checkAction(it.action, node.id, refs, e, catalog, add) }
+
+            ComponentNames.BUTTON ->
+                ButtonSpec.of(node).action?.let { checkAction(it, node.id, refs, e, catalog, add) }
+
+            ComponentNames.EMPTY_HINT ->
+                EmptyHintSpec.of(node).action?.let { checkAction(it.action, node.id, refs, e, catalog, add) }
+        }
+    }
+
     private fun checkScreenRef(screen: String, target: String, screenIds: Set<String>, add: Add) {
-        when {
-            screen.startsWith(NativeScreens.PREFIX) && !NativeScreens.isNative(screen) -> add(
+        if (NativeScreens.isNative(screen) || screen in screenIds) return
+        if (screen.startsWith(NativeScreens.PREFIX)) {
+            add(
                 Codes.UNKNOWN_NATIVE_SCREEN,
                 target,
                 "'$screen' is not a native screen.",
                 "Native screens: ${NativeScreens.all.joinToString()}.",
             )
-
-            !NativeScreens.isNative(screen) && screen !in screenIds -> add(
+        } else {
+            add(
                 Codes.UNKNOWN_SCREEN,
                 target,
                 "Screen '$screen' does not exist.",
@@ -278,12 +462,12 @@ object ExperienceValidator {
         }
     }
 
-    /** Checks an action against the core catalog. [refs] are the item refs available here. */
+    /** Checks an action against the core catalog. [refs] are the item and screen-param refs here. */
     internal fun checkAction(
         spec: ActionSpec,
         target: String,
         refs: Set<String>,
-        screenIds: Set<String>,
+        experience: Experience,
         catalog: CapabilityCatalog,
         add: Add,
     ) {
@@ -292,51 +476,113 @@ object ExperienceValidator {
             add(Codes.UNKNOWN_ACTION, target, "Unknown action '${spec.action}'.", "Use one of: ${catalog.actions.joinToString { it.name }}.")
             return
         }
-        val params = capability.params.filterNot { spec.action == "navigate" && it.name == "params" }
+        val params = capability.params
         spec.args.keys.filter { key -> params.none { it.name == key } }.forEach { key ->
             add(
                 Codes.UNKNOWN_ARG,
                 target,
                 "Action '${spec.action}' has no argument '$key'.",
-                if (spec.action == "navigate" && key == "params") {
-                    "Screen params are not supported yet; navigate takes only screen."
-                } else {
-                    "Arguments: ${params.joinToString { it.name }.ifEmpty { "none" }}."
-                },
+                "Arguments: ${params.joinToString { it.name }.ifEmpty { "none" }}.",
             )
         }
         params.filter { it.required && it.name !in spec.args }.forEach { param ->
             add(Codes.MISSING_ARG, target, "Action '${spec.action}' needs '${param.name}'.", "Add args.${param.name}.")
         }
+        if (spec.action == "navigate") {
+            checkNavigate(spec, target, refs, experience, add)
+            return
+        }
         spec.args.forEach { (key, value) ->
             val param = params.firstOrNull { it.name == key } ?: return@forEach
+            checkArg(param, value, target, refs, add)
+        }
+    }
+
+    private fun checkArg(param: ParamCapability, value: JsonElement, target: String, refs: Set<String>, add: Add) {
+        val ref = refOf(value)
+        when {
+            ref != null && param.type != "string" ->
+                add(Codes.INVALID_ARG, target, "Argument '${param.name}' cannot be a reference.", "Use a literal ${param.type}.")
+            ref != null && ref !in refs -> add(
+                Codes.UNKNOWN_REF,
+                target,
+                "Reference '$ref' is not available here.",
+                if (refs.isEmpty()) "No refs exist here; use a literal." else "Available refs: ${refs.joinToString()}.",
+            )
+            ref == null && !literalMatches(param, value) ->
+                add(Codes.INVALID_ARG, target, "Argument '${param.name}' must be a ${param.type}.", "Write a literal ${param.type}.")
+        }
+    }
+
+    private fun checkNavigate(
+        spec: ActionSpec,
+        target: String,
+        refs: Set<String>,
+        experience: Experience,
+        add: Add,
+    ) {
+        val screenArg = spec.args["screen"]
+        val screenRef = refOf(screenArg)
+        if (screenArg != null && screenRef != null) {
+            add(Codes.INVALID_ARG, target, "navigate.screen must be a literal screen id.", "Write the screen id.")
+        }
+        val screenValue = (screenArg as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        if (screenArg != null && screenValue == null) {
+            add(Codes.INVALID_ARG, target, "navigate.screen must be a string.", "Write the screen id.")
+        }
+        val screenIds = experience.screens.map { it.id }.toSet()
+        if (screenValue != null) {
+            checkScreenRef(screenValue, target, screenIds, add)
+        }
+        val destinationId = screenValue?.let { id ->
+            experience.navigation.tabs.firstOrNull { it.id == id }?.screen ?: id
+        }
+        val destination = destinationId?.let { experience.screen(it) }
+        val paramsArg = spec.args["params"]
+        if (paramsArg != null && paramsArg !is JsonObject) {
+            add(Codes.INVALID_ARG, target, "navigate.params must be an object.", "Write {\"name\": \"value\"}.")
+            return
+        }
+        val params = paramsArg as? JsonObject ?: JsonObject(emptyMap())
+        if (params.isNotEmpty() && destination == null) {
+            add(
+                Codes.INVALID_ARG,
+                target,
+                "Only a definition screen with declared params can receive navigate.params.",
+                "Point navigate at a screen that declares params, or remove params.",
+            )
+        }
+        destination?.let { dest ->
+            val declared = dest.params.associateBy { it.name }
+            params.keys.filterNot { it in declared }.forEach { key ->
+                add(
+                    Codes.UNKNOWN_SCREEN_PARAM,
+                    target,
+                    "Screen '${dest.id}' has no param '$key'.",
+                    "Params: ${declared.keys.joinToString().ifEmpty { "none" }}.",
+                )
+            }
+            dest.params.filter { it.required && it.name !in params }.forEach { param ->
+                add(Codes.MISSING_ARG, target, "navigate to '${dest.id}' needs param '${param.name}'.", "Add params.${param.name}.")
+            }
+        }
+        params.forEach { (key, value) ->
             val ref = refOf(value)
             when {
-                ref != null && param.type != "string" -> add(Codes.INVALID_ARG, target, "Argument '$key' cannot be a reference.", "Use a literal ${param.type}.")
                 ref != null && ref !in refs -> add(
                     Codes.UNKNOWN_REF,
                     target,
                     "Reference '$ref' is not available here.",
-                    if (refs.isEmpty()) "No item refs exist here; use a literal." else "Available refs: ${refs.joinToString()}.",
+                    "Available refs: ${refs.joinToString()}.",
                 )
-                ref == null && !literalMatches(param, value) -> add(Codes.INVALID_ARG, target, "Argument '$key' must be a ${param.type}.", "Write a literal ${param.type}.")
-            }
-            if (spec.action == "navigate" && key == "screen") {
-                if (ref != null) {
-                    add(Codes.INVALID_ARG, target, "navigate.screen must be a literal screen id.", "Write the screen id.")
-                } else {
-                    (value as? JsonPrimitive)?.contentOrNull?.let { checkScreenRef(it, target, screenIds, add) }
-                }
+                ref == null && (value as? JsonPrimitive)?.takeIf { it.isString } == null ->
+                    add(Codes.INVALID_ARG, target, "navigate.params.$key must be a string or a reference.", "Write a literal or {\"ref\": ...}.")
             }
         }
     }
 
     /** The ref path when [value] is `{"ref": "..."}` and nothing else, else null. */
-    fun refOf(value: JsonElement): String? {
-        val obj = value as? JsonObject ?: return null
-        if (obj.keys != setOf("ref")) return null
-        return (obj["ref"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-    }
+    fun refOf(value: JsonElement?): String? = refPath(value)
 
     private fun literalMatches(param: ParamCapability, value: JsonElement): Boolean {
         val primitive = value as? JsonPrimitive ?: return false
@@ -484,6 +730,8 @@ object PropChecks {
         }
 
         is PropType.LabelledAction -> checkLabelledAction(type, value)
+
+        PropType.Action -> checkActionObject(value)
     }
 
     private fun checkLabelledAction(type: PropType.LabelledAction, value: JsonElement): Pair<String, String>? {
@@ -497,6 +745,11 @@ object PropChecks {
             return Codes.PROP_OUT_OF_RANGE to "label must be 1–${type.maxLabelLength} characters."
         }
         val action = obj["action"] as? JsonObject ?: return Codes.INVALID_PROP_TYPE to "action must be {action, args}."
+        return checkActionObject(action)
+    }
+
+    private fun checkActionObject(value: JsonElement): Pair<String, String>? {
+        val action = value as? JsonObject ?: return Codes.INVALID_PROP_TYPE to "expected {action, args}."
         if (!action.keys.all { it == "action" || it == "args" }) {
             return Codes.INVALID_PROP_TYPE to "action has only action and args."
         }
@@ -513,5 +766,6 @@ object PropChecks {
         is PropType.Enum -> "Use one of: ${type.values.joinToString()}."
         is PropType.Text -> "Use a string of at most ${type.maxLength} characters."
         is PropType.LabelledAction -> "Use {\"label\": \"...\", \"action\": {\"action\": \"navigate\", \"args\": {...}}}."
+        PropType.Action -> "Use {\"action\": \"navigate\", \"args\": {...}}."
     }
 }

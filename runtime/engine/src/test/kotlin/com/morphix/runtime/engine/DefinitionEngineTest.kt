@@ -115,7 +115,7 @@ class DefinitionEngineTest {
         val good = ExperienceCodec.encode(defaultExperience().copy(contentRules = defaultExperience().contentRules.copy(hideShorts = true)))
         store.commit(StoredVersion("good", null, good, VersionSource.Manual, "good", null, 1))
         store.commit(StoredVersion("bad1", "good", "{broken", VersionSource.Agent, "bad", null, 2))
-        store.commit(StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":1", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3))
+        store.commit(StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":2", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3))
 
         val report = assertIs<LoadReport.FellBack>(engine.start())
         assertEquals("bad2", report.brokenId)
@@ -170,6 +170,38 @@ class DefinitionEngineTest {
         assertIs<UndoResult.Undone>(engine.undoLast())
         assertEquals(ThemeMode.Dark, engine.current!!.theme.mode)
         assertEquals(restored.versionId, "v2")
+    }
+
+    @Test
+    fun `schema 1 head is upgraded and committed once`() = runTest {
+        val v1 = """
+            {"schemaVersion":1,
+             "navigation":{"tabs":[{"id":"home","screen":"home","label":"Home"}],"startScreen":"home"},
+             "dataSources":{},
+             "screens":[{"id":"home","title":"Home","root":{"type":"container","id":"home_root","kind":"column","children":[]}}]}
+        """.trimIndent()
+        store.commit(StoredVersion("old", null, v1, VersionSource.Manual, "v1", null, 1))
+
+        var upgrades = 0
+        val first = engine.start(upgrade = { experience, from ->
+            upgrades++
+            assertEquals(1, from)
+            experience.copy(videoScreen = com.morphix.runtime.definition.VideoScreenSpec(
+                player = com.morphix.runtime.definition.PlayerSpec(defaultSpeed = 1.5f),
+            ))
+        })
+        val report = assertIs<LoadReport.Upgraded>(first)
+        assertEquals(1, report.fromVersion)
+        assertEquals("old", report.previousId)
+        assertEquals("old", store.head()!!.parentId)
+        assertEquals("Upgrade to schema 2", store.head()!!.summary)
+        assertEquals(1.5f, engine.current!!.videoScreen.player.defaultSpeed)
+        assertEquals(2, store.commits)
+
+        // A second engine sees a schema-2 head and does not upgrade again.
+        val again = DefinitionEngine(store)
+        assertIs<LoadReport.Head>(again.start(upgrade = { _, _ -> error("must not upgrade") }))
+        assertEquals(1, upgrades)
     }
 
     @Test

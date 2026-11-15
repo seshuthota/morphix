@@ -1,20 +1,32 @@
 package com.morphix.runtime.ui
 
 import com.morphix.core.api.Row
+import com.morphix.core.api.WatchState
+import com.morphix.core.model.SourceError
+import com.morphix.runtime.definition.ButtonSpec
+import com.morphix.runtime.definition.ChannelListSpec
+import com.morphix.runtime.definition.CollectionListSpec
+import com.morphix.runtime.definition.CollectionProgressSpec
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
+import com.morphix.runtime.definition.EmptyHintSpec
+import com.morphix.runtime.definition.LabelledActionSpec
 import com.morphix.runtime.definition.ListLayout
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Screen
+import com.morphix.runtime.definition.StatSpec
 import com.morphix.runtime.definition.TextSpec
 import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.WhenEmpty
+import com.morphix.runtime.definition.itemActionSpecs
 import com.morphix.runtime.engine.SourceState
 import com.morphix.runtime.engine.key
-import com.morphix.core.model.SourceError
 
 /** The screen grid has 12 tracks so 1, 2, 3 and 4 columns all divide it evenly. */
 const val GRID_TRACKS = 12
+
+/** One selectable tab of a `tabs` root. */
+data class GridTab(val id: String, val title: String)
 
 /**
  * One item of the screen's single lazy vertical grid. The scrolling rule (plan §4.2) lives here:
@@ -32,15 +44,88 @@ sealed interface GridItem {
         override val contentType = "header"
     }
 
-    data class Video(val nodeId: String, val row: Row.Video, val spec: VideoListSpec, override val span: Int) : GridItem {
+    data class Video(
+        val nodeId: String,
+        val row: Row.Video,
+        val spec: VideoListSpec,
+        val actions: List<LabelledActionSpec> = emptyList(),
+        override val span: Int,
+    ) : GridItem {
         override val key = "$nodeId/${row.key}"
         override val contentType = if (spec.layout == ListLayout.Grid) "video-grid" else "video-${spec.cardStyle}"
     }
 
-    data class Carousel(val nodeId: String, val rows: List<Row.Video>, val spec: VideoListSpec) : GridItem {
+    data class Carousel(val nodeId: String, val rows: List<Row.Video>, val spec: VideoListSpec, val actions: List<LabelledActionSpec> = emptyList()) : GridItem {
         override val key = "carousel:$nodeId"
         override val span = GRID_TRACKS
         override val contentType = "carousel"
+    }
+
+    data class Channel(
+        val nodeId: String,
+        val row: Row.Channel,
+        val spec: ChannelListSpec,
+        val actions: List<LabelledActionSpec>,
+    ) : GridItem {
+        override val key = "$nodeId/${row.key}"
+        override val span = GRID_TRACKS
+        override val contentType = "channel-row"
+    }
+
+    data class ChannelCarousel(
+        val nodeId: String,
+        val rows: List<Row.Channel>,
+        val spec: ChannelListSpec,
+        val actions: List<LabelledActionSpec>,
+    ) : GridItem {
+        override val key = "channel-carousel:$nodeId"
+        override val span = GRID_TRACKS
+        override val contentType = "channel-carousel"
+    }
+
+    data class CollectionCard(
+        val nodeId: String,
+        val row: Row.Collection,
+        val spec: CollectionListSpec,
+        val actions: List<LabelledActionSpec>,
+        override val span: Int,
+    ) : GridItem {
+        override val key = "$nodeId/${row.key}"
+        override val contentType = "collection-card"
+    }
+
+    data class Progress(
+        val nodeId: String,
+        val watched: Int,
+        val total: Int,
+        val spec: CollectionProgressSpec,
+    ) : GridItem {
+        override val key = "progress:$nodeId"
+        override val span = GRID_TRACKS
+        override val contentType = "progress"
+    }
+
+    data class StatItem(val nodeId: String, val count: Int, val spec: StatSpec) : GridItem {
+        override val key = "stat:$nodeId"
+        override val span = GRID_TRACKS
+        override val contentType = "stat"
+    }
+
+    data class ButtonItem(val nodeId: String, val spec: ButtonSpec) : GridItem {
+        override val key = "button:$nodeId"
+        override val span = GRID_TRACKS
+        override val contentType = "button"
+    }
+
+    data class Hint(
+        val nodeId: String,
+        val title: String,
+        val message: String,
+        val actionLabel: String?,
+    ) : GridItem {
+        override val key = "hint:$nodeId"
+        override val span = GRID_TRACKS
+        override val contentType = "hint"
     }
 
     /** A row or grid container (or anything under one), rendered without lazy layout. */
@@ -81,9 +166,14 @@ sealed interface GridItem {
     }
 }
 
-/** What the whole screen shows: the grid, or a full-page state owned by the paginating list. */
+/** What the whole screen shows: the grid (optionally under a tab row), or a full-page state. */
 sealed interface ScreenBody {
-    data class Grid(val items: List<GridItem>, val paginatingNodeId: String?) : ScreenBody
+    data class Grid(
+        val items: List<GridItem>,
+        val paginatingNodeId: String?,
+        val tabs: List<GridTab> = emptyList(),
+        val selectedTabId: String? = null,
+    ) : ScreenBody
 
     data object FullLoading : ScreenBody
 
@@ -95,9 +185,21 @@ sealed interface ScreenBody {
 /** Pure layout of a screen from its definition and data. Total for any decoded screen. */
 object ScreenLayout {
 
-    fun body(screen: Screen, sources: Map<String, SourceState>): ScreenBody {
-        val paginating = screen.root.paginatingList()
-        val items = flatten(screen.root, sources)
+    fun body(screen: Screen, sources: Map<String, SourceState>, selectedTabId: String? = null): ScreenBody {
+        val root = screen.root
+        val tabs = if (root is Node.Container && root.kind == ContainerKind.Tabs) {
+            root.children.map { GridTab(it.id, (it as? Node.Container)?.title.orEmpty()) }
+        } else {
+            emptyList()
+        }
+        val selected = if (tabs.isEmpty()) null else tabs.firstOrNull { it.id == selectedTabId }?.id ?: tabs.first().id
+        val content: Node = if (selected == null) {
+            root
+        } else {
+            (root as Node.Container).children.firstOrNull { it.id == selected } ?: root
+        }
+        val paginating = content.paginatingList()
+        val items = flatten(content, sources)
         if (paginating != null) {
             val state = sources[paginating.id] ?: SourceState()
             val spec = VideoListSpec.of(paginating)
@@ -111,7 +213,7 @@ object ScreenLayout {
                 }
             }
         }
-        return ScreenBody.Grid(items, paginating?.id)
+        return ScreenBody.Grid(items, paginating?.id, tabs, selected)
     }
 
     fun flatten(node: Node, sources: Map<String, SourceState>): List<GridItem> = when (node) {
@@ -127,15 +229,40 @@ object ScreenLayout {
             }
             ContainerKind.Row, ContainerKind.Grid ->
                 if (isEmpty(node, sources)) emptyList() else listOf(GridItem.Inline(node))
+            // A tabs container is only legal as a root, where body() selects one section.
+            ContainerKind.Tabs -> emptyList()
         }
     }
 
     private fun component(node: Node.Component, sources: Map<String, SourceState>): List<GridItem> {
-        if (node.component != ComponentNames.VIDEO_LIST) {
-            return if (isEmpty(node, sources) && node.component == ComponentNames.TEXT) emptyList() else listOf(GridItem.Leaf(node))
-        }
-        val spec = VideoListSpec.of(node)
         val state = sources[node.id] ?: SourceState()
+        return when (node.component) {
+            ComponentNames.VIDEO_LIST -> videoList(node, state)
+            ComponentNames.CHANNEL_LIST -> channelList(node, state)
+            ComponentNames.COLLECTION_LIST -> collectionList(node, state)
+            ComponentNames.COLLECTION_PROGRESS -> {
+                val rows = state.rows.filterIsInstance<Row.Video>()
+                val watched = rows.count { it.watchState == WatchState.Completed }
+                listOf(GridItem.Progress(node.id, watched, rows.size, CollectionProgressSpec.of(node)))
+            }
+            ComponentNames.STAT -> listOf(GridItem.StatItem(node.id, state.rows.size, StatSpec.of(node)))
+            ComponentNames.BUTTON -> listOf(GridItem.ButtonItem(node.id, ButtonSpec.of(node)))
+            ComponentNames.EMPTY_HINT -> {
+                val show = node.data == null || (state.hasLoaded && state.rows.isEmpty())
+                if (show) {
+                    val spec = EmptyHintSpec.of(node)
+                    listOf(GridItem.Hint(node.id, spec.title, spec.message, spec.action?.label))
+                } else {
+                    emptyList()
+                }
+            }
+            else -> if (isEmpty(node, sources) && node.component == ComponentNames.TEXT) emptyList() else listOf(GridItem.Leaf(node))
+        }
+    }
+
+    private fun videoList(node: Node.Component, state: SourceState): List<GridItem> {
+        val spec = VideoListSpec.of(node)
+        val actions = node.itemActionSpecs()
         val all = state.rows.filterIsInstance<Row.Video>()
         val rows = if (spec.paginate) all else all.take(spec.maxItems)
         if (rows.isEmpty()) {
@@ -149,11 +276,54 @@ object ScreenLayout {
             )
         }
         val items: List<GridItem> = when (spec.layout) {
-            ListLayout.Carousel -> listOf(GridItem.Carousel(node.id, rows, spec))
-            ListLayout.List -> rows.map { GridItem.Video(node.id, it, spec, GRID_TRACKS) }
-            ListLayout.Grid -> rows.map { GridItem.Video(node.id, it, spec, GRID_TRACKS / spec.columns.coerceIn(1, 4)) }
+            ListLayout.Carousel -> listOf(GridItem.Carousel(node.id, rows, spec, actions))
+            ListLayout.List -> rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS) }
+            ListLayout.Grid -> rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS / spec.columns.coerceIn(1, 4)) }
         }
         return if (spec.paginate && state.isLoadingMore) items + GridItem.LoadingMore(node.id) else items
+    }
+
+    private fun channelList(node: Node.Component, state: SourceState): List<GridItem> {
+        val spec = ChannelListSpec.of(node)
+        val actions = node.itemActionSpecs()
+        val rows = state.rows.filterIsInstance<Row.Channel>().take(spec.maxItems)
+        if (rows.isEmpty()) {
+            if (spec.whenEmpty == WhenEmpty.Hide) return emptyList()
+            return listOf(
+                when {
+                    state.isInitialLoading -> GridItem.Loading(node.id)
+                    state.error != null -> GridItem.Failure(node.id, state.error!!)
+                    else -> GridItem.Empty(node.id, spec.emptyMessage, null)
+                },
+            )
+        }
+        return if (spec.layout == ListLayout.Carousel) {
+            listOf(GridItem.ChannelCarousel(node.id, rows, spec, actions))
+        } else {
+            rows.map { GridItem.Channel(node.id, it, spec, actions) }
+        }
+    }
+
+    private fun collectionList(node: Node.Component, state: SourceState): List<GridItem> {
+        val spec = CollectionListSpec.of(node)
+        val actions = node.itemActionSpecs()
+        val rows = state.rows.filterIsInstance<Row.Collection>().take(spec.maxItems)
+        if (rows.isEmpty()) {
+            if (spec.whenEmpty == WhenEmpty.Hide) return emptyList()
+            return listOf(
+                when {
+                    state.isInitialLoading -> GridItem.Loading(node.id)
+                    state.error != null -> GridItem.Failure(node.id, state.error!!)
+                    else -> GridItem.Empty(node.id, spec.emptyMessage, null)
+                },
+            )
+        }
+        val span = if (spec.layout == com.morphix.runtime.definition.CollectionListLayout.Grid) {
+            GRID_TRACKS / spec.columns.coerceIn(1, 4)
+        } else {
+            GRID_TRACKS
+        }
+        return rows.map { GridItem.CollectionCard(node.id, it, spec, actions, span) }
     }
 
     /**
@@ -169,10 +339,19 @@ object ScreenLayout {
                 spec.whenEmpty == WhenEmpty.Hide &&
                     sources[node.id]?.rows.orEmpty().none { it is Row.Video }
             }
+            ComponentNames.CHANNEL_LIST -> {
+                val spec = ChannelListSpec.of(node)
+                spec.whenEmpty == WhenEmpty.Hide &&
+                    sources[node.id]?.rows.orEmpty().none { it is Row.Channel }
+            }
+            ComponentNames.COLLECTION_LIST -> {
+                val spec = CollectionListSpec.of(node)
+                spec.whenEmpty == WhenEmpty.Hide &&
+                    sources[node.id]?.rows.orEmpty().none { it is Row.Collection }
+            }
             ComponentNames.TEXT -> TextSpec.of(node).text.isBlank()
             ComponentNames.SPACER -> true
-            ComponentNames.SEARCH_BAR -> false
-            else -> true
+            else -> false
         }
     }
 

@@ -34,6 +34,13 @@ object DefinitionErrorCodes {
     const val INVALID_ENUM = "invalid_enum"
     const val UNEXPECTED_DATA = "unexpected_data"
     const val UNEXPECTED_ITEM_CLICK = "unexpected_item_click"
+    const val UNEXPECTED_ITEM_ACTION = "unexpected_item_action"
+    const val INVALID_ITEM_ACTION = "invalid_item_action"
+    const val MISSING_PROP = "missing_prop"
+    const val INVALID_SCREEN_PARAM = "invalid_screen_param"
+    const val INVALID_COLLECTION_TYPE = "invalid_collection_type"
+    const val INVALID_VIDEO_SCREEN = "invalid_video_screen"
+    const val INVALID_TABS = "invalid_tabs"
 
     // Referential
     const val MISSING_DATA_SOURCE = "missing_data_source"
@@ -47,12 +54,17 @@ object DefinitionErrorCodes {
     const val MISSING_ARG = "missing_arg"
     const val INVALID_ARG = "invalid_arg"
     const val UNKNOWN_REF = "unknown_ref"
+    const val UNKNOWN_SCREEN_PARAM = "unknown_screen_param"
+    const val UNKNOWN_COLLECTION_TYPE = "unknown_collection_type"
+    const val UNKNOWN_COLLECTION_FIELD = "unknown_collection_field"
 
     // Semantic
     const val NO_TABS = "no_tabs"
     const val START_SCREEN_NOT_TAB = "start_screen_not_tab"
     const val MULTIPLE_PAGINATING = "multiple_paginating"
     const val PAGINATE_NOT_FLATTENABLE = "paginate_not_flattenable"
+    const val TABS_NOT_ROOT = "tabs_not_root"
+    const val MISSING_PLAYER_SECTION = "missing_player_section"
 
     // Warnings (never block a commit)
     const val CONTENT_AFTER_PAGINATING_LIST = "content_after_paginating_list"

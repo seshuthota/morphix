@@ -3,6 +3,8 @@ package com.morphix.runtime.definition
 import com.morphix.core.api.CapabilityCatalog
 import com.morphix.runtime.definition.DefinitionErrorCodes as Codes
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
@@ -74,11 +76,139 @@ class ExperienceMigrations(
         DecodeResult.Failed(listOf(DefinitionError(code, "schemaVersion", message, hint)))
 
     companion object {
-        val Default = ExperienceMigrations()
+        val Default = ExperienceMigrations(steps = mapOf(1 to MigrationStep(::upgradeV1ToV2)))
     }
 }
 
+/**
+ * Schema 1 → 2. v1 could not describe a Library screen or typeless collections, so the upgrade adds
+ * the built-in Library and its per-collection screen (with unique ids if the user already used
+ * them), repoints a `native.library` tab at the new screen, and moves navigate targets from
+ * `native.library` to `native.settings` because import/export now live in Settings.
+ */
+private fun upgradeV1ToV2(json: JsonObject): JsonObject {
+    val v1 = runCatching { DefinitionJson.decodeFromJsonElement(Experience.serializer(), json) }
+        .getOrElse { return json }
+    val template = defaultExperience()
+
+    val existingScreens = v1.screens.map { it.id }.toSet()
+    val existingNodes = v1.allNodes().map { it.id }.toSet()
+    val existingSources = v1.dataSources.keys
+    val newScreens = template.screens.filter { it.id == DefaultIds.LIBRARY || it.id == DefaultIds.COLLECTION_SCREEN }
+    val newSources = template.dataSources.filterKeys { it in setOf(
+        DefaultIds.LIBRARY_HISTORY_SOURCE,
+        DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE,
+        DefaultIds.LIBRARY_COLLECTIONS_SOURCE,
+        DefaultIds.COLLECTION_ITEMS_SOURCE,
+    ) }
+
+    val suffix = uniqueSuffix(
+        ids = newScreens.flatMap { screen -> screen.root.allNodes().map { it.id } + screen.id },
+        names = newSources.keys,
+        taken = existingScreens + existingNodes + existingSources,
+    )
+    fun renamed(id: String) = if (suffix.isEmpty()) id else "$id$suffix"
+
+    val addedScreens = newScreens.map { screen ->
+        val id = renamed(screen.id)
+        screen.copy(
+            id = id,
+            root = screen.root.renameTree(::renamed),
+        ).withActionTargets { target -> if (template.screen(target) != null) renamed(target) else target }
+    }
+    val libraryId = renamed(DefaultIds.LIBRARY)
+    val addedSources = newSources.entries.associate { (name, spec) -> renamed(name) to spec }
+    val navigation = v1.navigation.copy(
+        tabs = v1.navigation.tabs.map { tab ->
+            if (tab.screen == NativeScreens.LEGACY_LIBRARY) tab.copy(screen = libraryId) else tab
+        },
+        startScreen = if (v1.navigation.startScreen == NativeScreens.LEGACY_LIBRARY) libraryId else v1.navigation.startScreen,
+    )
+
+    val migrated = v1.copy(
+        schemaVersion = 2,
+        navigation = navigation,
+        dataSources = v1.dataSources + addedSources,
+        screens = v1.screens + addedScreens,
+        videoScreen = VideoScreenSpec(),
+    )
+    val encoded = DefinitionJson.encodeToJsonElement(Experience.serializer(), migrated)
+    return rewriteLegacyNavigate(encoded).jsonObject
+}
+
+/** First suffix (`""`, `-2`, `-3`, …) that keeps every added id and source name unique. */
+private fun uniqueSuffix(ids: List<String>, names: Set<String>, taken: Set<String>): String {
+    var index = 1
+    while (true) {
+        val suffix = if (index == 1) "" else "-$index"
+        val clash = ids.any { "$it$suffix" in taken } || names.any { "$it$suffix" in taken }
+        if (!clash) return suffix
+        index++
+    }
+}
+
+private fun Node.renameTree(rename: (String) -> String): Node = when (this) {
+    is Node.Component -> copy(id = rename(id), data = data?.let(rename))
+    is Node.Container -> copy(id = rename(id), children = children.map { it.renameTree(rename) })
+}
+
+/** Rewrites navigate targets inside the added screens (the collection detail's tap). */
+private fun Screen.withActionTargets(rename: (String) -> String): Screen {
+    fun ActionSpec.rewrite(): ActionSpec {
+        if (action != "navigate") return this
+        val screen = (args["screen"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return this
+        return copy(args = JsonObject(args + ("screen" to JsonPrimitive(rename(screen)))))
+    }
+    fun Node.rewrite(): Node = when (this) {
+        is Node.Component -> {
+            val props = props.toMutableMap()
+            (props["emptyAction"] as? JsonObject)?.let { empty ->
+                val action = empty["action"] as? JsonObject
+                val name = (action?.get("action") as? JsonPrimitive)?.content
+                if (action != null && name == "navigate") {
+                    val args = action["args"] as? JsonObject ?: JsonObject(emptyMap())
+                    val target = (args["screen"] as? JsonPrimitive)?.content
+                    if (target != null) {
+                        props["emptyAction"] = JsonObject(
+                            empty + ("action" to JsonObject(action + ("args" to JsonObject(args + ("screen" to JsonPrimitive(rename(target))))))),
+                        )
+                    }
+                }
+            }
+            copy(props = JsonObject(props), onItemClick = onItemClick?.rewrite(), itemActions = itemActions)
+        }
+        is Node.Container -> copy(children = children.map { it.rewrite() })
+    }
+    return copy(root = root.rewrite())
+}
+
+/** Rewrites every `navigate` action whose target is the removed native Library screen. */
+private fun rewriteLegacyNavigate(element: JsonElement): JsonElement = when (element) {
+    is JsonObject -> {
+        val rewritten = JsonObject(element.mapValues { (_, value) -> rewriteLegacyNavigate(value) })
+        val isNavigate = (rewritten["action"] as? JsonPrimitive)?.content == "navigate"
+        val args = rewritten["args"] as? JsonObject
+        val target = (args?.get("screen") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (isNavigate && target == NativeScreens.LEGACY_LIBRARY) {
+            JsonObject(rewritten + ("args" to JsonObject(args!! + ("screen" to JsonPrimitive(NativeScreens.SETTINGS)))))
+        } else {
+            rewritten
+        }
+    }
+    is JsonArray -> JsonArray(element.map(::rewriteLegacyNavigate))
+    else -> element
+}
+
 object ExperienceCodec {
+
+    /** The schemaVersion stored in [json], or null when the text is not a definition object. */
+    fun storedVersion(json: String): Int? = runCatching {
+        (DefinitionJson.parseToJsonElement(json) as? JsonObject)
+            ?.get("schemaVersion")
+            ?.let { it as? JsonPrimitive }
+            ?.takeUnless { it.isString }
+            ?.intOrNull
+    }.getOrNull()
 
     fun encode(experience: Experience): String =
         DefinitionJson.encodeToString(Experience.serializer(), experience)

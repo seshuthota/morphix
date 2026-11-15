@@ -6,6 +6,7 @@ import com.morphix.runtime.definition.DefaultIds as Ids
 import com.morphix.runtime.definition.DefinitionErrorCodes as Codes
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -144,9 +145,9 @@ class PatchTest {
     fun `add and remove a screen`() {
         val screen = Screen("later", "Watch later", column("later_root", text("later_text", "Soon")))
         val added = apply(PatchOp.AddScreen(screen)).applied()
-        assertEquals(listOf(Ids.HOME, "later"), added.screens.map { it.id })
+        assertEquals(listOf(Ids.HOME, Ids.LIBRARY, Ids.COLLECTION_SCREEN, "later"), added.screens.map { it.id })
         val removed = DefinitionPipeline.apply(added, Patch(listOf(PatchOp.RemoveScreen("later")))).applied()
-        assertEquals(listOf(Ids.HOME), removed.screens.map { it.id })
+        assertEquals(listOf(Ids.HOME, Ids.LIBRARY, Ids.COLLECTION_SCREEN), removed.screens.map { it.id })
     }
 
     @Test
@@ -164,7 +165,7 @@ class PatchTest {
 
     @Test
     fun `set and remove data sources`() {
-        val added = apply(PatchOp.SetDataSource("subs", Query(Sources.FEED, limit = 10))).applied()
+        val added = apply(PatchOp.SetDataSource("subs", QuerySpec.of(Sources.FEED, limit = 10))).applied()
         assertTrue("subs" in added.dataSources)
         val removed = DefinitionPipeline.apply(added, Patch(listOf(PatchOp.RemoveDataSource("subs")))).applied()
         assertTrue("subs" !in removed.dataSources)
@@ -178,7 +179,7 @@ class PatchTest {
 
     @Test
     fun `set_data_source with an illegal query fails validation`() {
-        val codes = apply(PatchOp.SetDataSource("bad", Query(Sources.SEARCH, limit = 10))).rejectedCodes()
+        val codes = apply(PatchOp.SetDataSource("bad", QuerySpec.of(Sources.SEARCH, limit = 10))).rejectedCodes()
         assertEquals(listOf(Codes.INVALID_QUERY), codes)
     }
 
@@ -202,7 +203,7 @@ class PatchTest {
     @Test
     fun `set_navigation replaces tabs and start screen`() {
         val tabs = kotlinx.serialization.json.Json.parseToJsonElement(
-            """[{"id":"library","screen":"native.library","label":"Library","icon":"library"},
+            """[{"id":"library","screen":"library","label":"Library","icon":"library"},
                 {"id":"home","screen":"home","label":"Feed","icon":"home"}]""",
         )
         val result = apply(PatchOp.SetNavigation(buildJsonObject { put("tabs", tabs) })).applied()
@@ -264,5 +265,26 @@ class PatchTest {
             ),
         )
         result.applied()
+    }
+
+    @Test
+    fun `demo 2 applies in order, adds params and removes the Library tab`() {
+        var experience = base
+        for (patch in listOf(DemoPatches.unfinishedTutorials, DemoPatches.learningTracks, DemoPatches.removeLibraryTab)) {
+            experience = DefinitionPipeline.apply(experience, patch).applied()
+            experience.assertValid()
+        }
+        assertEquals(setOf("tutorials", "learn", "learnTrack"), experience.screens.map { it.id }.intersect(setOf("tutorials", "learn", "learnTrack")))
+        assertEquals(listOf(Ids.TAB_HOME, "search", "tutorials", "learn"), experience.navigation.tabs.map { it.id })
+        assertTrue(experience.navigation.tabs.none { it.screen == NativeScreens.LEGACY_LIBRARY })
+        assertEquals(listOf("course"), experience.collectionTypes.map { it.id })
+        assertEquals("collectionId", experience.screen("learnTrack")!!.params.single().name)
+
+        val learn = experience.screen("learn")!!.root.components().single()
+        val action = learn.onItemClick!!
+        assertEquals("learnTrack", (action.args["screen"] as JsonPrimitive).content)
+        val params = action.args["params"]!!.jsonObject
+        assertEquals("item.id", (params["collectionId"]!!.jsonObject["ref"] as JsonPrimitive).content)
+        assertEquals("value", experience.dataSources["trackItems"]!!.forValidation()!!.params["collectionId"])
     }
 }

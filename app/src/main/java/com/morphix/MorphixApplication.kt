@@ -12,6 +12,8 @@ import com.morphix.core.model.ThemeMode as ModelThemeMode
 import com.morphix.data.local.SettingsRepository
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.ThemeSpec
+import com.morphix.runtime.definition.PlayerSpec
+import com.morphix.runtime.definition.VideoScreenSpec
 import com.morphix.runtime.definition.defaultExperience
 import com.morphix.runtime.engine.DefinitionEngine
 import kotlinx.coroutines.CoroutineScope
@@ -49,17 +51,32 @@ class MorphixApplication : Application() {
         // Load (or seed) the Experience Definition. The seed copies the user's theme settings once
         // (review R3); afterwards the definition is the only source of theme.
         appScope.launch {
-            val report = definitionEngine.start {
-                val settings = settingsRepository.settings.first()
+            val settings = settingsRepository.settings.first()
+            val theme = ThemeSpec(
+                mode = when (settings.themeMode) {
+                    ModelThemeMode.System -> ThemeMode.System
+                    ModelThemeMode.Light -> ThemeMode.Light
+                    ModelThemeMode.Dark -> ThemeMode.Dark
+                },
+                dynamicColor = settings.dynamicColor,
+            )
+            val report = definitionEngine.start(
+                upgrade = { experience, from ->
+                    // Schema 1 had no video screen; copy the user's speed once.
+                    if (from < 2) {
+                        experience.copy(
+                            videoScreen = experience.videoScreen.copy(
+                                player = experience.videoScreen.player.copy(defaultSpeed = settings.defaultSpeed),
+                            ),
+                        )
+                    } else {
+                        experience
+                    }
+                },
+            ) {
                 defaultExperience(
-                    ThemeSpec(
-                        mode = when (settings.themeMode) {
-                            ModelThemeMode.System -> ThemeMode.System
-                            ModelThemeMode.Light -> ThemeMode.Light
-                            ModelThemeMode.Dark -> ThemeMode.Dark
-                        },
-                        dynamicColor = settings.dynamicColor,
-                    ),
+                    theme = theme,
+                    videoScreen = VideoScreenSpec(player = PlayerSpec(defaultSpeed = settings.defaultSpeed)),
                 )
             }
             Log.i("Morphix", "Experience definition loaded: $report")

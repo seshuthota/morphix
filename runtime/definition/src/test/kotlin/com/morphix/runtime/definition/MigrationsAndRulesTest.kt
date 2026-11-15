@@ -11,26 +11,28 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class MigrationsTest {
 
-    private val v1 = ExperienceCodec.encode(defaultExperience())
+    private val v1 = v1Json()
+    private val v2 = ExperienceCodec.encode(defaultExperience())
 
     @Test
     fun `current version decodes without steps`() {
-        assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v1))
+        assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v2))
     }
 
     @Test
     fun `newer version is rejected`() {
-        val newer = v1.replace("\"schemaVersion\":1", "\"schemaVersion\":7")
+        val newer = v2.replace("\"schemaVersion\":2", "\"schemaVersion\":7")
         val failed = assertIs<DecodeResult.Failed>(ExperienceCodec.decode(newer))
         assertEquals(DefinitionErrorCodes.SCHEMA_TOO_NEW, failed.errors.single().code)
     }
 
     @Test
     fun `older than supported is rejected`() {
-        val older = v1.replace("\"schemaVersion\":1", "\"schemaVersion\":0")
+        val older = v1.replace("\"schemaVersion\": 1", "\"schemaVersion\": 0")
         val failed = assertIs<DecodeResult.Failed>(ExperienceCodec.decode(older))
         assertEquals(DefinitionErrorCodes.SCHEMA_UNSUPPORTED, failed.errors.single().code)
     }
@@ -42,26 +44,55 @@ class MigrationsTest {
     }
 
     @Test
-    fun `an older version migrates through the chain`() {
-        // A hypothetical v0 that called contentRules "filters". The chain renames it and bumps the
-        // version, then the current classes decode it.
-        val v0 = Json.parseToJsonElement(v1).jsonObject.let { obj ->
-            val rules = obj["contentRules"] ?: JsonObject(emptyMap())
-            JsonObject(obj - "contentRules" + ("filters" to rules) + ("schemaVersion" to JsonPrimitive(0)))
-        }
-        val migrations = ExperienceMigrations(
-            steps = mapOf(0 to MigrationStep { json -> JsonObject(json - "filters" + ("contentRules" to json["filters"]!!)) }),
-            oldestSupported = 0,
+    fun `v1 upgrades to v2 with a Library screen and a Settings navigate target`() {
+        val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v1)).value
+        assertEquals(2, decoded.schemaVersion)
+        assertEquals(DefaultIds.LIBRARY, decoded.navigation.tabs.single { it.id == "library" }.screen)
+        assertTrue(decoded.screen(DefaultIds.LIBRARY) != null)
+        assertTrue(decoded.screen(DefaultIds.COLLECTION_SCREEN) != null)
+        assertTrue(decoded.screen(DefaultIds.COLLECTION_SCREEN)!!.params.single().required)
+        assertTrue(decoded.dataSources.containsKey(DefaultIds.LIBRARY_HISTORY_SOURCE))
+        assertTrue(decoded.dataSources.containsKey(DefaultIds.COLLECTION_ITEMS_SOURCE))
+        assertEquals(VideoScreenSpec(), decoded.videoScreen)
+
+        val emptyAction = VideoListSpec.of(decoded.screen(DefaultIds.HOME)!!.root.components().single()).emptyAction!!
+        assertEquals(NativeScreens.SETTINGS, (emptyAction.action.args["screen"] as JsonPrimitive).content)
+        decoded.assertValid()
+    }
+
+    @Test
+    fun `v1 upgrade keeps ids unique when the user already used the defaults`() {
+        val taken = v1.replace(
+            "\"screens\": [",
+            "\"screens\": [{\"id\":\"library\",\"title\":\"Mine\",\"root\":{\"type\":\"container\",\"id\":\"home_root_extra\",\"kind\":\"column\",\"children\":[]}},",
+        ).replace(
+            "\"dataSources\": {",
+            "\"dataSources\": {\"libraryHistory\":{\"source\":\"history\",\"limit\":5},",
         )
-        val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v0.toString(), migrations)).value
-        assertEquals(defaultExperience(), decoded)
+        val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(taken)).value
+        assertEquals("Mine", decoded.screen("library")!!.title)
+        assertTrue(decoded.screen("library-2") != null)
+        assertTrue(decoded.dataSources.containsKey("libraryHistory-2"))
+        decoded.assertValid()
     }
 
     @Test
     fun `a gap in the chain is rejected`() {
-        val v0 = v1.replace("\"schemaVersion\":1", "\"schemaVersion\":0")
+        val v0 = v1.replace("\"schemaVersion\": 1", "\"schemaVersion\": 0")
         val failed = assertIs<DecodeResult.Failed>(ExperienceCodec.decode(v0, ExperienceMigrations(oldestSupported = 0)))
         assertEquals(DefinitionErrorCodes.SCHEMA_UNSUPPORTED, failed.errors.single().code)
+    }
+
+    @Test
+    fun `a custom migration chain runs in order`() {
+        val v0 = """{"schemaVersion":0,"navigation":{"tabs":[{"id":"h","screen":"h","label":"H"}],"startScreen":"h"},"filters":{"hideShorts":true},"screens":[{"id":"h","title":"H","root":{"type":"container","id":"r","kind":"column","children":[]}}]}"""
+        val migrations = ExperienceMigrations(
+            steps = mapOf(0 to MigrationStep { json -> JsonObject(json - "filters" + ("contentRules" to json["filters"]!!)) }),
+            current = 1,
+            oldestSupported = 0,
+        )
+        val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v0, migrations)).value
+        assertTrue(decoded.contentRules.hideShorts)
     }
 }
 

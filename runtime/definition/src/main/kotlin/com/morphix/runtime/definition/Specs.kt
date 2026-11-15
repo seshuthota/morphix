@@ -27,6 +27,12 @@ enum class TextAlignSpec { Start, Center, End }
 
 enum class SpacerSize { S, M, L }
 
+enum class CollectionListLayout { List, Grid }
+
+enum class ProgressStyle { Bar, Ring }
+
+enum class ButtonStyle { Filled, Outlined, Text }
+
 data class LabelledActionSpec(val label: String, val action: ActionSpec)
 
 data class VideoListSpec(
@@ -91,6 +97,107 @@ data class SearchBarSpec(val placeholder: String) {
     }
 }
 
+data class ChannelListSpec(
+    val layout: ListLayout,
+    val showSubscriberCount: Boolean,
+    val maxItems: Int,
+    val whenEmpty: WhenEmpty,
+    val emptyMessage: String,
+) {
+    companion object {
+        fun of(node: Node.Component): ChannelListSpec {
+            val p = PropReader(node, ComponentRegistry.channelList)
+            return ChannelListSpec(
+                layout = if (p.string("layout") == "carousel") ListLayout.Carousel else ListLayout.List,
+                showSubscriberCount = p.bool("showSubscriberCount"),
+                maxItems = p.int("maxItems"),
+                whenEmpty = if (p.string("whenEmpty") == "message") WhenEmpty.Message else WhenEmpty.Hide,
+                emptyMessage = p.string("emptyMessage"),
+            )
+        }
+    }
+}
+
+data class CollectionListSpec(
+    val layout: CollectionListLayout,
+    val columns: Int,
+    val showProgress: Boolean,
+    val showCount: Boolean,
+    val maxItems: Int,
+    val whenEmpty: WhenEmpty,
+    val emptyMessage: String,
+) {
+    companion object {
+        fun of(node: Node.Component): CollectionListSpec {
+            val p = PropReader(node, ComponentRegistry.collectionList)
+            return CollectionListSpec(
+                layout = if (p.string("layout") == "grid") CollectionListLayout.Grid else CollectionListLayout.List,
+                columns = p.int("columns"),
+                showProgress = p.bool("showProgress"),
+                showCount = p.bool("showCount"),
+                maxItems = p.int("maxItems"),
+                whenEmpty = if (p.string("whenEmpty") == "message") WhenEmpty.Message else WhenEmpty.Hide,
+                emptyMessage = p.string("emptyMessage"),
+            )
+        }
+    }
+}
+
+data class CollectionProgressSpec(val label: String, val style: ProgressStyle) {
+    companion object {
+        fun of(node: Node.Component): CollectionProgressSpec {
+            val p = PropReader(node, ComponentRegistry.collectionProgress)
+            return CollectionProgressSpec(
+                label = p.string("label"),
+                style = if (p.string("style") == "ring") ProgressStyle.Ring else ProgressStyle.Bar,
+            )
+        }
+    }
+}
+
+data class StatSpec(val label: String, val icon: String) {
+    companion object {
+        fun of(node: Node.Component): StatSpec {
+            val p = PropReader(node, ComponentRegistry.stat)
+            return StatSpec(label = p.string("label"), icon = p.string("icon"))
+        }
+    }
+}
+
+data class ButtonSpec(val label: String, val style: ButtonStyle, val action: ActionSpec?) {
+    companion object {
+        fun of(node: Node.Component): ButtonSpec {
+            val p = PropReader(node, ComponentRegistry.button)
+            return ButtonSpec(
+                label = p.string("label"),
+                style = when (p.string("style")) {
+                    "outlined" -> ButtonStyle.Outlined
+                    "text" -> ButtonStyle.Text
+                    else -> ButtonStyle.Filled
+                },
+                action = p.action("action"),
+            )
+        }
+    }
+}
+
+data class EmptyHintSpec(val title: String, val message: String, val action: LabelledActionSpec?) {
+    companion object {
+        fun of(node: Node.Component): EmptyHintSpec {
+            val p = PropReader(node, ComponentRegistry.emptyHint)
+            return EmptyHintSpec(
+                title = p.string("title"),
+                message = p.string("message"),
+                action = p.labelledAction("action"),
+            )
+        }
+    }
+}
+
+/** The overflow-menu actions of a list card. Validation bounds the count and the label length. */
+fun Node.Component.itemActionSpecs(): List<LabelledActionSpec> =
+    itemActions.map { LabelledActionSpec(it.label, it.action) }
+
 data class TextSpec(val text: String, val style: TextStyleSpec, val align: TextAlignSpec) {
     companion object {
         fun of(node: Node.Component): TextSpec {
@@ -154,5 +261,12 @@ private class PropReader(
         val actionName = (action["action"] as? JsonPrimitive)?.contentOrNull ?: return null
         val args = action["args"] as? JsonObject ?: JsonObject(emptyMap())
         return LabelledActionSpec(label, ActionSpec(actionName, args))
+    }
+
+    fun action(name: String): ActionSpec? {
+        val value = pick(name) as? JsonObject ?: return null
+        val actionName = (value["action"] as? JsonPrimitive)?.contentOrNull ?: return null
+        val args = value["args"] as? JsonObject ?: JsonObject(emptyMap())
+        return ActionSpec(actionName, args)
     }
 }

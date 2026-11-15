@@ -1,6 +1,5 @@
 package com.morphix.runtime.definition
 
-import com.morphix.core.api.Query
 import com.morphix.core.api.Sources
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,15 +42,15 @@ internal fun text(id: String, value: String) =
     Node.Component(id, ComponentNames.TEXT, props("text" to value))
 
 /** The default experience with Home's root replaced. */
-internal fun withHomeRoot(root: Node, extraSources: Map<String, Query> = emptyMap()): Experience {
+internal fun withHomeRoot(root: Node, extraSources: Map<String, QuerySpec> = emptyMap()): Experience {
     val base = defaultExperience()
     return base.copy(
         dataSources = base.dataSources + extraSources,
-        screens = listOf(base.screens.single().copy(root = root)),
+        screens = base.screens.map { if (it.id == DefaultIds.HOME) it.copy(root = root) else it },
     )
 }
 
-internal val feedQuery = Query(Sources.FEED, limit = 20)
+internal val feedQuery = QuerySpec.of(Sources.FEED, limit = 20)
 
 internal fun Experience.errors() = ExperienceValidator.validate(this)
 
@@ -75,3 +74,48 @@ internal fun PatchResult.rejectedCodes(): List<String> = when (this) {
     is PatchResult.Applied -> fail("expected rejection")
     is PatchResult.Rejected -> errors.map { it.code }
 }
+
+
+/** A real schema-v1 definition: one Home screen, a `native.library` tab and navigate target. */
+internal fun v1Json(): String = """
+{
+  "schemaVersion": 1,
+  "navigation": {
+    "tabs": [
+      {"id": "home", "screen": "home", "label": "Home"},
+      {"id": "library", "screen": "native.library", "label": "Library", "icon": "library"}
+    ],
+    "startScreen": "home"
+  },
+  "dataSources": {
+    "latest": {"source": "feed", "sort": {"field": "uploadedAt"}, "limit": 50}
+  },
+  "screens": [
+    {
+      "id": "home",
+      "title": "Morphix",
+      "root": {
+        "type": "container",
+        "id": "home_root",
+        "kind": "column",
+        "children": [
+          {
+            "type": "component",
+            "id": "latest_list",
+            "component": "VideoList",
+            "props": {
+              "whenEmpty": "message",
+              "emptyMessage": "Import your subscriptions.",
+              "emptyAction": {
+                "label": "Import subscriptions",
+                "action": {"action": "navigate", "args": {"screen": "native.library"}}
+              }
+            },
+            "data": "latest"
+          }
+        ]
+      }
+    }
+  ]
+}
+""".trimIndent()

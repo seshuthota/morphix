@@ -56,6 +56,9 @@ fun VideoScreen(
     onVideoClick: (videoId: String) -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    /** Order/visibility and player defaults from the Experience Definition. */
+    videoScreen: com.morphix.runtime.definition.VideoScreenSpec = com.morphix.runtime.definition.VideoScreenSpec(),
+    onAddToCollection: ((videoId: String) -> Unit)? = null,
     viewModel: VideoViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -64,6 +67,21 @@ fun VideoScreen(
     var fullscreen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(videoId, startPositionMs) { viewModel.load(videoId, startPositionMs) }
+    // The definition's default speed applies when a video opens, and when the definition changes.
+    LaunchedEffect(state.details, videoScreen.player.defaultSpeed) {
+        if (state.details != null) viewModel.setSpeed(videoScreen.player.defaultSpeed)
+    }
+    val sections = remember(videoScreen.sections) {
+        videoScreen.sections.map {
+            when (it) {
+                com.morphix.runtime.definition.VideoSection.Player -> VideoSectionId.Player
+                com.morphix.runtime.definition.VideoSection.Info -> VideoSectionId.VideoInfo
+                com.morphix.runtime.definition.VideoSection.Description -> VideoSectionId.Description
+                com.morphix.runtime.definition.VideoSection.Comments -> VideoSectionId.Comments
+                com.morphix.runtime.definition.VideoSection.Related -> VideoSectionId.Related
+            }
+        }
+    }
 
     BackHandler(enabled = fullscreen) {
         fullscreen = false
@@ -89,6 +107,7 @@ fun VideoScreen(
             onRetry = viewModel::retryPlayback,
             player = player,
             modifier = modifier.fillMaxSize(),
+            doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
         )
         return
     }
@@ -124,7 +143,7 @@ fun VideoScreen(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     contentPadding = PaddingValues(bottom = 32.dp),
                 ) {
-                    state.sections.forEach { section ->
+                    sections.forEach { section ->
                         when (section) {
                             VideoSectionId.Player -> item(key = "player", contentType = "player") {
                                 PlayerSection(
@@ -145,6 +164,7 @@ fun VideoScreen(
                                     onRetry = viewModel::retryPlayback,
                                     player = player,
                                     modifier = Modifier.fillMaxWidth(),
+                                    doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
                                 )
                             }
 
@@ -154,6 +174,7 @@ fun VideoScreen(
                                     isSubscribed = state.isSubscribed,
                                     onChannelClick = onChannelClick,
                                     onToggleSubscription = viewModel::toggleSubscription,
+                                    onAddToCollection = onAddToCollection?.let { add -> { add(details.video.id) } },
                                 )
                             }
 
@@ -321,6 +342,7 @@ internal fun VideoInfoSection(
     isSubscribed: Boolean,
     onChannelClick: (String) -> Unit,
     onToggleSubscription: () -> Unit,
+    onAddToCollection: (() -> Unit)? = null,
 ) {
     val video = details.video
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
@@ -356,5 +378,10 @@ internal fun VideoInfoSection(
             onClick = { channel.url.takeIf { it.isNotBlank() }?.let(onChannelClick) },
             onSubscribeClick = onToggleSubscription,
         )
+        if (onAddToCollection != null) {
+            TextButton(onClick = onAddToCollection, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Add to collection")
+            }
+        }
     }
 }

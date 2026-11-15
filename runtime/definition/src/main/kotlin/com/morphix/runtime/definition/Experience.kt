@@ -1,21 +1,24 @@
 package com.morphix.runtime.definition
 
 import com.morphix.core.api.Query
+import com.morphix.core.api.RowType
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** The schema version this build writes. Older versions migrate (see [ExperienceMigrations]). */
-const val SCHEMA_VERSION: Int = 1
+const val SCHEMA_VERSION: Int = 2
 
 /**
  * Contract 2 (plan §4): the one document that decides what the dynamic part of the app is.
  *
- * Schema v1 contains only what the P3 runtime interprets. Workflows, collection types, the video
- * screen, screen params and the Tabs container arrive in later phases with a version bump; until
- * then an unknown key is a decode error rather than a silently ignored field.
+ * Schema v2 adds screen params, collection types, the video screen, per-item actions and the Tabs
+ * container on top of v1. Workflows and `event.*` refs stay out until P5; an unknown key is a
+ * decode error rather than a silently ignored field.
  */
 @Serializable
 data class Experience(
@@ -26,11 +29,16 @@ data class Experience(
     val theme: ThemeSpec = ThemeSpec(),
     val navigation: Navigation,
     val contentRules: ContentRules = ContentRules(),
-    /** Data source name → query. Components bind by name only. */
-    val dataSources: Map<String, Query> = emptyMap(),
+    /** Typed collections the user can create (plan §4.1). */
+    val collectionTypes: List<CollectionType> = emptyList(),
+    /** Data source name → query template. Components bind by name only. */
+    val dataSources: Map<String, QuerySpec> = emptyMap(),
     val screens: List<Screen> = emptyList(),
+    val videoScreen: VideoScreenSpec = VideoScreenSpec(),
 ) {
     fun screen(id: String): Screen? = screens.firstOrNull { it.id == id }
+
+    fun collectionType(id: String): CollectionType? = collectionTypes.firstOrNull { it.id == id }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -147,13 +155,95 @@ data class Navigation(
 object NativeScreens {
     const val PREFIX = "native."
     const val SEARCH = "native.search"
-    const val LIBRARY = "native.library"
     const val SETTINGS = "native.settings"
 
-    val all: Set<String> = setOf(SEARCH, LIBRARY, SETTINGS)
+    /** `native.library` existed in schema v1 only; v2 migrates it to a definition screen. */
+    const val LEGACY_LIBRARY = "native.library"
+
+    val all: Set<String> = setOf(SEARCH, SETTINGS)
 
     fun isNative(id: String): Boolean = id in all
 }
+
+// ---------------------------------------------------------------------------------------------
+// Collection types
+
+@Serializable
+enum class CollectionFieldType {
+    @SerialName("bool")
+    Bool,
+
+    @SerialName("int")
+    Int,
+
+    @SerialName("text")
+    Text,
+
+    @SerialName("enum")
+    Enum,
+
+    @SerialName("timestamp")
+    Timestamp,
+}
+
+/** One typed field of a collection type. `values` is required on, and only legal on, an enum. */
+@Serializable
+data class CollectionField(
+    val key: String,
+    val type: CollectionFieldType,
+    val values: List<String> = emptyList(),
+)
+
+/** A user-visible collection type such as "Course" or "Reading list" (plan §4.1). */
+@Serializable
+data class CollectionType(
+    val id: String,
+    val name: String,
+    val fields: List<CollectionField> = emptyList(),
+)
+
+// ---------------------------------------------------------------------------------------------
+// Video screen
+
+@Serializable
+enum class VideoSection {
+    @SerialName("player")
+    Player,
+
+    @SerialName("info")
+    Info,
+
+    @SerialName("description")
+    Description,
+
+    @SerialName("comments")
+    Comments,
+
+    @SerialName("related")
+    Related,
+}
+
+@Serializable
+data class PlayerSpec(
+    /** Playback speed applied when a video opens, 0.25–3. */
+    val defaultSpeed: Float = 1f,
+    /** Seconds skipped by a double tap, 5–60. */
+    val doubleTapSeekSec: Int = 10,
+)
+
+/** Native video screen order/visibility and player defaults. Patched, never hard-coded. */
+@Serializable
+data class VideoScreenSpec(
+    /** Ordered sections to show. `player` is required. */
+    val sections: List<VideoSection> = listOf(
+        VideoSection.Player,
+        VideoSection.Info,
+        VideoSection.Description,
+        VideoSection.Comments,
+        VideoSection.Related,
+    ),
+    val player: PlayerSpec = PlayerSpec(),
+)
 
 // ---------------------------------------------------------------------------------------------
 // Content rules
@@ -174,12 +264,22 @@ data class ContentRules(
 // ---------------------------------------------------------------------------------------------
 // Screens and nodes
 
+/** One parameter a screen takes. Values are supplied by [ActionSpec] `navigate` params. */
+@Serializable
+data class ScreenParam(
+    val name: String,
+    val required: Boolean = false,
+)
+
 @Serializable
 data class Screen(
     val id: String,
     val title: String,
     val root: Node,
-)
+    val params: List<ScreenParam> = emptyList(),
+) {
+    fun param(name: String): ScreenParam? = params.firstOrNull { it.name == name }
+}
 
 @Serializable
 enum class ContainerKind {
@@ -198,6 +298,10 @@ enum class ContainerKind {
     /** A titled column that hides itself when every child is empty. */
     @SerialName("section")
     Section,
+
+    /** Tabbed sections; only legal as a screen root, children are 2–5 sections. */
+    @SerialName("tabs")
+    Tabs,
 }
 
 @Serializable
@@ -227,8 +331,17 @@ sealed interface Node {
         /** A key of [Experience.dataSources]. */
         val data: String? = null,
         val onItemClick: ActionSpec? = null,
+        /** Up to three actions in the card's overflow menu. */
+        val itemActions: List<ItemAction> = emptyList(),
     ) : Node
 }
+
+/** A labelled action shown in an item's overflow menu; refs are `item.*`. */
+@Serializable
+data class ItemAction(
+    val label: String,
+    val action: ActionSpec,
+)
 
 /**
  * An action from the core catalog with literal or reference arguments. A reference is the object

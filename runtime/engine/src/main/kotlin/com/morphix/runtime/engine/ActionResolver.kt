@@ -4,10 +4,13 @@ import com.morphix.core.api.Action
 import com.morphix.core.api.MorphixJson
 import com.morphix.core.api.Row
 import com.morphix.runtime.definition.ActionSpec
-import com.morphix.runtime.definition.ExperienceValidator
+import com.morphix.runtime.definition.ScreenParamRefs
+import com.morphix.runtime.definition.ScreenParams
+import com.morphix.runtime.definition.refPath
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 sealed interface Resolution {
     data class Resolved(val action: Action) : Resolution
@@ -16,22 +19,38 @@ sealed interface Resolution {
 }
 
 /**
- * Turns a definition [ActionSpec] plus the tapped row into a typed core [Action]. References are
- * looked up on the row; literals pass through. The JSON shape is the catalog's, so decoding with
- * `MorphixJson` is the single source of truth for argument names.
+ * Turns a definition [ActionSpec] plus the tapped row and the screen's params into a typed core
+ * [Action]. References are looked up on the row (`item.*`) or in the screen params
+ * (`screen.param.*`); literals pass through. `navigate.params` is resolved the same way.
  */
 object ActionResolver {
 
-    fun resolve(spec: ActionSpec, item: Row?): Resolution {
+    fun resolve(
+        spec: ActionSpec,
+        item: Row?,
+        screenParams: ScreenParams = emptyMap(),
+        /** Row refs the row itself does not carry, such as `item.collectionId`. */
+        extraItemRefs: Map<String, String> = emptyMap(),
+    ): Resolution {
         val args = mutableMapOf<String, JsonElement>()
         spec.args.forEach { (key, value) ->
-            val ref = ExperienceValidator.refOf(value)
+            if (key == "params" && value is JsonObject) {
+                val params = mutableMapOf<String, String>()
+                value.forEach { (name, paramValue) ->
+                    params[name] = resolveText(paramValue, item, screenParams, extraItemRefs)
+                        ?: return Resolution.Unresolved("'${refPath(paramValue) ?: name}' has no value here")
+                }
+                args[key] = JsonObject(params.mapValues { JsonPrimitive(it.value) })
+                return@forEach
+            }
+            val ref = refPath(value)
             if (ref == null) {
                 args[key] = value
             } else {
-                val resolved = item?.let { refValue(it, ref) }
-                    ?: return Resolution.Unresolved("'$ref' has no value for this item")
-                args[key] = JsonPrimitive(resolved)
+                args[key] = JsonPrimitive(
+                    resolveText(value, item, screenParams, extraItemRefs)
+                        ?: return Resolution.Unresolved("'$ref' has no value here"),
+                )
             }
         }
         val json = JsonObject(args + ("type" to JsonPrimitive(spec.action)))
@@ -40,6 +59,19 @@ object ActionResolver {
                 onSuccess = { Resolution.Resolved(it) },
                 onFailure = { Resolution.Unresolved(it.message?.lineSequence()?.first() ?: "cannot build '${spec.action}'") },
             )
+    }
+
+    /** A literal string, an item ref or a screen-param ref. */
+    fun resolveText(
+        value: JsonElement,
+        item: Row?,
+        screenParams: ScreenParams,
+        extraItemRefs: Map<String, String> = emptyMap(),
+    ): String? {
+        val ref = refPath(value) ?: return (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        ScreenParamRefs.name(ref)?.let { return screenParams[it] }
+        extraItemRefs[ref]?.let { return it }
+        return item?.let { refValue(it, ref) }
     }
 
     /** `item.*` values of a row; null when the row lacks the field. */
@@ -55,12 +87,13 @@ object ActionResolver {
         is Row.Channel -> when (ref) {
             "item.id", "item.channelId" -> row.id
             "item.url", "item.channelUrl" -> row.url
-            "item.title" -> row.name
+            "item.name", "item.title" -> row.name
             else -> null
         }
         is Row.Collection -> when (ref) {
             "item.id" -> row.id
-            "item.title" -> row.name
+            "item.name", "item.title" -> row.name
+            "item.collectionType" -> row.type
             else -> null
         }
     }

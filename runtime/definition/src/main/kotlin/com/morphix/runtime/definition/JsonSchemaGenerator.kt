@@ -38,6 +38,7 @@ object JsonSchemaGenerator {
                 "theme" to ref("Theme"),
                 "navigation" to ref("Navigation"),
                 "contentRules" to ref("ContentRules"),
+                "collectionTypes" to array(ref("CollectionType"), max = Limits.MAX_COLLECTION_TYPES),
                 "dataSources" to buildJsonObject {
                     put("type", "object")
                     put("maxProperties", Limits.MAX_DATA_SOURCES)
@@ -45,6 +46,7 @@ object JsonSchemaGenerator {
                     put("additionalProperties", ref("Query"))
                 },
                 "screens" to array(ref("Screen"), max = Limits.MAX_SCREENS),
+                "videoScreen" to ref("VideoScreen"),
             ),
         ))
         put("Id", idSchema())
@@ -98,7 +100,54 @@ object JsonSchemaGenerator {
             properties = mapOf(
                 "id" to ref("Id"),
                 "title" to text(Limits.MAX_SCREEN_TITLE, min = 1),
+                "params" to array(ref("ScreenParam"), max = Limits.MAX_SCREEN_PARAMS),
                 "root" to ref("Node"),
+            ),
+        ))
+        put("ScreenParam", obj(
+            required = listOf("name"),
+            properties = mapOf(
+                "name" to ref("Id"),
+                "required" to type("boolean"),
+            ),
+            description = "Read with {\"ref\": \"screen.param.<name>\"} in query params and action args.",
+        ))
+        put("CollectionType", obj(
+            required = listOf("id", "name"),
+            properties = mapOf(
+                "id" to ref("Id"),
+                "name" to text(Limits.MAX_COLLECTION_NAME, min = 1),
+                "fields" to array(ref("CollectionField"), max = Limits.MAX_COLLECTION_FIELDS),
+            ),
+        ))
+        put("CollectionField", obj(
+            required = listOf("key", "type"),
+            properties = mapOf(
+                "key" to ref("Id"),
+                "type" to enumOf(CollectionFieldType.entries.map { it.name.lowercase() }),
+                "values" to array(text(60, min = 1, description = "Enum only; required there."), max = Limits.MAX_ENUM_VALUES),
+            ),
+        ))
+        put("VideoScreen", obj(
+            properties = mapOf(
+                "sections" to buildJsonObject {
+                    put("type", "array")
+                    put("items", enumOf(VideoSection.entries.map { it.name.lowercase() }))
+                    put("minItems", 1)
+                    put("uniqueItems", true)
+                    put("description", "Ordered sections; player is required. Defaults to all five.")
+                },
+                "player" to ref("Player"),
+            ),
+        ))
+        put("Player", obj(
+            properties = mapOf(
+                "defaultSpeed" to buildJsonObject {
+                    put("type", "number"); put("minimum", 0.25); put("maximum", 3.0)
+                },
+                "doubleTapSeekSec" to buildJsonObject {
+                    put("type", "integer"); put("minimum", 5); put("maximum", 60)
+                },
             ),
         ))
         put("Node", buildJsonObject {
@@ -133,20 +182,39 @@ object JsonSchemaGenerator {
                     put("additionalProperties", buildJsonObject {
                         putJsonArray("anyOf") {
                             add(type("string")); add(type("number")); add(type("boolean")); add(ref("Ref"))
+                            add(buildJsonObject {
+                                put("type", "object")
+                                put("description", "navigate params: name to literal or ref.")
+                                put("additionalProperties", buildJsonObject {
+                                    putJsonArray("anyOf") { add(type("string")); add(ref("Ref")) }
+                                })
+                            })
                         }
                     })
                 },
             ),
-            description = "A catalog action. navigate takes only screen in this version.",
+            description = "A catalog action. navigate takes screen (a screen or tab id) and optional params ({name: literal or ref}).",
         ))
-        put("Ref", obj(
-            required = listOf("ref"),
-            properties = mapOf("ref" to enumOf(Refs.videoItem.toList())),
-            description = "A value read from the tapped row.",
-        ))
+        put("Ref", buildJsonObject {
+            put("type", "object")
+            put("required", JsonArray(listOf(JsonPrimitive("ref"))))
+            put("properties", buildJsonObject {
+                put("ref", buildJsonObject {
+                    put("type", "string")
+                    put("pattern", "^(item|screen\\.param)\\.[A-Za-z0-9_-]+$")
+                })
+            })
+            put("additionalProperties", false)
+            put("description", "A value read from the tapped row (item.*) or the screen's params (screen.param.*).")
+        })
         put("LabelledAction", obj(
             required = listOf("label", "action"),
             properties = mapOf("label" to text(40, min = 1), "action" to ref("ActionSpec")),
+        ))
+        put("ItemAction", obj(
+            required = listOf("label", "action"),
+            properties = mapOf("label" to text(ComponentRegistry.MAX_ACTION_LABEL, min = 1), "action" to ref("ActionSpec")),
+            description = "One entry of a list card's overflow menu; up to three per node.",
         ))
         put("Patch", obj(
             required = listOf("ops"),
@@ -169,10 +237,12 @@ object JsonSchemaGenerator {
                 })
             }
             if (descriptor.itemClick) put("onItemClick", ref("ActionSpec"))
+            if (descriptor.itemActions) put("itemActions", array(ref("ItemAction"), max = ComponentRegistry.MAX_ITEM_ACTIONS))
         }
         val required = buildList {
             add("type"); add("id"); add("component")
             if (descriptor.requiresData) add("data")
+            addAll(descriptor.requiredProps)
         }
         return obj(required = required, properties = properties, description = descriptor.description)
     }
@@ -186,6 +256,7 @@ object JsonSchemaGenerator {
             is PropType.Enum -> enumOf(type.values)
             is PropType.Text -> text(type.maxLength)
             is PropType.LabelledAction -> ref("LabelledAction")
+            PropType.Action -> ref("ActionSpec")
         }
         return JsonObject(base + buildMap<String, JsonElement> {
             put("description", JsonPrimitive(prop.description))
@@ -218,7 +289,13 @@ object JsonSchemaGenerator {
             description = description,
             properties = mapOf(
                 "source" to enumOf(catalog.sources.map { it.name }),
-                "params" to buildJsonObject { put("type", "object"); put("additionalProperties", type("string")) },
+                "params" to buildJsonObject {
+                    put("type", "object")
+                    put("additionalProperties", buildJsonObject {
+                        putJsonArray("anyOf") { add(type("string")); add(ref("Ref")) }
+                    })
+                    put("description", "Source params. Values are strings or screen.param refs.")
+                },
                 "filters" to obj(properties = filterProps),
                 "sort" to obj(
                     required = listOf("field"),
@@ -246,6 +323,9 @@ object JsonSchemaGenerator {
         op("set_theme", "Merge theme fields.", "theme" to ref("Theme")),
         op("set_navigation", "Merge navigation fields (tabs replaces the whole list).", "navigation" to type("object")),
         op("set_content_rules", "Merge content rule fields.", "rules" to ref("ContentRules")),
+        op("set_video_screen", "Merge the video screen; player merges key by key, sections replaces.", "videoScreen" to ref("VideoScreen")),
+        op("upsert_collection_type", "Add or replace a collection type.", "collectionType" to ref("CollectionType")),
+        op("remove_collection_type", "Remove a collection type; collections and fields are kept.", "id" to ref("Id")),
     )
 
     private fun op(

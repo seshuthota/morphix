@@ -1,6 +1,7 @@
 package com.morphix.runtime.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -36,10 +39,10 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.morphix.core.api.MorphixCore
+import com.morphix.core.api.Row
 import com.morphix.core.designsystem.component.EmptyState
 import com.morphix.core.designsystem.component.ErrorState
 import com.morphix.core.designsystem.component.LoadingState
-import com.morphix.runtime.engine.DefinitionEngine
 import com.morphix.runtime.engine.ScreenController
 import com.morphix.runtime.engine.ScreenSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -48,59 +51,53 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** One per navigation entry; owns that screen's [ScreenController] and its data handles. */
+/**
+ * One per navigation entry; owns that screen's scroll position. The data runtime itself lives in
+ * the activity-scoped [com.morphix.runtime.engine.ScreenStateRegistry], keyed by screen and params.
+ */
 @HiltViewModel
 class DynamicScreenViewModel @Inject constructor(
-    private val engine: DefinitionEngine,
     private val core: MorphixCore,
 ) : ViewModel() {
-    private var controller: ScreenController? = null
-
-    /**
-     * Scroll position lives with the controller, not the nav entry: switching tabs (for example to
-     * the debug panel to apply a patch) must not reset it. Lost on process death, like any scroll.
-     */
+    /** Scroll position survives tab switches; lost on process death, like any scroll. */
     val gridState: LazyGridState = LazyGridState()
 
-    fun controller(screenId: String): ScreenController {
-        controller?.takeIf { it.screenId == screenId }?.let { return it }
-        return ScreenController(
-            core = core,
-            experience = engine.state.map { it.experience }.distinctUntilChanged(),
-            screenId = screenId,
-            scope = viewModelScope,
-        ).also { controller = it }
-    }
-
-    fun actions(controller: ScreenController) = RenderActions(
+    fun actions(
+        controller: ScreenController,
+        onAddToCollection: ((Row.Video) -> Unit)? = null,
+    ) = RenderActions(
         onItemClick = { nodeId, row -> viewModelScope.launch { controller.itemClick(nodeId, row) } },
+        onItemAction = { nodeId, index, row -> viewModelScope.launch { controller.itemAction(nodeId, index, row) } },
         onEmptyAction = { nodeId -> viewModelScope.launch { controller.emptyAction(nodeId) } },
+        onButtonAction = { nodeId -> viewModelScope.launch { controller.buttonAction(nodeId) } },
         onSearch = { text -> viewModelScope.launch { controller.search(text) } },
         onRetry = controller::refresh,
+        onSelectTab = controller::selectTab,
+        onAddToCollection = onAddToCollection,
     )
 }
 
 /**
- * A definition screen inside the app shell. Pass the activity as [stateOwner] so the screen's data
- * handles and scroll position survive tab switches; by default they follow the nav entry.
+ * A definition screen inside the app shell. [controller] comes from the shell's registry, so data
+ * handles and screen state are shared and released with the back stacks.
  */
 @Composable
 fun DynamicScreen(
-    screenId: String,
+    controller: ScreenController,
     modifier: Modifier = Modifier,
     stateOwner: ViewModelStoreOwner? = null,
     topBarActions: @Composable RowScope.() -> Unit = {},
+    onAddToCollection: ((Row.Video) -> Unit)? = null,
     viewModel: DynamicScreenViewModel = if (stateOwner != null) {
-        hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:$screenId")
+        hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:${controller.screenId}:${controller.params}")
     } else {
-        hiltViewModel(key = "dynamic:$screenId")
+        hiltViewModel(key = "dynamic:${controller.screenId}:${controller.params}")
     },
 ) {
-    val controller = viewModel.controller(screenId)
     val snapshot by controller.snapshot.collectAsStateWithLifecycle()
     ScreenContent(
         snapshot = snapshot,
-        actions = viewModel.actions(controller),
+        actions = viewModel.actions(controller, onAddToCollection),
         onRefresh = controller::refresh,
         onLoadMore = controller::loadMore,
         modifier = modifier,
@@ -153,7 +150,7 @@ fun ScreenContent(
                     modifier = Modifier.fillMaxSize().testTag("missing-screen"),
                 )
                 else -> CompositionLocalProvider(LocalSources provides snapshot.sources) {
-                    when (val body = ScreenLayout.body(screen, snapshot.sources)) {
+                    when (val body = ScreenLayout.body(screen, snapshot.sources, snapshot.selectedTabId)) {
                         ScreenBody.FullLoading -> LoadingState(Modifier.fillMaxSize().testTag("full-loading"))
                         is ScreenBody.FullError -> ErrorState(
                             error = body.error,
@@ -167,7 +164,21 @@ fun ScreenContent(
                             onAction = body.actionLabel?.let { { actions.onEmptyAction(body.nodeId) } },
                             modifier = Modifier.fillMaxSize().testTag("full-empty"),
                         )
-                        is ScreenBody.Grid -> ScreenGrid(body, snapshot, actions, onLoadMore, gridState)
+                        is ScreenBody.Grid -> Column(Modifier.fillMaxSize()) {
+                            if (body.tabs.isNotEmpty()) {
+                                TabRow(selectedTabIndex = body.tabs.indexOfFirst { it.id == body.selectedTabId }.coerceAtLeast(0)) {
+                                    body.tabs.forEach { tab ->
+                                        Tab(
+                                            selected = tab.id == body.selectedTabId,
+                                            onClick = { actions.onSelectTab(tab.id) },
+                                            text = { Text(tab.title) },
+                                            modifier = Modifier.testTag("tab:${tab.id}"),
+                                        )
+                                    }
+                                }
+                            }
+                            ScreenGrid(body, snapshot, actions, onLoadMore, gridState, Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -182,6 +193,7 @@ private fun ScreenGrid(
     actions: RenderActions,
     onLoadMore: (String) -> Unit,
     state: LazyGridState,
+    modifier: Modifier = Modifier,
 ) {
     val paginating = body.paginatingNodeId
     val canLoadMore = paginating?.let { snapshot.sources[it]?.canLoadMore } == true
@@ -208,7 +220,7 @@ private fun ScreenGrid(
         columns = GridCells.Fixed(GRID_TRACKS),
         state = state,
         contentPadding = PaddingValues(bottom = 24.dp),
-        modifier = Modifier.fillMaxSize().testTag("screen-grid"),
+        modifier = modifier.fillMaxSize().testTag("screen-grid"),
     ) {
         snapshot.refreshError?.takeIf { paginating != null }?.let { message ->
             item(key = "refresh-error", span = { GridItemSpan(GRID_TRACKS) }, contentType = "banner") {

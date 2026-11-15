@@ -19,6 +19,9 @@ sealed interface PropType {
 
     /** `{label, action: ActionSpec}`: a labelled button that runs an action. */
     data class LabelledAction(val maxLabelLength: Int = 40) : PropType
+
+    /** A bare action object `{action, args}`. */
+    data object Action : PropType
 }
 
 data class PropDescriptor(
@@ -46,6 +49,10 @@ data class ComponentDescriptor(
     val defaultItemClick: ActionSpec? = null,
     /** Refs an action on this component may use (resolved from the tapped row). */
     val itemRefs: Set<String> = emptySet(),
+    /** Whether the component accepts `itemActions` (up to three). */
+    val itemActions: Boolean = false,
+    /** Props a valid node must set explicitly (for example Button.action). */
+    val requiredProps: Set<String> = emptySet(),
 ) {
     fun prop(name: String): PropDescriptor? = props.firstOrNull { it.name == name }
 }
@@ -57,10 +64,22 @@ data class ContainerDescriptor(
     val acceptsTitle: Boolean = false,
     val requiresTitle: Boolean = false,
     val acceptsColumns: Boolean = false,
+    /** Screens whose root is this kind only. */
+    val rootOnly: Boolean = false,
+    /** Every child must be a section (Tabs labels come from their titles). */
+    val childrenAreSections: Boolean = false,
+    val minChildren: Int = 0,
+    val maxChildren: Int = 0,
 )
 
 object ComponentNames {
     const val VIDEO_LIST = "VideoList"
+    const val CHANNEL_LIST = "ChannelList"
+    const val COLLECTION_LIST = "CollectionList"
+    const val COLLECTION_PROGRESS = "CollectionProgress"
+    const val STAT = "Stat"
+    const val BUTTON = "Button"
+    const val EMPTY_HINT = "EmptyHint"
     const val SEARCH_BAR = "SearchBar"
     const val TEXT = "Text"
     const val SPACER = "Spacer"
@@ -68,6 +87,7 @@ object ComponentNames {
 
 object Refs {
     const val PREFIX = "item."
+    const val SCREEN_PARAM_PREFIX = ScreenParamRefs.PREFIX
 
     /** Fields of a video row an action may reference. */
     val videoItem: Set<String> = setOf(
@@ -77,6 +97,25 @@ object Refs {
         "item.channelId",
         "item.channelUrl",
     )
+
+    /** Extra video ref available only inside a `collection` source. */
+    const val ITEM_COLLECTION_ID = "item.collectionId"
+
+    val channelItem: Set<String> = setOf(
+        "item.id",
+        "item.channelId",
+        "item.url",
+        "item.channelUrl",
+        "item.name",
+        "item.title",
+    )
+
+    val collectionItem: Set<String> = setOf(
+        "item.id",
+        "item.name",
+        "item.title",
+        "item.collectionType",
+    )
 }
 
 object ComponentRegistry {
@@ -85,6 +124,10 @@ object ComponentRegistry {
     const val MAX_SECTION_TITLE = 60
     const val MAX_EMPTY_MESSAGE = 200
     const val MAX_PLACEHOLDER = 60
+    const val MAX_BUTTON_LABEL = 40
+    const val MAX_HINT_TITLE = 80
+    const val MAX_ITEM_ACTIONS = 3
+    const val MAX_ACTION_LABEL = 40
 
     private fun bool(name: String, default: Boolean, description: String) =
         PropDescriptor(name, PropType.Bool, JsonPrimitive(default), description)
@@ -124,6 +167,91 @@ object ComponentRegistry {
             args = buildJsonObject { put("videoId", buildJsonObject { put("ref", "item.id") }) },
         ),
         itemRefs = Refs.videoItem,
+        itemActions = true,
+    )
+
+    private fun emptyProps(maxItems: Int = 20): List<PropDescriptor> = listOf(
+        int("maxItems", 1, 50, maxItems, "How many rows to show."),
+        enum("whenEmpty", listOf("hide", "message"), "hide", "With no rows: render nothing, or show emptyMessage."),
+        PropDescriptor("emptyMessage", PropType.Text(MAX_EMPTY_MESSAGE), JsonPrimitive("Nothing here yet."), "Message shown when whenEmpty is message."),
+    )
+
+    val channelList = ComponentDescriptor(
+        name = ComponentNames.CHANNEL_LIST,
+        description = "Channels from a data source as a list or a horizontal carousel.",
+        props = listOf(
+            enum("layout", listOf("list", "carousel"), "list", "list stacks channel rows, carousel scrolls one row sideways."),
+            bool("showSubscriberCount", true, "Subscriber count under the name."),
+        ) + emptyProps(),
+        rowTypes = setOf(RowType.Channel),
+        requiresData = true,
+        itemClick = true,
+        defaultItemClick = ActionSpec(
+            action = "openChannel",
+            args = buildJsonObject { put("url", buildJsonObject { put("ref", "item.url") }) },
+        ),
+        itemRefs = Refs.channelItem,
+        itemActions = true,
+    )
+
+    val collectionList = ComponentDescriptor(
+        name = ComponentNames.COLLECTION_LIST,
+        description = "User collections from a data source as a list or a grid.",
+        props = listOf(
+            enum("layout", listOf("list", "grid"), "list", "list stacks rows, grid tiles them."),
+            int("columns", 1, 4, 2, "Grid columns. Only used when layout is grid."),
+            bool("showProgress", true, "Completed share per collection."),
+            bool("showCount", true, "Item count per collection."),
+        ) + emptyProps(),
+        rowTypes = setOf(RowType.Collection),
+        requiresData = true,
+        itemClick = true,
+        itemRefs = Refs.collectionItem,
+        itemActions = true,
+    )
+
+    val collectionProgress = ComponentDescriptor(
+        name = ComponentNames.COLLECTION_PROGRESS,
+        description = "Progress of one collection: a bar or ring plus \"n of m watched\".",
+        props = listOf(
+            PropDescriptor("label", PropType.Text(MAX_SECTION_TITLE), JsonPrimitive("Watched"), "Short caption above the progress."),
+            enum("style", listOf("bar", "ring"), "bar", "Linear bar or circular ring."),
+        ),
+        rowTypes = setOf(RowType.Video),
+        requiresData = true,
+    )
+
+    val stat = ComponentDescriptor(
+        name = ComponentNames.STAT,
+        description = "A count of a data source's rows (capped at its limit), with a label and icon.",
+        props = listOf(
+            PropDescriptor("label", PropType.Text(MAX_SECTION_TITLE), JsonPrimitive("Items"), "Caption under the number."),
+            enum("icon", listOf("star", "play", "channel", "collection", "list"), "star", "Small icon next to the number."),
+        ),
+        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection),
+        requiresData = true,
+    )
+
+    val button = ComponentDescriptor(
+        name = ComponentNames.BUTTON,
+        description = "A button that runs one action.",
+        props = listOf(
+            PropDescriptor("label", PropType.Text(MAX_BUTTON_LABEL), JsonPrimitive("Continue"), "Button text."),
+            enum("style", listOf("filled", "outlined", "text"), "filled", "Material button style."),
+            PropDescriptor("action", PropType.Action, null, "The action to run: {action, args}."),
+        ),
+        requiredProps = setOf("action"),
+    )
+
+    val emptyHint = ComponentDescriptor(
+        name = ComponentNames.EMPTY_HINT,
+        description = "A hint shown when its data source is empty (or always, without data).",
+        props = listOf(
+            PropDescriptor("title", PropType.Text(MAX_HINT_TITLE), JsonPrimitive(""), "Short heading."),
+            PropDescriptor("message", PropType.Text(MAX_EMPTY_MESSAGE), JsonPrimitive(""), "One or two lines of explanation."),
+            PropDescriptor("action", PropType.LabelledAction(), null, "Optional button: {label, action}."),
+        ),
+        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection),
     )
 
     val searchBar = ComponentDescriptor(
@@ -150,7 +278,8 @@ object ComponentRegistry {
         props = listOf(enum("size", listOf("s", "m", "l"), "m", "s = 8dp, m = 16dp, l = 32dp.")),
     )
 
-    val components: List<ComponentDescriptor> = listOf(videoList, searchBar, text, spacer)
+    val components: List<ComponentDescriptor> =
+        listOf(videoList, channelList, collectionList, collectionProgress, stat, button, emptyHint, searchBar, text, spacer)
 
     val containers: List<ContainerDescriptor> = listOf(
         ContainerDescriptor(ContainerKind.Column, "Children stacked vertically."),
@@ -161,6 +290,14 @@ object ComponentRegistry {
             "A titled group that hides itself when every child is empty.",
             acceptsTitle = true,
             requiresTitle = true,
+        ),
+        ContainerDescriptor(
+            ContainerKind.Tabs,
+            "A tab row over 2–5 sections; only legal as a screen root. The selected tab is screen state.",
+            rootOnly = true,
+            childrenAreSections = true,
+            minChildren = 2,
+            maxChildren = 5,
         ),
     )
 

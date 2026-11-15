@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import com.morphix.runtime.engine.ApplyResult
 import com.morphix.runtime.engine.DefinitionEngine
 import com.morphix.runtime.engine.EngineState
+import com.morphix.runtime.engine.ScreenStateRegistry
 import com.morphix.runtime.engine.UndoResult
 
 /**
@@ -36,6 +37,7 @@ class AppViewModel @Inject constructor(
     private val videoSource: VideoSource,
     private val kernel: MorphixKernel,
     private val definitionEngine: DefinitionEngine,
+    val screenRegistry: ScreenStateRegistry,
 ) : ViewModel() {
 
     /** The Experience Definition drives tabs and theme; null experience means "still loading". */

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -58,7 +59,7 @@ class RendererTest {
         }
     }
 
-    private val home = defaultExperience().screens.single()
+    private val home = defaultExperience().screen(DefaultIds.HOME)!!
 
     @Test
     fun `home renders continue watching, latest and opens a video`() {
@@ -211,7 +212,7 @@ class RendererTest {
         compose.setContent {
             MorphixTheme {
                 ScreenContent(
-                    snapshot(experience.screens.single(), sources),
+                    snapshot(experience.screen(DefaultIds.HOME)!!, sources),
                     RenderActions(), {}, {},
                     gridState = state,
                 )
@@ -248,6 +249,134 @@ class RendererTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `tabs select a section and keep it as screen state`() {
+        val screen = Screen(
+            "s", "S",
+            Node.Container(
+                "tabs", ContainerKind.Tabs,
+                children = listOf(
+                    Node.Container("tab_a", ContainerKind.Section, title = "First", children = listOf(Node.Component("ta", ComponentNames.TEXT, JsonObject(mapOf("text" to JsonPrimitive("Inside first")))))),
+                    Node.Container("tab_b", ContainerKind.Section, title = "Second", children = listOf(Node.Component("tb", ComponentNames.TEXT, JsonObject(mapOf("text" to JsonPrimitive("Inside second")))))),
+                ),
+            ),
+        )
+        var selected by mutableStateOf<String?>(null)
+        compose.setContent {
+            MorphixTheme {
+                ScreenContent(
+                    ScreenSnapshot(loaded = true, screen = screen, selectedTabId = selected),
+                    RenderActions(onSelectTab = { selected = it }), {}, {},
+                )
+            }
+        }
+        compose.onNodeWithTag("tab:tab_a").assertExists()
+        compose.onNodeWithText("Inside first").assertIsDisplayed()
+        compose.onAllNodesWithText("Inside second").assertCountEquals(0)
+        compose.onNodeWithTag("tab:tab_b").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Inside second").assertIsDisplayed()
+        compose.onAllNodesWithText("Inside first").assertCountEquals(0)
+    }
+
+    @Test
+    fun `channel list renders rows and opens a channel`() {
+        val row = Row.Channel(id = "UC1", url = "https://youtube.com/@one", name = "One channel", subscriberCount = 1200)
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("ch", ComponentNames.CHANNEL_LIST, JsonObject(emptyMap()), data = "src")))
+        val clicks = mutableListOf<String>()
+        render(screen, mapOf("ch" to SourceState(listOf(row), hasLoaded = true)), RenderActions(onItemClick = { _, r -> clicks += (r as Row.Channel).id }))
+        compose.onNodeWithText("One channel").assertIsDisplayed()
+        compose.onNodeWithText("One channel").performClick()
+        assertEquals(listOf("UC1"), clicks)
+    }
+
+    @Test
+    fun `collection list shows counts and progress`() {
+        val row = Row.Collection(id = "c1", name = "Kotlin course", itemCount = 4, completedCount = 2)
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("cl", ComponentNames.COLLECTION_LIST, JsonObject(emptyMap()), data = "src")))
+        render(screen, mapOf("cl" to SourceState(listOf(row), hasLoaded = true)))
+        compose.onNodeWithText("Kotlin course").assertIsDisplayed()
+        compose.onNodeWithText("4 items · 2 watched").assertIsDisplayed()
+    }
+
+    @Test
+    fun `collection progress counts watched videos`() {
+        val rows = listOf(
+            video("a").copy(watchState = com.morphix.core.api.WatchState.Completed),
+            video("b").copy(watchState = com.morphix.core.api.WatchState.Completed),
+            video("c"),
+        )
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("p", ComponentNames.COLLECTION_PROGRESS, JsonObject(mapOf("label" to JsonPrimitive("Watched"))), data = "src")))
+        render(screen, mapOf("p" to SourceState(rows, hasLoaded = true)))
+        compose.onNodeWithText("Watched: 2 of 3").assertIsDisplayed()
+    }
+
+    @Test
+    fun `stat counts rows and button runs its action`() {
+        val clicks = mutableListOf<String>()
+        val screen = Screen(
+            "s", "S",
+            container(
+                "root", ContainerKind.Column,
+                Node.Component("n", ComponentNames.STAT, JsonObject(mapOf("label" to JsonPrimitive("videos"))), data = "src"),
+                Node.Component(
+                    "b", ComponentNames.BUTTON,
+                    JsonObject(mapOf("label" to JsonPrimitive("Go"), "action" to JsonObject(mapOf("action" to JsonPrimitive("back"))))),
+                ),
+            ),
+        )
+        render(screen, mapOf("n" to SourceState(listOf(video("a"), video("b")), hasLoaded = true)), RenderActions(onButtonAction = { clicks += it }))
+        compose.onNodeWithText("2").assertIsDisplayed()
+        compose.onNodeWithText("videos").assertIsDisplayed()
+        compose.onNodeWithText("Go").performClick()
+        assertEquals(listOf("b"), clicks)
+    }
+
+    @Test
+    fun `empty hint shows while its source is empty`() {
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("h", ComponentNames.EMPTY_HINT, JsonObject(mapOf("title" to JsonPrimitive("No tracks"), "message" to JsonPrimitive("Create one"))), data = "src")))
+        render(screen, mapOf("h" to SourceState(hasLoaded = true)), RenderActions())
+        compose.onNodeWithText("No tracks").assertIsDisplayed()
+        compose.onNodeWithText("Create one").assertIsDisplayed()
+    }
+
+    @Test
+    fun `video overflow runs item actions and offers add to collection`() {
+        val itemActions = listOf(
+            com.morphix.runtime.definition.ItemAction(
+                "Mark watched",
+                com.morphix.runtime.definition.ActionSpec("history.markCompleted", JsonObject(mapOf("videoId" to JsonObject(mapOf("ref" to JsonPrimitive("item.id")))))),
+            ),
+        )
+        val node = Node.Component(
+            "l", ComponentNames.VIDEO_LIST,
+            JsonObject(mapOf("maxItems" to JsonPrimitive(1))),
+            data = "src",
+            itemActions = itemActions,
+        )
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, node))
+        val actions = mutableListOf<Triple<String, Int, String>>()
+        var addToCollection: String? = null
+        compose.setContent {
+            MorphixTheme {
+                ScreenContent(
+                    snapshot(screen, mapOf("l" to SourceState(listOf(video("v1")), hasLoaded = true))),
+                    RenderActions(
+                        onItemAction = { nodeId, index, row -> actions += Triple(nodeId, index, (row as Row.Video).id) },
+                        onAddToCollection = { row -> addToCollection = row.id },
+                    ),
+                    {}, {},
+                )
+            }
+        }
+        compose.onNodeWithTag("item-menu").performClick()
+        compose.onNodeWithText("Mark watched").performClick()
+        assertEquals(listOf(Triple("l", 0, "v1")), actions)
+        compose.onNodeWithTag("item-menu").performClick()
+        compose.onNodeWithText("Add to collection").performClick()
+        assertEquals("v1", addToCollection)
     }
 
     private fun randomSources(screen: Screen, random: kotlin.random.Random): Map<String, SourceState> {

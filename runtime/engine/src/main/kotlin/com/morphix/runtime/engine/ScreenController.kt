@@ -9,14 +9,21 @@ import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.ActionSpec
+import com.morphix.runtime.definition.ButtonSpec
+import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ComponentRegistry
+import com.morphix.runtime.definition.ContainerKind
+import com.morphix.runtime.definition.EmptyHintSpec
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.NativeScreens
 import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.Refs
 import com.morphix.runtime.definition.Screen
+import com.morphix.runtime.definition.ScreenParams
 import com.morphix.runtime.definition.VideoListSpec
-import com.morphix.runtime.definition.applyTo
 import com.morphix.runtime.definition.components
+import com.morphix.runtime.definition.itemActionSpecs
+import com.morphix.runtime.definition.query
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -45,11 +52,14 @@ data class ScreenSnapshot(
     val usesFeed: Boolean = false,
     val isRefreshing: Boolean = false,
     val refreshError: String? = null,
+    /** The section id selected in a tabs root, null when the screen has no tabs. */
+    val selectedTabId: String? = null,
 )
 
 /** The component → effective query bindings of one screen. Equal plans mean "nothing to re-bind". */
 internal data class ScreenPlan(
     val screen: Screen?,
+    val params: ScreenParams,
     val bindings: Map<String, Query>,
 ) {
     val usesFeed: Boolean get() = bindings.values.any { it.source == Sources.FEED }
@@ -58,10 +68,9 @@ internal data class ScreenPlan(
 private data class RefreshState(val isRefreshing: Boolean = false, val error: String? = null)
 
 /**
- * The per-screen runtime: binds components to shared data source handles (after the content-rule
- * merge), applies the renderer's refresh rules and dispatches actions. It lives as long as [scope]
- * (the screen's ViewModel) and keeps its handles across definition changes, so a patch never
- * reloads data or resets scroll.
+ * The per-screen runtime: binds components to shared data source handles (after screen-param
+ * resolution and the content-rule merge), applies the renderer's refresh rules and dispatches
+ * actions. The [ScreenStateRegistry] owns it and releases it when the screen leaves every stack.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScreenController(
@@ -69,9 +78,11 @@ class ScreenController(
     experience: Flow<Experience?>,
     val screenId: String,
     private val scope: CoroutineScope,
+    val params: ScreenParams = emptyMap(),
 ) {
     private val runtime = QueryRuntime(core, scope)
     private val refresh = MutableStateFlow(RefreshState())
+    private val selectedTab = MutableStateFlow<String?>(null)
 
     private val plans: StateFlow<ScreenPlan?> = experience
         .filterNotNull()
@@ -83,20 +94,21 @@ class ScreenController(
         }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    val snapshot: StateFlow<ScreenSnapshot> = plans
-        .filterNotNull()
-        .flatMapLatest { plan -> sourceStates(plan).map { plan to it } }
-        .combine(refresh) { (plan, sources), refreshState ->
-            ScreenSnapshot(
-                loaded = true,
-                screen = plan.screen,
-                sources = sources,
-                usesFeed = plan.usesFeed,
-                isRefreshing = refreshState.isRefreshing,
-                refreshError = refreshState.error,
-            )
-        }
-        .stateIn(scope, SharingStarted.Eagerly, ScreenSnapshot())
+    val snapshot: StateFlow<ScreenSnapshot> = combine(
+        plans.filterNotNull().flatMapLatest { plan -> sourceStates(plan).map { plan to it } },
+        refresh,
+        selectedTab,
+    ) { (plan, sources), refreshState, selected ->
+        ScreenSnapshot(
+            loaded = true,
+            screen = plan.screen,
+            sources = sources,
+            usesFeed = plan.usesFeed,
+            isRefreshing = refreshState.isRefreshing,
+            refreshError = refreshState.error,
+            selectedTabId = resolveSelectedTab(plan.screen, selected),
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, ScreenSnapshot())
 
     init {
         // Renderer rule: a screen backed by the feed refreshes it when first shown, and again when
@@ -136,6 +148,14 @@ class ScreenController(
         }
     }
 
+    /** Selects a section of a tabs root. The selection is screen state, keyed by section id. */
+    fun selectTab(sectionId: String) {
+        val screen = plans.value?.screen ?: return
+        val root = screen.root
+        if (root !is Node.Container || root.kind != ContainerKind.Tabs) return
+        if (root.children.any { it.id == sectionId }) selectedTab.value = sectionId
+    }
+
     /**
      * Pull-to-refresh (a renderer rule, not schema): `feed.refresh` when the screen uses the feed,
      * otherwise re-observe the screen's remote sources.
@@ -167,13 +187,30 @@ class ScreenController(
         val spec = node.onItemClick
             ?: ComponentRegistry.component(node.component)?.defaultItemClick
             ?: return rejected("'${node.component}' items are not tappable")
-        return dispatch(spec, row)
+        return dispatch(spec, row, nodeId)
+    }
+
+    /** One entry of a card's overflow menu. */
+    suspend fun itemAction(nodeId: String, index: Int, row: Row): ActionResult {
+        val node = component(nodeId) ?: return rejected("Unknown component '$nodeId'")
+        val spec = node.itemActionSpecs().getOrNull(index) ?: return rejected("No item action $index on '$nodeId'")
+        return dispatch(spec.action, row, nodeId)
     }
 
     suspend fun emptyAction(nodeId: String): ActionResult {
         val node = component(nodeId) ?: return rejected("Unknown component '$nodeId'")
-        val action = VideoListSpec.of(node).emptyAction ?: return rejected("No empty action")
-        return dispatch(action.action, null)
+        val action = when (node.component) {
+            ComponentNames.VIDEO_LIST -> VideoListSpec.of(node).emptyAction?.action
+            ComponentNames.EMPTY_HINT -> EmptyHintSpec.of(node).action?.action
+            else -> null
+        } ?: return rejected("No empty action")
+        return dispatch(action, null, nodeId)
+    }
+
+    suspend fun buttonAction(nodeId: String): ActionResult {
+        val node = component(nodeId) ?: return rejected("Unknown component '$nodeId'")
+        val action = ButtonSpec.of(node).action ?: return rejected("Button '$nodeId' has no action")
+        return dispatch(action, null, nodeId)
     }
 
     /** SearchBar: submitting opens the native search screen with the text. */
@@ -183,9 +220,19 @@ class ScreenController(
         return core.perform(Action.Navigate(NativeScreens.SEARCH, mapOf("query" to query)))
     }
 
-    suspend fun dispatch(spec: ActionSpec, row: Row?): ActionResult = when (val resolution = ActionResolver.resolve(spec, row)) {
-        is Resolution.Resolved -> core.perform(resolution.action)
-        is Resolution.Unresolved -> rejected(resolution.reason)
+    suspend fun dispatch(spec: ActionSpec, row: Row?, nodeId: String? = null): ActionResult =
+        when (val resolution = ActionResolver.resolve(spec, row, params, itemRefs(nodeId))) {
+            is Resolution.Resolved -> core.perform(resolution.action)
+            is Resolution.Unresolved -> rejected(resolution.reason)
+        }
+
+    /** Refs a row does not carry itself: the collection id of a bound `collection` source. */
+    private fun itemRefs(nodeId: String?): Map<String, String> {
+        val plan = plans.value ?: return emptyMap()
+        val query = nodeId?.let { plan.bindings[it] } ?: return emptyMap()
+        if (query.source != Sources.COLLECTION) return emptyMap()
+        val id = query.params["collectionId"] ?: return emptyMap()
+        return mapOf(Refs.ITEM_COLLECTION_ID to id)
     }
 
     private fun component(nodeId: String): Node.Component? =
@@ -193,18 +240,26 @@ class ScreenController(
 
     private fun rejected(message: String) = ActionResult.Rejected(RejectCodes.INVALID_ARGUMENT, message)
 
+    private fun plan(experience: Experience): ScreenPlan = plan(experience, screenId, params)
+
     internal companion object {
-        fun plan(experience: Experience, screenId: String): ScreenPlan {
+        fun plan(experience: Experience, screenId: String, params: ScreenParams = emptyMap()): ScreenPlan {
             val screen = experience.screen(screenId)
             val bindings = linkedMapOf<String, Query>()
             screen?.root?.components()?.forEach { node ->
                 val name = node.data ?: return@forEach
-                val query = experience.dataSources[name] ?: return@forEach
-                bindings[node.id] = experience.contentRules.applyTo(query)
+                experience.query(name, params)?.let { bindings[node.id] = it }
             }
-            return ScreenPlan(screen, bindings)
+            return ScreenPlan(screen, params, bindings)
+        }
+
+        fun resolveSelectedTab(screen: Screen?, selected: String?): String? {
+            val root = screen?.root as? Node.Container ?: return null
+            if (root.kind != ContainerKind.Tabs) return null
+            return root.children.firstOrNull { it.id == selected }?.id ?: root.children.firstOrNull()?.id
         }
     }
-
-    private fun plan(experience: Experience) = plan(experience, screenId)
 }
+
+/** Identity of one screen instance: the same screen with different params is a different state. */
+data class ScreenKey(val screenId: String, val params: ScreenParams = emptyMap())

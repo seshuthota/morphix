@@ -1,7 +1,7 @@
 package com.morphix.runtime.definition
 
-import com.morphix.core.api.Query
 import com.morphix.core.api.SortSpec
+import com.morphix.core.api.RowType
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchState
@@ -20,13 +20,15 @@ import kotlin.random.Random
 class RandomExperiences(seed: Long) {
     val random = Random(seed)
 
-    val sourcePool: Map<String, Query> = linkedMapOf(
-        "feed" to Query(Sources.FEED, sort = SortSpec("uploadedAt"), limit = 20),
-        "continue" to Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.InProgress), limit = 10),
-        "search" to Query(Sources.SEARCH, params = mapOf("text" to "kotlin", "kind" to "videos"), limit = 20),
-        "channel" to Query(Sources.CHANNEL_VIDEOS, params = mapOf("channel" to "@NewPipe"), limit = 20),
-        "related" to Query(Sources.RELATED, params = mapOf("videoId" to "dQw4w9WgXcQ"), limit = 10),
-        "history" to Query(Sources.HISTORY, limit = 50),
+    val sourcePool: Map<String, QuerySpec> = linkedMapOf(
+        "feed" to QuerySpec.of(Sources.FEED, sort = SortSpec("uploadedAt"), limit = 20),
+        "continue" to QuerySpec.of(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.InProgress), limit = 10),
+        "search" to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "kotlin", "kind" to "videos"), limit = 20),
+        "channel" to QuerySpec.of(Sources.CHANNEL_VIDEOS, params = mapOf("channel" to "@NewPipe"), limit = 20),
+        "related" to QuerySpec.of(Sources.RELATED, params = mapOf("videoId" to "dQw4w9WgXcQ"), limit = 10),
+        "history" to QuerySpec.of(Sources.HISTORY, limit = 50),
+        "subscriptions" to QuerySpec.of(Sources.SUBSCRIPTIONS, limit = 50),
+        "collections" to QuerySpec.of(Sources.COLLECTIONS, limit = 50),
     )
 
     private var counter = 0
@@ -46,12 +48,13 @@ class RandomExperiences(seed: Long) {
             Screen(
                 id = "screen$index",
                 title = "Screen $index",
+                params = if (index == 1) listOf(ScreenParam("p")) else emptyList(),
                 root = container(ContainerKind.Column, depth = 1, budget, dataSources.keys.toList(), paginated, flattenable = true),
             )
         }
         val tabs = buildList {
             add(NavTab("t_start", screens.first().id, "Start", TabIcon.Home))
-            add(NavTab("t_library", NativeScreens.LIBRARY, "Library", TabIcon.Library))
+            add(NavTab("t_library", screens.first().id, "Library", TabIcon.Library))
             if (random.nextBoolean()) add(NavTab("t_search", NativeScreens.SEARCH, "Search", TabIcon.Search))
             screens.drop(1).take(2).forEach { add(NavTab("t_${it.id}", it.id, it.title.take(20), pick(TabIcon.entries))) }
         }.shuffled(random)
@@ -94,7 +97,7 @@ class RandomExperiences(seed: Long) {
             if (budget.remaining <= 0) return@repeat
             val makeContainer = depth < Limits.MAX_DEPTH - 1 && random.nextInt(3) == 0
             children += if (makeContainer) {
-                container(pick(ContainerKind.entries), depth + 1, budget, sources, paginated, childFlattenable)
+                container(pick(ContainerKind.entries.filter { it != ContainerKind.Tabs }), depth + 1, budget, sources, paginated, childFlattenable)
             } else {
                 component(budget, sources, paginated, childFlattenable)
             }
@@ -115,30 +118,68 @@ class RandomExperiences(seed: Long) {
         flattenable: Boolean,
     ): Node.Component {
         budget.remaining--
-        val kind = if (sources.isEmpty()) random.nextInt(3) + 1 else random.nextInt(6)
+        val kind = if (sources.isEmpty()) random.nextInt(2) + 1 else random.nextInt(8)
         return when (kind) {
             1 -> Node.Component(id("text"), ComponentNames.TEXT, randomProps(ComponentRegistry.text))
             2 -> Node.Component(id("spacer"), ComponentNames.SPACER, randomProps(ComponentRegistry.spacer))
             3 -> Node.Component(id("search"), ComponentNames.SEARCH_BAR, randomProps(ComponentRegistry.searchBar))
+            5 -> Node.Component(id("stat"), ComponentNames.STAT, randomProps(ComponentRegistry.stat), data = pick(sources))
+            6 -> Node.Component(id("hint"), ComponentNames.EMPTY_HINT, randomProps(ComponentRegistry.emptyHint), data = pick(sources))
+            7 -> Node.Component(
+                id("button"),
+                ComponentNames.BUTTON,
+                JsonObject(randomProps(ComponentRegistry.button).toMutableMap().apply {
+                    if ("action" !in this) put("action", navigateToSettings())
+                }),
+            )
             else -> {
-                val props = randomProps(ComponentRegistry.videoList).toMutableMap()
-                val carousel = (props["layout"] as? JsonPrimitive)?.content == "carousel"
-                val paginate = flattenable && !carousel && !paginated[0] && random.nextBoolean()
-                if (paginate) paginated[0] = true
-                props["paginate"] = JsonPrimitive(paginate)
-                Node.Component(
-                    id = id("list"),
-                    component = ComponentNames.VIDEO_LIST,
-                    props = JsonObject(props),
-                    data = pick(sources),
-                    onItemClick = if (random.nextInt(4) == 0) {
-                        ActionSpec("openChannel", buildJsonObject { put("url", buildJsonObject { put("ref", "item.channelUrl") }) })
-                    } else {
-                        null
-                    },
-                )
+                val source = pick(sources)
+                when (rowTypeOf(source)) {
+                    RowType.Channel -> Node.Component(
+                        id = id("channels"),
+                        component = ComponentNames.CHANNEL_LIST,
+                        props = randomProps(ComponentRegistry.channelList),
+                        data = source,
+                    )
+                    RowType.Collection -> Node.Component(
+                        id = id("collections"),
+                        component = ComponentNames.COLLECTION_LIST,
+                        props = randomProps(ComponentRegistry.collectionList),
+                        data = source,
+                    )
+                    else -> {
+                        val props = randomProps(ComponentRegistry.videoList).toMutableMap()
+                        val carousel = (props["layout"] as? JsonPrimitive)?.content == "carousel"
+                        val paginate = flattenable && !carousel && !paginated[0] && random.nextBoolean()
+                        if (paginate) paginated[0] = true
+                        props["paginate"] = JsonPrimitive(paginate)
+                        Node.Component(
+                            id = id("list"),
+                            component = ComponentNames.VIDEO_LIST,
+                            props = JsonObject(props),
+                            data = source,
+                            onItemClick = if (random.nextInt(4) == 0) {
+                                ActionSpec("openChannel", buildJsonObject { put("url", buildJsonObject { put("ref", "item.channelUrl") }) })
+                            } else {
+                                null
+                            },
+                            itemActions = if (random.nextInt(4) == 0) {
+                                listOf(ItemAction("Open channel", ActionSpec("openChannel", buildJsonObject { put("url", buildJsonObject { put("ref", "item.channelUrl") }) })))
+                            } else {
+                                emptyList()
+                            },
+                        )
+                    }
+                }
             }
         }
+    }
+
+    private fun rowTypeOf(sourceName: String): RowType = when (sourcePool.getValue(sourceName).source) {
+        Sources.SUBSCRIPTIONS -> RowType.Channel
+        Sources.COLLECTIONS -> RowType.Collection
+        Sources.SEARCH -> if (random.nextBoolean()) RowType.Channel else RowType.Video
+        else -> RowType.Video
     }
 
     /** A random legal value for a subset of the descriptor's props. */
@@ -154,12 +195,15 @@ class RandomExperiences(seed: Long) {
         is PropType.Enum -> JsonPrimitive(pick(type.values))
         is PropType.Text -> JsonPrimitive(pick(listOf("", "Hello", "A longer line of text to wrap", "x".repeat(type.maxLength))))
         is PropType.LabelledAction -> buildJsonObject {
-            put("label", "Open library")
-            put("action", buildJsonObject {
-                put("action", "navigate")
-                put("args", buildJsonObject { put("screen", NativeScreens.LIBRARY) })
-            })
+            put("label", "Open settings")
+            put("action", navigateToSettings())
         }
+        PropType.Action -> navigateToSettings()
+    }
+
+    private fun navigateToSettings() = buildJsonObject {
+        put("action", "navigate")
+        put("args", buildJsonObject { put("screen", NativeScreens.SETTINGS) })
     }
 
     /** A random patch against [experience]: plausible ops, some deliberately wrong. */
@@ -169,7 +213,7 @@ class RandomExperiences(seed: Long) {
         val components = nodes.filterIsInstance<Node.Component>()
         val anyId = { if (nodes.isEmpty() || random.nextInt(8) == 0) "ghost_${random.nextInt(9)}" else pick(nodes).id }
         val ops = List(1 + random.nextInt(3)) {
-            when (random.nextInt(11)) {
+            when (random.nextInt(14)) {
                 0 -> PatchOp.SetProps(
                     if (components.isEmpty()) anyId() else pick(components).id,
                     randomProps(pick(ComponentRegistry.components)),
@@ -187,9 +231,18 @@ class RandomExperiences(seed: Long) {
                 6 -> PatchOp.SetDataSource(pick(sourcePool.keys.toList()), pick(sourcePool.values.toList()))
                 7 -> PatchOp.RemoveDataSource(pick(sourcePool.keys.toList()))
                 8 -> PatchOp.AddScreen(
-                    Screen("s${random.nextInt(1000)}", "Added", Node.Container("r${random.nextInt(100_000)}", ContainerKind.Column)),
+                    Screen("s${random.nextInt(1000)}", "Added", root = Node.Container("r${random.nextInt(100_000)}", ContainerKind.Column)),
                 )
                 9 -> PatchOp.RemoveScreen(if (experience.screens.isEmpty()) "ghost" else pick(experience.screens).id)
+                10 -> PatchOp.SetVideoScreen(buildJsonObject { put("player", buildJsonObject { put("defaultSpeed", pick(listOf(0.5, 1.0, 1.5, 2.0))) }) })
+                11 -> PatchOp.UpsertCollectionType(
+                    CollectionType(
+                        id = "type${random.nextInt(1000)}",
+                        name = "Type",
+                        fields = listOf(CollectionField("field${random.nextInt(1000)}", pick(CollectionFieldType.entries))),
+                    ),
+                )
+                12 -> PatchOp.RemoveCollectionType(if (experience.collectionTypes.isEmpty()) "ghost" else pick(experience.collectionTypes).id)
                 else -> PatchOp.SetProps(
                     if (containers.isEmpty()) anyId() else pick(containers).id,
                     buildJsonObject { put("title", pick(listOf("New title", ""))) },

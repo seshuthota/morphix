@@ -29,7 +29,8 @@ class CodecTest {
         listOf(
             "\"theme\"",
             "\"contentRules\"",
-            "\"params\"",
+            "\"collectionTypes\"",
+            "\"videoScreen\"",
             "\"titleContainsAny\"",
             "\"channelIn\"",
             "\"fieldEquals\"",
@@ -37,7 +38,7 @@ class CodecTest {
         ).forEach {
             assertTrue(!json.contains(it), "expected $it to be omitted from $json")
         }
-        assertTrue(json.contains("\"schemaVersion\":1"))
+        assertTrue(json.contains("\"schemaVersion\":2"))
         assertTrue(json.contains("\"tabs\""))
     }
 
@@ -61,7 +62,7 @@ class CodecTest {
     @Test
     fun `unknown keys are rejected, including later-phase concepts`() {
         val json = ExperienceCodec.encode(defaultExperience())
-        listOf("workflows", "collectionTypes", "videoScreen").forEach { key ->
+        listOf("workflows", "triggers", "presets").forEach { key ->
             val element = kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject
             val withKey = JsonObject(element + (key to JsonObject(emptyMap())))
             val result = ExperienceCodec.decode(withKey.toString())
@@ -71,9 +72,9 @@ class CodecTest {
     }
 
     @Test
-    fun `tabs container kind does not exist`() {
+    fun `tabs container kind decodes`() {
         val json = ExperienceCodec.encode(defaultExperience()).replace("\"kind\":\"section\"", "\"kind\":\"tabs\"")
-        assertIs<DecodeResult.Failed>(ExperienceCodec.decode(json))
+        assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(json))
     }
 
     @Test

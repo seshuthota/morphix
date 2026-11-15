@@ -6,12 +6,16 @@ import com.morphix.core.api.Query
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.ActionSpec
+import com.morphix.runtime.definition.ComponentNames
+import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.ContentRules
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.DemoPatches
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.NativeScreens
+import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.PatchResult
+import com.morphix.runtime.definition.QuerySpec
 import com.morphix.runtime.definition.DefinitionPipeline
 import com.morphix.runtime.definition.defaultExperience
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -197,9 +201,13 @@ class ScreenControllerTest {
 
     @Test
     fun `refresh re-observes remote sources when the screen has no feed`() = runTest(UnconfinedTestDispatcher()) {
-        val search = Query(Sources.SEARCH, params = mapOf("text" to "k"))
         val base = defaultExperience().let { e ->
-            e.copy(dataSources = mapOf(DefaultIds.LATEST_SOURCE to search, DefaultIds.CONTINUE_SOURCE to e.dataSources[DefaultIds.CONTINUE_SOURCE]!!))
+            e.copy(
+                dataSources = mapOf(
+                    DefaultIds.LATEST_SOURCE to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k")),
+                    DefaultIds.CONTINUE_SOURCE to e.dataSources[DefaultIds.CONTINUE_SOURCE]!!,
+                ),
+            )
         }
         val core = FakeCore()
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
@@ -245,7 +253,7 @@ class ScreenControllerTest {
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
         val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
         controller.emptyAction(DefaultIds.LATEST_LIST)
-        assertEquals(Action.Navigate(NativeScreens.LIBRARY), core.performed.last())
+        assertEquals(Action.Navigate(NativeScreens.SETTINGS), core.performed.last())
         controller.search("  kotlin ")
         assertEquals(Action.Navigate(NativeScreens.SEARCH, mapOf("query" to "kotlin")), core.performed.last())
         scope.cancel()
@@ -258,6 +266,77 @@ class ScreenControllerTest {
         val controller = ScreenController(core, flow, "ghost", scope)
         assertTrue(controller.snapshot.value.loaded)
         assertEquals(null, controller.snapshot.value.screen)
+        scope.cancel()
+    }
+
+    @Test
+    fun `screen params resolve into queries and actions`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val params = mapOf(DefaultIds.COLLECTION_PARAM to "c42")
+        val plan = ScreenController.plan(defaultExperience(), DefaultIds.COLLECTION_SCREEN, params)
+        assertEquals("c42", plan.bindings[DefaultIds.COLLECTION_LIST]!!.params["collectionId"])
+        assertEquals(Sources.COLLECTION, plan.bindings[DefaultIds.COLLECTION_LIST]!!.source)
+
+        val controller = ScreenController(core, flow, DefaultIds.COLLECTION_SCREEN, scope, params)
+        val row = video("v1")
+        val spec = ActionSpec(
+            "navigate",
+            buildJsonObject {
+                put("screen", DefaultIds.COLLECTION_SCREEN)
+                put("params", buildJsonObject { put(DefaultIds.COLLECTION_PARAM, buildJsonObject { put("ref", "screen.param.${DefaultIds.COLLECTION_PARAM}") }) })
+            },
+        )
+        controller.dispatch(spec, row)
+        assertEquals(
+            Action.Navigate(DefaultIds.COLLECTION_SCREEN, mapOf(DefaultIds.COLLECTION_PARAM to "c42")),
+            core.performed.last(),
+        )
+        scope.cancel()
+    }
+
+    @Test
+    fun `item collectionId ref resolves from the bound collection source`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(
+            core, flow, DefaultIds.COLLECTION_SCREEN, scope,
+            mapOf(DefaultIds.COLLECTION_PARAM to "c7"),
+        )
+        val spec = ActionSpec(
+            "collection.addItem",
+            buildJsonObject {
+                put("collectionId", buildJsonObject { put("ref", "item.collectionId") })
+                put("videoId", buildJsonObject { put("ref", "item.id") })
+            },
+        )
+        controller.dispatch(spec, video("v9"), DefaultIds.COLLECTION_LIST)
+        assertEquals(Action.CollectionAddItem(collectionId = "c7", videoId = "v9"), core.performed.last())
+        scope.cancel()
+    }
+
+    @Test
+    fun `selected tab is screen state and survives definition changes`() = runTest(UnconfinedTestDispatcher()) {
+        val experience = defaultExperience().copy(
+            screens = defaultExperience().screens.map { screen ->
+                if (screen.id != DefaultIds.HOME) screen else screen.copy(
+                    root = Node.Container(
+                        "tabs", ContainerKind.Tabs,
+                        children = listOf(
+                            Node.Container("a", ContainerKind.Section, title = "A", children = listOf(Node.Component("ta", ComponentNames.TEXT, buildJsonObject { put("text", "A") }))),
+                            Node.Container("b", ContainerKind.Section, title = "B", children = listOf(Node.Component("tb", ComponentNames.TEXT, buildJsonObject { put("text", "B") }))),
+                        ),
+                    ),
+                )
+            },
+        )
+        val core = FakeCore()
+        val flow = MutableStateFlow<Experience?>(experience)
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        assertEquals("a", controller.snapshot.value.selectedTabId)
+        controller.selectTab("b")
+        assertEquals("b", controller.snapshot.value.selectedTabId)
         scope.cancel()
     }
 

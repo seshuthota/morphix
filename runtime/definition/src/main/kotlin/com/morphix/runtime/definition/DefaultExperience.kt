@@ -20,38 +20,85 @@ object DefaultIds {
     const val LATEST_LIST = "latest_list"
     const val CONTINUE_SOURCE = "continueWatching"
     const val LATEST_SOURCE = "latest"
+
+    const val LIBRARY = "library"
+    const val LIBRARY_ROOT = "library_root"
+    const val LIBRARY_HISTORY_SECTION = "library_history_section"
+    const val LIBRARY_HISTORY_LIST = "library_history_list"
+    const val LIBRARY_SUBSCRIPTIONS_SECTION = "library_subscriptions_section"
+    const val LIBRARY_CHANNELS = "library_channels"
+    const val LIBRARY_COLLECTIONS_SECTION = "library_collections_section"
+    const val LIBRARY_COLLECTIONS = "library_collections"
+    const val LIBRARY_HISTORY_SOURCE = "libraryHistory"
+    const val LIBRARY_SUBSCRIPTIONS_SOURCE = "librarySubscriptions"
+    const val LIBRARY_COLLECTIONS_SOURCE = "libraryCollections"
+
+    const val COLLECTION_SCREEN = "collection"
+    const val COLLECTION_PARAM = "collectionId"
+    const val COLLECTION_ROOT = "collection_root"
+    const val COLLECTION_PROGRESS = "collection_progress"
+    const val COLLECTION_LIST = "collection_items"
+    const val COLLECTION_ITEMS_SOURCE = "collectionItems"
+
     const val TAB_HOME = "home"
     const val TAB_SEARCH = "search"
     const val TAB_LIBRARY = "library"
 }
 
 /**
- * The built-in definition, equal to the Phase 2 Home: "Continue watching" above "Latest", feed
- * cards, Home/Search/Library tabs, Shorts visible until the user hides them.
+ * The built-in definition, equal to the Phase 2 Home plus a definition Library: "Continue watching"
+ * above "Latest" on Home, Library with history/subscriptions/collections (collections open a
+ * per-collection screen), Home/Search/Library tabs. Shorts stay visible until the user hides them.
  */
-fun defaultExperience(theme: ThemeSpec = ThemeSpec()): Experience = Experience(
+fun defaultExperience(
+    theme: ThemeSpec = ThemeSpec(),
+    videoScreen: VideoScreenSpec = VideoScreenSpec(),
+): Experience = Experience(
     schemaVersion = SCHEMA_VERSION,
     theme = theme,
     navigation = Navigation(
         tabs = listOf(
             NavTab(DefaultIds.TAB_HOME, DefaultIds.HOME, "Home", TabIcon.Home),
             NavTab(DefaultIds.TAB_SEARCH, NativeScreens.SEARCH, "Search", TabIcon.Search),
-            NavTab(DefaultIds.TAB_LIBRARY, NativeScreens.LIBRARY, "Library", TabIcon.Library),
+            NavTab(DefaultIds.TAB_LIBRARY, DefaultIds.LIBRARY, "Library", TabIcon.Library),
         ),
         startScreen = DefaultIds.HOME,
     ),
     contentRules = ContentRules(),
     dataSources = linkedMapOf(
-        DefaultIds.CONTINUE_SOURCE to Query(
-            source = Sources.HISTORY,
+        DefaultIds.CONTINUE_SOURCE to QuerySpec.of(
+            Sources.HISTORY,
             filters = VideoFilters(watchState = WatchState.InProgress),
             sort = SortSpec("lastWatchedAt"),
             limit = 20,
         ),
-        DefaultIds.LATEST_SOURCE to Query(
-            source = Sources.FEED,
+        DefaultIds.LATEST_SOURCE to QuerySpec.of(
+            Sources.FEED,
             sort = SortSpec("uploadedAt"),
             limit = 50,
+        ),
+        DefaultIds.LIBRARY_HISTORY_SOURCE to QuerySpec.of(
+            Sources.HISTORY,
+            sort = SortSpec("lastWatchedAt"),
+            limit = 50,
+        ),
+        DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE to QuerySpec.of(
+            Sources.SUBSCRIPTIONS,
+            sort = SortSpec("name"),
+            limit = 100,
+        ),
+        DefaultIds.LIBRARY_COLLECTIONS_SOURCE to QuerySpec.of(
+            Sources.COLLECTIONS,
+            sort = SortSpec("position"),
+            limit = 100,
+        ),
+        DefaultIds.COLLECTION_ITEMS_SOURCE to QuerySpec(
+            source = Sources.COLLECTION,
+            params = mapOf(
+                "collectionId" to buildJsonObject { put("ref", "${ScreenParamRefs.PREFIX}${DefaultIds.COLLECTION_PARAM}") },
+            ),
+            sort = SortSpec("position"),
+            limit = 200,
         ),
     ),
     screens = listOf(
@@ -102,7 +149,7 @@ fun defaultExperience(theme: ThemeSpec = ThemeSpec()): Experience = Experience(
                                         putJsonObject("action") {
                                             put("action", "navigate")
                                             putJsonObject("args") {
-                                                put("screen", JsonPrimitive(NativeScreens.LIBRARY))
+                                                put("screen", JsonPrimitive(NativeScreens.SETTINGS))
                                             }
                                         }
                                     }
@@ -114,5 +161,107 @@ fun defaultExperience(theme: ThemeSpec = ThemeSpec()): Experience = Experience(
                 ),
             ),
         ),
+        Screen(
+            id = DefaultIds.LIBRARY,
+            title = "Library",
+            root = Node.Container(
+                id = DefaultIds.LIBRARY_ROOT,
+                kind = ContainerKind.Tabs,
+                children = listOf(
+                    Node.Container(
+                        id = DefaultIds.LIBRARY_HISTORY_SECTION,
+                        kind = ContainerKind.Section,
+                        title = "History",
+                        children = listOf(
+                            Node.Component(
+                                id = DefaultIds.LIBRARY_HISTORY_LIST,
+                                component = ComponentNames.VIDEO_LIST,
+                                props = buildJsonObject {
+                                    put("layout", "list")
+                                    put("cardStyle", "compact")
+                                    put("showUploadDate", false)
+                                    put("maxItems", 20)
+                                    put("whenEmpty", "message")
+                                    put("emptyMessage", "Videos you watch appear here.")
+                                },
+                                data = DefaultIds.LIBRARY_HISTORY_SOURCE,
+                            ),
+                        ),
+                    ),
+                    Node.Container(
+                        id = DefaultIds.LIBRARY_SUBSCRIPTIONS_SECTION,
+                        kind = ContainerKind.Section,
+                        title = "Subscriptions",
+                        children = listOf(
+                            Node.Component(
+                                id = DefaultIds.LIBRARY_CHANNELS,
+                                component = ComponentNames.CHANNEL_LIST,
+                                props = buildJsonObject {
+                                    put("maxItems", 20)
+                                    put("whenEmpty", "message")
+                                    put("emptyMessage", "Import your subscriptions from Settings.")
+                                },
+                                data = DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE,
+                            ),
+                        ),
+                    ),
+                    Node.Container(
+                        id = DefaultIds.LIBRARY_COLLECTIONS_SECTION,
+                        kind = ContainerKind.Section,
+                        title = "Collections",
+                        children = listOf(
+                            Node.Component(
+                                id = DefaultIds.LIBRARY_COLLECTIONS,
+                                component = ComponentNames.COLLECTION_LIST,
+                                props = buildJsonObject {
+                                    put("maxItems", 20)
+                                    put("whenEmpty", "message")
+                                    put("emptyMessage", "Collections you create appear here.")
+                                },
+                                data = DefaultIds.LIBRARY_COLLECTIONS_SOURCE,
+                                onItemClick = ActionSpec(
+                                    action = "navigate",
+                                    args = buildJsonObject {
+                                        put("screen", JsonPrimitive(DefaultIds.COLLECTION_SCREEN))
+                                        putJsonObject("params") {
+                                            putJsonObject("collectionId") { put("ref", "item.id") }
+                                        }
+                                    },
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        Screen(
+            id = DefaultIds.COLLECTION_SCREEN,
+            title = "Collection",
+            params = listOf(ScreenParam(DefaultIds.COLLECTION_PARAM, required = true)),
+            root = Node.Container(
+                id = DefaultIds.COLLECTION_ROOT,
+                kind = ContainerKind.Column,
+                children = listOf(
+                    Node.Component(
+                        id = DefaultIds.COLLECTION_PROGRESS,
+                        component = ComponentNames.COLLECTION_PROGRESS,
+                        props = buildJsonObject { put("label", "Watched") },
+                        data = DefaultIds.COLLECTION_ITEMS_SOURCE,
+                    ),
+                    Node.Component(
+                        id = DefaultIds.COLLECTION_LIST,
+                        component = ComponentNames.VIDEO_LIST,
+                        props = buildJsonObject {
+                            put("layout", "list")
+                            put("cardStyle", "compact")
+                            put("whenEmpty", "message")
+                            put("emptyMessage", "This collection is empty.")
+                        },
+                        data = DefaultIds.COLLECTION_ITEMS_SOURCE,
+                    ),
+                ),
+            ),
+        ),
     ),
+    videoScreen = videoScreen,
 )

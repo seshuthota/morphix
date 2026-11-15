@@ -1,5 +1,8 @@
 package com.morphix.runtime.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,39 +11,71 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.morphix.core.api.Row as DataRow
 import com.morphix.core.api.WatchState
 import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.component.CardStyle
+import com.morphix.core.designsystem.component.ChannelRow
+import com.morphix.core.designsystem.component.ChannelRowProps
 import com.morphix.core.designsystem.component.EmptyState
 import com.morphix.core.designsystem.component.ErrorState
 import com.morphix.core.designsystem.component.LoadingState
 import com.morphix.core.designsystem.component.SectionHeader
 import com.morphix.core.designsystem.component.VideoCard
 import com.morphix.core.designsystem.component.VideoCardProps
+import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.VideoItem
+import com.morphix.runtime.definition.ButtonSpec
+import com.morphix.runtime.definition.ButtonStyle
 import com.morphix.runtime.definition.CardStyleSpec
+import com.morphix.runtime.definition.ChannelListSpec
+import com.morphix.runtime.definition.CollectionListLayout
+import com.morphix.runtime.definition.CollectionListSpec
+import com.morphix.runtime.definition.CollectionProgressSpec
+import com.morphix.runtime.definition.EmptyHintSpec
+import com.morphix.runtime.definition.LabelledActionSpec
+import com.morphix.runtime.definition.ProgressStyle
+import com.morphix.runtime.definition.StatSpec
+import com.morphix.runtime.definition.itemActionSpecs
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.ListLayout
@@ -57,9 +92,14 @@ import com.morphix.runtime.engine.SourceState
 /** Callbacks from rendered components back to the screen runtime. */
 class RenderActions(
     val onItemClick: (nodeId: String, row: DataRow) -> Unit = { _, _ -> },
+    val onItemAction: (nodeId: String, index: Int, row: DataRow) -> Unit = { _, _, _ -> },
     val onEmptyAction: (nodeId: String) -> Unit = {},
+    val onButtonAction: (nodeId: String) -> Unit = {},
     val onSearch: (text: String) -> Unit = {},
     val onRetry: () -> Unit = {},
+    val onSelectTab: (sectionId: String) -> Unit = {},
+    /** The native "Add to collection" sheet; null hides the menu row. */
+    val onAddToCollection: ((row: DataRow.Video) -> Unit)? = null,
 )
 
 private val Gutter = 16.dp
@@ -111,15 +151,24 @@ internal fun RenderedVideo(
     spec: VideoListSpec,
     actions: RenderActions,
     modifier: Modifier = Modifier,
+    itemActions: List<LabelledActionSpec> = emptyList(),
 ) {
     val tokens = LocalThemeTokens.current
-    VideoCard(
-        props = spec.cardProps(tokens.cornerRadius),
-        video = row.toVideoItem(),
-        onClick = { actions.onItemClick(nodeId, row) },
-        progress = if (spec.showProgress) row.progress() else null,
-        modifier = modifier.testTag("video:$nodeId:${row.id}"),
-    )
+    Box(modifier) {
+        VideoCard(
+            props = spec.cardProps(tokens.cornerRadius),
+            video = row.toVideoItem(),
+            onClick = { actions.onItemClick(nodeId, row) },
+            progress = if (spec.showProgress) row.progress() else null,
+            modifier = Modifier.testTag("video:$nodeId:${row.id}"),
+        )
+        ItemOverflowMenu(
+            actions = itemActions,
+            onAction = { index -> actions.onItemAction(nodeId, index, row) },
+            onAddToCollection = actions.onAddToCollection?.let { add -> { add(row) } },
+            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+        )
+    }
 }
 
 @Composable
@@ -128,6 +177,7 @@ internal fun RenderedCarousel(
     rows: List<DataRow.Video>,
     spec: VideoListSpec,
     actions: RenderActions,
+    itemActions: List<LabelledActionSpec> = emptyList(),
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = Gutter),
@@ -135,9 +185,267 @@ internal fun RenderedCarousel(
         modifier = Modifier.testTag("carousel:$nodeId"),
     ) {
         items(rows, key = { it.id }, contentType = { "carousel-card" }) { row ->
-            RenderedVideo(nodeId, row, spec, actions, Modifier.width(CarouselCardWidth))
+            RenderedVideo(nodeId, row, spec, actions, Modifier.width(CarouselCardWidth), itemActions)
         }
     }
+}
+
+/** A card's overflow menu: the definition's itemActions, then the native Add to collection. */
+@Composable
+internal fun ItemOverflowMenu(
+    actions: List<LabelledActionSpec>,
+    onAction: (index: Int) -> Unit,
+    onAddToCollection: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    testTag: String = "item-menu",
+) {
+    if (actions.isEmpty() && onAddToCollection == null) return
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        FilledIconButton(
+            onClick = { open = true },
+            modifier = Modifier.size(32.dp).testTag(testTag),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        ) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "More", modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.forEachIndexed { index, action ->
+                DropdownMenuItem(
+                    text = { Text(action.label) },
+                    onClick = {
+                        open = false
+                        onAction(index)
+                    },
+                )
+            }
+            if (onAddToCollection != null) {
+                DropdownMenuItem(
+                    text = { Text("Add to collection") },
+                    onClick = {
+                        open = false
+                        onAddToCollection()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RenderedChannel(nodeId: String, row: DataRow.Channel, spec: ChannelListSpec, actions: RenderActions, itemActions: List<LabelledActionSpec>) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp).testTag("channel:$nodeId:${row.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChannelRow(
+            props = ChannelRowProps(showSubscriberCount = spec.showSubscriberCount),
+            channel = ChannelSummary(
+                id = row.id,
+                url = row.url,
+                name = row.name,
+                avatarUrl = row.avatarUrl,
+                subscriberCount = row.subscriberCount,
+            ),
+            onClick = { actions.onItemClick(nodeId, row) },
+            modifier = Modifier.weight(1f),
+        )
+        ItemOverflowMenu(
+            actions = itemActions,
+            onAction = { index -> actions.onItemAction(nodeId, index, row) },
+            testTag = "item-menu:$nodeId:${row.id}",
+        )
+    }
+}
+
+@Composable
+internal fun RenderedChannelCarousel(
+    nodeId: String,
+    rows: List<DataRow.Channel>,
+    spec: ChannelListSpec,
+    actions: RenderActions,
+    itemActions: List<LabelledActionSpec>,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = Gutter),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.testTag("channel-carousel:$nodeId"),
+    ) {
+        items(rows, key = { it.id }) { row ->
+            Box(Modifier.width(CarouselCardWidth)) {
+                RenderedChannel(nodeId, row, spec, actions, itemActions)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RenderedCollection(
+    nodeId: String,
+    row: DataRow.Collection,
+    spec: CollectionListSpec,
+    actions: RenderActions,
+    itemActions: List<LabelledActionSpec>,
+    modifier: Modifier = Modifier,
+) {
+    val click = Modifier.clickable { actions.onItemClick(nodeId, row) }
+    if (spec.layout == CollectionListLayout.Grid) {
+        Column(
+            modifier = modifier.padding(4.dp).fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium)
+                .then(click).padding(12.dp)
+                .testTag("collection:$nodeId:${row.id}"),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = row.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                ItemOverflowMenu(
+                    actions = itemActions,
+                    onAction = { index -> actions.onItemAction(nodeId, index, row) },
+                    testTag = "item-menu:$nodeId:${row.id}",
+                )
+            }
+            if (spec.showCount) {
+                Text(
+                    text = "${row.itemCount} items",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if (spec.showProgress) {
+                LinearProgressIndicator(
+                    progress = { row.progress.toFloat() },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier.fillMaxWidth().then(click).padding(horizontal = Gutter, vertical = 6.dp)
+                .testTag("collection:$nodeId:${row.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(
+                    text = row.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val detail = buildList {
+                    if (spec.showCount) add("${row.itemCount} items")
+                    if (spec.showProgress) add("${row.completedCount} watched")
+                }.joinToString(" · ")
+                if (detail.isNotEmpty()) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            ItemOverflowMenu(
+                actions = itemActions,
+                onAction = { index -> actions.onItemAction(nodeId, index, row) },
+                testTag = "item-menu:$nodeId:${row.id}",
+            )
+        }
+    }
+}
+
+@Composable
+internal fun RenderedProgress(nodeId: String, watched: Int, total: Int, spec: CollectionProgressSpec) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("progress:$nodeId"),
+    ) {
+        Text(
+            text = if (spec.label.isBlank()) "$watched of $total watched" else "${spec.label}: $watched of $total",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        val fraction = if (total <= 0) 0f else watched.toFloat() / total
+        when (spec.style) {
+            ProgressStyle.Ring -> Row(
+                modifier = Modifier.padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(48.dp))
+                Text(
+                    text = "$watched / $total",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+            }
+            ProgressStyle.Bar -> LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun RenderedStat(nodeId: String, count: Int, spec: StatSpec) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("stat:$nodeId"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(statIcon(spec.icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = 12.dp),
+        )
+        Text(
+            text = spec.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+private fun statIcon(name: String) = when (name) {
+    "play" -> Icons.Filled.PlayArrow
+    "channel" -> Icons.Filled.Person
+    "collection" -> Icons.AutoMirrored.Filled.List
+    "list" -> Icons.AutoMirrored.Filled.List
+    else -> Icons.Filled.Star
+}
+
+@Composable
+internal fun RenderedButton(nodeId: String, spec: ButtonSpec, actions: RenderActions) {
+    val onClick = { actions.onButtonAction(nodeId) }
+    val modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("button:$nodeId")
+    when (spec.style) {
+        ButtonStyle.Filled -> Button(onClick = onClick, modifier = modifier) { Text(spec.label) }
+        ButtonStyle.Outlined -> OutlinedButton(onClick = onClick, modifier = modifier) { Text(spec.label) }
+        ButtonStyle.Text -> TextButton(onClick = onClick, modifier = modifier) { Text(spec.label) }
+    }
+}
+
+@Composable
+internal fun RenderedHint(nodeId: String, title: String, message: String, actionLabel: String?, actions: RenderActions) {
+    EmptyState(
+        title = title.ifBlank { "Nothing here yet" },
+        message = message,
+        actionLabel = actionLabel,
+        onAction = actionLabel?.let { { actions.onEmptyAction(nodeId) } },
+        modifier = Modifier.testTag("hint:$nodeId"),
+    )
 }
 
 @Composable
@@ -198,9 +506,16 @@ internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
         is GridItem.Header -> SectionHeader(title = item.title, modifier = Modifier.padding(top = 8.dp).testTag("section:${item.nodeId}"))
         is GridItem.Video -> {
             val horizontal = if (item.spec.layout == ListLayout.Grid) 6.dp else Gutter
-            RenderedVideo(item.nodeId, item.row, item.spec, actions, Modifier.padding(horizontal = horizontal, vertical = spacing))
+            RenderedVideo(item.nodeId, item.row, item.spec, actions, Modifier.padding(horizontal = horizontal, vertical = spacing), item.actions)
         }
-        is GridItem.Carousel -> RenderedCarousel(item.nodeId, item.rows, item.spec, actions)
+        is GridItem.Carousel -> RenderedCarousel(item.nodeId, item.rows, item.spec, actions, item.actions)
+        is GridItem.Channel -> RenderedChannel(item.nodeId, item.row, item.spec, actions, item.actions)
+        is GridItem.ChannelCarousel -> RenderedChannelCarousel(item.nodeId, item.rows, item.spec, actions, item.actions)
+        is GridItem.CollectionCard -> RenderedCollection(item.nodeId, item.row, item.spec, actions, item.actions)
+        is GridItem.Progress -> RenderedProgress(item.nodeId, item.watched, item.total, item.spec)
+        is GridItem.StatItem -> RenderedStat(item.nodeId, item.count, item.spec)
+        is GridItem.ButtonItem -> RenderedButton(item.nodeId, item.spec, actions)
+        is GridItem.Hint -> RenderedHint(item.nodeId, item.title, item.message, item.actionLabel, actions)
         is GridItem.Inline -> RenderedInline(item.node, actions)
         is GridItem.Leaf -> RenderedLeaf(item.node, actions)
         is GridItem.Empty -> EmptyState(
@@ -250,11 +565,43 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
                 SectionHeader(title = node.title.orEmpty(), modifier = Modifier.testTag("section:${node.id}"))
                 node.children.forEach { RenderedInline(it, actions) }
             }
+            ContainerKind.Tabs -> Unit
         }
-        is Node.Component -> if (node.component == ComponentNames.VIDEO_LIST) {
-            InlineVideoList(node, sources[node.id] ?: SourceState(), actions, modifier)
-        } else {
-            RenderedLeaf(node, actions, modifier)
+        is Node.Component -> when (node.component) {
+            ComponentNames.VIDEO_LIST -> InlineVideoList(node, sources[node.id] ?: SourceState(), actions, modifier)
+            ComponentNames.CHANNEL_LIST -> {
+                val spec = ChannelListSpec.of(node)
+                val state = sources[node.id] ?: SourceState()
+                val rows = state.rows.filterIsInstance<DataRow.Channel>().take(spec.maxItems)
+                Column(modifier.fillMaxWidth()) {
+                    rows.forEach { RenderedChannel(node.id, it, spec, actions, node.itemActionSpecs()) }
+                }
+            }
+            ComponentNames.COLLECTION_LIST -> {
+                val spec = CollectionListSpec.of(node)
+                val state = sources[node.id] ?: SourceState()
+                val rows = state.rows.filterIsInstance<DataRow.Collection>().take(spec.maxItems)
+                Column(modifier.fillMaxWidth()) {
+                    rows.forEach { RenderedCollection(node.id, it, spec, actions, node.itemActionSpecs()) }
+                }
+            }
+            ComponentNames.COLLECTION_PROGRESS -> {
+                val rows = (sources[node.id] ?: SourceState()).rows.filterIsInstance<DataRow.Video>()
+                RenderedProgress(node.id, rows.count { it.watchState == WatchState.Completed }, rows.size, CollectionProgressSpec.of(node))
+            }
+            ComponentNames.STAT ->
+                RenderedStat(node.id, (sources[node.id] ?: SourceState()).rows.size, StatSpec.of(node))
+            ComponentNames.BUTTON ->
+                RenderedButton(node.id, ButtonSpec.of(node), actions)
+            ComponentNames.EMPTY_HINT -> {
+                val state = sources[node.id] ?: SourceState()
+                val show = node.data == null || (state.hasLoaded && state.rows.isEmpty())
+                if (show) {
+                    val spec = EmptyHintSpec.of(node)
+                    RenderedHint(node.id, spec.title, spec.message, spec.action?.label, actions)
+                }
+            }
+            else -> RenderedLeaf(node, actions, modifier)
         }
     }
 }
@@ -269,10 +616,11 @@ private fun InlineVideoList(node: Node.Component, state: SourceState, actions: R
         return
     }
     val spacing = LocalThemeTokens.current.itemSpacing
+    val itemActions = node.itemActionSpecs()
     when (spec.layout) {
-        ListLayout.Carousel -> RenderedCarousel(node.id, rows, spec, actions)
+        ListLayout.Carousel -> RenderedCarousel(node.id, rows, spec, actions, itemActions)
         ListLayout.List -> Column(modifier.fillMaxWidth()) {
-            rows.forEach { RenderedVideo(node.id, it, spec, actions, Modifier.padding(horizontal = 8.dp, vertical = spacing)) }
+            rows.forEach { RenderedVideo(node.id, it, spec, actions, Modifier.padding(horizontal = 8.dp, vertical = spacing), itemActions) }
         }
         ListLayout.Grid -> Column(modifier.fillMaxWidth()) {
             val columns = spec.columns.coerceIn(1, 4)
@@ -280,7 +628,7 @@ private fun InlineVideoList(node: Node.Component, state: SourceState, actions: R
                 Row(Modifier.fillMaxWidth()) {
                     chunk.forEach { row ->
                         Column(Modifier.weight(1f)) {
-                            RenderedVideo(node.id, row, spec, actions, Modifier.padding(4.dp))
+                            RenderedVideo(node.id, row, spec, actions, Modifier.padding(4.dp), itemActions)
                         }
                     }
                     repeat(columns - chunk.size) { Spacer(Modifier.weight(1f)) }

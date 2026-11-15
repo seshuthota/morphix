@@ -32,7 +32,7 @@ internal fun container(id: String, kind: ContainerKind, vararg children: Node, t
 
 class ScreenLayoutTest {
 
-    private val home = defaultExperience().screens.single()
+    private val home = defaultExperience().screen(DefaultIds.HOME)!!
 
     @Test
     fun `default home flattens continue carousel above latest cards`() {

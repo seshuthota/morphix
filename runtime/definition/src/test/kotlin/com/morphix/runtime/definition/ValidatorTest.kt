@@ -22,7 +22,7 @@ class ValidatorTest {
 
     @Test
     fun `schema version`() {
-        base.copy(schemaVersion = 2).assertError(Codes.SCHEMA_UNSUPPORTED)
+        base.copy(schemaVersion = 3).assertError(Codes.SCHEMA_UNSUPPORTED)
     }
 
     @Test
@@ -140,11 +140,11 @@ class ValidatorTest {
     @Test
     fun `query illegal for its source`() {
         val cases = mapOf(
-            "noText" to Query(Sources.SEARCH),
-            "remoteSort" to Query(Sources.SEARCH, params = mapOf("text" to "k"), sort = SortSpec("uploadedAt")),
-            "tooBig" to Query(Sources.SEARCH, params = mapOf("text" to "k"), limit = 51),
-            "badFilter" to Query(Sources.SUBSCRIPTIONS, filters = VideoFilters(isShort = false)),
-            "unknownSource" to Query("trending"),
+            "noText" to QuerySpec.of(Sources.SEARCH),
+            "remoteSort" to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k"), sort = SortSpec("uploadedAt")),
+            "tooBig" to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k"), limit = 51),
+            "badFilter" to QuerySpec.of(Sources.SUBSCRIPTIONS, filters = VideoFilters(isShort = false)),
+            "unknownSource" to QuerySpec.of("trending"),
         )
         cases.forEach { (name, query) ->
             base.copy(dataSources = base.dataSources + (name to query)).assertError(Codes.INVALID_QUERY, name)
@@ -154,7 +154,7 @@ class ValidatorTest {
     @Test
     fun `content rules are part of the validated query`() {
         // minDurationSec raises the floor above an explicit max: the observed query would be illegal.
-        val capped = Query(Sources.FEED, filters = VideoFilters(durationMaxSec = 60))
+        val capped = QuerySpec.of(Sources.FEED, filters = VideoFilters(durationMaxSec = 60))
         base.copy(
             dataSources = base.dataSources + ("short" to capped),
             contentRules = ContentRules(minDurationSec = 120),
@@ -168,9 +168,9 @@ class ValidatorTest {
 
     @Test
     fun `row type mismatch`() {
-        val subs = mapOf("subs" to Query(Sources.SUBSCRIPTIONS))
+        val subs = mapOf("subs" to QuerySpec.of(Sources.SUBSCRIPTIONS))
         withHomeRoot(column(Ids.HOME_ROOT, videoList("l", "subs")), subs).assertError(Codes.ROW_TYPE_MISMATCH, "l")
-        val search = mapOf("s" to Query(Sources.SEARCH, params = mapOf("text" to "k")))
+        val search = mapOf("s" to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k")))
         withHomeRoot(column(Ids.HOME_ROOT, videoList("l", "s")), search).assertValid()
     }
 
@@ -204,7 +204,9 @@ class ValidatorTest {
         clickable(ActionSpec("navigate", buildJsonObject { put("screen", "nowhere") })).assertError(Codes.UNKNOWN_SCREEN, "l")
         clickable(ActionSpec("navigate", buildJsonObject { put("screen", NativeScreens.SETTINGS) })).assertValid()
         clickable(ActionSpec("navigate", buildJsonObject { put("screen", Ids.HOME); put("params", buildJsonObject { }) }))
-            .assertError(Codes.UNKNOWN_ARG, "l")
+            .assertValid()
+        clickable(ActionSpec("navigate", buildJsonObject { put("screen", Ids.HOME); put("params", buildJsonObject { put("nope", "x") }) }))
+            .assertError(Codes.UNKNOWN_SCREEN_PARAM, "l")
     }
 
     @Test
@@ -233,7 +235,7 @@ class ValidatorTest {
 
     @Test
     fun `a tab set without the library is legal`() {
-        val tabs = base.navigation.tabs.filterNot { it.screen == NativeScreens.LIBRARY }
+        val tabs = base.navigation.tabs.filterNot { it.screen == NativeScreens.LEGACY_LIBRARY }
         base.copy(navigation = base.navigation.copy(tabs = tabs)).assertValid()
     }
 
@@ -304,5 +306,150 @@ class ValidatorTest {
         assertEquals(Codes.INVALID_ENUM, error.code)
         assertTrue(error.hint.contains("carousel"))
         assertEquals(JsonPrimitive("x"), JsonPrimitive("x"))
+    }
+
+    // Schema v2 ----------------------------------------------------------------------------------
+
+    @Test
+    fun `screen params are unique and used only where declared`() {
+        val screen = Screen("s", "S", column("s_root", videoList("l", "withParam")), params = listOf(ScreenParam("p"), ScreenParam("p")))
+        base.copy(screens = base.screens + screen).assertError(Codes.DUPLICATE_ID)
+
+        val query = QuerySpec(
+            source = Sources.COLLECTION,
+            params = mapOf("collectionId" to buildJsonObject { put("ref", "screen.param.collectionId") }),
+        )
+        val undeclared = base.copy(
+            dataSources = base.dataSources + ("withParam" to query),
+            screens = base.screens + Screen("s", "S", column("s_root", videoList("l", "withParam"))),
+        )
+        undeclared.assertError(Codes.UNKNOWN_SCREEN_PARAM, "withParam")
+
+        val declared = undeclared.copy(
+            screens = undeclared.screens.map { if (it.id == "s") it.copy(params = listOf(ScreenParam("collectionId", true))) else it },
+        )
+        declared.assertValid()
+    }
+
+    @Test
+    fun `navigate params must match the target screen`() {
+        fun click(action: ActionSpec) = withHomeRoot(
+            column(Ids.HOME_ROOT, Node.Component("l", ComponentNames.VIDEO_LIST, data = "feed", onItemClick = action)),
+            sources,
+        )
+        click(
+            ActionSpec(
+                "navigate",
+                buildJsonObject {
+                    put("screen", Ids.COLLECTION_SCREEN)
+                    put("params", buildJsonObject { put("collectionId", "c1") })
+                },
+            ),
+        ).assertValid()
+        click(
+            ActionSpec(
+                "navigate",
+                buildJsonObject {
+                    put("screen", Ids.COLLECTION_SCREEN)
+                    put("params", buildJsonObject { put("nope", "x") })
+                },
+            ),
+        ).assertError(Codes.UNKNOWN_SCREEN_PARAM, "l")
+        click(ActionSpec("navigate", buildJsonObject { put("screen", Ids.COLLECTION_SCREEN) }))
+            .assertError(Codes.MISSING_ARG, "l")
+        click(ActionSpec("navigate", buildJsonObject { put("screen", NativeScreens.SETTINGS); put("params", buildJsonObject { put("x", "y") }) }))
+            .assertError(Codes.INVALID_ARG, "l")
+    }
+
+    @Test
+    fun `collection type rules`() {
+        val good = CollectionType(
+            "course",
+            "Course",
+            listOf(
+                CollectionField("level", CollectionFieldType.Enum, listOf("beginner", "advanced")),
+                CollectionField("minutes", CollectionFieldType.Int),
+            ),
+        )
+        base.copy(collectionTypes = listOf(good)).assertValid()
+        base.copy(collectionTypes = listOf(good, good)).assertError(Codes.DUPLICATE_ID)
+        base.copy(collectionTypes = listOf(good.copy(fields = listOf(CollectionField("x", CollectionFieldType.Enum))))).assertError(Codes.INVALID_COLLECTION_TYPE)
+        base.copy(collectionTypes = listOf(good.copy(fields = listOf(CollectionField("x", CollectionFieldType.Text, listOf("a")))))).assertError(Codes.INVALID_COLLECTION_TYPE)
+        base.copy(collectionTypes = listOf(good.copy(fields = listOf(CollectionField("x", CollectionFieldType.Enum, listOf("a", "a")))))).assertError(Codes.INVALID_COLLECTION_TYPE)
+
+        val unknownType = QuerySpec.of(Sources.COLLECTIONS, params = mapOf("type" to "missing"))
+        base.copy(collectionTypes = listOf(good), dataSources = base.dataSources + ("tracks" to unknownType))
+            .assertError(Codes.UNKNOWN_COLLECTION_TYPE, "tracks")
+    }
+
+    @Test
+    fun `item actions are bounded and use item refs`() {
+        fun list(vararg actions: ItemAction, data: String = "feed") = withHomeRoot(
+            column(Ids.HOME_ROOT, Node.Component("l", ComponentNames.VIDEO_LIST, data = data, itemActions = actions.toList())),
+            sources + ("channels" to QuerySpec.of(Sources.SUBSCRIPTIONS)),
+        )
+        val ok = ItemAction("Open channel", ActionSpec("openChannel", buildJsonObject { put("url", ref("item.channelUrl")) }))
+        list(ok).assertValid()
+        list(ok, ok, ok, ok).assertError(Codes.LIMIT_EXCEEDED, "l")
+        list(ItemAction("", ActionSpec("openChannel", buildJsonObject { put("url", ref("item.url")) }))).assertError(Codes.INVALID_ITEM_ACTION, "l")
+        list(ItemAction("Bad", ActionSpec("openVideo", buildJsonObject { put("videoId", ref("item.duration")) }))).assertError(Codes.UNKNOWN_REF, "l")
+
+        val collectionId = ItemAction("Add", ActionSpec("collection.addItem", buildJsonObject {
+            put("collectionId", ref("item.collectionId"))
+            put("videoId", ref("item.id"))
+        }))
+        list(collectionId).assertError(Codes.UNKNOWN_REF, "l")
+        val onCollection = base.copy(
+            screens = base.screens.map { screen ->
+                if (screen.id != Ids.COLLECTION_SCREEN) screen else screen.copy(
+                    root = column(
+                        Ids.COLLECTION_ROOT,
+                        Node.Component(Ids.COLLECTION_LIST, ComponentNames.VIDEO_LIST, data = Ids.COLLECTION_ITEMS_SOURCE, itemActions = listOf(collectionId)),
+                    ),
+                )
+            },
+        )
+        onCollection.assertValid()
+    }
+
+    @Test
+    fun `tabs are root-only with two to five sections`() {
+        fun tabs(vararg children: Node) = Node.Container("tabs", ContainerKind.Tabs, children = children.toList())
+        val a = section("a", "A", text("ta", "A"))
+        val b = section("b", "B", text("tb", "B"))
+        withHomeRoot(column(Ids.HOME_ROOT, tabs(a, b))).assertError(Codes.TABS_NOT_ROOT, "tabs")
+        withHomeRoot(tabs(a)).assertError(Codes.INVALID_TABS, "tabs")
+        withHomeRoot(tabs(a, b, section("c", "C"), section("d", "D"), section("e", "E"), section("f", "F"))).assertError(Codes.INVALID_TABS, "tabs")
+        withHomeRoot(tabs(a, text("not_section", "x"))).assertError(Codes.INVALID_TABS, "not_section")
+        withHomeRoot(tabs(a, b)).assertValid()
+    }
+
+    @Test
+    fun `video screen rules`() {
+        base.copy(videoScreen = VideoScreenSpec(sections = listOf(VideoSection.Info))).assertError(Codes.MISSING_PLAYER_SECTION)
+        base.copy(videoScreen = VideoScreenSpec(sections = listOf(VideoSection.Player, VideoSection.Player))).assertError(Codes.DUPLICATE_ID)
+        base.copy(videoScreen = VideoScreenSpec(player = PlayerSpec(defaultSpeed = 4f))).assertError(Codes.INVALID_VALUE)
+        base.copy(videoScreen = VideoScreenSpec(player = PlayerSpec(doubleTapSeekSec = 2))).assertError(Codes.INVALID_VALUE)
+        base.copy(videoScreen = VideoScreenSpec(sections = listOf(VideoSection.Player, VideoSection.Related))).assertValid()
+    }
+
+    @Test
+    fun `new components validate their data and required props`() {
+        val channels = QuerySpec.of(Sources.SUBSCRIPTIONS)
+        val withChannelList = withHomeRoot(
+            column(Ids.HOME_ROOT, Node.Component("ch", ComponentNames.CHANNEL_LIST, data = "channels")),
+            sources + ("channels" to channels),
+        )
+        withChannelList.assertValid()
+        withChannelList.copy(
+            dataSources = withChannelList.dataSources + ("channels" to QuerySpec.of(Sources.FEED)),
+        ).assertError(Codes.ROW_TYPE_MISMATCH, "ch")
+
+        withHomeRoot(column(Ids.HOME_ROOT, Node.Component("b", ComponentNames.BUTTON))).assertError(Codes.MISSING_PROP, "b")
+        withHomeRoot(column(Ids.HOME_ROOT, Node.Component("b", ComponentNames.BUTTON, props("label" to "Go", "action" to buildJsonObject { put("action", "back") }))))
+            .assertValid()
+        withHomeRoot(column(Ids.HOME_ROOT, Node.Component("h", ComponentNames.EMPTY_HINT, props("title" to "Hi")))).assertValid()
+        withHomeRoot(column(Ids.HOME_ROOT, Node.Component("n", ComponentNames.STAT, data = "feed")), sources).assertValid()
+        withHomeRoot(column(Ids.HOME_ROOT, text("t", "x", ), Node.Component("n", ComponentNames.STAT))).assertError(Codes.MISSING_DATA_SOURCE)
     }
 }

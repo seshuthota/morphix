@@ -11,6 +11,7 @@ import com.morphix.runtime.definition.ExperienceValidator
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchCodec
 import com.morphix.runtime.definition.PatchResult
+import com.morphix.runtime.definition.SCHEMA_VERSION
 import com.morphix.runtime.definition.StoredVersion
 import com.morphix.runtime.definition.VersionSource
 import com.morphix.runtime.definition.defaultExperience
@@ -28,6 +29,13 @@ sealed interface LoadReport {
 
     /** The store was empty; the seed was committed. */
     data class Seeded(val versionId: String) : LoadReport
+
+    /** The head was an older schema; the migrated definition was committed as a new version. */
+    data class Upgraded(
+        val fromVersion: Int,
+        val previousId: String,
+        val versionId: String,
+    ) : LoadReport
 
     /** The head was invalid; the nearest valid ancestor became the head. */
     data class FellBack(
@@ -99,9 +107,13 @@ class DefinitionEngine(
 
     /**
      * Loads the head, falling back to the nearest valid ancestor and then to the built-in default.
-     * [seed] is used only when the store is empty. Idempotent.
+     * [seed] is used only when the store is empty. [upgrade] runs when a stored head was written by
+     * an older schema, before the migrated definition is committed as a new version. Idempotent.
      */
-    suspend fun start(seed: suspend () -> Experience = { defaultExperience() }): LoadReport = mutex.withLock {
+    suspend fun start(
+        upgrade: suspend (Experience, Int) -> Experience = { experience, _ -> experience },
+        seed: suspend () -> Experience = { defaultExperience() },
+    ): LoadReport = mutex.withLock {
         _state.value.loadReport?.let { return it }
         val head = store.head()
         val report = if (head == null) {
@@ -109,18 +121,18 @@ class DefinitionEngine(
             val version = commitLocked(seeded, parentId = null, VersionSource.Default, "Default experience", null)
             LoadReport.Seeded(version.id)
         } else {
-            loadWithFallback(head)
+            loadWithFallback(head, upgrade)
         }
         _state.value = _state.value.copy(loadReport = report)
         report
     }
 
-    private suspend fun loadWithFallback(head: StoredVersion): LoadReport {
+    private suspend fun loadWithFallback(
+        head: StoredVersion,
+        upgrade: suspend (Experience, Int) -> Experience,
+    ): LoadReport {
         val headErrors = when (val decoded = ExperienceCodec.decodeValid(head.json, catalog)) {
-            is DecodeResult.Ok -> {
-                publish(head, decoded.value)
-                return LoadReport.Head(head.id)
-            }
+            is DecodeResult.Ok -> return publishLoaded(head, decoded.value, upgrade)
             is DecodeResult.Failed -> decoded.errors
         }
         var cursor = head.parentId
@@ -129,6 +141,11 @@ class DefinitionEngine(
             val candidate = store.get(cursor) ?: break
             val decoded = ExperienceCodec.decodeValid(candidate.json, catalog)
             if (decoded is DecodeResult.Ok) {
+                if (needsUpgrade(candidate)) {
+                    val upgraded = upgrade(decoded.value, fromVersion(candidate))
+                    val version = commitLocked(upgraded, candidate.id, VersionSource.Default, upgradeSummary(), null)
+                    return LoadReport.Upgraded(fromVersion(candidate), candidate.id, version.id)
+                }
                 store.moveHead(candidate.id)
                 publish(candidate, decoded.value)
                 return LoadReport.FellBack(head.id, candidate.id, headErrors)
@@ -139,6 +156,29 @@ class DefinitionEngine(
         val version = commitLocked(defaultExperience(), parentId = null, VersionSource.Default, "Recovered: built-in default", null)
         return LoadReport.BuiltInDefault(head.id, version.id, headErrors)
     }
+
+    private suspend fun publishLoaded(
+        version: StoredVersion,
+        experience: Experience,
+        upgrade: suspend (Experience, Int) -> Experience,
+    ): LoadReport {
+        if (!needsUpgrade(version)) {
+            publish(version, experience)
+            return LoadReport.Head(version.id)
+        }
+        val from = fromVersion(version)
+        val upgraded = upgrade(experience, from)
+        val committed = commitLocked(upgraded, version.id, VersionSource.Default, upgradeSummary(), null)
+        return LoadReport.Upgraded(from, version.id, committed.id)
+    }
+
+    private fun needsUpgrade(version: StoredVersion): Boolean =
+        (ExperienceCodec.storedVersion(version.json) ?: SCHEMA_VERSION) < SCHEMA_VERSION
+
+    private fun fromVersion(version: StoredVersion): Int =
+        ExperienceCodec.storedVersion(version.json) ?: SCHEMA_VERSION
+
+    private fun upgradeSummary() = "Upgrade to schema $SCHEMA_VERSION"
 
     /** Applies, validates and commits [patch] on top of the current head. */
     suspend fun apply(

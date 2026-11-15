@@ -47,10 +47,10 @@ sealed interface PatchOp {
     @SerialName("remove_screen")
     data class RemoveScreen(val id: String) : PatchOp
 
-    /** Adds or replaces a data source. */
+    /** Adds or replaces a data source (a query template; params may reference screen params). */
     @Serializable
     @SerialName("set_data_source")
-    data class SetDataSource(val name: String, val query: Query) : PatchOp
+    data class SetDataSource(val name: String, val query: QuerySpec) : PatchOp
 
     @Serializable
     @SerialName("remove_data_source")
@@ -67,6 +67,19 @@ sealed interface PatchOp {
     @Serializable
     @SerialName("set_content_rules")
     data class SetContentRules(val rules: JsonObject) : PatchOp
+
+    /** Merge into the video screen; `player` merges key by key, `sections` replaces the list. */
+    @Serializable
+    @SerialName("set_video_screen")
+    data class SetVideoScreen(val videoScreen: JsonObject) : PatchOp
+
+    @Serializable
+    @SerialName("upsert_collection_type")
+    data class UpsertCollectionType(val collectionType: CollectionType) : PatchOp
+
+    @Serializable
+    @SerialName("remove_collection_type")
+    data class RemoveCollectionType(val id: String) : PatchOp
 }
 
 sealed interface PatchResult {
@@ -150,6 +163,51 @@ object PatchApplier {
 
         is PatchOp.SetContentRules -> merge(name, "contentRules", e.contentRules, op.rules, ContentRules.serializer())
             .map { e.copy(contentRules = it) }
+
+        is PatchOp.SetVideoScreen -> mergeVideoScreen(e, op.videoScreen, name)
+
+        is PatchOp.UpsertCollectionType -> {
+            val index = e.collectionTypes.indexOfFirst { it.id == op.collectionType.id }
+            val types = e.collectionTypes.toMutableList()
+            if (index >= 0) types[index] = op.collectionType else types += op.collectionType
+            OpOutcome.Ok(e.copy(collectionTypes = types))
+        }
+
+        is PatchOp.RemoveCollectionType -> {
+            if (e.collectionType(op.id) == null) {
+                fail(Codes.UNKNOWN_TARGET, name, op.id, "Collection type '${op.id}' does not exist.", "Types: ${e.collectionTypes.joinToString { it.id }}.")
+            } else {
+                OpOutcome.Ok(e.copy(collectionTypes = e.collectionTypes.filterNot { it.id == op.id }))
+            }
+        }
+    }
+
+    /**
+     * Top-level keys replace; inside `player`, omitted keys keep their current value so a Settings
+     * speed change does not reset the double-tap seek (and vice versa). `sections` replaces.
+     */
+    private fun mergeVideoScreen(e: Experience, changes: JsonObject, name: String): OpOutcome {
+        val base = DefinitionJson.encodeToJsonElement(VideoScreenSpec.serializer(), e.videoScreen).jsonObject
+        val playerChanges = changes["player"] as? JsonObject
+        val merged = if (playerChanges != null) {
+            val basePlayer = base["player"] as? JsonObject ?: JsonObject(emptyMap())
+            JsonObject(base + ("player" to JsonObject(basePlayer + playerChanges)))
+        } else {
+            mergeObject(base, changes)
+        }
+        return runCatching { DefinitionJson.decodeFromJsonElement(VideoScreenSpec.serializer(), merged) }
+            .fold(
+                onSuccess = { OpOutcome.Ok(e.copy(videoScreen = it)) },
+                onFailure = {
+                    fail(
+                        Codes.INVALID_MERGE,
+                        name,
+                        "videoScreen",
+                        "videoScreen does not decode after the merge: ${it.message?.lineSequence()?.first()}",
+                        "sections is a list, player is an object with defaultSpeed and doubleTapSeekSec.",
+                    )
+                },
+            )
     }
 
     private fun setProps(e: Experience, op: PatchOp.SetProps, name: String): OpOutcome {

@@ -1,5 +1,7 @@
 package com.morphix.feature.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.morphix.core.designsystem.text.Formatters
@@ -51,8 +54,21 @@ fun SettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
+    val videoScreen by viewModel.videoScreen.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            result.data?.data?.let(viewModel::importSubscriptions)
+        }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> uri?.let(viewModel::exportSubscriptions) }
 
     LaunchedEffect(message) {
         message?.let {
@@ -76,10 +92,30 @@ fun SettingsScreen(
         onWifiQuality = viewModel::setWifiQuality,
         onMobileQuality = viewModel::setMobileQuality,
         onSpeed = viewModel::setDefaultSpeed,
+        defaultSpeed = videoScreen.player.defaultSpeed,
         onBackgroundPlayback = viewModel::setBackgroundPlayback,
         onAutoplayNext = viewModel::setAutoplayNext,
         onClearFeed = viewModel::clearFeedCache,
         onClearSearch = viewModel::clearSearchHistory,
+        onClearHistory = viewModel::clearWatchHistory,
+        onImport = {
+            importLauncher.launch(
+                android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(
+                        android.content.Intent.EXTRA_MIME_TYPES,
+                        arrayOf("application/json", "text/csv", "text/comma-separated-values", "text/plain"),
+                    )
+                    putExtra(
+                        android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                        "content://com.android.externalstorage.documents/document/primary%3ADownload".toUri(),
+                    )
+                },
+            )
+        },
+        onExport = { exportLauncher.launch("morphix-subscriptions.json") },
+        busy = busy,
         onOpenDebug = onOpenDebug,
         onOpenExperienceDebug = onOpenExperienceDebug,
         modifier = modifier,
@@ -101,10 +137,15 @@ internal fun SettingsContent(
     onWifiQuality: (VideoQuality) -> Unit,
     onMobileQuality: (VideoQuality) -> Unit,
     onSpeed: (Float) -> Unit,
+    defaultSpeed: Float,
     onBackgroundPlayback: (Boolean) -> Unit,
     onAutoplayNext: (Boolean) -> Unit,
     onClearFeed: () -> Unit,
     onClearSearch: () -> Unit,
+    onClearHistory: () -> Unit,
+    onImport: () -> Unit,
+    onExport: () -> Unit,
+    busy: Boolean = false,
     onOpenDebug: (() -> Unit)? = null,
     onOpenExperienceDebug: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -173,7 +214,7 @@ internal fun SettingsContent(
             )
             ChoiceRow(
                 title = "Default speed",
-                value = Formatters.formatSpeed(settings.defaultSpeed),
+                value = Formatters.formatSpeed(defaultSpeed),
                 options = SPEEDS.map(Formatters::formatSpeed),
                 onSelect = { onSpeed(SPEEDS[it]) },
             )
@@ -191,7 +232,31 @@ internal fun SettingsContent(
             )
 
             HorizontalDivider()
+            SettingsSection("Subscriptions")
+            ListItem(
+                headlineContent = { Text("Import subscriptions") },
+                supportingContent = { Text("NewPipe JSON or YouTube Takeout CSV") },
+                trailingContent = {
+                    TextButton(onClick = onImport, enabled = !busy) { Text("Import") }
+                },
+            )
+            ListItem(
+                headlineContent = { Text("Export subscriptions") },
+                supportingContent = { Text("Write a NewPipe-compatible JSON file") },
+                trailingContent = {
+                    TextButton(onClick = onExport, enabled = !busy) { Text("Export") }
+                },
+            )
+
+            HorizontalDivider()
             SettingsSection("Data")
+            ListItem(
+                headlineContent = { Text("Clear watch history") },
+                supportingContent = { Text("Progress and completion are removed; collections are kept") },
+                trailingContent = {
+                    TextButton(onClick = onClearHistory) { Text("Clear") }
+                },
+            )
             ListItem(
                 headlineContent = { Text("Clear feed cache") },
                 supportingContent = { Text("Force every subscribed channel to be fetched again") },
