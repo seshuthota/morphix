@@ -1,9 +1,9 @@
-# Experience Definition — schema reference (P5, schema v4)
+# Experience Definition — schema reference (schema v5)
 
 The Experience Definition is the JSON document that describes Morphix's UI: theme, bottom tabs,
 content rules, collection types, named data sources, screens built from containers and components,
 the native video screen's order and player defaults, and declarative workflows. The runtime
-interprets it; nothing in it is code. This page covers **schema version 3 as shipped in P5**.
+interprets it; nothing in it is code. This page covers **schema version 5**.
 
 Sources of truth, in code (`runtime/definition`):
 
@@ -50,11 +50,23 @@ colour is off or unavailable; Material HCT tonal palettes generate the scheme) �
 \| comfortable · `cornerRadius` none \| small \| medium \| large · `typeScale` small \| default \|
 large.
 
+Added in schema v5:
+
+| Field | Values | Default | Effect |
+|---|---|---|---|
+| `fontFamily` | sans \| serif \| mono | sans | The typeface of every text. All three ship with Android. |
+| `colorStyle` | tonal \| vibrant \| expressive \| neutral \| monochrome | tonal | How the seed colour becomes a palette. Ignored while `dynamicColor` is on. Without a seed it restyles the stock purple. |
+| `pureBlack` | bool | false | True black backgrounds while the theme is dark. |
+| `cardSurface` | flat \| tonal \| outlined | flat | A tinted panel or an outline behind every video card, on definition and native screens. |
+
 ### Navigation
 
 Tab: `id`, `screen` (definition screen id, `native.search` or `native.settings`), `label` (≤20
-chars), `icon` home \| search \| library \| star \| favorite \| person \| list \| settings.
-`startScreen` must be one of the tabs' screens.
+chars), `icon` home \| search \| library \| star \| favorite \| person \| list \| settings \|
+trending \| subscriptions \| history \| explore \| bookmark \| school \| music \| game \| playlist \|
+clock (the last ten are new in v5). `startScreen` must be one of the tabs' screens. `labels` always
+\| selected \| never (v5, default always) decides when the bottom bar shows a tab's text;
+`set_navigation` with only `labels` keeps the tabs.
 
 `native.library` existed in schema v1 and is migrated to the default Library screen. Schema 2 and
 3 definitions cannot use it (`unknown_native_screen`). Settings, Undo, Version history and Reset are
@@ -111,7 +123,8 @@ All list props and defaults are also in the generated JSON Schema.
 |---|---|---|
 | `layout` | list \| grid \| carousel | list |
 | `columns` | 1–4 (grid only) | 2 |
-| `cardStyle` | standard \| compact \| large | standard |
+| `cardStyle` | standard \| compact \| large \| tile (v5: thumbnail above, no avatar; 220dp wide in a carousel) | standard |
+| `showMenu` | bool (v5) — the three-dot menu beside the title | true |
 | `showDuration`, `showViews`, `showUploadDate`, `showChannelName`, `showChannelAvatar`, `showProgress` | bool | true |
 | `titleMaxLines` | 1–3 | 2 |
 | `thumbnailRatio` | 16:9 \| 4:3 \| 1:1 | 16:9 |
@@ -278,6 +291,10 @@ commit. Codes are listed in `Errors.kt` (for example `unknown_target`, `unknown_
 
 ## Default definition
 
+Home is Continue watching (a tile carousel), For you (`recommended`), Trending (`trending`) and
+the paginated subscriptions Latest feed, so a fresh install without subscriptions is not empty.
+History rows carry a "Remove from history" item action.
+
 Seeded on first start. The only things copied from the old settings are `theme.mode`,
 `theme.dynamicColor` and the default speed; afterwards the definition is the only source. "Reset to
 default" commits this built-in definition as a new version (so it can be undone). The Library screen
@@ -290,7 +307,7 @@ collection.
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "navigation": {
     "tabs": [
       {
@@ -382,6 +399,14 @@ collection.
         "field": "lastWatchedAt"
       }
     },
+    "recommended": {
+      "source": "recommended",
+      "limit": 50
+    },
+    "trending": {
+      "source": "trending",
+      "limit": 50
+    },
     "latest": {
       "source": "feed",
       "sort": {
@@ -444,11 +469,52 @@ collection.
                 "component": "VideoList",
                 "props": {
                   "layout": "carousel",
-                  "cardStyle": "compact",
+                  "cardStyle": "tile",
+                  "showViews": false,
                   "showUploadDate": false,
                   "whenEmpty": "hide"
                 },
                 "data": "continueWatching"
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "for_you_section",
+            "kind": "section",
+            "title": "For you",
+            "children": [
+              {
+                "type": "component",
+                "id": "for_you_list",
+                "component": "VideoList",
+                "props": {
+                  "layout": "list",
+                  "cardStyle": "standard",
+                  "maxItems": 10,
+                  "whenEmpty": "hide"
+                },
+                "data": "recommended"
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "trending_section",
+            "kind": "section",
+            "title": "Trending",
+            "children": [
+              {
+                "type": "component",
+                "id": "trending_list",
+                "component": "VideoList",
+                "props": {
+                  "layout": "list",
+                  "cardStyle": "standard",
+                  "maxItems": 10,
+                  "whenEmpty": "hide"
+                },
+                "data": "trending"
               }
             ]
           },
@@ -507,11 +573,24 @@ collection.
                   "layout": "list",
                   "cardStyle": "compact",
                   "showUploadDate": false,
-                  "maxItems": 20,
+                  "maxItems": 50,
                   "whenEmpty": "message",
                   "emptyMessage": "Videos you watch appear here."
                 },
-                "data": "libraryHistory"
+                "data": "libraryHistory",
+                "itemActions": [
+                  {
+                    "label": "Remove from history",
+                    "action": {
+                      "action": "history.remove",
+                      "args": {
+                        "videoId": {
+                          "ref": "item.id"
+                        }
+                      }
+                    }
+                  }
+                ]
               }
             ]
           },
@@ -1072,158 +1151,33 @@ progress changes and Workflow runs shows a `ran` entry.
 }
 ```
 
-## Utility patches
+## Look and feel patch (schema v5)
 
-These are not demos; they add the two feeds and actions that make the library usable.
+### 10. Editorial look
 
-### 10. Trending feed
-
-Adds a remote `trending` source and a Trending section between Continue watching and Latest.
+Uses the schema v5 fields in one patch: a serif typeface, a vibrant red palette on true black,
+outlined cards, and tab labels only on the selected tab.
 
 ```json
 {
   "ops": [
     {
-      "op": "set_data_source",
-      "name": "trending",
-      "query": {
-        "source": "trending",
-        "limit": 50
+      "op": "set_theme",
+      "theme": {
+        "mode": "dark",
+        "dynamicColor": false,
+        "seedColor": "#D32F2F",
+        "colorStyle": "vibrant",
+        "pureBlack": true,
+        "fontFamily": "serif",
+        "cardSurface": "outlined"
       }
     },
     {
-      "op": "insert",
-      "parentId": "home_root",
-      "node": {
-        "type": "container",
-        "id": "trending_section",
-        "kind": "section",
-        "title": "Trending",
-        "children": [
-          {
-            "type": "component",
-            "id": "trending_list",
-            "component": "VideoList",
-            "props": {
-              "layout": "list",
-              "cardStyle": "standard",
-              "maxItems": 20,
-              "whenEmpty": "hide"
-            },
-            "data": "trending"
-          }
-        ]
-      },
-      "index": 1
-    }
-  ]
-}
-```
-
-### 11. History actions
-
-Replaces the History list with the same list plus an item action that removes one row from history.
-
-```json
-{
-  "ops": [
-    {
-      "op": "remove",
-      "id": "library_history_list"
-    },
-    {
-      "op": "insert",
-      "parentId": "library_history_section",
-      "node": {
-        "type": "component",
-        "id": "library_history_list",
-        "component": "VideoList",
-        "props": {
-          "layout": "list",
-          "cardStyle": "compact",
-          "showUploadDate": false,
-          "maxItems": 50,
-          "whenEmpty": "message",
-          "emptyMessage": "Videos you watch appear here."
-        },
-        "data": "libraryHistory",
-        "itemActions": [
-          {
-            "label": "Remove from history",
-            "action": {
-              "action": "history.remove",
-              "args": {
-                "videoId": {
-                  "ref": "item.id"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "index": 0
-    }
-  ]
-}
-```
-
-### 12. Trending first
-
-Moves the Trending section to the top of Home, above the paginated Latest list.
-
-```json
-{
-  "ops": [
-    {
-      "op": "move",
-      "id": "trending_section",
-      "parentId": "home_root",
-      "index": 0
-    }
-  ]
-}
-```
-
-### 13. For you
-
-Adds a personalised section at the top of Home: related videos from the last few watched videos,
-excluding anything already watched and cached for ten minutes.
-
-```json
-{
-  "ops": [
-    {
-      "op": "set_data_source",
-      "name": "recommended",
-      "query": {
-        "source": "recommended",
-        "limit": 50
+      "op": "set_navigation",
+      "navigation": {
+        "labels": "selected"
       }
-    },
-    {
-      "op": "insert",
-      "parentId": "home_root",
-      "node": {
-        "type": "container",
-        "id": "for_you_section",
-        "kind": "section",
-        "title": "For you",
-        "children": [
-          {
-            "type": "component",
-            "id": "for_you_list",
-            "component": "VideoList",
-            "props": {
-              "layout": "list",
-              "cardStyle": "standard",
-              "maxItems": 20,
-              "whenEmpty": "hide"
-            },
-            "data": "recommended"
-          }
-        ]
-      },
-      "index": 0
     }
   ]
 }
@@ -1232,7 +1186,7 @@ excluding anything already watched and cached for ten minutes.
 ## Migrations
 
 A stored older head decodes through `ExperienceMigrations` and is **committed as a new version**
-(source `default`, summary "Upgrade to schema 4"), so the upgrade runs once and can be undone.
+(source `default`, summary "Upgrade to schema 5"), so the upgrade runs once and can be undone.
 
 - **1 → 2** adds the built-in Library screen and its data sources (with unique ids if the definition
   already used them), adds the per-collection detail screen, repoints a `native.library` tab at the
@@ -1243,3 +1197,5 @@ A stored older head decodes through `ExperienceMigrations` and is **committed as
 - **3 → 4** adds the `autoplayRelated` workflow (with the new `notInAnyCollection` condition and
   `playRelated` action) unless a workflow with that id exists or the definition already has 20
   workflows. Everything else, including a removed `autoplayNext`, is left as the user had it.
+- **4 → 5** changes nothing in the document. v5 only adds optional fields whose defaults render as
+  v4 did; a customised Home is not given the new stock For you and Trending sections.

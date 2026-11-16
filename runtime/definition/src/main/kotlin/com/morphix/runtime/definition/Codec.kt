@@ -81,6 +81,7 @@ class ExperienceMigrations(
                 1 to MigrationStep(::upgradeV1ToV2),
                 2 to MigrationStep(::upgradeV2ToV3),
                 3 to MigrationStep(::upgradeV3ToV4),
+                4 to MigrationStep(::upgradeV4ToV5),
             ),
         )
     }
@@ -173,6 +174,14 @@ private fun upgradeV3ToV4(json: JsonObject): JsonObject {
     )
     return DefinitionJson.encodeToJsonElement(Experience.serializer(), migrated).jsonObject
 }
+
+/**
+ * Schema 4 → 5. v5 only adds optional look-and-feel fields (font, colour style, true black, card
+ * surface, tab labels), more tab icons, the `tile` card and `showMenu`. Every one has a default
+ * that renders as v4 did, so the document itself is unchanged; a customised Home is never given
+ * the new stock sections.
+ */
+private fun upgradeV4ToV5(json: JsonObject): JsonObject = json
 
 /** First suffix (`""`, `-2`, `-3`, …) that keeps every added id and source name unique. */
 private fun uniqueSuffix(ids: List<String>, names: Set<String>, taken: Set<String>): String {

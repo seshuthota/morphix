@@ -141,17 +141,18 @@ object ComponentRegistry {
 
     val videoList = ComponentDescriptor(
         name = ComponentNames.VIDEO_LIST,
-        description = "Videos from a data source as a vertical list, a grid or a horizontal carousel.",
+        description = "Videos from a data source as a vertical list, a grid or a horizontal carousel. A background panel or an outline behind the cards is not a prop here: it is the theme's cardSurface (set_theme), and so are corner radius and font.",
         props = listOf(
             enum("layout", listOf("list", "grid", "carousel"), "list", "list stacks cards, grid tiles them, carousel scrolls one row sideways."),
             int("columns", 1, 4, 2, "Grid columns. Only used when layout is grid."),
-            enum("cardStyle", listOf("standard", "compact", "large"), "standard", "Card look for list and carousel. Grid layout always uses the grid card."),
+            enum("cardStyle", listOf("standard", "compact", "large", "tile"), "standard", "Card look for list and carousel: standard (thumbnail above, avatar beside the title), compact (small thumbnail beside the text), large (bigger title), tile (thumbnail above, no avatar; best in a carousel). Grid layout always uses the tile card."),
             bool("showDuration", true, "Duration badge on the thumbnail."),
             bool("showViews", true, "View count in the metadata line."),
             bool("showUploadDate", true, "Upload date in the metadata line."),
             bool("showChannelName", true, "Channel name under the title."),
             bool("showChannelAvatar", true, "Channel avatar next to the title (standard and large cards)."),
             bool("showProgress", true, "Watched-progress bar on the thumbnail."),
+            bool("showMenu", true, "The three-dot menu on each card (item actions and Add to collection)."),
             int("titleMaxLines", 1, 3, 2, "Maximum title lines."),
             enum("thumbnailRatio", listOf("16:9", "4:3", "1:1"), "16:9", "Thumbnail aspect ratio."),
             int("maxItems", 1, 50, 20, "How many rows to show when not paginating."),

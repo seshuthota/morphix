@@ -18,8 +18,14 @@ object DefaultIds {
     const val CONTINUE_LIST = "continue_list"
     const val LATEST_SECTION = "latest_section"
     const val LATEST_LIST = "latest_list"
+    const val FOR_YOU_SECTION = "for_you_section"
+    const val FOR_YOU_LIST = "for_you_list"
+    const val TRENDING_SECTION = "trending_section"
+    const val TRENDING_LIST = "trending_list"
     const val CONTINUE_SOURCE = "continueWatching"
     const val LATEST_SOURCE = "latest"
+    const val FOR_YOU_SOURCE = "recommended"
+    const val TRENDING_SOURCE = "trending"
 
     const val LIBRARY = "library"
     const val LIBRARY_ROOT = "library_root"
@@ -49,9 +55,11 @@ object DefaultIds {
 }
 
 /**
- * The built-in definition, equal to the Phase 2 Home plus a definition Library: "Continue watching"
- * above "Latest" on Home, Library with history/subscriptions/collections (collections open a
- * per-collection screen), Home/Search/Library tabs. Shorts stay visible until the user hides them.
+ * The built-in definition. Home is "Continue watching", "For you" (related to recent history),
+ * "Trending" and the subscriptions "Latest" feed, so a fresh install with no subscriptions still
+ * has something to watch. Library has history (each row removable), subscriptions and collections
+ * (collections open a per-collection screen). Tabs are Home/Search/Library. Shorts stay visible
+ * until the user hides them.
  */
 fun defaultExperience(
     theme: ThemeSpec = ThemeSpec(),
@@ -76,6 +84,8 @@ fun defaultExperience(
             sort = SortSpec("lastWatchedAt"),
             limit = 20,
         ),
+        DefaultIds.FOR_YOU_SOURCE to QuerySpec.of(Sources.RECOMMENDED, limit = 50),
+        DefaultIds.TRENDING_SOURCE to QuerySpec.of(Sources.TRENDING, limit = 50),
         DefaultIds.LATEST_SOURCE to QuerySpec.of(
             Sources.FEED,
             sort = SortSpec("uploadedAt"),
@@ -123,11 +133,48 @@ fun defaultExperience(
                                 component = ComponentNames.VIDEO_LIST,
                                 props = buildJsonObject {
                                     put("layout", "carousel")
-                                    put("cardStyle", "compact")
+                                    put("cardStyle", "tile")
+                                    put("showViews", false)
                                     put("showUploadDate", false)
                                     put("whenEmpty", "hide")
                                 },
                                 data = DefaultIds.CONTINUE_SOURCE,
+                            ),
+                        ),
+                    ),
+                    Node.Container(
+                        id = DefaultIds.FOR_YOU_SECTION,
+                        kind = ContainerKind.Section,
+                        title = "For you",
+                        children = listOf(
+                            Node.Component(
+                                id = DefaultIds.FOR_YOU_LIST,
+                                component = ComponentNames.VIDEO_LIST,
+                                props = buildJsonObject {
+                                    put("layout", "list")
+                                    put("cardStyle", "standard")
+                                    put("maxItems", 10)
+                                    put("whenEmpty", "hide")
+                                },
+                                data = DefaultIds.FOR_YOU_SOURCE,
+                            ),
+                        ),
+                    ),
+                    Node.Container(
+                        id = DefaultIds.TRENDING_SECTION,
+                        kind = ContainerKind.Section,
+                        title = "Trending",
+                        children = listOf(
+                            Node.Component(
+                                id = DefaultIds.TRENDING_LIST,
+                                component = ComponentNames.VIDEO_LIST,
+                                props = buildJsonObject {
+                                    put("layout", "list")
+                                    put("cardStyle", "standard")
+                                    put("maxItems", 10)
+                                    put("whenEmpty", "hide")
+                                },
+                                data = DefaultIds.TRENDING_SOURCE,
                             ),
                         ),
                     ),
@@ -184,11 +231,22 @@ fun defaultExperience(
                                     put("layout", "list")
                                     put("cardStyle", "compact")
                                     put("showUploadDate", false)
-                                    put("maxItems", 20)
+                                    put("maxItems", 50)
                                     put("whenEmpty", "message")
                                     put("emptyMessage", "Videos you watch appear here.")
                                 },
                                 data = DefaultIds.LIBRARY_HISTORY_SOURCE,
+                                itemActions = listOf(
+                                    ItemAction(
+                                        label = "Remove from history",
+                                        action = ActionSpec(
+                                            action = "history.remove",
+                                            args = buildJsonObject {
+                                                put("videoId", buildJsonObject { put("ref", "item.id") })
+                                            },
+                                        ),
+                                    ),
+                                ),
                             ),
                         ),
                     ),

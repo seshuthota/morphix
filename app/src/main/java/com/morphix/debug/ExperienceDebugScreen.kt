@@ -173,8 +173,9 @@ fun ExperienceDebugScreen(
             ui.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("debug-message")) }
 
             HorizontalDivider()
-            Text("Demo 1 patches", style = MaterialTheme.typography.titleSmall)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Demo patches", style = MaterialTheme.typography.titleSmall)
+            // Wrapped, so every patch is visible without a sideways scroll.
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DemoPatches.all.forEach { (name, demo) ->
                     AssistChip(
                         onClick = {

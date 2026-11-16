@@ -137,10 +137,16 @@ class Agent(
             - {"op":"move","id":"<nodeId>","parentId":"<containerId>","index":0}
             - {"op":"remove","id":"<nodeId>"}   {"op":"insert","parentId":"...","node":{...},"index":0}
             - {"op":"set_theme","theme":{"mode":"dark|light|system","dynamicColor":false,
-               "seedColor":"#RRGGBB","cornerRadius":"none|small|medium|large"}}   only the keys to change
-               dynamicColor defaults to true; when you name a seedColor, also set dynamicColor false,
-               otherwise the colour comes from the wallpaper instead. "Rounded corners" without a
-               size means large (the Demo 1 look).
+               "seedColor":"#RRGGBB","cornerRadius":"none|small|medium|large",
+               "fontFamily":"sans|serif|mono","colorStyle":"tonal|vibrant|expressive|neutral|monochrome",
+               "pureBlack":true,"cardSurface":"flat|tonal|outlined","density":"compact|comfortable",
+               "typeScale":"small|default|large"}}   only the keys to change
+               dynamicColor defaults to true; when you name a seedColor or a colorStyle, also set
+               dynamicColor false, otherwise the colour comes from the wallpaper instead. "Rounded
+               corners" without a size means large (the Demo 1 look). pureBlack (AMOLED, true
+               black) only shows in dark mode. cardSurface puts a tinted panel or an outline behind
+               every video card; an outline, border or background on cards is always this theme
+               key, never a VideoList prop.
             - {"op":"set_content_rules","rules":{"hideShorts":true}}
             - {"op":"set_video_screen","videoScreen":{"sections":["player","info","description",
                "comments","related"],"player":{"defaultSpeed":1.5,"doubleTapSeekSec":10}}}
@@ -149,9 +155,11 @@ class Agent(
                video screen keeps player, info and description and hides comments and related.
             - {"op":"set_navigation","navigation":{"tabs":[...],"startScreen":"<screenId>"}}
                tabs replaces the whole list, so send every tab you want to keep, each with its id,
-               screen, label and icon (home, search, library, list, star, favorite, person, settings).
-               To remove a tab, read get_definition(navigation) and send the remaining tabs;
-               startScreen can stay as is.
+               screen, label and icon (home, search, library, list, star, favorite, person, settings,
+               trending, subscriptions, history, explore, bookmark, school, music, game, playlist,
+               clock). To remove a tab, read get_definition(navigation) and send the remaining tabs;
+               startScreen can stay as is. "labels":"always|selected|never" alone changes when the
+               bar shows tab text, without sending tabs.
             - add_screen, remove_screen, set_data_source, remove_data_source,
               upsert_collection_type, remove_collection_type, upsert_workflow, remove_workflow
 

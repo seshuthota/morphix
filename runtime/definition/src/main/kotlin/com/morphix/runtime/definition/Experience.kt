@@ -11,13 +11,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** The schema version this build writes. Older versions migrate (see [ExperienceMigrations]). */
-const val SCHEMA_VERSION: Int = 4
+const val SCHEMA_VERSION: Int = 5
 
 /**
  * Contract 2 (plan §4): the one document that decides what the dynamic part of the app is.
  *
- * Schema v3 adds declarative workflows and `event.*` refs on top of v2. An unknown key is a decode
- * error rather than a silently ignored field.
+ * Schema v3 adds declarative workflows and `event.*` refs on top of v2; v5 widens the look and feel
+ * (font, colour style, true black, card surfaces, tab labels, more tab icons, tile cards). An
+ * unknown key is a decode error rather than a silently ignored field.
  */
 @Serializable
 data class Experience(
@@ -93,9 +94,50 @@ enum class TypeScale {
     Large,
 }
 
+/** The typeface family for every text in the app. All three ship with Android. */
+@Serializable
+enum class FontFamilySpec {
+    @SerialName("sans")
+    Sans,
+    @SerialName("serif")
+    Serif,
+    @SerialName("mono")
+    Mono,
+}
+
+/**
+ * How a seed colour becomes a palette. `tonal` is Material's calm default, `vibrant` and
+ * `expressive` are more colourful, `neutral` is nearly grey and `monochrome` has no colour at all.
+ * Ignored while [ThemeSpec.dynamicColor] takes the palette from the wallpaper.
+ */
+@Serializable
+enum class ColorStyle {
+    @SerialName("tonal")
+    Tonal,
+    @SerialName("vibrant")
+    Vibrant,
+    @SerialName("expressive")
+    Expressive,
+    @SerialName("neutral")
+    Neutral,
+    @SerialName("monochrome")
+    Monochrome,
+}
+
+/** What sits behind a video card: nothing, a tinted panel, or a thin outline. */
+@Serializable
+enum class CardSurface {
+    @SerialName("flat")
+    Flat,
+    @SerialName("tonal")
+    Tonal,
+    @SerialName("outlined")
+    Outlined,
+}
+
 /**
  * Theme tokens. [seedColor] is `#RRGGBB`; it is used when dynamic colour is off or unavailable.
- * Corner radius lives here (not on cards) so every surface agrees.
+ * Corner radius and card surface live here (not on cards) so every surface agrees.
  */
 @Serializable
 data class ThemeSpec(
@@ -105,6 +147,11 @@ data class ThemeSpec(
     val density: Density = Density.Comfortable,
     val cornerRadius: CornerRadius = CornerRadius.Medium,
     val typeScale: TypeScale = TypeScale.Default,
+    val fontFamily: FontFamilySpec = FontFamilySpec.Sans,
+    val colorStyle: ColorStyle = ColorStyle.Tonal,
+    /** True black backgrounds while the theme is dark. */
+    val pureBlack: Boolean = false,
+    val cardSurface: CardSurface = CardSurface.Flat,
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -135,6 +182,26 @@ enum class TabIcon {
 
     @SerialName("settings")
     Settings,
+    @SerialName("trending")
+    Trending,
+    @SerialName("subscriptions")
+    Subscriptions,
+    @SerialName("history")
+    History,
+    @SerialName("explore")
+    Explore,
+    @SerialName("bookmark")
+    Bookmark,
+    @SerialName("school")
+    School,
+    @SerialName("music")
+    Music,
+    @SerialName("game")
+    Game,
+    @SerialName("playlist")
+    Playlist,
+    @SerialName("clock")
+    Clock,
 }
 
 /** One bottom-navigation tab. [screen] is a definition screen id or a reserved native id. */
@@ -146,10 +213,22 @@ data class NavTab(
     val icon: TabIcon = TabIcon.Home,
 )
 
+/** When the bottom bar shows a tab's text label. */
+@Serializable
+enum class NavLabels {
+    @SerialName("always")
+    Always,
+    @SerialName("selected")
+    Selected,
+    @SerialName("never")
+    Never,
+}
+
 @Serializable
 data class Navigation(
     val tabs: List<NavTab>,
     val startScreen: String,
+    val labels: NavLabels = NavLabels.Always,
 )
 
 /** Screens the shell owns. Definitions may point at them but cannot define or replace them. */

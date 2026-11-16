@@ -115,7 +115,7 @@ class DefinitionEngineTest {
         val good = ExperienceCodec.encode(defaultExperience().copy(contentRules = defaultExperience().contentRules.copy(hideShorts = true)))
         store.commit(StoredVersion("good", null, good, VersionSource.Manual, "good", null, 1))
         store.commit(StoredVersion("bad1", "good", "{broken", VersionSource.Agent, "bad", null, 2))
-        store.commit(StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":4", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3))
+        store.commit(StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":5", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3))
 
         val report = assertIs<LoadReport.FellBack>(engine.start())
         assertEquals("bad2", report.brokenId)
@@ -194,7 +194,7 @@ class DefinitionEngineTest {
         assertEquals(1, report.fromVersion)
         assertEquals("old", report.previousId)
         assertEquals("old", store.head()!!.parentId)
-        assertEquals("Upgrade to schema 4", store.head()!!.summary)
+        assertEquals("Upgrade to schema 5", store.head()!!.summary)
         assertEquals(1.5f, engine.current!!.videoScreen.player.defaultSpeed)
         assertEquals(2, store.commits)
 
@@ -218,8 +218,11 @@ class DefinitionEngineTest {
         DemoPatches.all.forEach { (name, patch) -> assertIs<ApplyResult.Committed>(engine.apply(patch, summary = name)) }
         val home = engine.current!!.screen(DefaultIds.HOME)!!
         val children = (home.root as com.morphix.runtime.definition.Node.Container).children
-        assertEquals("for_you_section", children[0].id)
-        assertEquals("trending_section", children[1].id)
-        assertEquals(DefaultIds.LATEST_SECTION, children[2].id)
+        // "Subscriptions first" moved Latest to the top; the stock sections follow in order.
+        assertEquals(
+            listOf(DefaultIds.LATEST_SECTION, DefaultIds.CONTINUE_SECTION, DefaultIds.FOR_YOU_SECTION, DefaultIds.TRENDING_SECTION),
+            children.map { it.id },
+        )
+        assertEquals(com.morphix.runtime.definition.NavLabels.Selected, engine.current!!.navigation.labels)
     }
 }

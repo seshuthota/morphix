@@ -25,9 +25,30 @@ class MigrationsTest {
 
     @Test
     fun `newer version is rejected`() {
-        val newer = v2.replace("\"schemaVersion\":4", "\"schemaVersion\":7")
+        val newer = v2.replace("\"schemaVersion\":$SCHEMA_VERSION", "\"schemaVersion\":7")
         val failed = assertIs<DecodeResult.Failed>(ExperienceCodec.decode(newer))
         assertEquals(DefinitionErrorCodes.SCHEMA_TOO_NEW, failed.errors.single().code)
+    }
+
+    @Test
+    fun `v4 upgrades to v5 without changing a customised definition`() {
+        // A v4 Home with only the two original sections: the upgrade must not add the new stock ones.
+        val home = defaultExperience().screen(DefaultIds.HOME)!!
+        val root = home.root as Node.Container
+        val oldRoot = root.copy(
+            children = root.children.filter { it.id == DefaultIds.CONTINUE_SECTION || it.id == DefaultIds.LATEST_SECTION },
+        )
+        val v4 = defaultExperience().let { e ->
+            e.copy(
+                schemaVersion = 4,
+                dataSources = e.dataSources - DefaultIds.FOR_YOU_SOURCE - DefaultIds.TRENDING_SOURCE,
+                screens = e.screens.map { if (it.id == DefaultIds.HOME) it.copy(root = oldRoot) else it },
+            )
+        }
+        val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(ExperienceCodec.encode(v4))).value
+        assertEquals(v4.copy(schemaVersion = SCHEMA_VERSION), decoded)
+        assertEquals(ThemeSpec(), decoded.theme)
+        assertEquals(NavLabels.Always, decoded.navigation.labels)
     }
 
     @Test
@@ -46,7 +67,7 @@ class MigrationsTest {
     @Test
     fun `v1 upgrades to v2 with a Library screen and a Settings navigate target`() {
         val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v1)).value
-        assertEquals(4, decoded.schemaVersion)
+        assertEquals(SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals(DefaultIds.LIBRARY, decoded.navigation.tabs.single { it.id == "library" }.screen)
         assertTrue(decoded.screen(DefaultIds.LIBRARY) != null)
         assertTrue(decoded.screen(DefaultIds.COLLECTION_SCREEN) != null)
@@ -80,7 +101,7 @@ class MigrationsTest {
     fun `v2 upgrades with both default autoplay workflows`() {
         val v2 = ExperienceCodec.encode(defaultExperience().copy(schemaVersion = 2, workflows = emptyList()))
         val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v2)).value
-        assertEquals(4, decoded.schemaVersion)
+        assertEquals(SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals(
             listOf(DefaultIds.WORKFLOW_AUTOPLAY, DefaultIds.WORKFLOW_AUTOPLAY_RELATED),
             decoded.workflows.map { it.id },
@@ -102,7 +123,7 @@ class MigrationsTest {
         val track = defaultAutoplayWorkflow().copy(id = "track-autoplay", name = "Track")
         val v3 = ExperienceCodec.encode(defaultExperience().copy(schemaVersion = 3, workflows = listOf(track)))
         val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v3)).value
-        assertEquals(4, decoded.schemaVersion)
+        assertEquals(SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals(listOf("track-autoplay", DefaultIds.WORKFLOW_AUTOPLAY_RELATED), decoded.workflows.map { it.id })
         assertEquals(defaultRelatedAutoplayWorkflow(), decoded.workflows.last())
         assertEquals(defaultExperience().screens, decoded.screens)
@@ -126,7 +147,7 @@ class MigrationsTest {
     @Test
     fun `v1 upgrades through every step to the current schema`() {
         val decoded = assertIs<DecodeResult.Ok<Experience>>(ExperienceCodec.decode(v1)).value
-        assertEquals(4, decoded.schemaVersion)
+        assertEquals(SCHEMA_VERSION, decoded.schemaVersion)
         assertTrue(decoded.workflows.any { it.id == DefaultIds.WORKFLOW_AUTOPLAY })
         assertTrue(decoded.screen(DefaultIds.LIBRARY) != null)
         decoded.assertValid()

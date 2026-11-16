@@ -61,16 +61,18 @@ endpoint and an encrypted key; with none set it uses the scripted demo model.
 
 ## Feeds, history and the player
 
-Home is a definition screen. The stock definition has Continue watching and the subscriptions
-Latest feed; utility demo patches 10–13 add a **Trending** section (YouTube's default kiosk), a
-**For you** section (related videos of the last three watched, unwatched and de-duplicated, cached
-for ten minutes), a per-row **Remove from history** action and the move that keeps Trending above
-the paginated Latest list. The patches are in `DemoPatches` and in Settings → Experience debug on a
-debug build.
+Home is a definition screen. The stock definition has Continue watching, **For you** (related
+videos of the last three watched, unwatched and de-duplicated, cached for ten minutes), **Trending**
+(YouTube's gaming, music, trailer and podcast charts mixed; `params.category` picks one) and the
+subscriptions Latest feed. History rows have a **Remove from history** action. Demo patches 1–10
+are in `DemoPatches` and in Settings → Experience debug on a debug build; patch 10 shows the schema
+v5 look-and-feel fields (font, colour style, true black, card surface, tab labels).
 
 History lives in Library (per-row removal) and can be cleared in Settings after a confirmation.
-The video screen is immersive: top gradient with back/title/captions/settings, centre play/next, a
-thin seek bar, ±10 s, PiP and fullscreen; dragging horizontally seeks and vertically adjusts
+The video screen keeps the player pinned above a scrolling page (title, channel, action pills,
+description card, a comments teaser that opens a sheet, related videos). The player is immersive:
+top gradient with back/title/captions/settings, centre play/next, a thin seek bar, ±10 s, PiP and
+fullscreen; dragging horizontally seeks and vertically adjusts
 brightness/volume; the settings dialog holds speed, quality and captions; description timestamp
 lines become clickable chapters.
 
@@ -93,7 +95,7 @@ Compose screen tests (device/emulator):
 | `core/designsystem` | Theme, props-driven components (`VideoCard`, `ChannelRow`, `CommentRow`, `MiniPlayerBar`, state views), formatters |
 | `data/youtube` | The only module that imports `org.schabi.newpipe.*`; implements `VideoSource`, downloader, DASH manifest generation, URL parsing, error mapping |
 | `agent` ★ | Contract 3 (P6): `ChatModel` interface, agent tools (read the definition and catalog, preview a query, propose a patch), the loop with context trimming, plain-language change describer, eval harness with a live-provider mode, an OpenAI-compatible HTTP client, and the scripted stand-in model; pure Kotlin/JVM, no vendor SDK |
-| `runtime/definition` ★ | Contract 2, schema v4: Experience Definition model, query templates with screen-param refs, component registry (six P4 components plus VideoList/SearchBar/Text/Spacer), collection types, video screen, workflows with fixed conditions, validator with errors and warnings, patches, codec + 1→2, 2→3 and 3→4 migrations, JSON Schema, default definition, Demo 1/2/3 patches, version-store and workflow-run-store ports; pure Kotlin/JVM |
+| `runtime/definition` ★ | Contract 2, schema v5 (look-and-feel theme fields, tab labels and icons, tile cards): Experience Definition model, query templates with screen-param refs, component registry (six P4 components plus VideoList/SearchBar/Text/Spacer), collection types, video screen, workflows with fixed conditions, validator with errors and warnings, patches, codec + 1→2, 2→3, 3→4 and 4→5 migrations, JSON Schema, default definition, Demo 1/2/3 patches, version-store and workflow-run-store ports; pure Kotlin/JVM |
 | `runtime/engine` | `DefinitionEngine` (load with fallback, schema upgrade, apply/undo/reset/restore, versions, warnings), query runtime, pagination, action resolution with item/screen/event refs, `ScreenController`, `ScreenStateRegistry`, app-scoped `WorkflowRuntime`; pure Kotlin/JVM |
 | `runtime/ui` | Compose renderer for definition screens (`DynamicScreen`, 12-track grid layout, all components, Tabs, card overflow menus, theme mapping) |
 | `data/local` | Room DB v5 (definition versions + head, workflow runs, subscriptions, feed cache, videos, history + completion, collections, item fields, search history, settings, feed metadata), repositories, SQL query executor, import/export + migration tests |

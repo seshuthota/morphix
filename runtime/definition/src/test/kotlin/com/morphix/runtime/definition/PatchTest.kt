@@ -70,7 +70,7 @@ class PatchTest {
     @Test
     fun `insert at an index`() {
         val result = apply(PatchOp.Insert(Ids.HOME_ROOT, text("hello", "Hi"), index = 1)).applied()
-        assertEquals(listOf(Ids.CONTINUE_SECTION, "hello", Ids.LATEST_SECTION), result.homeChildren())
+        assertEquals(listOf(Ids.CONTINUE_SECTION, "hello", Ids.FOR_YOU_SECTION, Ids.TRENDING_SECTION, Ids.LATEST_SECTION), result.homeChildren())
     }
 
     @Test
@@ -99,7 +99,7 @@ class PatchTest {
     @Test
     fun `move reorders sections`() {
         val result = apply(PatchOp.Move(Ids.LATEST_SECTION, Ids.HOME_ROOT, 0)).applied()
-        assertEquals(listOf(Ids.LATEST_SECTION, Ids.CONTINUE_SECTION), result.homeChildren())
+        assertEquals(listOf(Ids.LATEST_SECTION, Ids.CONTINUE_SECTION, Ids.FOR_YOU_SECTION, Ids.TRENDING_SECTION), result.homeChildren())
     }
 
     @Test
@@ -129,7 +129,7 @@ class PatchTest {
     @Test
     fun `remove a section and its children`() {
         val result = apply(PatchOp.Remove(Ids.CONTINUE_SECTION)).applied()
-        assertEquals(listOf(Ids.LATEST_SECTION), result.homeChildren())
+        assertEquals(listOf(Ids.FOR_YOU_SECTION, Ids.TRENDING_SECTION, Ids.LATEST_SECTION), result.homeChildren())
         assertNull(result.findNode(Ids.CONTINUE_LIST))
     }
 
@@ -137,6 +137,35 @@ class PatchTest {
     fun `remove errors`() {
         assertEquals(listOf(Codes.UNKNOWN_TARGET), apply(PatchOp.Remove("nope")).rejectedCodes())
         assertEquals(listOf(Codes.CANNOT_REMOVE_ROOT), apply(PatchOp.Remove(Ids.HOME_ROOT)).rejectedCodes())
+    }
+
+    @Test
+    fun `v5 look and feel fields merge and reject unknown values`() {
+        val result = apply(
+            PatchOp.SetTheme(
+                buildJsonObject {
+                    put("fontFamily", "serif")
+                    put("colorStyle", "vibrant")
+                    put("pureBlack", true)
+                    put("cardSurface", "outlined")
+                },
+            ),
+            PatchOp.SetNavigation(buildJsonObject { put("labels", "never") }),
+            PatchOp.SetProps(Ids.LATEST_LIST, buildJsonObject { put("cardStyle", "tile"); put("showMenu", false) }),
+        ).applied()
+        assertEquals(FontFamilySpec.Serif, result.theme.fontFamily)
+        assertEquals(ColorStyle.Vibrant, result.theme.colorStyle)
+        assertTrue(result.theme.pureBlack)
+        assertEquals(CardSurface.Outlined, result.theme.cardSurface)
+        assertEquals(NavLabels.Never, result.navigation.labels)
+        // Merging one navigation key keeps the tabs.
+        assertEquals(defaultExperience().navigation.tabs, result.navigation.tabs)
+        val list = VideoListSpec.of(result.findNode(Ids.LATEST_LIST)!!.second as Node.Component)
+        assertEquals(CardStyleSpec.Tile, list.cardStyle)
+        assertEquals(false, list.showMenu)
+
+        assertTrue(apply(PatchOp.SetTheme(buildJsonObject { put("fontFamily", "comic") })).rejectedCodes().isNotEmpty())
+        assertTrue(apply(PatchOp.SetNavigation(buildJsonObject { put("labels", "sometimes") })).rejectedCodes().isNotEmpty())
     }
 
     // screens and data sources -------------------------------------------------------------------

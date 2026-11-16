@@ -1,6 +1,9 @@
 package com.morphix.agent
 
 import com.morphix.runtime.definition.CardStyleSpec
+import com.morphix.runtime.definition.CardSurface
+import com.morphix.runtime.definition.ColorStyle
+import com.morphix.runtime.definition.FontFamilySpec
 import com.morphix.runtime.definition.CornerRadius
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.DefinitionPipeline
@@ -62,6 +65,18 @@ object EvalCases {
             changes { it.theme.mode == ThemeMode.Dark && it.theme.seedColor != null && !it.theme.dynamicColor && it.theme.cornerRadius == CornerRadius.Large },
         ),
         EvalCase("theme, ambiguous", "change the theme", Expectation.NoChange("colour")),
+        EvalCase("serif font", "use a serif font everywhere", changes { it.theme.fontFamily == FontFamilySpec.Serif }),
+        EvalCase(
+            "true black",
+            "make it true black for my amoled screen",
+            changes { it.theme.pureBlack && it.theme.mode == ThemeMode.Dark },
+        ),
+        EvalCase("outlined cards", "give the video cards an outline", changes { it.theme.cardSurface == CardSurface.Outlined }),
+        EvalCase(
+            "vibrant red",
+            "a vibrant red colour scheme",
+            changes { it.theme.colorStyle == ColorStyle.Vibrant && it.theme.seedColor != null && !it.theme.dynamicColor },
+        ),
         EvalCase("speed", "start videos at 1.5x", changes { it.videoScreen.player.defaultSpeed == 1.5f }),
         EvalCase("speed keeps sections", "playback speed 2x please", Expectation.Changes { before, after ->
             after.videoScreen.player.defaultSpeed == 2f && after.videoScreen.sections == before.videoScreen.sections

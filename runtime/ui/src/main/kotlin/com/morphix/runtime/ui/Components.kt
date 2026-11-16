@@ -1,6 +1,8 @@
 package com.morphix.runtime.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,14 +30,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -104,10 +105,11 @@ class RenderActions(
 
 private val Gutter = 16.dp
 private val CarouselCardWidth = 320.dp
+private val CarouselTileWidth = 220.dp
 
 internal fun VideoListSpec.cardProps(cornerRadius: androidx.compose.ui.unit.Dp): VideoCardProps = VideoCardProps(
     style = when {
-        layout == ListLayout.Grid -> CardStyle.Grid
+        layout == ListLayout.Grid || cardStyle == CardStyleSpec.Tile -> CardStyle.Grid
         cardStyle == CardStyleSpec.Compact -> CardStyle.Compact
         cardStyle == CardStyleSpec.Large -> CardStyle.Large
         else -> CardStyle.Standard
@@ -154,21 +156,26 @@ internal fun RenderedVideo(
     itemActions: List<LabelledActionSpec> = emptyList(),
 ) {
     val tokens = LocalThemeTokens.current
-    Box(modifier) {
-        VideoCard(
-            props = spec.cardProps(tokens.cornerRadius),
-            video = row.toVideoItem(),
-            onClick = { actions.onItemClick(nodeId, row) },
-            progress = if (spec.showProgress) row.progress() else null,
-            modifier = Modifier.testTag("video:$nodeId:${row.id}"),
-        )
-        ItemOverflowMenu(
-            actions = itemActions,
-            onAction = { index -> actions.onItemAction(nodeId, index, row) },
-            onAddToCollection = actions.onAddToCollection?.let { add -> { add(row) } },
-            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-        )
-    }
+    val addToCollection = actions.onAddToCollection
+    val hasMenu = spec.showMenu && (itemActions.isNotEmpty() || addToCollection != null)
+    VideoCard(
+        props = spec.cardProps(tokens.cornerRadius),
+        video = row.toVideoItem(),
+        onClick = { actions.onItemClick(nodeId, row) },
+        progress = if (spec.showProgress) row.progress() else null,
+        modifier = modifier.testTag("video:$nodeId:${row.id}"),
+        menu = if (hasMenu) {
+            {
+                ItemOverflowMenu(
+                    actions = itemActions,
+                    onAction = { index -> actions.onItemAction(nodeId, index, row) },
+                    onAddToCollection = addToCollection?.let { add -> { add(row) } },
+                )
+            }
+        } else {
+            null
+        },
+    )
 }
 
 @Composable
@@ -185,7 +192,8 @@ internal fun RenderedCarousel(
         modifier = Modifier.testTag("carousel:$nodeId"),
     ) {
         items(rows, key = { it.id }, contentType = { "carousel-card" }) { row ->
-            RenderedVideo(nodeId, row, spec, actions, Modifier.width(CarouselCardWidth), itemActions)
+            val width = if (spec.cardStyle == CardStyleSpec.Tile) CarouselTileWidth else CarouselCardWidth
+            RenderedVideo(nodeId, row, spec, actions, Modifier.width(width), itemActions)
         }
     }
 }
@@ -202,15 +210,21 @@ internal fun ItemOverflowMenu(
     if (actions.isEmpty() && onAddToCollection == null) return
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        FilledIconButton(
-            onClick = { open = true },
-            modifier = Modifier.size(32.dp).testTag(testTag),
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
+        // A plain glyph beside the title, as on YouTube; the touch target is 32dp.
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable { open = true }
+                .testTag(testTag),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.MoreVert, contentDescription = "More", modifier = Modifier.size(18.dp))
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = "More",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             actions.forEachIndexed { index, action ->
@@ -486,13 +500,19 @@ internal fun RenderedLeaf(node: Node.Component, actions: RenderActions, modifier
 @Composable
 private fun SearchBarField(node: Node.Component, spec: SearchBarSpec, actions: RenderActions, modifier: Modifier) {
     var text by rememberSaveable(node.id) { mutableStateOf("") }
-    OutlinedTextField(
+    TextField(
         value = text,
         onValueChange = { text = it },
         placeholder = { Text(spec.placeholder) },
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         singleLine = true,
-        shape = MaterialTheme.shapes.large,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+        ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { actions.onSearch(text) }),
         modifier = modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("search:${node.id}"),

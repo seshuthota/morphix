@@ -1,7 +1,41 @@
 # Morphix — progress
 
-Last updated: 2026-11-16
+Last updated: 2026-11-16 (look-and-feel pass)
 Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
+
+## Look-and-feel pass and schema v5 (2026-11-16, uncommitted on `phase6-agent`)
+
+Build state: `./gradlew test assembleDebug` **passes**. Checked on the API 35 emulator only; the
+vivo phone was not connected, so nothing here has been seen on the real device yet.
+
+- **Video screen.** Pinned player; description as a tinted card; comments as a teaser that opens a
+  sheet; related videos as full-width cards directly below; one row of action pills.
+- **Stock Home.** Continue watching (tile carousel), For you, Trending, Latest. A fresh install is
+  no longer an empty page. History rows have "Remove from history" by default.
+- **Trending fixed.** It was showing YouTube's "live" kiosk. It now mixes the gaming, music,
+  trailer and podcast charts and takes a `category` parameter.
+- **Schema v5.** Theme: `fontFamily`, `colorStyle`, `pureBlack`, `cardSurface`. Navigation:
+  `labels` and ten more tab icons. VideoList: `tile` card and `showMenu`. Migration 4 → 5 leaves a
+  stored definition unchanged.
+- **Cards.** The three-dot menu sits beside the title instead of over it.
+- **Shell.** Assistant button in the top bar; filled pill search fields; Library tab icon.
+- **Agent.** Prompt and scripted model know the new theme keys; four new eval cases. Live run of
+  just those four on `openai/gpt-oss-120b`: 3/4, then 4/4 after pointing the model at the theme for
+  card outlines. The full suite was not rerun against the live model.
+- **Debug.** Demo patch chips wrap, so all ten are visible; patch 10 is "Editorial look".
+
+Emulator checks: 4 → 5 upgrade of an existing head kept its layout; Reset to default produced the
+new Home with real For you and Trending rows; the video screen, comments sheet and related list;
+patch 10 (serif, vibrant red, true black, outlined cards, labels on the selected tab only).
+
+To do on the phone: the same checks, and "Reset to default" if you want the new stock Home (your
+current layout is kept as it is by the upgrade).
+
+Known limits:
+- The old "Trending" section on the phone will now show the mixed charts instead of live streams.
+- Only three font families; no bundled or downloadable fonts.
+- Search, channel and settings are still native screens outside the definition.
+- The agent still cannot create collections or add items (`perform_actions` does not exist).
 
 ## Post-P6 — making it a usable YouTube app (in progress)
 

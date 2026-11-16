@@ -236,21 +236,50 @@ class ScriptedChatModel : ChatModel {
                 turn.has("round") -> "large"
                 else -> null
             }
-            val about = turn.has("theme", "colour", "color", "corner", "mode") || colour != null || mode != null
+            val font = when {
+                turn.has("serif") && !turn.has("sans") -> "serif"
+                turn.has("monospace", "mono font", "typewriter") -> "mono"
+                turn.has("sans", "normal font", "default font") -> "sans"
+                else -> null
+            }
+            val style = listOf("vibrant", "expressive", "neutral", "monochrome").firstOrNull { it in turn.text }
+            val black = when {
+                turn.has("true black", "pure black", "amoled", "oled") -> true
+                else -> null
+            }
+            val cards = when {
+                turn.has("outlined card", "outline the card", "card outline", "cards an outline", "border around") -> "outlined"
+                turn.has("tinted card", "tonal card", "card background", "cards a background") -> "tonal"
+                turn.has("flat card", "plain card") -> "flat"
+                else -> null
+            }
+            val named = colour != null || mode != null || corners != null || font != null || style != null || black != null || cards != null
+            val about = turn.has("theme", "colour", "color", "corner", "mode", "font", "typeface") || named
             if (!about) return@listOf null
-            if (colour == null && mode == null && corners == null) {
-                return@listOf ChatReply("What should the theme look like? You can name a mode (dark, light), a colour (teal, blue, red, purple, green, orange) or corners (rounded, square).")
+            if (!named) {
+                return@listOf ChatReply("What should the theme look like? You can name a mode (dark, light), a colour (teal, blue, red, purple, green, orange), a colour style (vibrant, neutral, monochrome), corners (rounded, square), a font (serif, mono), true black, or outlined or tinted cards.")
             }
             readThenPropose(turn, "theme", { _ ->
                 val theme = buildJsonObject {
-                    mode?.let { put("mode", it) }
-                    colour?.let {
-                        put("seedColor", it.value)
-                        put("dynamicColor", false)
-                    }
+                    // True black only shows in dark mode, so asking for it implies dark.
+                    (mode ?: if (black == true) "dark" else null)?.let { put("mode", it) }
+                    colour?.let { put("seedColor", it.value) }
+                    if (colour != null || style != null) put("dynamicColor", false)
+                    style?.let { put("colorStyle", it) }
                     corners?.let { put("cornerRadius", it) }
+                    font?.let { put("fontFamily", it) }
+                    black?.let { put("pureBlack", it) }
+                    cards?.let { put("cardSurface", it) }
                 }
-                val words = listOfNotNull(mode, colour?.key, corners?.let { if (it == "none") "square corners" else "rounded corners" })
+                val words = listOfNotNull(
+                    mode,
+                    colour?.key,
+                    style,
+                    corners?.let { if (it == "none") "square corners" else "rounded corners" },
+                    font?.let { "$it font" },
+                    black?.let { "true black" },
+                    cards?.let { "$it cards" },
+                )
                 "Change the theme: ${words.joinToString()}" to listOf(op("set_theme", "theme" to theme))
             })
         },
@@ -267,6 +296,7 @@ class ScriptedChatModel : ChatModel {
             • compact, large or standard cards
             • put subscriptions (or Continue watching) first
             • a dark, light, teal, blue… theme, rounded or square corners
+            • a serif or mono font, true black, vibrant or monochrome colours, outlined or tinted cards
             • start videos at 1.5x
             • hide comments or related videos, or a distraction-free video screen
             • remove a tab by name

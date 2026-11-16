@@ -2,7 +2,13 @@ package com.morphix.runtime.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontFamily
+import com.morphix.core.designsystem.CardSurfaceStyle
 import com.morphix.core.designsystem.DarkMode
+import com.morphix.core.designsystem.PaletteStyle
+import com.morphix.runtime.definition.CardSurface
+import com.morphix.runtime.definition.ColorStyle
+import com.morphix.runtime.definition.FontFamilySpec
 import com.morphix.core.designsystem.ThemeProps
 import com.morphix.runtime.definition.CornerRadius
 import com.morphix.runtime.definition.Density
@@ -33,6 +39,24 @@ fun ThemeSpec.toThemeProps(): ThemeProps = ThemeProps(
     itemSpacing = when (density) {
         Density.Compact -> 4.dp
         Density.Comfortable -> 8.dp
+    },
+    fontFamily = when (fontFamily) {
+        FontFamilySpec.Sans -> FontFamily.Default
+        FontFamilySpec.Serif -> FontFamily.Serif
+        FontFamilySpec.Mono -> FontFamily.Monospace
+    },
+    paletteStyle = when (colorStyle) {
+        ColorStyle.Tonal -> PaletteStyle.Tonal
+        ColorStyle.Vibrant -> PaletteStyle.Vibrant
+        ColorStyle.Expressive -> PaletteStyle.Expressive
+        ColorStyle.Neutral -> PaletteStyle.Neutral
+        ColorStyle.Monochrome -> PaletteStyle.Monochrome
+    },
+    pureBlack = pureBlack,
+    cardSurface = when (cardSurface) {
+        CardSurface.Flat -> CardSurfaceStyle.Flat
+        CardSurface.Tonal -> CardSurfaceStyle.Tonal
+        CardSurface.Outlined -> CardSurfaceStyle.Outlined
     },
 )
 

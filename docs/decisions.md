@@ -1,5 +1,50 @@
 # Decisions
 
+## Look-and-feel pass — schema v5 (2026-11-16)
+
+- **The player is pinned.** The video screen is a column: the player, then one scrolling list. The
+  definition's `videoScreen.sections` still orders and hides info, description, comments and
+  related, but `player` is always on top wherever it sits in the list; a player that scrolls away
+  was the largest difference from the YouTube watch page.
+- **Comments are a teaser that opens a sheet.** The section shows a heading and the first comment;
+  the full list, replies and paging live in a bottom sheet. Related videos are therefore one scroll
+  away instead of under every comment. A timestamp tapped in the sheet closes it and seeks.
+- **The description is a tinted card** that opens in place, and the video actions are one sideways
+  row of pills (like count, Share, Save, Copy link, Open in YouTube) instead of two buttons and a
+  menu. The like count is a read-only pill: Morphix is not signed in.
+- **Related videos use the standard card**, full width, like the watch page; `cardSurface` and the
+  corner radius apply to them as to every other card.
+- **The card menu is beside the title, not over the thumbnail.** `VideoCard` takes a `menu` slot;
+  the old floating button covered the last word of the title on compact cards. `showMenu` (v5)
+  hides it per list.
+- **Card surface is a theme token, not a list prop.** `flat | tonal | outlined` is read by
+  `VideoCard` from `LocalThemeTokens`, so definition screens and the native search, channel and
+  video screens always agree. The model first looked for it on `VideoList`; the component
+  description and the prompt now say where it lives.
+- **Fonts are the three families Android ships** (`sans | serif | mono`). No font files are bundled
+  and no downloadable-font provider is needed, so the choice works offline and on any device.
+- **`colorStyle` picks the Material scheme variant** (tonal spot, vibrant, expressive, neutral,
+  monochrome) for the seed colour. It does nothing while `dynamicColor` is on; without a seed it
+  restyles the stock purple rather than silently doing nothing.
+- **`pureBlack` only overrides backgrounds and containers** in dark mode. Content colours stay as
+  the scheme generated them, so contrast is unchanged.
+- **`navigation.labels`** (`always | selected | never`) merges like any other navigation key, so the
+  agent can change it without resending the tabs.
+- **Schema 4 → 5 changes nothing in a stored document.** Every v5 field defaults to the v4 look. A
+  customised Home is not given the new stock sections: the user's layout wins over our new default.
+  "Reset to default" gives the new Home.
+- **The stock Home is no longer empty.** Continue watching (tile carousel), For you, Trending and
+  the paginated Latest feed. The Trending, For you and history-removal utility patches (10–13) are
+  gone because the default contains them; patch 10 is now the v5 "Editorial look".
+- **Trending is the four charts YouTube still publishes.** YouTube retired its single Trending page;
+  the extractor's default kiosk is now "live", which is what the old `trending` source was showing
+  under the wrong name. `trending` takes `params.category`: `all` (default: gaming, music, trailers
+  and podcasts interleaved, one page, a failed chart skipped), `gaming`, `music`, `movies`,
+  `podcasts` or `live`. The music and trailer charts carry no view counts.
+- **The Assistant has its own top-bar button** next to the overflow menu on every shell screen; it
+  remains in the menu as well.
+- **Search fields are filled pills** (native search and the `SearchBar` component).
+
 ## Post-P6 — a usable YouTube app
 
 - **The video screen is immersive.** The bottom navigation is hidden while a video is open (it is a
@@ -22,9 +67,10 @@
 - **Chapters come from the description.** Lines that start with a timestamp and a title become
   chips above the description; tapping one seeks there. The parser ignores prose and URLs, drops
   duplicate starts and caps the list at 12. The seek bar does not draw chapter markers yet.
-- **Trending is a real source, not a fake feed.** `trending` reads YouTube's default kiosk through
-  NewPipe, is remote and paginated in 50-row chunks, applies the same post-filters as other remote
-  video sources, and takes no parameters. Personalised YouTube home needs an account, which Morphix
+- **Trending is a real source, not a fake feed.** `trending` reads YouTube's kiosks through
+  NewPipe, is remote, and applies the same post-filters as other remote video sources. (It first
+  read the default kiosk and took no parameters; see the schema v5 pass above for why that
+  changed.) Personalised YouTube home needs an account, which Morphix
   does not have; Trending plus the subscriptions feed and watch history is the local substitute.
 - **“For you” is local personalisation.** `recommended` takes related videos of the last three
   watched videos, de-duplicates them, drops anything already in history, and caches the result for

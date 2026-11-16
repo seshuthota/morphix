@@ -60,6 +60,10 @@ object JsonSchemaGenerator {
                 "density" to enumOf(listOf("compact", "comfortable")),
                 "cornerRadius" to enumOf(listOf("none", "small", "medium", "large")),
                 "typeScale" to enumOf(listOf("small", "default", "large")),
+                "fontFamily" to enumOf(listOf("sans", "serif", "mono")),
+                "colorStyle" to enumOf(listOf("tonal", "vibrant", "expressive", "neutral", "monochrome")),
+                "pureBlack" to type("boolean"),
+                "cardSurface" to enumOf(listOf("flat", "tonal", "outlined")),
             ),
         ))
         put("Navigation", obj(
@@ -67,6 +71,7 @@ object JsonSchemaGenerator {
             properties = mapOf(
                 "tabs" to array(ref("NavTab"), min = 1, max = Limits.MAX_TABS),
                 "startScreen" to ref("ScreenRef"),
+                "labels" to enumOf(listOf("always", "selected", "never")),
             ),
         ))
         put("NavTab", obj(

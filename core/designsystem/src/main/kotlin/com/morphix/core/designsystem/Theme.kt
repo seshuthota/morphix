@@ -23,7 +23,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.materialkolor.hct.Hct
+import androidx.compose.ui.text.font.FontFamily
+import com.materialkolor.dynamiccolor.DynamicScheme
+import com.materialkolor.scheme.SchemeExpressive
+import com.materialkolor.scheme.SchemeMonochrome
+import com.materialkolor.scheme.SchemeNeutral
 import com.materialkolor.scheme.SchemeTonalSpot
+import com.materialkolor.scheme.SchemeVibrant
 
 /**
  * Theme options. The Experience Definition's theme maps onto these (runtime/ui); native screens
@@ -40,9 +46,20 @@ data class ThemeProps(
     val typeScale: Float = 1f,
     /** Vertical gap between list items. */
     val itemSpacing: Dp = 8.dp,
+    val fontFamily: FontFamily = FontFamily.Default,
+    /** How the seed colour becomes a palette. Unused while dynamic colour is on. */
+    val paletteStyle: PaletteStyle = PaletteStyle.Tonal,
+    /** True black backgrounds while dark. */
+    val pureBlack: Boolean = false,
+    val cardSurface: CardSurfaceStyle = CardSurfaceStyle.Flat,
 )
 
 enum class DarkMode { System, Light, Dark }
+
+enum class PaletteStyle { Tonal, Vibrant, Expressive, Neutral, Monochrome }
+
+/** What sits behind a video card. */
+enum class CardSurfaceStyle { Flat, Tonal, Outlined }
 
 /** Tokens that are not part of Material's theme but must agree across surfaces. */
 @Immutable
@@ -50,6 +67,7 @@ data class ThemeTokens(
     val cornerRadius: Dp = 12.dp,
     val itemSpacing: Dp = 8.dp,
     val isDark: Boolean = false,
+    val cardSurface: CardSurfaceStyle = CardSurfaceStyle.Flat,
 )
 
 val LocalThemeTokens = staticCompositionLocalOf { ThemeTokens() }
@@ -90,11 +108,19 @@ fun MorphixTheme(
     val colors = when {
         props.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        props.seedColor != null -> remember(props.seedColor, useDark) { seedColorScheme(props.seedColor, useDark) }
+        props.seedColor != null -> remember(props.seedColor, useDark, props.paletteStyle) {
+            seedColorScheme(props.seedColor, useDark, props.paletteStyle)
+        }
+        // A palette style without a seed still means something: it restyles the stock purple.
+        props.paletteStyle != PaletteStyle.Tonal -> remember(useDark, props.paletteStyle) {
+            seedColorScheme(LightColors.primary, useDark, props.paletteStyle)
+        }
         useDark -> DarkColors
         else -> LightColors
+    }.let { scheme -> if (useDark && props.pureBlack) scheme.onTrueBlack() else scheme }
+    val typography = remember(props.typeScale, props.fontFamily) {
+        MorphixTypography.scaled(props.typeScale).withFamily(props.fontFamily)
     }
-    val typography = remember(props.typeScale) { MorphixTypography.scaled(props.typeScale) }
     val shapes = remember(props.cornerRadius) {
         Shapes(
             small = RoundedCornerShape(props.cornerRadius / 2),
@@ -103,7 +129,7 @@ fun MorphixTheme(
         )
     }
     CompositionLocalProvider(
-        LocalThemeTokens provides ThemeTokens(props.cornerRadius, props.itemSpacing, useDark),
+        LocalThemeTokens provides ThemeTokens(props.cornerRadius, props.itemSpacing, useDark, props.cardSurface),
     ) {
         MaterialTheme(
             colorScheme = colors,
@@ -119,8 +145,15 @@ fun MorphixTheme(
  * (material-color-utilities, tonal-spot variant). Every role comes from the generated scheme, so
  * the on-colours are the ones Material's algorithm tuned for contrast.
  */
-fun seedColorScheme(seed: Color, dark: Boolean): ColorScheme {
-    val scheme = SchemeTonalSpot(Hct.fromInt(seed.toArgb()), dark, 0.0)
+fun seedColorScheme(seed: Color, dark: Boolean, style: PaletteStyle = PaletteStyle.Tonal): ColorScheme {
+    val hct = Hct.fromInt(seed.toArgb())
+    val scheme: DynamicScheme = when (style) {
+        PaletteStyle.Tonal -> SchemeTonalSpot(hct, dark, 0.0)
+        PaletteStyle.Vibrant -> SchemeVibrant(hct, dark, 0.0)
+        PaletteStyle.Expressive -> SchemeExpressive(hct, dark, 0.0)
+        PaletteStyle.Neutral -> SchemeNeutral(hct, dark, 0.0)
+        PaletteStyle.Monochrome -> SchemeMonochrome(hct, dark, 0.0)
+    }
     fun neutral(tone: Int) = Color(scheme.neutralPalette.tone(tone))
     val colors = SchemeColors(
         primary = Color(scheme.primary),
@@ -278,6 +311,30 @@ private data class SchemeColors(
         surfaceContainerHighest = surfaceContainerHighest,
         surfaceContainerLow = surfaceContainerLow,
         surfaceContainerLowest = surfaceContainerLowest,
+    )
+}
+
+/** Black backgrounds and near-black containers; every content colour is kept. */
+private fun ColorScheme.onTrueBlack(): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0A0A0A),
+    surfaceContainer = Color(0xFF111111),
+    surfaceContainerHigh = Color(0xFF181818),
+    surfaceContainerHighest = Color(0xFF202020),
+)
+
+private fun Typography.withFamily(family: FontFamily): Typography {
+    if (family == FontFamily.Default) return this
+    fun TextStyle.f() = copy(fontFamily = family)
+    return copy(
+        displayLarge = displayLarge.f(), displayMedium = displayMedium.f(), displaySmall = displaySmall.f(),
+        headlineLarge = headlineLarge.f(), headlineMedium = headlineMedium.f(), headlineSmall = headlineSmall.f(),
+        titleLarge = titleLarge.f(), titleMedium = titleMedium.f(), titleSmall = titleSmall.f(),
+        bodyLarge = bodyLarge.f(), bodyMedium = bodyMedium.f(), bodySmall = bodySmall.f(),
+        labelLarge = labelLarge.f(), labelMedium = labelMedium.f(), labelSmall = labelSmall.f(),
     )
 }
 

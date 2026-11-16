@@ -2,6 +2,7 @@ package com.morphix
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -35,6 +36,10 @@ fun ShellOverflowMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    // The assistant is the point of the app, so it gets its own button rather than a menu row.
+    IconButton(onClick = onAssistant, modifier = Modifier.testTag("assistant-button")) {
+        Icon(Icons.Filled.AutoAwesome, contentDescription = "Assistant")
+    }
     Box(modifier) {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("shell-menu")) {
             Icon(Icons.Filled.MoreVert, contentDescription = "More")

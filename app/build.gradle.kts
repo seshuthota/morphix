@@ -111,6 +111,7 @@ dependencies {
 
 dependencies {
     implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.androidx.compose.material.icons.extended)
 }
 
 tasks.withType<Test>().configureEach {

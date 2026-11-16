@@ -92,6 +92,18 @@ import com.morphix.navigation.DebugDestination
 import com.morphix.navigation.DynamicDestination
 import com.morphix.navigation.ExperienceDebugDestination
 import com.morphix.navigation.SearchDestination
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Whatshot
+import com.morphix.runtime.definition.NavLabels
 import com.morphix.navigation.SettingsDestination
 import com.morphix.navigation.VersionHistoryDestination
 import com.morphix.navigation.WorkflowRunsDestination
@@ -108,11 +120,22 @@ private fun rootFor(screen: String, params: Map<String, String> = emptyMap()): N
 private fun TabIcon.vector(): ImageVector = when (this) {
     TabIcon.Home -> Icons.Filled.Home
     TabIcon.Search -> Icons.Filled.Search
-    TabIcon.Library, TabIcon.List -> Icons.AutoMirrored.Filled.List
+    TabIcon.Library -> Icons.Filled.VideoLibrary
+    TabIcon.List -> Icons.AutoMirrored.Filled.List
     TabIcon.Star -> Icons.Filled.Star
     TabIcon.Favorite -> Icons.Filled.Favorite
     TabIcon.Person -> Icons.Filled.Person
     TabIcon.Settings -> Icons.Filled.Settings
+    TabIcon.Trending -> Icons.Filled.Whatshot
+    TabIcon.Subscriptions -> Icons.Filled.Subscriptions
+    TabIcon.History -> Icons.Filled.History
+    TabIcon.Explore -> Icons.Filled.Explore
+    TabIcon.Bookmark -> Icons.Filled.Bookmark
+    TabIcon.School -> Icons.Filled.School
+    TabIcon.Music -> Icons.Filled.MusicNote
+    TabIcon.Game -> Icons.Filled.SportsEsports
+    TabIcon.Playlist -> Icons.AutoMirrored.Filled.PlaylistPlay
+    TabIcon.Clock -> Icons.Filled.Schedule
 }
 
 @Composable
@@ -337,7 +360,12 @@ private fun Shell(
                                         }
                                     },
                                     icon = { Icon(item.icon.vector(), contentDescription = item.label) },
-                                    label = { Text(item.label) },
+                                    label = if (experience.navigation.labels == NavLabels.Never) {
+                                        null
+                                    } else {
+                                        { Text(item.label, maxLines = 1) }
+                                    },
+                                    alwaysShowLabel = experience.navigation.labels == NavLabels.Always,
                                 )
                             }
                         }

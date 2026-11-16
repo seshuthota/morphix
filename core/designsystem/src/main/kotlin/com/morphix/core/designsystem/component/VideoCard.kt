@@ -1,6 +1,12 @@
 package com.morphix.core.designsystem.component
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.morphix.core.designsystem.CardSurfaceStyle
+import com.morphix.core.designsystem.LocalThemeTokens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -55,7 +61,8 @@ private val StandardAvatarSize = 36.dp
  * A single video item, laid out according to [VideoCardProps.style].
  *
  * The card is stateless: it renders [video] and reports taps. It never navigates and never reads
- * playback state.
+ * playback state. [menu] is an optional trailing slot (the overflow button) placed beside the
+ * title, where it never covers the text or the thumbnail.
  */
 @Composable
 fun VideoCard(
@@ -66,27 +73,45 @@ fun VideoCard(
     modifier: Modifier = Modifier,
     /** Watched share in `[0, 1]`; drawn as a bar on the thumbnail when non-null and positive. */
     progress: Float? = null,
+    menu: (@Composable () -> Unit)? = null,
 ) {
     val sized = props.maxWidth?.let { modifier.widthIn(max = it) } ?: modifier
+    val shape = RoundedCornerShape(props.cornerRadius + SurfacePadding)
+    // The theme's card surface: a tinted panel or an outline behind the whole card.
+    val surfaced = when (LocalThemeTokens.current.cardSurface) {
+        CardSurfaceStyle.Flat -> sized.clickable(onClick = onClick)
+        CardSurfaceStyle.Tonal -> sized
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick)
+            .padding(SurfacePadding)
+        CardSurfaceStyle.Outlined -> sized
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick)
+            .padding(SurfacePadding)
+    }
     CompositionLocalProvider(LocalCardProgress provides progress) {
         when (props.style) {
-            CardStyle.Standard -> StandardVideoCard(props, video, onClick, onChannelClick, sized)
-            CardStyle.Compact -> CompactVideoCard(props, video, onClick, onChannelClick, sized)
-            CardStyle.Large -> LargeVideoCard(props, video, onClick, onChannelClick, sized)
-            CardStyle.Grid -> GridVideoCard(props, video, onClick, onChannelClick, sized)
+            CardStyle.Standard -> StandardVideoCard(props, video, onChannelClick, surfaced, menu)
+            CardStyle.Compact -> CompactVideoCard(props, video, onChannelClick, surfaced, menu)
+            CardStyle.Large -> LargeVideoCard(props, video, onChannelClick, surfaced, menu)
+            CardStyle.Grid -> GridVideoCard(props, video, onChannelClick, surfaced, menu)
         }
     }
 }
+
+private val SurfacePadding = 8.dp
 
 @Composable
 private fun StandardVideoCard(
     props: VideoCardProps,
     video: VideoItem,
-    onClick: () -> Unit,
     onChannelClick: (() -> Unit)?,
     modifier: Modifier,
+    menu: (@Composable () -> Unit)?,
 ) {
-    Column(modifier = modifier.clickable(onClick = onClick)) {
+    Column(modifier = modifier) {
         VideoThumbnail(
             video = video,
             props = props,
@@ -109,6 +134,7 @@ private fun StandardVideoCard(
                 }
                 MetadataText(props, video, Modifier.padding(top = 2.dp))
             }
+            menu?.invoke()
         }
     }
 }
@@ -117,12 +143,12 @@ private fun StandardVideoCard(
 private fun CompactVideoCard(
     props: VideoCardProps,
     video: VideoItem,
-    onClick: () -> Unit,
     onChannelClick: (() -> Unit)?,
     modifier: Modifier,
+    menu: (@Composable () -> Unit)?,
 ) {
     Row(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier,
         verticalAlignment = Alignment.Top,
     ) {
         VideoThumbnail(
@@ -137,6 +163,7 @@ private fun CompactVideoCard(
             }
             MetadataText(props, video, Modifier.padding(top = 2.dp))
         }
+        menu?.invoke()
     }
 }
 
@@ -144,18 +171,26 @@ private fun CompactVideoCard(
 private fun LargeVideoCard(
     props: VideoCardProps,
     video: VideoItem,
-    onClick: () -> Unit,
     onChannelClick: (() -> Unit)?,
     modifier: Modifier,
+    menu: (@Composable () -> Unit)?,
 ) {
-    Column(modifier = modifier.clickable(onClick = onClick)) {
+    Column(modifier = modifier) {
         VideoThumbnail(
             video = video,
             props = props,
             modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
         )
         Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-            VideoTitle(video.title, props.titleMaxLines, MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.Top) {
+                VideoTitle(
+                    video.title,
+                    props.titleMaxLines,
+                    MaterialTheme.typography.titleMedium,
+                    Modifier.weight(1f),
+                )
+                menu?.invoke()
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 verticalAlignment = Alignment.Top,
@@ -184,22 +219,25 @@ private fun LargeVideoCard(
 private fun GridVideoCard(
     props: VideoCardProps,
     video: VideoItem,
-    onClick: () -> Unit,
     onChannelClick: (() -> Unit)?,
     modifier: Modifier,
+    menu: (@Composable () -> Unit)?,
 ) {
-    Column(modifier = modifier.clickable(onClick = onClick)) {
+    Column(modifier = modifier) {
         VideoThumbnail(
             video = video,
             props = props,
             modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
         )
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            VideoTitle(video.title, props.titleMaxLines, MaterialTheme.typography.titleSmall)
-            if (props.showChannelName) {
-                ChannelNameText(video, onChannelClick, Modifier.padding(top = 2.dp))
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+            Column(modifier = Modifier.weight(1f)) {
+                VideoTitle(video.title, props.titleMaxLines, MaterialTheme.typography.titleSmall)
+                if (props.showChannelName) {
+                    ChannelNameText(video, onChannelClick, Modifier.padding(top = 2.dp))
+                }
+                MetadataText(props, video, Modifier.padding(top = 2.dp))
             }
-            MetadataText(props, video, Modifier.padding(top = 2.dp))
+            menu?.invoke()
         }
     }
 }
