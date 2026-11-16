@@ -673,7 +673,23 @@ collection.
               "whenEmpty": "message",
               "emptyMessage": "This collection is empty."
             },
-            "data": "collectionItems"
+            "data": "collectionItems",
+            "itemActions": [
+              {
+                "label": "Remove from collection",
+                "action": {
+                  "action": "collection.removeItem",
+                  "args": {
+                    "collectionId": {
+                      "ref": "screen.param.collectionId"
+                    },
+                    "videoId": {
+                      "ref": "item.id"
+                    }
+                  }
+                }
+              }
+            ]
           }
         ]
       },

@@ -101,7 +101,12 @@ class RenderActions(
     val onSelectTab: (sectionId: String) -> Unit = {},
     /** The native "Add to collection" sheet; null hides the menu row. */
     val onAddToCollection: ((row: DataRow.Video) -> Unit)? = null,
+    /** The native rename and delete dialogs for a collection row; null hides both menu rows. */
+    val onManageCollection: ((row: DataRow.Collection, change: CollectionChangeKind) -> Unit)? = null,
 )
+
+/** What the user picked in a collection row's overflow menu. */
+enum class CollectionChangeKind { Rename, Delete }
 
 private val Gutter = 16.dp
 private val CarouselCardWidth = 320.dp
@@ -206,8 +211,10 @@ internal fun ItemOverflowMenu(
     onAddToCollection: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     testTag: String = "item-menu",
+    /** Native rows after the definition's own, as label to handler. */
+    extra: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
-    if (actions.isEmpty() && onAddToCollection == null) return
+    if (actions.isEmpty() && onAddToCollection == null && extra.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         // A plain glyph beside the title, as on YouTube; the touch target is 32dp.
@@ -242,6 +249,15 @@ internal fun ItemOverflowMenu(
                     onClick = {
                         open = false
                         onAddToCollection()
+                    },
+                )
+            }
+            extra.forEach { (label, handler) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        open = false
+                        handler()
                     },
                 )
             }
@@ -306,6 +322,12 @@ internal fun RenderedCollection(
     modifier: Modifier = Modifier,
 ) {
     val click = Modifier.clickable { actions.onItemClick(nodeId, row) }
+    val manage = actions.onManageCollection?.let { change ->
+        listOf(
+            "Rename" to { change(row, CollectionChangeKind.Rename) },
+            "Delete" to { change(row, CollectionChangeKind.Delete) },
+        )
+    }.orEmpty()
     if (spec.layout == CollectionListLayout.Grid) {
         Column(
             modifier = modifier.padding(4.dp).fillMaxWidth()
@@ -326,6 +348,7 @@ internal fun RenderedCollection(
                     actions = itemActions,
                     onAction = { index -> actions.onItemAction(nodeId, index, row) },
                     testTag = "item-menu:$nodeId:${row.id}",
+                    extra = manage,
                 )
             }
             if (spec.showCount) {
@@ -374,6 +397,7 @@ internal fun RenderedCollection(
                 actions = itemActions,
                 onAction = { index -> actions.onItemAction(nodeId, index, row) },
                 testTag = "item-menu:$nodeId:${row.id}",
+                extra = manage,
             )
         }
     }

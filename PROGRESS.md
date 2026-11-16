@@ -5,7 +5,7 @@ Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review
 
 ## Assistant data actions (2026-11-16, on `phase6-agent`)
 
-Build state: `./gradlew test assembleDebug` **passes**. Not yet seen on the phone.
+Build state: `./gradlew test assembleDebug` **passes**. Seen on the emulator, not yet on the phone.
 
 - **`perform_actions` tool.** The assistant can create, rename and delete collections, add and
   remove videos and set an item field. The actions are checked and listed on a card; nothing runs
@@ -23,7 +23,13 @@ Build state: `./gradlew test assembleDebug` **passes**. Not yet seen on the phon
   rest of the suite was not rerun.
 
 Known limits:
-- There is still no native screen to rename or delete a collection; the assistant is the only way.
+- **Collections can be managed without the assistant.** A collection row's overflow menu has native
+  Rename and Delete (`ManageCollectionDialog`; delete asks first and names the video count). The
+  stock collection screen's video menu has "Remove from collection". That last one is an item
+  action in the default definition, so an existing install gets it after "Reset to default".
+- Checked on the emulator (scripted model): "Make a collection of rust tutorial videos" shows the
+  card, Confirm creates it with 5 real search results and their metadata; rename, remove a video
+  and delete all work from Library.
 - One call to `propose_changes` or `perform_actions` ends the turn, so "add a Courses tab and put
   these videos in it" takes two requests.
 - A confirmed list stops at the first rejected step; earlier steps stay done and the card says how

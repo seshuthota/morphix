@@ -62,6 +62,7 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
     fun actions(
         controller: ScreenController,
         onAddToCollection: ((Row.Video) -> Unit)? = null,
+        onManageCollection: ((Row.Collection, CollectionChangeKind) -> Unit)? = null,
     ) = RenderActions(
         onItemClick = { nodeId, row -> viewModelScope.launch { controller.itemClick(nodeId, row) } },
         onItemAction = { nodeId, index, row -> viewModelScope.launch { controller.itemAction(nodeId, index, row) } },
@@ -71,6 +72,7 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         onRetry = controller::refresh,
         onSelectTab = controller::selectTab,
         onAddToCollection = onAddToCollection,
+        onManageCollection = onManageCollection,
     )
 }
 
@@ -85,6 +87,7 @@ fun DynamicScreen(
     stateOwner: ViewModelStoreOwner? = null,
     topBarActions: @Composable RowScope.() -> Unit = {},
     onAddToCollection: ((Row.Video) -> Unit)? = null,
+    onManageCollection: ((Row.Collection, CollectionChangeKind) -> Unit)? = null,
     viewModel: DynamicScreenViewModel = if (stateOwner != null) {
         hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:${controller.screenId}:${controller.params}")
     } else {
@@ -94,7 +97,7 @@ fun DynamicScreen(
     val snapshot by controller.snapshot.collectAsStateWithLifecycle()
     ScreenContent(
         snapshot = snapshot,
-        actions = viewModel.actions(controller, onAddToCollection),
+        actions = viewModel.actions(controller, onAddToCollection, onManageCollection),
         onRefresh = controller::refresh,
         onLoadMore = controller::loadMore,
         modifier = modifier,

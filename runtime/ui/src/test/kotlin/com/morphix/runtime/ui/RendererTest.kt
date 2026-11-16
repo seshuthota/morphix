@@ -379,6 +379,23 @@ class RendererTest {
         assertEquals("v1", addToCollection)
     }
 
+    @Test
+    fun `collection menu offers native rename and delete`() {
+        val row = Row.Collection(id = "c1", name = "Kotlin course", itemCount = 4, completedCount = 2)
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("cl", ComponentNames.COLLECTION_LIST, JsonObject(emptyMap()), data = "src")))
+        val picked = mutableListOf<Pair<String, CollectionChangeKind>>()
+        render(
+            screen,
+            mapOf("cl" to SourceState(listOf(row), hasLoaded = true)),
+            RenderActions(onManageCollection = { collection, change -> picked += collection.id to change }),
+        )
+        compose.onNodeWithTag("item-menu:cl:c1").performClick()
+        compose.onNodeWithText("Rename").performClick()
+        compose.onNodeWithTag("item-menu:cl:c1").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        assertEquals(listOf("c1" to CollectionChangeKind.Rename, "c1" to CollectionChangeKind.Delete), picked)
+    }
+
     private fun randomSources(screen: Screen, random: kotlin.random.Random): Map<String, SourceState> {
         val out = mutableMapOf<String, SourceState>()
         fun visit(node: Node) {

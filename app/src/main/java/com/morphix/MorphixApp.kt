@@ -72,6 +72,8 @@ import com.morphix.runtime.definition.NavTab
 import com.morphix.runtime.definition.TabIcon
 import com.morphix.runtime.engine.ScreenKey
 import com.morphix.runtime.engine.VersionInfo
+import com.morphix.core.api.Row
+import com.morphix.runtime.ui.CollectionChangeKind
 import com.morphix.runtime.ui.DynamicScreen
 import com.morphix.runtime.ui.toThemeProps
 import androidx.compose.foundation.background
@@ -185,6 +187,7 @@ private fun Shell(
         var pendingSearch by remember { mutableStateOf<String?>(null) }
         var fullscreen by remember { mutableStateOf(false) }
         var addToCollectionVideo by remember { mutableStateOf<String?>(null) }
+        var managedCollection by remember { mutableStateOf<Pair<Row.Collection, CollectionChangeKind>?>(null) }
 
         val stack: NavBackStack<NavKey> = stacks.getValue(tab.id)
         fun selectTab(target: NavTab) {
@@ -398,6 +401,7 @@ private fun Shell(
                                 stateOwner = activity as? androidx.lifecycle.ViewModelStoreOwner,
                                 topBarActions = { shellMenu() },
                                 onAddToCollection = { row -> addToCollectionVideo = row.id },
+                                onManageCollection = { row, change -> managedCollection = row to change },
                             )
                         }
                         entry<SearchDestination> {
@@ -474,6 +478,10 @@ private fun Shell(
 
         addToCollectionVideo?.let { videoId ->
             AddToCollectionSheet(videoId = videoId, onDismiss = { addToCollectionVideo = null })
+        }
+
+        managedCollection?.let { (collection, change) ->
+            ManageCollectionDialog(collection = collection, change = change, onDismiss = { managedCollection = null })
         }
     }
 }

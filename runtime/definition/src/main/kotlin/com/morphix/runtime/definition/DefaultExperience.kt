@@ -320,6 +320,18 @@ fun defaultExperience(
                             put("emptyMessage", "This collection is empty.")
                         },
                         data = DefaultIds.COLLECTION_ITEMS_SOURCE,
+                        itemActions = listOf(
+                            ItemAction(
+                                "Remove from collection",
+                                ActionSpec(
+                                    "collection.removeItem",
+                                    buildJsonObject {
+                                        putJsonObject("collectionId") { put("ref", "${ScreenParamRefs.PREFIX}${DefaultIds.COLLECTION_PARAM}") }
+                                        putJsonObject("videoId") { put("ref", "item.id") }
+                                    },
+                                ),
+                            ),
+                        ),
                     ),
                 ),
             ),
