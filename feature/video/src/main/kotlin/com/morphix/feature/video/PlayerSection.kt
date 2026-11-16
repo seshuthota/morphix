@@ -136,6 +136,8 @@ fun PlayerSection(
     chapters: List<Chapter> = emptyList(),
     /** Opens the chapter list; null leaves the chapter pill as a label. */
     onChaptersClick: (() -> Unit)? = null,
+    /** False in picture-in-picture: the video only, with no controls or gesture hints. */
+    showControls: Boolean = true,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -304,7 +306,7 @@ fun PlayerSection(
             )
         }
 
-        if (controlsVisible && playback.errorMessage == null) {
+        if (showControls && controlsVisible && playback.errorMessage == null) {
             Column(modifier = Modifier.fillMaxSize()) {
                 PlayerTopBar(
                     title = playback.title,
@@ -368,7 +370,7 @@ fun PlayerSection(
             }
         }
 
-        if (playback.isEnded && playback.errorMessage == null) {
+        if (showControls && playback.isEnded && playback.errorMessage == null) {
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)

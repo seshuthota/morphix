@@ -163,7 +163,9 @@ fun VideoScreen(
         onFullscreenChange(false)
     }
 
-    if (fullscreen) {
+    // In picture-in-picture the window is the video alone: no controls, no info below it.
+    val inPip = rememberInPictureInPicture()
+    if (fullscreen || inPip) {
         PlayerSection(
             playback = state.playback,
             hasCaptions = state.playback.hasCaptions,
@@ -187,6 +189,7 @@ fun VideoScreen(
             onPlayNext = playNext,
             onEnterPip = enterPip,
             chapters = chapters,
+            showControls = !inPip,
         )
         return
     }
@@ -699,4 +702,21 @@ private fun shareVideo(context: Context, videoUrl: String) {
 private fun openInYouTube(context: Context, videoUrl: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(videoUrl))) }
         .onFailure { Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show() }
+}
+
+/** Whether the activity is in picture-in-picture, updated as it enters and leaves. */
+@Composable
+private fun rememberInPictureInPicture(): Boolean {
+    val activity = LocalContext.current.findActivity() as? androidx.activity.ComponentActivity
+    var inPip by remember(activity) {
+        mutableStateOf(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true)
+    }
+    DisposableEffect(activity) {
+        val listener = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> {
+            inPip = it.isInPictureInPictureMode
+        }
+        activity?.addOnPictureInPictureModeChangedListener(listener)
+        onDispose { activity?.removeOnPictureInPictureModeChangedListener(listener) }
+    }
+    return inPip
 }

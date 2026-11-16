@@ -243,21 +243,15 @@ private fun FeedVideoCard(
             verticalAlignment = Alignment.Top,
         ) {
             if (props.showChannelAvatar) {
-                ChannelAvatar(
-                    url = video.channelAvatarUrl,
-                    name = video.channelName,
-                    size = StandardAvatarSize,
-                    modifier = Modifier.padding(end = 12.dp),
-                    onClick = onChannelClick,
-                )
+                FeedAvatar(video, onChannelClick, Modifier.padding(end = 12.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 VideoTitle(video.title, props.titleMaxLines, FeedTitleStyle())
-                // One grey line, as in the YouTube feed: channel · views · age.
+                // One grey line, as in the YouTube feed: "Channel  ▷ 1.1K  17h ago".
                 val line = listOfNotNull(
                     video.channelName?.takeIf { props.showChannelName },
-                    VideoUiText.subtitle(video, props.showViews, props.showUploadDate),
-                ).joinToString(" · ")
+                    VideoUiText.feedSubtitle(video, props.showViews, props.showUploadDate),
+                ).joinToString("  ")
                 if (line.isNotEmpty()) {
                     Text(
                         text = line,
@@ -356,4 +350,48 @@ private fun MetadataText(
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
+}
+
+/**
+ * The feed card's channel avatar. A live stream gets the YouTube treatment: an accent ring and a
+ * small "LIVE" label over the bottom of the ring.
+ */
+@Composable
+private fun FeedAvatar(video: VideoItem, onChannelClick: (() -> Unit)?, modifier: Modifier) {
+    if (!video.isLive) {
+        ChannelAvatar(
+            url = video.channelAvatarUrl,
+            name = video.channelName,
+            size = StandardAvatarSize,
+            modifier = modifier,
+            onClick = onChannelClick,
+        )
+        return
+    }
+    val accent = com.morphix.core.designsystem.LocalThemeTokens.current.accent
+    androidx.compose.foundation.layout.Box(modifier = modifier, contentAlignment = Alignment.BottomCenter) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .padding(bottom = 6.dp)
+                .border(2.dp, accent, androidx.compose.foundation.shape.CircleShape)
+                .padding(3.dp),
+        ) {
+            ChannelAvatar(
+                url = video.channelAvatarUrl,
+                name = video.channelName,
+                size = StandardAvatarSize - 6.dp,
+                onClick = onChannelClick,
+            )
+        }
+        Text(
+            text = "LIVE",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            color = androidx.compose.ui.graphics.Color.White,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(accent)
+                .padding(horizontal = 4.dp),
+        )
+    }
 }

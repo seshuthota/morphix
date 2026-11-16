@@ -33,6 +33,11 @@ Goal: the stock default should look and feel close to the YouTube app. Seen on t
   600 dp and 3 from 840 dp (a phone in landscape), with rounded thumbnails and text aligned to
   them, as YouTube does; portrait is unchanged. Done at render time (`inFeedColumns`), so the
   definition is not touched. Emulator-checked in both orientations.
+- Cards and player (emulator-checked): the feed meta line reads "Channel  ▷ 115K  6 months ago" (each
+  part kept on one line); a live stream reads "601.6K watching" and its avatar gets an accent ring
+  with a LIVE label. Double tap seeks ±10 s, fullscreen goes landscape with the pills and 10 s
+  buttons, Back leaves it. Picture-in-picture used to show the whole video screen in the small
+  window; it now shows only the video, without controls, and returns to the normal screen.
 - Home tabs (emulator-checked): the stock Home root is a tabs container, `home_root`, like the
   YouTube app's top row. The "Home" tab (`home_tab`) holds the old shelves with the same ids. Music,
   Live and Gaming are paginated `trending` feeds (`trending_music` etc.). The validator now allows
