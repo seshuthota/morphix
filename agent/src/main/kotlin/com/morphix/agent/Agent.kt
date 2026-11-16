@@ -159,7 +159,7 @@ class Agent(
             - {"op":"remove","id":"<nodeId>"}   {"op":"insert","parentId":"...","node":{...},"index":0}
             - {"op":"set_theme","theme":{"mode":"dark|light|system","dynamicColor":false,
                "seedColor":"#RRGGBB","cornerRadius":"none|small|medium|large",
-               "fontFamily":"sans|serif|mono","colorStyle":"tonal|vibrant|expressive|neutral|monochrome",
+               "fontFamily":"sans|serif|mono","colorStyle":"tonal|vibrant|expressive|neutral|monochrome|contrast",
                "pureBlack":true,"cardSurface":"flat|tonal|outlined","density":"compact|comfortable",
                "typeScale":"small|default|large"}}   only the keys to change
                dynamicColor defaults to true; when you name a seedColor or a colorStyle, also set

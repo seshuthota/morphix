@@ -51,6 +51,7 @@ fun ThemeSpec.toThemeProps(): ThemeProps = ThemeProps(
         ColorStyle.Expressive -> PaletteStyle.Expressive
         ColorStyle.Neutral -> PaletteStyle.Neutral
         ColorStyle.Monochrome -> PaletteStyle.Monochrome
+        ColorStyle.Contrast -> PaletteStyle.Contrast
     },
     pureBlack = pureBlack,
     cardSurface = when (cardSurface) {

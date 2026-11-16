@@ -21,7 +21,7 @@ class PatchTest {
     private fun apply(vararg ops: PatchOp) = DefinitionPipeline.apply(base, Patch(ops.toList()))
 
     private fun Experience.homeChildren() =
-        (screen(Ids.HOME)!!.root as Node.Container).children.map { it.id }
+        (findNode(Ids.HOME_TAB)!!.second as Node.Container).children.map { it.id }
 
     // set_props ---------------------------------------------------------------------------------
 
@@ -69,17 +69,17 @@ class PatchTest {
 
     @Test
     fun `insert at an index`() {
-        val result = apply(PatchOp.Insert(Ids.HOME_ROOT, text("hello", "Hi"), index = 1)).applied()
+        val result = apply(PatchOp.Insert(Ids.HOME_TAB, text("hello", "Hi"), index = 1)).applied()
         assertEquals(listOf(Ids.CONTINUE_SECTION, "hello", Ids.FOR_YOU_SECTION, Ids.TRENDING_SECTION, Ids.LATEST_SECTION), result.homeChildren())
     }
 
     @Test
     fun `insert index is clamped`() {
-        val end = apply(PatchOp.Insert(Ids.HOME_ROOT, text("hello", "Hi"), index = 99)).applied()
+        val end = apply(PatchOp.Insert(Ids.HOME_TAB, text("hello", "Hi"), index = 99)).applied()
         assertEquals("hello", end.homeChildren().last())
-        val start = apply(PatchOp.Insert(Ids.HOME_ROOT, text("hello", "Hi"), index = -5)).applied()
+        val start = apply(PatchOp.Insert(Ids.HOME_TAB, text("hello", "Hi"), index = -5)).applied()
         assertEquals("hello", start.homeChildren().first())
-        val append = apply(PatchOp.Insert(Ids.HOME_ROOT, text("hello", "Hi"))).applied()
+        val append = apply(PatchOp.Insert(Ids.HOME_TAB, text("hello", "Hi"))).applied()
         assertEquals("hello", append.homeChildren().last())
     }
 
@@ -98,7 +98,7 @@ class PatchTest {
 
     @Test
     fun `move reorders sections`() {
-        val result = apply(PatchOp.Move(Ids.LATEST_SECTION, Ids.HOME_ROOT, 0)).applied()
+        val result = apply(PatchOp.Move(Ids.LATEST_SECTION, Ids.HOME_TAB, 0)).applied()
         assertEquals(listOf(Ids.LATEST_SECTION, Ids.CONTINUE_SECTION, Ids.FOR_YOU_SECTION, Ids.TRENDING_SECTION), result.homeChildren())
     }
 
@@ -174,9 +174,9 @@ class PatchTest {
     fun `add and remove a screen`() {
         val screen = Screen("later", "Watch later", column("later_root", text("later_text", "Soon")))
         val added = apply(PatchOp.AddScreen(screen)).applied()
-        assertEquals(listOf(Ids.HOME, Ids.LIBRARY, Ids.COLLECTION_SCREEN, "later"), added.screens.map { it.id })
+        assertEquals(listOf(Ids.HOME, Ids.SUBSCRIPTIONS, Ids.LIBRARY, Ids.COLLECTION_SCREEN, "later"), added.screens.map { it.id })
         val removed = DefinitionPipeline.apply(added, Patch(listOf(PatchOp.RemoveScreen("later")))).applied()
-        assertEquals(listOf(Ids.HOME, Ids.LIBRARY, Ids.COLLECTION_SCREEN), removed.screens.map { it.id })
+        assertEquals(listOf(Ids.HOME, Ids.SUBSCRIPTIONS, Ids.LIBRARY, Ids.COLLECTION_SCREEN), removed.screens.map { it.id })
     }
 
     @Test
@@ -283,7 +283,7 @@ class PatchTest {
     fun `item click with a ref`() {
         val result = apply(
             PatchOp.Insert(
-                Ids.HOME_ROOT,
+                Ids.HOME_TAB,
                 Node.Component(
                     "channel_list",
                     ComponentNames.VIDEO_LIST,

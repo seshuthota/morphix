@@ -119,7 +119,7 @@ private fun rootFor(screen: String, params: Map<String, String> = emptyMap()): N
     else -> DynamicDestination(screen, params)
 }
 
-private fun TabIcon.vector(): ImageVector = when (this) {
+internal fun TabIcon.vector(): ImageVector = when (this) {
     TabIcon.Home -> Icons.Filled.Home
     TabIcon.Search -> Icons.Filled.Search
     TabIcon.Library -> Icons.Filled.VideoLibrary
@@ -212,10 +212,11 @@ private fun Shell(
         var assistantOpen by rememberSaveable { mutableStateOf(false) }
 
         // Always reachable, whatever the definition's tabs look like.
-        val shellMenu: @Composable () -> Unit = {
+        val shellMenuFor: @Composable (Boolean) -> Unit = { withSearch ->
             ShellOverflowMenu(
                 canUndo = head?.parentId != null,
                 onAssistant = { assistantOpen = true },
+                onSearch = if (withSearch) ({ stack.add(SearchDestination) }) else null,
                 onSettings = { stack.add(SettingsDestination) },
                 onUndo = {
                     viewModel.undoDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
@@ -226,6 +227,7 @@ private fun Shell(
                 },
             )
         }
+        val shellMenu: @Composable () -> Unit = { shellMenuFor(true) }
 
         LaunchedEffect(current) {
             current?.let { viewModel.onScreenOpened(it.screenId()) }
@@ -351,27 +353,18 @@ private fun Shell(
                                 onDismiss = viewModel::stopPlayback,
                             )
                         }
-                        NavigationBar {
-                            tabs.forEach { item ->
-                                NavigationBarItem(
-                                    selected = tab.id == item.id,
-                                    onClick = {
-                                        if (tab.id == item.id) {
-                                            while (stack.size > 1) stack.removeAt(stack.lastIndex)
-                                        } else {
-                                            selectTab(item)
-                                        }
-                                    },
-                                    icon = { Icon(item.icon.vector(), contentDescription = item.label) },
-                                    label = if (experience.navigation.labels == NavLabels.Never) {
-                                        null
-                                    } else {
-                                        { Text(item.label, maxLines = 1) }
-                                    },
-                                    alwaysShowLabel = experience.navigation.labels == NavLabels.Always,
-                                )
-                            }
-                        }
+                        ShellBottomBar(
+                            tabs = tabs,
+                            selectedId = tab.id,
+                            labels = experience.navigation.labels,
+                            onSelect = { item ->
+                                if (tab.id == item.id) {
+                                    while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                                } else {
+                                    selectTab(item)
+                                }
+                            },
+                        )
                     }
                 }
             },
@@ -400,6 +393,12 @@ private fun Shell(
                                 controller = controller,
                                 stateOwner = activity as? androidx.lifecycle.ViewModelStoreOwner,
                                 topBarActions = { shellMenu() },
+                                showBrand = stack.firstOrNull() == destination,
+                                onBack = if (stack.firstOrNull() == destination) {
+                                    null
+                                } else {
+                                    { stack.removeAt(stack.lastIndex) }
+                                },
                                 onAddToCollection = { row -> addToCollectionVideo = row.id },
                                 onManageCollection = { row, change -> managedCollection = row to change },
                             )
@@ -410,7 +409,13 @@ private fun Shell(
                                 onInitialQueryConsumed = { pendingSearch = null },
                                 onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
                                 onChannelClick = { url -> stack.add(ChannelDestination(url)) },
-                                menu = shellMenu,
+                                // Search is this screen; its menu has no search button.
+                                menu = { shellMenuFor(false) },
+                                onBack = if (stack.size > 1) {
+                                    { stack.removeAt(stack.lastIndex) }
+                                } else {
+                                    null
+                                },
                             )
                         }
                         entry<SettingsDestination> {

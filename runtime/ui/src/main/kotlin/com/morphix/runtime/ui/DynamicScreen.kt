@@ -1,6 +1,17 @@
 package com.morphix.runtime.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.morphix.runtime.definition.ListLayout
+import com.morphix.runtime.definition.CardStyleSpec
+import com.morphix.core.designsystem.LocalThemeTokens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -12,14 +23,17 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -86,6 +100,9 @@ fun DynamicScreen(
     modifier: Modifier = Modifier,
     stateOwner: ViewModelStoreOwner? = null,
     topBarActions: @Composable RowScope.() -> Unit = {},
+    showBrand: Boolean = false,
+    /** A back arrow before the title, for screens pushed onto a tab. */
+    onBack: (() -> Unit)? = null,
     onAddToCollection: ((Row.Video) -> Unit)? = null,
     onManageCollection: ((Row.Collection, CollectionChangeKind) -> Unit)? = null,
     viewModel: DynamicScreenViewModel = if (stateOwner != null) {
@@ -103,6 +120,8 @@ fun DynamicScreen(
         modifier = modifier,
         gridState = viewModel.gridState,
         topBarActions = topBarActions,
+        showBrand = showBrand,
+        onBack = onBack,
     )
 }
 
@@ -121,19 +140,42 @@ fun ScreenContent(
     modifier: Modifier = Modifier,
     gridState: LazyGridState = rememberLazyGridState(),
     topBarActions: @Composable RowScope.() -> Unit = {},
+    /** The accent play mark before the title: for a tab's first screen, not for pushed ones. */
+    showBrand: Boolean = false,
+    onBack: (() -> Unit)? = null,
 ) {
     val screen = snapshot.screen
     Scaffold(
         modifier = modifier,
         topBar = {
+            // Pull down to refresh; the bar keeps only the title and the shell's actions.
             TopAppBar(
-                title = { Text(screen?.title ?: "Morphix") },
-                actions = {
-                    topBarActions()
-                    IconButton(onClick = onRefresh) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showBrand) BrandMark(Modifier.padding(end = 6.dp))
+                        Text(
+                            text = screen?.title ?: "Morphix",
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp,
+                            maxLines = 1,
+                        )
                     }
                 },
+                navigationIcon = {
+                    if (onBack != null) {
+                        androidx.compose.material3.IconButton(onClick = onBack) {
+                            androidx.compose.material3.Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
+                    }
+                },
+                actions = { topBarActions() },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                ),
             )
         },
     ) { padding ->
@@ -166,12 +208,31 @@ fun ScreenContent(
                         )
                         is ScreenBody.Grid -> Column(Modifier.fillMaxSize()) {
                             if (body.tabs.isNotEmpty()) {
-                                TabRow(selectedTabIndex = body.tabs.indexOfFirst { it.id == body.selectedTabId }.coerceAtLeast(0)) {
+                                val selectedIndex = body.tabs.indexOfFirst { it.id == body.selectedTabId }.coerceAtLeast(0)
+                                // Text tabs packed from the left with a short accent underline.
+                                ScrollableTabRow(
+                                    selectedTabIndex = selectedIndex,
+                                    edgePadding = 4.dp,
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    divider = {},
+                                    indicator = { positions ->
+                                        positions.getOrNull(selectedIndex)?.let { position ->
+                                            TabRowDefaults.SecondaryIndicator(
+                                                modifier = Modifier.tabIndicatorOffset(position).padding(horizontal = 16.dp),
+                                                height = 3.dp,
+                                                color = LocalThemeTokens.current.accent,
+                                            )
+                                        }
+                                    },
+                                ) {
                                     body.tabs.forEach { tab ->
                                         Tab(
                                             selected = tab.id == body.selectedTabId,
                                             onClick = { actions.onSelectTab(tab.id) },
-                                            text = { Text(tab.title) },
+                                            text = { Text(tab.title, style = MaterialTheme.typography.titleSmall) },
+                                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.testTag("tab:${tab.id}"),
                                         )
                                     }
@@ -183,6 +244,19 @@ fun ScreenContent(
                 }
             }
         }
+    }
+}
+
+/** A small rounded play mark in the accent colour, shown before a top-level screen's title. */
+@Composable
+private fun BrandMark(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(width = 30.dp, height = 21.dp)
+            .background(LocalThemeTokens.current.accent, RoundedCornerShape(6.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -216,10 +290,15 @@ private fun ScreenGrid(
         }
         lastFirstKey[0] = firstKey
     }
+    val feedColumns = feedColumnsFor(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
     LazyVerticalGrid(
         columns = GridCells.Fixed(GRID_TRACKS),
+        contentPadding = PaddingValues(
+            start = if (feedColumns > 1) 8.dp else 0.dp,
+            end = if (feedColumns > 1) 8.dp else 0.dp,
+            bottom = 24.dp,
+        ),
         state = state,
-        contentPadding = PaddingValues(bottom = 24.dp),
         modifier = modifier.fillMaxSize().testTag("screen-grid"),
     ) {
         snapshot.refreshError?.takeIf { paginating != null }?.let { message ->
@@ -232,10 +311,31 @@ private fun ScreenGrid(
                 )
             }
         }
-        body.items.forEach { gridItem ->
+        body.items.forEach { original ->
+            val gridItem = original.inFeedColumns(feedColumns)
             item(key = gridItem.key, span = { GridItemSpan(gridItem.span) }, contentType = gridItem.contentType) {
                 RenderedGridItem(gridItem, actions)
             }
         }
     }
 }
+
+/**
+ * How many columns a feed list uses at this width: one on a phone held upright, two on a small
+ * tablet, three on a phone in landscape or a large screen, so a row fits between the bars.
+ */
+internal fun feedColumnsFor(widthDp: Int): Int = when {
+    widthDp >= 840 -> 3
+    widthDp >= 600 -> 2
+    else -> 1
+}
+
+/** A full-width feed card becomes one cell of [columns]; everything else is unchanged. */
+internal fun GridItem.inFeedColumns(columns: Int): GridItem =
+    if (columns > 1 && this is GridItem.Video && spec.layout == ListLayout.List &&
+        spec.cardStyle == CardStyleSpec.Feed && span == GRID_TRACKS
+    ) {
+        copy(span = GRID_TRACKS / columns)
+    } else {
+        this
+    }

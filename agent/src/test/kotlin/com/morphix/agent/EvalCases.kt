@@ -17,6 +17,7 @@ import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.VideoSection
 import com.morphix.runtime.definition.components
+import com.morphix.runtime.definition.findNode
 import com.morphix.runtime.definition.defaultExperience
 
 /**
@@ -33,8 +34,9 @@ object EvalCases {
     private fun style(e: Experience) =
         VideoListSpec.of(e.screen(DefaultIds.HOME)!!.root.components().first { it.id == DefaultIds.LATEST_LIST }).cardStyle
 
+    /** The first shelf of the Home tab. */
     private fun firstSection(e: Experience) =
-        (e.screen(DefaultIds.HOME)!!.root as com.morphix.runtime.definition.Node.Container).children.first().id
+        (e.findNode(DefaultIds.HOME_TAB)!!.second as com.morphix.runtime.definition.Node.Container).children.first().id
 
     private fun changes(check: (Experience) -> Boolean) = Expectation.Changes { _, after -> check(after) }
 

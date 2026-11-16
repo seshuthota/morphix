@@ -14,6 +14,8 @@ import kotlinx.serialization.json.putJsonObject
 object DefaultIds {
     const val HOME = "home"
     const val HOME_ROOT = "home_root"
+    /** The first tab of Home: the shelves (continue watching, for you, trending, latest). */
+    const val HOME_TAB = "home_tab"
     const val CONTINUE_SECTION = "continue_section"
     const val CONTINUE_LIST = "continue_list"
     const val LATEST_SECTION = "latest_section"
@@ -50,19 +52,36 @@ object DefaultIds {
     const val WORKFLOW_AUTOPLAY_RELATED = "autoplayRelated"
 
     const val TAB_HOME = "home"
-    const val TAB_SEARCH = "search"
+    const val TAB_SUBSCRIPTIONS = "subscriptions"
+
+    const val SUBSCRIPTIONS = "subscriptions"
+    const val SUBSCRIPTIONS_ROOT = "subscriptions_root"
+    const val SUBSCRIPTIONS_CHANNELS = "subscriptions_channels"
+    const val SUBSCRIPTIONS_FEED = "subscriptions_feed"
     const val TAB_LIBRARY = "library"
 }
 
 /**
- * The built-in definition. Home is "Continue watching", "For you" (related to recent history),
- * "Trending" and the subscriptions "Latest" feed, so a fresh install with no subscriptions still
- * has something to watch. Library has history (each row removable), subscriptions and collections
+ * The stock look: the video-app palette (plain greys, a red accent) following the system's light
+ * or dark setting. Written out here, not as [ThemeSpec] defaults, so stored definitions that omit
+ * a key keep meaning what they meant.
+ */
+fun stockTheme(): ThemeSpec = ThemeSpec(
+    dynamicColor = false,
+    seedColor = "#FF0033",
+    colorStyle = ColorStyle.Contrast,
+)
+
+/**
+ * The built-in definition. Home is a tabs screen like the YouTube app's: the "Home" tab holds
+ * "Continue watching", "For you" (related to recent history), "Trending" and the subscriptions
+ * "Latest" feed, so a fresh install with no subscriptions still has something to watch; Music,
+ * Live and Gaming are trending-category feeds. Library has history (each row removable), subscriptions and collections
  * (collections open a per-collection screen). Tabs are Home/Search/Library. Shorts stay visible
  * until the user hides them.
  */
 fun defaultExperience(
-    theme: ThemeSpec = ThemeSpec(),
+    theme: ThemeSpec = stockTheme(),
     videoScreen: VideoScreenSpec = VideoScreenSpec(),
 ): Experience = Experience(
     schemaVersion = SCHEMA_VERSION,
@@ -70,10 +89,11 @@ fun defaultExperience(
     navigation = Navigation(
         tabs = listOf(
             NavTab(DefaultIds.TAB_HOME, DefaultIds.HOME, "Home", TabIcon.Home),
-            NavTab(DefaultIds.TAB_SEARCH, NativeScreens.SEARCH, "Search", TabIcon.Search),
+            NavTab(DefaultIds.TAB_SUBSCRIPTIONS, DefaultIds.SUBSCRIPTIONS, "Subscriptions", TabIcon.Subscriptions),
             NavTab(DefaultIds.TAB_LIBRARY, DefaultIds.LIBRARY, "Library", TabIcon.Library),
         ),
         startScreen = DefaultIds.HOME,
+        labels = NavLabels.Never,
     ),
     contentRules = ContentRules(),
     workflows = listOf(defaultAutoplayWorkflow(), defaultRelatedAutoplayWorkflow()),
@@ -86,6 +106,7 @@ fun defaultExperience(
         ),
         DefaultIds.FOR_YOU_SOURCE to QuerySpec.of(Sources.RECOMMENDED, limit = 50),
         DefaultIds.TRENDING_SOURCE to QuerySpec.of(Sources.TRENDING, limit = 50),
+        *homeCategories.map { it.source to QuerySpec(Sources.TRENDING, params = mapOf("category" to JsonPrimitive(it.category)), limit = 50) }.toTypedArray(),
         DefaultIds.LATEST_SOURCE to QuerySpec.of(
             Sources.FEED,
             sort = SortSpec("uploadedAt"),
@@ -119,10 +140,17 @@ fun defaultExperience(
         Screen(
             id = DefaultIds.HOME,
             title = "Morphix",
+            // Tabs across the top, as in the YouTube app: the shelves first, then one feed per
+            // trending category. Only the selected tab loads.
             root = Node.Container(
                 id = DefaultIds.HOME_ROOT,
-                kind = ContainerKind.Column,
+                kind = ContainerKind.Tabs,
                 children = listOf(
+                  Node.Container(
+                    id = DefaultIds.HOME_TAB,
+                    kind = ContainerKind.Section,
+                    title = "Home",
+                    children = listOf(
                     Node.Container(
                         id = DefaultIds.CONTINUE_SECTION,
                         kind = ContainerKind.Section,
@@ -152,7 +180,7 @@ fun defaultExperience(
                                 component = ComponentNames.VIDEO_LIST,
                                 props = buildJsonObject {
                                     put("layout", "list")
-                                    put("cardStyle", "standard")
+                                    put("cardStyle", "feed")
                                     put("maxItems", 10)
                                     put("whenEmpty", "hide")
                                 },
@@ -170,7 +198,7 @@ fun defaultExperience(
                                 component = ComponentNames.VIDEO_LIST,
                                 props = buildJsonObject {
                                     put("layout", "list")
-                                    put("cardStyle", "standard")
+                                    put("cardStyle", "feed")
                                     put("maxItems", 10)
                                     put("whenEmpty", "hide")
                                 },
@@ -188,7 +216,7 @@ fun defaultExperience(
                                 component = ComponentNames.VIDEO_LIST,
                                 props = buildJsonObject {
                                     put("layout", "list")
-                                    put("cardStyle", "standard")
+                                    put("cardStyle", "feed")
                                     put("paginate", true)
                                     put("whenEmpty", "message")
                                     put(
@@ -208,6 +236,41 @@ fun defaultExperience(
                                 data = DefaultIds.LATEST_SOURCE,
                             ),
                         ),
+                    ),
+                    ),
+                  ),
+                ) + homeCategories.map { it.tab() },
+            ),
+        ),
+        Screen(
+            id = DefaultIds.SUBSCRIPTIONS,
+            title = "Subscriptions",
+            root = Node.Container(
+                id = DefaultIds.SUBSCRIPTIONS_ROOT,
+                kind = ContainerKind.Column,
+                children = listOf(
+                    Node.Component(
+                        id = DefaultIds.SUBSCRIPTIONS_CHANNELS,
+                        component = ComponentNames.CHANNEL_LIST,
+                        props = buildJsonObject {
+                            put("layout", "carousel")
+                            put("showSubscriberCount", false)
+                            put("maxItems", 30)
+                            put("whenEmpty", "hide")
+                        },
+                        data = DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE,
+                    ),
+                    Node.Component(
+                        id = DefaultIds.SUBSCRIPTIONS_FEED,
+                        component = ComponentNames.VIDEO_LIST,
+                        props = buildJsonObject {
+                            put("layout", "list")
+                            put("cardStyle", "feed")
+                            put("paginate", true)
+                            put("whenEmpty", "message")
+                            put("emptyMessage", "Videos from the channels you subscribe to appear here. Pull to refresh.")
+                        },
+                        data = DefaultIds.LATEST_SOURCE,
                     ),
                 ),
             ),
@@ -338,4 +401,36 @@ fun defaultExperience(
         ),
     ),
     videoScreen = videoScreen,
+)
+
+/** A Home tab that is one trending category, as one long feed. */
+private data class HomeCategory(val id: String, val title: String, val category: String) {
+    val source get() = "trending_$category"
+
+    fun tab(): Node = Node.Container(
+        id = "${id}_tab",
+        kind = ContainerKind.Section,
+        title = title,
+        children = listOf(
+            Node.Component(
+                id = "${id}_list",
+                component = ComponentNames.VIDEO_LIST,
+                props = buildJsonObject {
+                    put("layout", "list")
+                    put("cardStyle", "feed")
+                    put("paginate", true)
+                    put("whenEmpty", "message")
+                    put("emptyMessage", "Nothing here right now. Pull to refresh.")
+                },
+                data = source,
+            ),
+        ),
+    )
+}
+
+private val homeCategories: List<HomeCategory>
+    get() = listOf(
+    HomeCategory("music", "Music", "music"),
+    HomeCategory("live", "Live", "live"),
+    HomeCategory("gaming", "Gaming", "gaming"),
 )

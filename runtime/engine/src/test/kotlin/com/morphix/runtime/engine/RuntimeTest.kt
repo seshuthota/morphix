@@ -341,6 +341,19 @@ class ScreenControllerTest {
     }
 
     @Test
+    fun `a tabs screen observes only the selected tab's sources`() = runTest {
+        val core = FakeCore()
+        val flow = MutableStateFlow<Experience?>(defaultExperience())
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        val homeLists = setOf(DefaultIds.CONTINUE_LIST, DefaultIds.FOR_YOU_LIST, DefaultIds.TRENDING_LIST, DefaultIds.LATEST_LIST)
+        assertEquals(homeLists, controller.snapshot.value.sources.keys)
+        controller.selectTab("music_tab")
+        assertEquals(setOf("music_list"), controller.snapshot.value.sources.keys)
+        scope.cancel()
+    }
+
+    @Test
     fun `content rules from patches are visible in plans`() {
         val rules = ContentRules(hideShorts = true)
         val plan = ScreenController.plan(defaultExperience().copy(contentRules = rules), DefaultIds.HOME)

@@ -280,6 +280,24 @@ class ValidatorTest {
     }
 
     @Test
+    fun `a tabs screen may have one paginating list per tab`() {
+        fun tabs(vararg children: Node) = Node.Container(Ids.HOME_ROOT, ContainerKind.Tabs, children = children.toList())
+        val one = section("one", "One", videoList("a", "feed", "paginate" to true))
+        val two = section("two", "Two", videoList("b", "feed", "paginate" to true))
+        withHomeRoot(tabs(one, two), sources).assertValid()
+        val crowded = section("two", "Two", videoList("b", "feed", "paginate" to true), videoList("c", "feed", "paginate" to true))
+        withHomeRoot(tabs(one, crowded), sources).assertError(Codes.MULTIPLE_PAGINATING, Ids.HOME)
+    }
+
+    @Test
+    fun `the stock Home has a paginating feed in every tab`() {
+        val home = defaultExperience().screen(Ids.HOME)!!.root as Node.Container
+        assertEquals(ContainerKind.Tabs, home.kind)
+        assertEquals(listOf("Home", "Music", "Live", "Gaming"), home.children.map { (it as Node.Container).title })
+        defaultExperience().assertValid()
+    }
+
+    @Test
     fun `paginate only where it flattens`() {
         withHomeRoot(column(Ids.HOME_ROOT, row("r", videoList("a", "feed", "paginate" to true))), sources)
             .assertError(Codes.PAGINATE_NOT_FLATTENABLE, "a")

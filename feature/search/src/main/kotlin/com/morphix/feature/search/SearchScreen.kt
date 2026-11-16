@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
@@ -70,6 +71,8 @@ fun SearchScreen(
     initialQuery: String? = null,
     onInitialQueryConsumed: () -> Unit = {},
     menu: @Composable () -> Unit = {},
+    /** Shows a back arrow before the field; null when Search is the first screen of its stack. */
+    onBack: (() -> Unit)? = null,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -109,6 +112,7 @@ fun SearchScreen(
         onChannelClick = onChannelClick,
         modifier = modifier,
         menu = menu,
+        onBack = onBack,
     )
 }
 
@@ -130,6 +134,7 @@ internal fun SearchContent(
     onChannelClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
+    onBack: (() -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
@@ -151,6 +156,11 @@ internal fun SearchContent(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack, modifier = Modifier.padding(end = 4.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
                     // A filled pill, like the YouTube search field; no underline or box outline.
                     TextField(
                         value = text,

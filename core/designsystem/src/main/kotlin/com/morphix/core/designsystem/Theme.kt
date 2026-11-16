@@ -56,7 +56,11 @@ data class ThemeProps(
 
 enum class DarkMode { System, Light, Dark }
 
-enum class PaletteStyle { Tonal, Vibrant, Expressive, Neutral, Monochrome }
+/**
+ * [Contrast] is the video-app look: grey surfaces, white-on-black (or black-on-white) controls,
+ * and the seed colour used as it is for accents only ([ThemeTokens.accent]).
+ */
+enum class PaletteStyle { Tonal, Vibrant, Expressive, Neutral, Monochrome, Contrast }
 
 /** What sits behind a video card. */
 enum class CardSurfaceStyle { Flat, Tonal, Outlined }
@@ -68,6 +72,11 @@ data class ThemeTokens(
     val itemSpacing: Dp = 8.dp,
     val isDark: Boolean = false,
     val cardSurface: CardSurfaceStyle = CardSurfaceStyle.Flat,
+    /**
+     * Progress bars, the seek bar and tab indicators. The scheme's primary, except in the
+     * contrast palette, where primary is white or black and this is the seed colour itself.
+     */
+    val accent: Color = Color.Unspecified,
 )
 
 val LocalThemeTokens = staticCompositionLocalOf { ThemeTokens() }
@@ -105,7 +114,9 @@ fun MorphixTheme(
         DarkMode.Dark -> true
     }
     val context = LocalContext.current
+    val contrast = props.paletteStyle == PaletteStyle.Contrast && !props.dynamicColor
     val colors = when {
+        contrast -> remember(useDark) { contrastColorScheme(useDark) }
         props.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         props.seedColor != null -> remember(props.seedColor, useDark, props.paletteStyle) {
@@ -129,7 +140,13 @@ fun MorphixTheme(
         )
     }
     CompositionLocalProvider(
-        LocalThemeTokens provides ThemeTokens(props.cornerRadius, props.itemSpacing, useDark, props.cardSurface),
+        LocalThemeTokens provides ThemeTokens(
+            cornerRadius = props.cornerRadius,
+            itemSpacing = props.itemSpacing,
+            isDark = useDark,
+            cardSurface = props.cardSurface,
+            accent = if (contrast) props.seedColor ?: DefaultAccent else colors.primary,
+        ),
     ) {
         MaterialTheme(
             colorScheme = colors,
@@ -153,6 +170,8 @@ fun seedColorScheme(seed: Color, dark: Boolean, style: PaletteStyle = PaletteSty
         PaletteStyle.Expressive -> SchemeExpressive(hct, dark, 0.0)
         PaletteStyle.Neutral -> SchemeNeutral(hct, dark, 0.0)
         PaletteStyle.Monochrome -> SchemeMonochrome(hct, dark, 0.0)
+        // With dynamic colour off the contrast palette never comes here; neutral is its nearest kin.
+        PaletteStyle.Contrast -> SchemeNeutral(hct, dark, 0.0)
     }
     fun neutral(tone: Int) = Color(scheme.neutralPalette.tone(tone))
     val colors = SchemeColors(
@@ -194,6 +213,83 @@ fun seedColorScheme(seed: Color, dark: Boolean, style: PaletteStyle = PaletteSty
         surfaceContainerLowest = neutral(if (dark) 4 else 100),
     )
     return if (dark) colors.toDarkColorScheme() else colors.toLightColorScheme()
+}
+
+/** The accent of the contrast palette when the definition names no seed colour. */
+val DefaultAccent = Color(0xFFFF0033)
+
+/**
+ * The contrast palette: neutral greys with no tint, and controls in the text colour. Colour comes
+ * only from [ThemeTokens.accent] and from the content itself, as in a video app.
+ */
+fun contrastColorScheme(dark: Boolean): ColorScheme = if (dark) {
+    darkColorScheme(
+        primary = Color(0xFFF1F1F1),
+        onPrimary = Color(0xFF0F0F0F),
+        primaryContainer = Color(0xFF3F3F3F),
+        onPrimaryContainer = Color(0xFFF1F1F1),
+        inversePrimary = Color(0xFF0F0F0F),
+        secondary = Color(0xFFAAAAAA),
+        onSecondary = Color(0xFF0F0F0F),
+        secondaryContainer = Color(0xFF272727),
+        onSecondaryContainer = Color(0xFFF1F1F1),
+        tertiary = Color(0xFF3EA6FF),
+        onTertiary = Color(0xFF0F0F0F),
+        tertiaryContainer = Color(0xFF263850),
+        onTertiaryContainer = Color(0xFFD6E9FF),
+        background = Color(0xFF0F0F0F),
+        onBackground = Color(0xFFF1F1F1),
+        surface = Color(0xFF0F0F0F),
+        onSurface = Color(0xFFF1F1F1),
+        surfaceVariant = Color(0xFF272727),
+        onSurfaceVariant = Color(0xFFAAAAAA),
+        surfaceTint = Color(0xFFF1F1F1),
+        inverseSurface = Color(0xFFF1F1F1),
+        inverseOnSurface = Color(0xFF0F0F0F),
+        outline = Color(0xFF717171),
+        outlineVariant = Color(0xFF3F3F3F),
+        surfaceBright = Color(0xFF3F3F3F),
+        surfaceDim = Color(0xFF0F0F0F),
+        surfaceContainerLowest = Color(0xFF0A0A0A),
+        surfaceContainerLow = Color(0xFF181818),
+        surfaceContainer = Color(0xFF212121),
+        surfaceContainerHigh = Color(0xFF272727),
+        surfaceContainerHighest = Color(0xFF3F3F3F),
+    )
+} else {
+    lightColorScheme(
+        primary = Color(0xFF0F0F0F),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFE5E5E5),
+        onPrimaryContainer = Color(0xFF0F0F0F),
+        inversePrimary = Color(0xFFF1F1F1),
+        secondary = Color(0xFF606060),
+        onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFF2F2F2),
+        onSecondaryContainer = Color(0xFF0F0F0F),
+        tertiary = Color(0xFF065FD4),
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFDEF1FF),
+        onTertiaryContainer = Color(0xFF0B2F5B),
+        background = Color(0xFFFFFFFF),
+        onBackground = Color(0xFF0F0F0F),
+        surface = Color(0xFFFFFFFF),
+        onSurface = Color(0xFF0F0F0F),
+        surfaceVariant = Color(0xFFF2F2F2),
+        onSurfaceVariant = Color(0xFF606060),
+        surfaceTint = Color(0xFF0F0F0F),
+        inverseSurface = Color(0xFF0F0F0F),
+        inverseOnSurface = Color(0xFFF1F1F1),
+        outline = Color(0xFF909090),
+        outlineVariant = Color(0xFFE5E5E5),
+        surfaceBright = Color(0xFFFFFFFF),
+        surfaceDim = Color(0xFFE5E5E5),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFF9F9F9),
+        surfaceContainer = Color(0xFFF2F2F2),
+        surfaceContainerHigh = Color(0xFFEDEDED),
+        surfaceContainerHighest = Color(0xFFE5E5E5),
+    )
 }
 
 /** The two constructors take the same roles; one holder avoids writing the mapping twice. */

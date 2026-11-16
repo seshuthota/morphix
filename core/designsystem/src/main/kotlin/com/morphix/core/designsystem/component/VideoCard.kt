@@ -47,9 +47,16 @@ data class VideoCardProps(
     val titleMaxLines: Int = 2,
     val cornerRadius: Dp = 12.dp,
     val maxWidth: Dp? = null,
+    /**
+     * For [CardStyle.Feed] in a multi-column feed (a landscape or wide screen): the thumbnail is
+     * rounded and the text lines up with its edge, as YouTube does there, instead of running edge
+     * to edge.
+     */
+    val inset: Boolean = false,
 )
 
-enum class CardStyle { Standard, Compact, Large, Grid }
+/** [Feed] is the full-bleed card: a square-cornered thumbnail edge to edge, text inset below. */
+enum class CardStyle { Standard, Compact, Large, Grid, Feed }
 
 internal val LocalCardProgress = compositionLocalOf<Float?> { null }
 
@@ -97,6 +104,8 @@ fun VideoCard(
             CardStyle.Compact -> CompactVideoCard(props, video, onChannelClick, surfaced, menu)
             CardStyle.Large -> LargeVideoCard(props, video, onChannelClick, surfaced, menu)
             CardStyle.Grid -> GridVideoCard(props, video, onChannelClick, surfaced, menu)
+            // Full-bleed: the theme's card surface would inset the thumbnail, so it does not apply.
+            CardStyle.Feed -> FeedVideoCard(props, video, onChannelClick, sized.clickable(onClick = onClick), menu)
         }
     }
 }
@@ -213,6 +222,61 @@ private fun LargeVideoCard(
             }
         }
     }
+}
+
+@Composable
+private fun FeedVideoCard(
+    props: VideoCardProps,
+    video: VideoItem,
+    onChannelClick: (() -> Unit)?,
+    modifier: Modifier,
+    menu: (@Composable () -> Unit)?,
+) {
+    Column(modifier = modifier) {
+        VideoThumbnail(
+            video = video,
+            props = props,
+            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = if (props.inset) 0.dp else 12.dp, top = 12.dp, end = 4.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (props.showChannelAvatar) {
+                ChannelAvatar(
+                    url = video.channelAvatarUrl,
+                    name = video.channelName,
+                    size = StandardAvatarSize,
+                    modifier = Modifier.padding(end = 12.dp),
+                    onClick = onChannelClick,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                VideoTitle(video.title, props.titleMaxLines, FeedTitleStyle())
+                // One grey line, as in the YouTube feed: channel · views · age.
+                val line = listOfNotNull(
+                    video.channelName?.takeIf { props.showChannelName },
+                    VideoUiText.subtitle(video, props.showViews, props.showUploadDate),
+                ).joinToString(" · ")
+                if (line.isNotEmpty()) {
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            menu?.invoke() ?: androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun FeedTitleStyle(): TextStyle = MaterialTheme.typography.titleSmall.let {
+    it.copy(fontSize = it.fontSize * 1.07f, lineHeight = it.lineHeight * 1.07f)
 }
 
 @Composable

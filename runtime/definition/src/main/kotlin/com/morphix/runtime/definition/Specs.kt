@@ -15,7 +15,7 @@ import kotlinx.serialization.json.intOrNull
 
 enum class ListLayout { List, Grid, Carousel }
 
-enum class CardStyleSpec { Standard, Compact, Large, Tile }
+enum class CardStyleSpec { Standard, Compact, Large, Tile, Feed }
 
 enum class ThumbnailRatio(val ratio: Float) { Wide(16f / 9f), Classic(4f / 3f), Square(1f) }
 
@@ -68,6 +68,7 @@ data class VideoListSpec(
                     "compact" -> CardStyleSpec.Compact
                     "large" -> CardStyleSpec.Large
                     "tile" -> CardStyleSpec.Tile
+                    "feed" -> CardStyleSpec.Feed
                     else -> CardStyleSpec.Standard
                 },
                 showDuration = p.bool("showDuration"),

@@ -108,6 +108,8 @@ enum class FontFamilySpec {
 /**
  * How a seed colour becomes a palette. `tonal` is Material's calm default, `vibrant` and
  * `expressive` are more colourful, `neutral` is nearly grey and `monochrome` has no colour at all.
+ * `contrast` is the video-app look: plain grey surfaces, white or black controls, and the seed
+ * colour used unchanged for accents only (progress bars, the seek bar, the selected tab).
  * Ignored while [ThemeSpec.dynamicColor] takes the palette from the wallpaper.
  */
 @Serializable
@@ -122,6 +124,8 @@ enum class ColorStyle {
     Neutral,
     @SerialName("monochrome")
     Monochrome,
+    @SerialName("contrast")
+    Contrast,
 }
 
 /** What sits behind a video card: nothing, a tinted panel, or a thin outline. */

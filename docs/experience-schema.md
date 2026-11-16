@@ -55,7 +55,7 @@ Added in schema v5:
 | Field | Values | Default | Effect |
 |---|---|---|---|
 | `fontFamily` | sans \| serif \| mono | sans | The typeface of every text. All three ship with Android. |
-| `colorStyle` | tonal \| vibrant \| expressive \| neutral \| monochrome | tonal | How the seed colour becomes a palette. Ignored while `dynamicColor` is on. Without a seed it restyles the stock purple. |
+| `colorStyle` | tonal \| vibrant \| expressive \| neutral \| monochrome \| contrast | tonal | How the seed colour becomes a palette. Ignored while `dynamicColor` is on. Without a seed it restyles the stock purple. `contrast` is the video-app look: plain grey surfaces, white or black controls, and the seed colour (red when none is set) used unchanged for accents only. |
 | `pureBlack` | bool | false | True black backgrounds while the theme is dark. |
 | `cardSurface` | flat \| tonal \| outlined | flat | A tinted panel or an outline behind every video card, on definition and native screens. |
 
@@ -123,13 +123,13 @@ All list props and defaults are also in the generated JSON Schema.
 |---|---|---|
 | `layout` | list \| grid \| carousel | list |
 | `columns` | 1–4 (grid only) | 2 |
-| `cardStyle` | standard \| compact \| large \| tile (v5: thumbnail above, no avatar; 220dp wide in a carousel) | standard |
+| `cardStyle` | standard \| feed (square thumbnail edge to edge, avatar, title and one line of channel, views and age) \| compact \| large \| tile (v5: thumbnail above, no avatar; 220dp wide in a carousel) | standard |
 | `showMenu` | bool (v5) — the three-dot menu beside the title | true |
 | `showDuration`, `showViews`, `showUploadDate`, `showChannelName`, `showChannelAvatar`, `showProgress` | bool | true |
 | `titleMaxLines` | 1–3 | 2 |
 | `thumbnailRatio` | 16:9 \| 4:3 \| 1:1 | 16:9 |
 | `maxItems` | 1–50 (ignored when paginating) | 20 |
-| `paginate` | bool — at most one per screen, only under column/section, not a carousel | false |
+| `paginate` | bool — at most one per screen (one per tab on a tabs screen), only under column/section, not a carousel | false |
 | `whenEmpty` | hide \| message | hide |
 | `emptyMessage` | text ≤200 | "Nothing here yet." |
 | `emptyAction` | `{label ≤40, action}` | absent |
@@ -291,8 +291,11 @@ commit. Codes are listed in `Errors.kt` (for example `unknown_target`, `unknown_
 
 ## Default definition
 
-Home is Continue watching (a tile carousel), For you (`recommended`), Trending (`trending`) and
-the paginated subscriptions Latest feed, so a fresh install without subscriptions is not empty.
+Home is a tabs screen, like the YouTube app. Its "Home" tab (`home_tab`) holds Continue watching (a
+tile carousel), For you (`recommended`), Trending (`trending`) and the paginated subscriptions
+Latest feed, so a fresh install without subscriptions is not empty. Music, Live and Gaming are
+paginated `trending` feeds for those categories. A tabs screen observes only the selected tab's
+sources, so the other tabs load when first opened.
 History rows carry a "Remove from history" item action.
 
 Seeded on first start. The only things copied from the old settings are `theme.mode`,
@@ -308,6 +311,11 @@ collection.
 ```json
 {
   "schemaVersion": 5,
+  "theme": {
+    "dynamicColor": false,
+    "seedColor": "#FF0033",
+    "colorStyle": "contrast"
+  },
   "navigation": {
     "tabs": [
       {
@@ -316,10 +324,10 @@ collection.
         "label": "Home"
       },
       {
-        "id": "search",
-        "screen": "native.search",
-        "label": "Search",
-        "icon": "search"
+        "id": "subscriptions",
+        "screen": "subscriptions",
+        "label": "Subscriptions",
+        "icon": "subscriptions"
       },
       {
         "id": "library",
@@ -328,7 +336,8 @@ collection.
         "icon": "library"
       }
     ],
-    "startScreen": "home"
+    "startScreen": "home",
+    "labels": "never"
   },
   "workflows": [
     {
@@ -407,6 +416,27 @@ collection.
       "source": "trending",
       "limit": 50
     },
+    "trending_music": {
+      "source": "trending",
+      "params": {
+        "category": "music"
+      },
+      "limit": 50
+    },
+    "trending_live": {
+      "source": "trending",
+      "params": {
+        "category": "live"
+      },
+      "limit": 50
+    },
+    "trending_gaming": {
+      "source": "trending",
+      "params": {
+        "category": "gaming"
+      },
+      "limit": 50
+    },
     "latest": {
       "source": "feed",
       "sort": {
@@ -455,98 +485,205 @@ collection.
       "root": {
         "type": "container",
         "id": "home_root",
-        "kind": "column",
+        "kind": "tabs",
         "children": [
           {
             "type": "container",
-            "id": "continue_section",
+            "id": "home_tab",
             "kind": "section",
-            "title": "Continue watching",
+            "title": "Home",
             "children": [
               {
-                "type": "component",
-                "id": "continue_list",
-                "component": "VideoList",
-                "props": {
-                  "layout": "carousel",
-                  "cardStyle": "tile",
-                  "showViews": false,
-                  "showUploadDate": false,
-                  "whenEmpty": "hide"
-                },
-                "data": "continueWatching"
+                "type": "container",
+                "id": "continue_section",
+                "kind": "section",
+                "title": "Continue watching",
+                "children": [
+                  {
+                    "type": "component",
+                    "id": "continue_list",
+                    "component": "VideoList",
+                    "props": {
+                      "layout": "carousel",
+                      "cardStyle": "tile",
+                      "showViews": false,
+                      "showUploadDate": false,
+                      "whenEmpty": "hide"
+                    },
+                    "data": "continueWatching"
+                  }
+                ]
+              },
+              {
+                "type": "container",
+                "id": "for_you_section",
+                "kind": "section",
+                "title": "For you",
+                "children": [
+                  {
+                    "type": "component",
+                    "id": "for_you_list",
+                    "component": "VideoList",
+                    "props": {
+                      "layout": "list",
+                      "cardStyle": "feed",
+                      "maxItems": 10,
+                      "whenEmpty": "hide"
+                    },
+                    "data": "recommended"
+                  }
+                ]
+              },
+              {
+                "type": "container",
+                "id": "trending_section",
+                "kind": "section",
+                "title": "Trending",
+                "children": [
+                  {
+                    "type": "component",
+                    "id": "trending_list",
+                    "component": "VideoList",
+                    "props": {
+                      "layout": "list",
+                      "cardStyle": "feed",
+                      "maxItems": 10,
+                      "whenEmpty": "hide"
+                    },
+                    "data": "trending"
+                  }
+                ]
+              },
+              {
+                "type": "container",
+                "id": "latest_section",
+                "kind": "section",
+                "title": "Latest",
+                "children": [
+                  {
+                    "type": "component",
+                    "id": "latest_list",
+                    "component": "VideoList",
+                    "props": {
+                      "layout": "list",
+                      "cardStyle": "feed",
+                      "paginate": true,
+                      "whenEmpty": "message",
+                      "emptyMessage": "Import your subscriptions or subscribe from a channel page to build your feed. Pull to refresh.",
+                      "emptyAction": {
+                        "label": "Import subscriptions",
+                        "action": {
+                          "action": "navigate",
+                          "args": {
+                            "screen": "native.settings"
+                          }
+                        }
+                      }
+                    },
+                    "data": "latest"
+                  }
+                ]
               }
             ]
           },
           {
             "type": "container",
-            "id": "for_you_section",
+            "id": "music_tab",
             "kind": "section",
-            "title": "For you",
+            "title": "Music",
             "children": [
               {
                 "type": "component",
-                "id": "for_you_list",
+                "id": "music_list",
                 "component": "VideoList",
                 "props": {
                   "layout": "list",
-                  "cardStyle": "standard",
-                  "maxItems": 10,
-                  "whenEmpty": "hide"
-                },
-                "data": "recommended"
-              }
-            ]
-          },
-          {
-            "type": "container",
-            "id": "trending_section",
-            "kind": "section",
-            "title": "Trending",
-            "children": [
-              {
-                "type": "component",
-                "id": "trending_list",
-                "component": "VideoList",
-                "props": {
-                  "layout": "list",
-                  "cardStyle": "standard",
-                  "maxItems": 10,
-                  "whenEmpty": "hide"
-                },
-                "data": "trending"
-              }
-            ]
-          },
-          {
-            "type": "container",
-            "id": "latest_section",
-            "kind": "section",
-            "title": "Latest",
-            "children": [
-              {
-                "type": "component",
-                "id": "latest_list",
-                "component": "VideoList",
-                "props": {
-                  "layout": "list",
-                  "cardStyle": "standard",
+                  "cardStyle": "feed",
                   "paginate": true,
                   "whenEmpty": "message",
-                  "emptyMessage": "Import your subscriptions or subscribe from a channel page to build your feed. Pull to refresh.",
-                  "emptyAction": {
-                    "label": "Import subscriptions",
-                    "action": {
-                      "action": "navigate",
-                      "args": {
-                        "screen": "native.settings"
-                      }
-                    }
-                  }
+                  "emptyMessage": "Nothing here right now. Pull to refresh."
                 },
-                "data": "latest"
+                "data": "trending_music"
               }
             ]
+          },
+          {
+            "type": "container",
+            "id": "live_tab",
+            "kind": "section",
+            "title": "Live",
+            "children": [
+              {
+                "type": "component",
+                "id": "live_list",
+                "component": "VideoList",
+                "props": {
+                  "layout": "list",
+                  "cardStyle": "feed",
+                  "paginate": true,
+                  "whenEmpty": "message",
+                  "emptyMessage": "Nothing here right now. Pull to refresh."
+                },
+                "data": "trending_live"
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "gaming_tab",
+            "kind": "section",
+            "title": "Gaming",
+            "children": [
+              {
+                "type": "component",
+                "id": "gaming_list",
+                "component": "VideoList",
+                "props": {
+                  "layout": "list",
+                  "cardStyle": "feed",
+                  "paginate": true,
+                  "whenEmpty": "message",
+                  "emptyMessage": "Nothing here right now. Pull to refresh."
+                },
+                "data": "trending_gaming"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "subscriptions",
+      "title": "Subscriptions",
+      "root": {
+        "type": "container",
+        "id": "subscriptions_root",
+        "kind": "column",
+        "children": [
+          {
+            "type": "component",
+            "id": "subscriptions_channels",
+            "component": "ChannelList",
+            "props": {
+              "layout": "carousel",
+              "showSubscriberCount": false,
+              "maxItems": 30,
+              "whenEmpty": "hide"
+            },
+            "data": "librarySubscriptions"
+          },
+          {
+            "type": "component",
+            "id": "subscriptions_feed",
+            "component": "VideoList",
+            "props": {
+              "layout": "list",
+              "cardStyle": "feed",
+              "paginate": true,
+              "whenEmpty": "message",
+              "emptyMessage": "Videos from the channels you subscribe to appear here. Pull to refresh."
+            },
+            "data": "latest"
           }
         ]
       }
@@ -754,7 +891,7 @@ Moves the Latest section above Continue watching.
     {
       "op": "move",
       "id": "latest_section",
-      "parentId": "home_root",
+      "parentId": "home_tab",
       "index": 0
     }
   ]

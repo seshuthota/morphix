@@ -61,7 +61,7 @@ object JsonSchemaGenerator {
                 "cornerRadius" to enumOf(listOf("none", "small", "medium", "large")),
                 "typeScale" to enumOf(listOf("small", "default", "large")),
                 "fontFamily" to enumOf(listOf("sans", "serif", "mono")),
-                "colorStyle" to enumOf(listOf("tonal", "vibrant", "expressive", "neutral", "monochrome")),
+                "colorStyle" to enumOf(listOf("tonal", "vibrant", "expressive", "neutral", "monochrome", "contrast")),
                 "pureBlack" to type("boolean"),
                 "cardSurface" to enumOf(listOf("flat", "tonal", "outlined")),
             ),

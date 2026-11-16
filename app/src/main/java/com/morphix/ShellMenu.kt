@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -28,6 +29,8 @@ import androidx.compose.ui.platform.testTag
 fun ShellOverflowMenu(
     canUndo: Boolean,
     onAssistant: () -> Unit,
+    /** Null where search is already on screen. */
+    onSearch: (() -> Unit)? = null,
     onSettings: () -> Unit,
     onUndo: () -> Unit,
     onVersionHistory: () -> Unit,
@@ -36,6 +39,11 @@ fun ShellOverflowMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    if (onSearch != null) {
+        IconButton(onClick = onSearch, modifier = Modifier.testTag("search-button")) {
+            Icon(Icons.Filled.Search, contentDescription = "Search")
+        }
+    }
     // The assistant is the point of the app, so it gets its own button rather than a menu row.
     IconButton(onClick = onAssistant, modifier = Modifier.testTag("assistant-button")) {
         Icon(Icons.Filled.AutoAwesome, contentDescription = "Assistant")

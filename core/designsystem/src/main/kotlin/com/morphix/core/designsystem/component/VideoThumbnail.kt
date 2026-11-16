@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.image.MorphixAsyncImage
 import com.morphix.core.designsystem.text.VideoUiText
 import com.morphix.core.model.VideoItem
@@ -35,7 +36,7 @@ internal fun VideoThumbnail(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(props.cornerRadius))
+            .clip(RoundedCornerShape(if (props.style == CardStyle.Feed && !props.inset) 0.dp else props.cornerRadius))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         MorphixAsyncImage(
@@ -55,7 +56,7 @@ internal fun VideoThumbnail(
                     modifier = Modifier
                         .fillMaxWidth(progress.coerceIn(0f, 1f))
                         .height(3.dp)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(LocalThemeTokens.current.accent)
                         .testTag("video_progress"),
                 )
             }
@@ -71,7 +72,7 @@ internal fun VideoThumbnail(
         if (video.isLive) {
             MediaBadge(
                 text = "LIVE",
-                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
                 containerColor = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError,
             )

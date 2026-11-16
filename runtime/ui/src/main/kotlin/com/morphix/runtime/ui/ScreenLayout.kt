@@ -199,7 +199,12 @@ object ScreenLayout {
             (root as Node.Container).children.firstOrNull { it.id == selected } ?: root
         }
         val paginating = content.paginatingList()
-        val items = flatten(content, sources)
+        // The tab row already names the selected section, so its own header is left out.
+        val items = if (selected != null && content is Node.Container && content.kind == ContainerKind.Section) {
+            content.children.flatMap { flatten(it, sources) }
+        } else {
+            flatten(content, sources)
+        }
         if (paginating != null) {
             val state = sources[paginating.id] ?: SourceState()
             val spec = VideoListSpec.of(paginating)

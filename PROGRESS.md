@@ -1,7 +1,47 @@
 # Morphix — progress
 
-Last updated: 2026-11-16 (assistant data actions)
+Last updated: 2026-11-16 (YouTube look, round 1)
 Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
+
+## YouTube look, round 1 (2026-11-16, on `phase6-agent`, uncommitted)
+
+Goal: the stock default should look and feel close to the YouTube app. Seen on the emulator only.
+
+- **`feed` card style.** Square thumbnail edge to edge, avatar, title and one grey line of
+  channel, views and age. Stock Home lists and the video screen's related list use it.
+- **`contrast` colour style.** Plain grey surfaces, white or black controls, and the seed colour
+  used unchanged as an accent (`ThemeTokens.accent`: watch progress, seek bar, selected tab).
+  `stockTheme()` is contrast with a red seed and follows the system light or dark setting. It is
+  written into the default definition, not into `ThemeSpec` defaults, so stored definitions keep
+  their meaning.
+- **Shell.** Top bar: accent play mark and bold title on a tab's first screen, then Search,
+  Assistant and the menu; the Refresh button is gone (pull to refresh). Bottom bar is our own
+  (`ShellBottomBar`): no pill, filled icon when selected, short when labels are off.
+- **Stock tabs** are Home, Subscriptions (new `subscriptions` screen: avatar strip and the feed)
+  and Library, icons only. Search moved to the top bar.
+- **Tab rows** are left-packed text with an accent underline; the selected tab's own section
+  header is no longer repeated under the row.
+- Round 2 (emulator-checked): the video screen info block follows the YouTube watch page: a
+  one-line bold title, a "channel  likes  views  age  more" line, avatar + Subscribe pill +
+  icon-only Share, Save and a More menu (Copy link, Open in YouTube). There is no like button,
+  because there is no account. With both Info and Description sections shown, the description opens
+  in a sheet from "more" (or the chapter pill); without Info it stays inline. Player: a time pill,
+  a chapter pill (extractor chapters, else ones parsed from the description), gaps in the seek bar at
+  chapter starts, an accent knob; the 10 s buttons show only in fullscreen (double tap still seeks).
+  Search and pushed definition screens have a back arrow.
+- Wide screens: a full-width feed list (cardStyle feed, layout list) splits into 2 columns from
+  600 dp and 3 from 840 dp (a phone in landscape), with rounded thumbnails and text aligned to
+  them, as YouTube does; portrait is unchanged. Done at render time (`inFeedColumns`), so the
+  definition is not touched. Emulator-checked in both orientations.
+- Home tabs (emulator-checked): the stock Home root is a tabs container, `home_root`, like the
+  YouTube app's top row. The "Home" tab (`home_tab`) holds the old shelves with the same ids. Music,
+  Live and Gaming are paginated `trending` feeds (`trending_music` etc.). The validator now allows
+  one paginating list per tab. `ScreenController` observes only the selected tab's sources, so the
+  other tabs load when first opened and stay warm. Demo patch "subscriptions first", the scripted
+  model and evals move sections inside `home_tab`. Live evals on `openai/gpt-oss-120b`: 4/4 for
+  the Home cases (subscriptions first, continue watching first, compact, large). Subs stays in the
+  bottom bar rather than repeating it as a tab. Music chart rows carry no channel avatar or view
+  count, so those cards show a grey avatar placeholder and no views.
 
 ## Assistant data actions (2026-11-16, on `phase6-agent`)
 

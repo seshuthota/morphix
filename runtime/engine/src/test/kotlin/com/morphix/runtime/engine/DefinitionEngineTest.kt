@@ -1,6 +1,7 @@
 package com.morphix.runtime.engine
 
 import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.findNode
 import com.morphix.runtime.definition.DefinitionErrorCodes
 import com.morphix.runtime.definition.DemoPatches
 import com.morphix.runtime.definition.ExperienceCodec
@@ -148,7 +149,7 @@ class DefinitionEngineTest {
         engine.start()
         val result = assertIs<ApplyResult.Committed>(
             engine.applyJson(
-                """{"ops":[{"op":"insert","parentId":"home_root","node":{"type":"component","id":"tail","component":"Text","props":{"text":"Tail"}}}]}""",
+                """{"ops":[{"op":"insert","parentId":"home_tab","node":{"type":"component","id":"tail","component":"Text","props":{"text":"Tail"}}}]}""",
                 summary = "tail",
             ),
         )
@@ -216,8 +217,8 @@ class DefinitionEngineTest {
     fun `demo sequence ends where expected`() = runTest {
         engine.start()
         DemoPatches.all.forEach { (name, patch) -> assertIs<ApplyResult.Committed>(engine.apply(patch, summary = name)) }
-        val home = engine.current!!.screen(DefaultIds.HOME)!!
-        val children = (home.root as com.morphix.runtime.definition.Node.Container).children
+        val homeTab = engine.current!!.findNode(DefaultIds.HOME_TAB)!!.second
+        val children = (homeTab as com.morphix.runtime.definition.Node.Container).children
         // "Subscriptions first" moved Latest to the top; the stock sections follow in order.
         assertEquals(
             listOf(DefaultIds.LATEST_SECTION, DefaultIds.CONTINUE_SECTION, DefaultIds.FOR_YOU_SECTION, DefaultIds.TRENDING_SECTION),

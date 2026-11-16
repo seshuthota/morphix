@@ -15,6 +15,7 @@ import com.morphix.runtime.definition.ThemeSpec
 import com.morphix.runtime.definition.PlayerSpec
 import com.morphix.runtime.definition.VideoScreenSpec
 import com.morphix.runtime.definition.defaultExperience
+import com.morphix.runtime.definition.stockTheme
 import com.morphix.runtime.engine.DefinitionEngine
 import com.morphix.runtime.engine.WorkflowRuntime
 import kotlinx.coroutines.CoroutineScope
@@ -57,13 +58,13 @@ class MorphixApplication : Application() {
         // (review R3); afterwards the definition is the only source of theme.
         appScope.launch {
             val settings = settingsRepository.settings.first()
-            val theme = ThemeSpec(
+            // A first run gets the stock look; only the light/dark choice is carried over.
+            val theme = stockTheme().copy(
                 mode = when (settings.themeMode) {
                     ModelThemeMode.System -> ThemeMode.System
                     ModelThemeMode.Light -> ThemeMode.Light
                     ModelThemeMode.Dark -> ThemeMode.Dark
                 },
-                dynamicColor = settings.dynamicColor,
             )
             val report = definitionEngine.start(
                 upgrade = { experience, from ->

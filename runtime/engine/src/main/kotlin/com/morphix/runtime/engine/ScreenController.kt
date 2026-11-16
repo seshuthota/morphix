@@ -94,11 +94,17 @@ class ScreenController(
         }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
+    /**
+     * Only the selected tab's sources are observed, so a tabbed screen does not fetch every tab
+     * when it opens. A tab's handles start when it is first shown and are kept while the
+     * definition binds them, so switching back is instant.
+     */
     val snapshot: StateFlow<ScreenSnapshot> = combine(
-        plans.filterNotNull().flatMapLatest { plan -> sourceStates(plan).map { plan to it } },
+        combine(plans.filterNotNull(), selectedTab) { plan, selected -> plan to resolveSelectedTab(plan.screen, selected) }
+            .distinctUntilChanged()
+            .flatMapLatest { (plan, tab) -> sourceStates(activeBindings(plan, tab)).map { Triple(plan, tab, it) } },
         refresh,
-        selectedTab,
-    ) { (plan, sources), refreshState, selected ->
+    ) { (plan, tab, sources), refreshState ->
         ScreenSnapshot(
             loaded = true,
             screen = plan.screen,
@@ -106,7 +112,7 @@ class ScreenController(
             usesFeed = plan.usesFeed,
             isRefreshing = refreshState.isRefreshing,
             refreshError = refreshState.error,
-            selectedTabId = resolveSelectedTab(plan.screen, selected),
+            selectedTabId = tab,
         )
     }.stateIn(scope, SharingStarted.Eagerly, ScreenSnapshot())
 
@@ -139,9 +145,9 @@ class ScreenController(
         }
     }
 
-    private fun sourceStates(plan: ScreenPlan): Flow<Map<String, SourceState>> {
-        if (plan.bindings.isEmpty()) return flowOf(emptyMap())
-        val entries = plan.bindings.entries.toList()
+    private fun sourceStates(bindings: Map<String, Query>): Flow<Map<String, SourceState>> {
+        if (bindings.isEmpty()) return flowOf(emptyMap())
+        val entries = bindings.entries.toList()
         val flows = entries.map { (_, query) -> runtime.handle(query).state }
         return combine(flows) { states ->
             entries.indices.associate { entries[it].key to states[it] }
@@ -172,7 +178,8 @@ class ScreenController(
                 }
             }
         } else {
-            plan.bindings.values.toSet().forEach { runtime.handle(it).refresh() }
+            val tab = resolveSelectedTab(plan.screen, selectedTab.value)
+            activeBindings(plan, tab).values.toSet().forEach { runtime.handle(it).refresh() }
         }
     }
 
@@ -251,6 +258,14 @@ class ScreenController(
                 experience.query(name, params)?.let { bindings[node.id] = it }
             }
             return ScreenPlan(screen, params, bindings)
+        }
+
+        /** The bindings of the selected tab on a tabs screen; every binding otherwise. */
+        fun activeBindings(plan: ScreenPlan, tab: String?): Map<String, Query> {
+            val root = plan.screen?.root as? Node.Container
+            if (tab == null || root == null || root.kind != ContainerKind.Tabs) return plan.bindings
+            val ids = root.children.firstOrNull { it.id == tab }?.components()?.map { it.id }?.toSet().orEmpty()
+            return plan.bindings.filterKeys { it in ids }
         }
 
         fun resolveSelectedTab(screen: Screen?, selected: String?): String? {

@@ -145,7 +145,7 @@ object ComponentRegistry {
         props = listOf(
             enum("layout", listOf("list", "grid", "carousel"), "list", "list stacks cards, grid tiles them, carousel scrolls one row sideways."),
             int("columns", 1, 4, 2, "Grid columns. Only used when layout is grid."),
-            enum("cardStyle", listOf("standard", "compact", "large", "tile"), "standard", "Card look for list and carousel: standard (thumbnail above, avatar beside the title), compact (small thumbnail beside the text), large (bigger title), tile (thumbnail above, no avatar; best in a carousel). Grid layout always uses the tile card."),
+            enum("cardStyle", listOf("standard", "compact", "large", "tile", "feed"), "standard", "Card look for list and carousel: standard (rounded thumbnail with side margins, avatar beside the title), feed (the YouTube look: square thumbnail edge to edge, avatar, title and one line of channel, views and age), compact (small thumbnail beside the text), large (bigger title), tile (thumbnail above, no avatar; best in a carousel). Grid layout always uses the tile card."),
             bool("showDuration", true, "Duration badge on the thumbnail."),
             bool("showViews", true, "View count in the metadata line."),
             bool("showUploadDate", true, "Upload date in the metadata line."),
@@ -156,7 +156,7 @@ object ComponentRegistry {
             int("titleMaxLines", 1, 3, 2, "Maximum title lines."),
             enum("thumbnailRatio", listOf("16:9", "4:3", "1:1"), "16:9", "Thumbnail aspect ratio."),
             int("maxItems", 1, 50, 20, "How many rows to show when not paginating."),
-            bool("paginate", false, "Load more rows when scrolled to the end. At most one list per screen, only under column/section."),
+            bool("paginate", false, "Load more rows when scrolled to the end. At most one list per screen (per tab on a tabs screen), only under column/section."),
             enum("whenEmpty", listOf("hide", "message"), "hide", "With no rows: render nothing, or show emptyMessage."),
             PropDescriptor("emptyMessage", PropType.Text(MAX_EMPTY_MESSAGE), JsonPrimitive("Nothing here yet."), "Message shown when whenEmpty is message."),
             PropDescriptor("emptyAction", PropType.LabelledAction(), null, "Optional button under the empty message: {label, action}."),

@@ -212,7 +212,7 @@ private fun ProgressTrack(progress: Float) {
                 modifier = Modifier
                     .fillMaxWidth(progress)
                     .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(com.morphix.core.designsystem.LocalThemeTokens.current.accent),
             )
         }
     }

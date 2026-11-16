@@ -38,9 +38,10 @@ class MigrationsTest {
         val oldRoot = root.copy(
             children = root.children.filter { it.id == DefaultIds.CONTINUE_SECTION || it.id == DefaultIds.LATEST_SECTION },
         )
-        val v4 = defaultExperience().let { e ->
+        val v4 = defaultExperience(theme = ThemeSpec()).let { e ->
             e.copy(
                 schemaVersion = 4,
+                navigation = e.navigation.copy(labels = NavLabels.Always),
                 dataSources = e.dataSources - DefaultIds.FOR_YOU_SOURCE - DefaultIds.TRENDING_SOURCE,
                 screens = e.screens.map { if (it.id == DefaultIds.HOME) it.copy(root = oldRoot) else it },
             )

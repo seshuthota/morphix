@@ -29,7 +29,7 @@ object DemoPatches {
 
     /** Step 3 — subscriptions (the Latest feed section) first. */
     val subscriptionsFirst = Patch(
-        listOf(PatchOp.Move(Ids.LATEST_SECTION, Ids.HOME_ROOT, 0)),
+        listOf(PatchOp.Move(Ids.LATEST_SECTION, Ids.HOME_TAB, 0)),
     )
 
     /** Step 4 — a dark teal theme with large corners. */

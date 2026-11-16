@@ -58,7 +58,8 @@ class VideoScreenTest {
         }
 
         compose.onNodeWithText("A reviewed laptop").assertIsDisplayed()
-        compose.onNodeWithText("Marques Brownlee").assertIsDisplayed()
+        compose.onNodeWithText("Marques Brownlee", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("likes", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Subscribed").assertIsDisplayed()
         compose.onNodeWithText("Incredible laptop. Chapters at 1:23 and https://example.com")
             .assertIsDisplayed()

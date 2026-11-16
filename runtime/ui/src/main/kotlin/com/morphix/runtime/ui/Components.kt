@@ -55,6 +55,7 @@ import com.morphix.core.api.Row as DataRow
 import com.morphix.core.api.WatchState
 import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.component.CardStyle
+import com.morphix.core.designsystem.component.ChannelAvatar
 import com.morphix.core.designsystem.component.ChannelRow
 import com.morphix.core.designsystem.component.ChannelRowProps
 import com.morphix.core.designsystem.component.EmptyState
@@ -117,6 +118,7 @@ internal fun VideoListSpec.cardProps(cornerRadius: androidx.compose.ui.unit.Dp):
         layout == ListLayout.Grid || cardStyle == CardStyleSpec.Tile -> CardStyle.Grid
         cardStyle == CardStyleSpec.Compact -> CardStyle.Compact
         cardStyle == CardStyleSpec.Large -> CardStyle.Large
+        cardStyle == CardStyleSpec.Feed -> CardStyle.Feed
         else -> CardStyle.Standard
     },
     thumbnailRatio = thumbnailRatio.ratio,
@@ -159,12 +161,14 @@ internal fun RenderedVideo(
     actions: RenderActions,
     modifier: Modifier = Modifier,
     itemActions: List<LabelledActionSpec> = emptyList(),
+    /** A feed card in one of several columns; see [com.morphix.core.designsystem.component.VideoCardProps.inset]. */
+    inset: Boolean = false,
 ) {
     val tokens = LocalThemeTokens.current
     val addToCollection = actions.onAddToCollection
     val hasMenu = spec.showMenu && (itemActions.isNotEmpty() || addToCollection != null)
     VideoCard(
-        props = spec.cardProps(tokens.cornerRadius),
+        props = spec.cardProps(tokens.cornerRadius).let { if (inset) it.copy(inset = true) else it },
         video = row.toVideoItem(),
         onClick = { actions.onItemClick(nodeId, row) },
         progress = if (spec.showProgress) row.progress() else null,
@@ -301,11 +305,30 @@ internal fun RenderedChannelCarousel(
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = Gutter),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (itemActions.isEmpty()) 8.dp else 12.dp),
         modifier = Modifier.testTag("channel-carousel:$nodeId"),
     ) {
         items(rows, key = { it.id }) { row ->
-            Box(Modifier.width(CarouselCardWidth)) {
+            if (itemActions.isEmpty()) {
+                // The subscriptions strip: an avatar with the name under it.
+                Column(
+                    modifier = Modifier.width(68.dp)
+                        .clickable { actions.onItemClick(nodeId, row) }
+                        .padding(vertical = 8.dp)
+                        .testTag("channel:$nodeId:${row.id}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ChannelAvatar(url = row.avatarUrl, name = row.name, size = 56.dp)
+                    Text(
+                        text = row.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            } else Box(Modifier.width(CarouselCardWidth)) {
                 RenderedChannel(nodeId, row, spec, actions, itemActions)
             }
         }
@@ -549,8 +572,16 @@ internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
     when (item) {
         is GridItem.Header -> SectionHeader(title = item.title, modifier = Modifier.padding(top = 8.dp).testTag("section:${item.nodeId}"))
         is GridItem.Video -> {
-            val horizontal = if (item.spec.layout == ListLayout.Grid) 6.dp else Gutter
-            RenderedVideo(item.nodeId, item.row, item.spec, actions, Modifier.padding(horizontal = horizontal, vertical = spacing), item.actions)
+            // The feed card runs edge to edge and carries its own insets and bottom gap; in a
+            // multi-column feed (landscape) it becomes a rounded card in a padded cell.
+            val feedColumn = item.spec.cardStyle == CardStyleSpec.Feed && item.spec.layout == ListLayout.List && item.span < GRID_TRACKS
+            val padding = when {
+                item.spec.layout == ListLayout.Grid -> Modifier.padding(horizontal = 6.dp, vertical = spacing)
+                feedColumn -> Modifier.padding(horizontal = 8.dp).padding(bottom = spacing)
+                item.spec.cardStyle == CardStyleSpec.Feed -> Modifier.padding(bottom = spacing - 4.dp)
+                else -> Modifier.padding(horizontal = Gutter, vertical = spacing)
+            }
+            RenderedVideo(item.nodeId, item.row, item.spec, actions, padding, item.actions, inset = feedColumn)
         }
         is GridItem.Carousel -> RenderedCarousel(item.nodeId, item.rows, item.spec, actions, item.actions)
         is GridItem.Channel -> RenderedChannel(item.nodeId, item.row, item.spec, actions, item.actions)

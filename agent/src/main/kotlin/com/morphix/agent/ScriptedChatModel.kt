@@ -220,7 +220,7 @@ class ScriptedChatModel : ChatModel {
             }
             readThenPropose(turn, "screen:home", { _ ->
                 "Put ${section.second} first on Home" to listOf(
-                    op("move", "id" to JsonPrimitive(section.first), "parentId" to JsonPrimitive("home_root"), "index" to JsonPrimitive(0)),
+                    op("move", "id" to JsonPrimitive(section.first), "parentId" to JsonPrimitive("home_tab"), "index" to JsonPrimitive(0)),
                 )
             })
         },

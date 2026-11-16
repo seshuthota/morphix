@@ -117,7 +117,7 @@ class JsonSchemaTest {
     @Test
     fun `mini schema catches violations`() {
         val bad = Json.parseToJsonElement(
-            ExperienceCodec.encode(defaultExperience()).replace("\"cardStyle\":\"standard\"", "\"cardStyle\":\"huge\""),
+            ExperienceCodec.encode(defaultExperience()).replace("\"cardStyle\":\"feed\"", "\"cardStyle\":\"huge\""),
         )
         assertTrue(MiniSchema(schema).validate(bad).isNotEmpty())
         val extra = Json.parseToJsonElement(

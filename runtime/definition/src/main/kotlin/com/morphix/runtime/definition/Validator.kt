@@ -769,8 +769,10 @@ object ExperienceValidator {
         }
 
         e.screens.forEach { screen ->
+          // A tabs screen shows one tab at a time, so each tab may have its own paginating list.
+          screen.paginationScopes().forEach { scope ->
             val paginating = mutableListOf<Node.Component>()
-            screen.root.walk { node, _, ancestors ->
+            scope.walk { node, _, ancestors ->
                 if (node !is Node.Component || node.component != ComponentNames.VIDEO_LIST) return@walk
                 val spec = VideoListSpec.of(node)
                 if (!spec.paginate) return@walk
@@ -789,14 +791,22 @@ object ExperienceValidator {
                 }
             }
             if (paginating.size > 1) {
+                val where = if (scope === screen.root) "Screen '${screen.id}'" else "Tab '${scope.id}' of screen '${screen.id}'"
                 add(
                     Codes.MULTIPLE_PAGINATING,
                     screen.id,
-                    "Screen '${screen.id}' has ${paginating.size} paginating lists (${paginating.joinToString { it.id }}).",
-                    "Keep paginate true on one list only.",
+                    "$where has ${paginating.size} paginating lists (${paginating.joinToString { it.id }}).",
+                    "Keep paginate true on one list only${if (scope === screen.root) "" else " in this tab"}.",
                 )
             }
+          }
         }
+    }
+
+    /** The parts of a screen that scroll on their own: each tab of a tabs root, else the root. */
+    private fun Screen.paginationScopes(): List<Node> {
+        val root = root
+        return if (root is Node.Container && root.kind == ContainerKind.Tabs) root.children else listOf(root)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -844,7 +854,8 @@ object ExperienceValidator {
     private fun warningPass(e: Experience, warn: Add) {
         workflowCycles(e, warn)
         e.screens.forEach { screen ->
-            val order = screen.root.allNodes()
+          screen.paginationScopes().forEach { scope ->
+            val order = scope.allNodes()
             order.filterIsInstance<Node.Component>().forEach { node ->
                 val spec = if (node.component == ComponentNames.VIDEO_LIST) VideoListSpec.of(node) else null
                 if (spec?.paginate != true || spec.layout == ListLayout.Carousel) return@forEach
@@ -860,6 +871,7 @@ object ExperienceValidator {
                 }
             }
         }
+          }
     }
 
     /** Whether a node can render something, ignoring decorations and blank text. */

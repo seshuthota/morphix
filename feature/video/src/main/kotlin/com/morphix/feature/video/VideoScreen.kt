@@ -16,7 +16,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -43,13 +49,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -145,6 +148,16 @@ fun VideoScreen(
         }
     }
 
+    // The extractor's chapters when it has them, otherwise the ones written in the description.
+    val chapters = remember(state.details) {
+        val details = state.details
+        when {
+            details == null -> emptyList()
+            details.chapters.size >= 2 -> details.chapters.map { Chapter((it.startMs / 1_000L).toInt(), it.title) }
+            else -> parseChapters(details.description).takeIf { it.size >= 2 }.orEmpty()
+        }.sortedBy { it.startSec }
+    }
+
     BackHandler(enabled = fullscreen) {
         fullscreen = false
         onFullscreenChange(false)
@@ -173,6 +186,7 @@ fun VideoScreen(
             nextTitle = nextVideo?.title,
             onPlayNext = playNext,
             onEnterPip = enterPip,
+            chapters = chapters,
         )
         return
     }
@@ -204,6 +218,11 @@ fun VideoScreen(
             else -> {
                 val details = state.details!!
                 var commentsOpen by rememberSaveable(videoId) { mutableStateOf(false) }
+                var descriptionOpen by rememberSaveable(videoId) { mutableStateOf(false) }
+                // With the info block shown, the description lives behind its "more", as on
+                // YouTube; without it, the description stays inline so it is not lost.
+                val descriptionInSheet = VideoSectionId.VideoInfo in sections &&
+                    VideoSectionId.Description in sections && details.description.isNotBlank()
                 // The player stays pinned; everything else scrolls underneath it.
                 Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                     PlayerSection(
@@ -228,6 +247,12 @@ fun VideoScreen(
                         nextTitle = nextVideo?.title,
                         onPlayNext = playNext,
                         onEnterPip = enterPip,
+                        chapters = chapters,
+                        onChaptersClick = if (descriptionInSheet) {
+                            { descriptionOpen = true }
+                        } else {
+                            null
+                        },
                     )
                     LazyColumn(
                         state = listState,
@@ -245,10 +270,15 @@ fun VideoScreen(
                                         onChannelClick = onChannelClick,
                                         onToggleSubscription = viewModel::toggleSubscription,
                                         onAddToCollection = onAddToCollection?.let { add -> { add(details.video.id) } },
+                                        onMore = if (descriptionInSheet) {
+                                            { descriptionOpen = true }
+                                        } else {
+                                            null
+                                        },
                                     )
                                 }
 
-                                VideoSectionId.Description -> item(
+                                VideoSectionId.Description -> if (!descriptionInSheet) item(
                                     key = "description",
                                     contentType = "description",
                                 ) {
@@ -275,14 +305,41 @@ fun VideoScreen(
                                 ) { related ->
                                     VideoCard(
                                         props = VideoCardProps(
-                                            style = com.morphix.core.designsystem.component.CardStyle.Standard,
-                                            cornerRadius = com.morphix.core.designsystem.LocalThemeTokens.current.cornerRadius,
+                                            style = com.morphix.core.designsystem.component.CardStyle.Feed,
                                         ),
                                         video = related,
                                         onClick = { onVideoClick(related.id) },
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                        modifier = Modifier.padding(bottom = 4.dp),
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+                if (descriptionOpen) {
+                    ModalBottomSheet(
+                        onDismissRequest = { descriptionOpen = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    ) {
+                        Text(
+                            text = "Description",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.72f),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                        ) {
+                            item(key = "description") {
+                                DescriptionSection(
+                                    description = details.description,
+                                    expanded = true,
+                                    onToggleExpanded = {},
+                                    onTimestampClick = { seconds ->
+                                        descriptionOpen = false
+                                        viewModel.seekToTimestamp(seconds)
+                                    },
+                                )
                             }
                         }
                     }
@@ -336,22 +393,22 @@ private fun CommentsTeaser(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(enabled = first != null || failed) { if (failed) onRetry() else onOpen() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("comments-teaser"),
     ) {
-        Text(text = "Comments", style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(6.dp))
+        Text(text = "Comments", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
         when {
             first != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                 com.morphix.core.designsystem.component.ChannelAvatar(
                     url = first.avatarUrl,
                     name = first.author,
-                    size = 24.dp,
-                    modifier = Modifier.padding(end = 8.dp),
+                    size = 28.dp,
+                    modifier = Modifier.padding(end = 12.dp),
                 )
                 Text(
                     text = first.text,
@@ -501,99 +558,133 @@ internal fun VideoInfoSection(
     onChannelClick: (String) -> Unit,
     onToggleSubscription: () -> Unit,
     onAddToCollection: (() -> Unit)? = null,
+    /** Opens the description; null when the definition hides it, which also drops "more". */
+    onMore: (() -> Unit)? = null,
 ) {
     val video = details.video
+    val channelUrl = video.channelUrl?.takeIf { it.isNotBlank() }
+    val openChannel = { channelUrl?.let(onChannelClick); Unit }
     Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
-        Text(
-            text = video.title,
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        val meta = buildList {
-            Formatters.formatViews(video.viewCount)?.let(::add)
-            Formatters.formatRelativeTime(video.uploadedAt, video.uploadDateText)?.let(::add)
-        }.joinToString(" · ")
-        if (meta.isNotEmpty()) {
+        // The title and the line under it open the description, as on YouTube.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onMore != null) Modifier.clickable(onClick = onMore) else Modifier)
+                .padding(horizontal = 16.dp),
+        ) {
             Text(
-                text = meta,
+                text = video.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("video-title"),
+            )
+            val meta = buildList {
+                Formatters.formatCount(details.likeCount)?.let { add("$it likes") }
+                Formatters.formatViews(video.viewCount)?.let(::add)
+                Formatters.formatRelativeTime(video.uploadedAt, video.uploadDateText)?.let(::add)
+            }
+            val line = buildAnnotatedString {
+                video.channelName?.let {
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)) { append(it) }
+                    append("  ")
+                }
+                append(meta.joinToString("  "))
+                if (onMore != null) {
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)) { append("  more") }
+                }
+            }
+            Text(
+                text = line,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
-        val channel = ChannelSummary(
-            id = video.channelId ?: video.channelUrl.orEmpty(),
-            url = video.channelUrl.orEmpty(),
-            name = video.channelName ?: "Channel",
-            avatarUrl = details.uploaderAvatarUrl ?: video.channelAvatarUrl,
-            subscriberCount = details.subscriberCount,
-        )
-        com.morphix.core.designsystem.component.ChannelRow(
-            props = com.morphix.core.designsystem.component.ChannelRowProps(
-                showSubscribeButton = true,
-                isSubscribed = isSubscribed,
-                showSubscriberCount = true,
-                avatarSize = 36.dp,
-            ),
-            channel = channel,
-            onClick = { channel.url.takeIf { it.isNotBlank() }?.let(onChannelClick) },
-            onSubscribeClick = onToggleSubscription,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-        )
-        VideoActions(
-            videoUrl = video.url,
-            likeCount = details.likeCount,
-            onAddToCollection = onAddToCollection,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            com.morphix.core.designsystem.component.ChannelAvatar(
+                url = details.uploaderAvatarUrl ?: video.channelAvatarUrl,
+                name = video.channelName ?: "Channel",
+                size = 40.dp,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = openChannel),
+            )
+            Spacer(Modifier.width(12.dp))
+            SubscribePill(isSubscribed = isSubscribed, onClick = onToggleSubscription)
+            Spacer(Modifier.weight(1f))
+            VideoActions(videoUrl = video.url, onAddToCollection = onAddToCollection)
+        }
     }
 }
 
-/** One scrolling row of pills, like the YouTube watch page. */
+/** A filled pill in the foreground colour; once subscribed, a quiet grey one. */
 @Composable
-private fun VideoActions(videoUrl: String, likeCount: Long?, onAddToCollection: (() -> Unit)?) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Formatters.formatCount(likeCount)?.let { likes ->
-            ActionPill(Icons.Filled.ThumbUp, likes, onClick = null)
-        }
-        ActionPill(Icons.Filled.Share, "Share") { shareVideo(context, videoUrl) }
-        if (onAddToCollection != null) {
-            ActionPill(Icons.Filled.PlaylistAdd, "Save", onClick = onAddToCollection)
-        }
-        ActionPill(Icons.Filled.ContentCopy, "Copy link") {
-            clipboard.setText(AnnotatedString(videoUrl))
-            Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
-        }
-        ActionPill(Icons.Filled.OpenInNew, "Open in YouTube") { openInYouTube(context, videoUrl) }
-    }
-}
-
-/** A pill with an icon and label. A null [onClick] makes it a read-only figure (the like count). */
-@Composable
-private fun ActionPill(icon: ImageVector, label: String, onClick: (() -> Unit)?) {
-    Row(
+private fun SubscribePill(isSubscribed: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .background(if (isSubscribed) colors.surfaceContainerHigh else colors.onSurface)
+            .clickable(onClick = onClick)
             .height(36.dp)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(
+            text = if (isSubscribed) "Subscribed" else "Subscribe",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isSubscribed) colors.onSurface else colors.surface,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Icon-only actions, like the YouTube watch page. There is no account, so no like button: the
+ * like count is in the line under the title instead.
+ */
+@Composable
+private fun VideoActions(videoUrl: String, onAddToCollection: (() -> Unit)?) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var menuOpen by remember { mutableStateOf(false) }
+    IconButton(onClick = { shareVideo(context, videoUrl) }) {
+        Icon(Icons.Outlined.Share, contentDescription = "Share")
+    }
+    if (onAddToCollection != null) {
+        IconButton(onClick = onAddToCollection) {
+            Icon(Icons.Outlined.PlaylistAdd, contentDescription = "Save")
+        }
+    }
+    Box {
+        IconButton(onClick = { menuOpen = true }) {
+            Icon(Icons.Filled.MoreHoriz, contentDescription = "More actions")
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Copy link") },
+                leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                onClick = {
+                    menuOpen = false
+                    clipboard.setText(AnnotatedString(videoUrl))
+                    Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Open in YouTube") },
+                leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
+                onClick = {
+                    menuOpen = false
+                    openInYouTube(context, videoUrl)
+                },
+            )
+        }
     }
 }
 

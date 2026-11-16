@@ -25,7 +25,8 @@ class CodecTest {
 
     @Test
     fun `canonical encoding omits values equal to their defaults`() {
-        val json = ExperienceCodec.encode(defaultExperience())
+        // The stock theme is written out on purpose; a plain theme is all defaults.
+        val json = ExperienceCodec.encode(defaultExperience(theme = ThemeSpec()))
         listOf(
             "\"theme\"",
             "\"contentRules\"",

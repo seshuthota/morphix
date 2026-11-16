@@ -8,6 +8,8 @@ import android.provider.Settings
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -31,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
@@ -129,6 +132,10 @@ fun PlayerSection(
     nextTitle: String? = null,
     onPlayNext: (() -> Unit)? = null,
     onEnterPip: (() -> Unit)? = null,
+    /** Chapter starts, in order; they split the seek bar and name the pill beside the time. */
+    chapters: List<Chapter> = emptyList(),
+    /** Opens the chapter list; null leaves the chapter pill as a label. */
+    onChaptersClick: (() -> Unit)? = null,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -341,6 +348,8 @@ fun PlayerSection(
                     onSeekBy = onSeekBy,
                     onToggleFullscreen = onToggleFullscreen,
                     onEnterPip = onEnterPip,
+                    chapters = chapters,
+                    onChaptersClick = onChaptersClick,
                 )
             }
         }
@@ -484,7 +493,7 @@ private fun PlayerTopBar(
                 Icon(
                     Icons.Filled.ClosedCaption,
                     contentDescription = if (captionsEnabled) "Turn captions off" else "Turn captions on",
-                    tint = if (captionsEnabled) MaterialTheme.colorScheme.primary else Color.White,
+                    tint = if (captionsEnabled) com.morphix.core.designsystem.LocalThemeTokens.current.accent else Color.White,
                 )
             }
         }
@@ -503,8 +512,11 @@ private fun PlayerBottomBar(
     onSeekBy: (Long) -> Unit,
     onToggleFullscreen: () -> Unit,
     onEnterPip: (() -> Unit)?,
+    chapters: List<Chapter>,
+    onChaptersClick: (() -> Unit)?,
 ) {
     val duration = playback.durationMs
+    val current = chapters.lastOrNull { it.startSec * 1_000L <= playback.positionMs }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -517,27 +529,44 @@ private fun PlayerBottomBar(
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = Formatters.formatDurationMs(playback.positionMs) ?: "0:00",
-                color = Color.White,
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Text(
-                text = " / ",
-                color = Color.White.copy(alpha = 0.6f),
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Text(
-                text = Formatters.formatDurationMs(duration) ?: "--:--",
-                color = Color.White.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { onSeekBy(-doubleTapSeekSec * 1_000L) }) {
-                Icon(Icons.Filled.Replay10, contentDescription = "Back $doubleTapSeekSec seconds", tint = Color.White)
+            // A dark pill with "position / length", then the current chapter, as on YouTube.
+            OverlayPill {
+                Text(
+                    text = (Formatters.formatDurationMs(playback.positionMs) ?: "0:00") + " / " +
+                        (Formatters.formatDurationMs(duration) ?: "--:--"),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                )
             }
-            IconButton(onClick = { onSeekBy(doubleTapSeekSec * 1_000L) }) {
-                Icon(Icons.Filled.Forward10, contentDescription = "Forward $doubleTapSeekSec seconds", tint = Color.White)
+            // The chapter pill takes the free space up to the buttons, then ellipsises.
+            Box(modifier = Modifier.weight(1f).padding(start = 6.dp, end = 4.dp)) {
+                if (current != null) OverlayPill(onClick = onChaptersClick) {
+                    Text(
+                        text = current.label,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (onChaptersClick != null) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            if (fullscreen) {
+                IconButton(onClick = { onSeekBy(-doubleTapSeekSec * 1_000L) }) {
+                    Icon(Icons.Filled.Replay10, contentDescription = "Back $doubleTapSeekSec seconds", tint = Color.White)
+                }
+                IconButton(onClick = { onSeekBy(doubleTapSeekSec * 1_000L) }) {
+                    Icon(Icons.Filled.Forward10, contentDescription = "Forward $doubleTapSeekSec seconds", tint = Color.White)
+                }
             }
             if (onEnterPip != null) {
                 IconButton(onClick = onEnterPip) {
@@ -555,6 +584,7 @@ private fun PlayerBottomBar(
         PlayerSeekBar(
             playback = playback,
             onSeekTo = onSeekTo,
+            chapters = chapters,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -564,6 +594,7 @@ private fun PlayerBottomBar(
 private fun PlayerSeekBar(
     playback: PlaybackInfo,
     onSeekTo: (Long) -> Unit,
+    chapters: List<Chapter> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     var scrub by remember { mutableStateOf<Long?>(null) }
@@ -571,7 +602,7 @@ private fun PlayerSeekBar(
     val shown = scrub ?: playback.positionMs
     val played = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val buffered = if (duration > 0) (playback.bufferedMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val playedColor = MaterialTheme.colorScheme.primary
+    val playedColor = com.morphix.core.designsystem.LocalThemeTokens.current.accent
     Column(modifier) {
         if (scrub != null) {
             Text(
@@ -634,13 +665,42 @@ private fun PlayerSeekBar(
                     cornerRadius = CornerRadius(radius),
                 )
             }
+            // Chapter starts cut small gaps into the bar.
+            if (duration > 0) {
+                val gap = 2.dp.toPx()
+                chapters.forEach { chapter ->
+                    val start = chapter.startSec * 1_000L
+                    if (start in 1 until duration) {
+                        val x = size.width * start / duration
+                        drawRect(Color.Black, topLeft = Offset(x - gap / 2f, top), size = Size(gap, barHeight))
+                    }
+                }
+            }
             drawCircle(
-                color = Color.White,
+                color = playedColor,
                 radius = 6.dp.toPx(),
                 center = Offset(size.width * played, size.height / 2f),
             )
         }
     }
+}
+
+/** A translucent dark pill for text over the video. */
+@Composable
+private fun OverlayPill(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
 @Composable
