@@ -97,11 +97,81 @@ class AgentTest {
         assertEquals(setOf("count"), history.keys)
     }
 
+    private fun actions(vararg list: JsonObject) = buildJsonArray { list.forEach { add(it) } }
+
+    private fun action(type: String, vararg fields: Pair<String, String>) =
+        buildJsonObject {
+            put("type", type)
+            fields.forEach { (key, value) -> put(key, value) }
+        }
+
+    @Test
+    fun `perform_actions checks ids, describes the actions and performs nothing`() = runTest {
+        val tools = tools()
+        // Video ids are unknown until a query has shown them.
+        val early = tools.execute(
+            call("perform_actions", "summary" to "Add", "actions" to actions(action("collection.addItem", "collectionId" to "c1", "videoId" to "v1"))),
+        )
+        assertTrue("unknown_video" in early.content)
+        assertNull(early.actions)
+
+        tools.execute(call("preview_query", "query" to buildJsonObject { put("source", "feed") }, "sample" to JsonPrimitive(8)))
+        val outcome = tools.execute(
+            call(
+                "perform_actions",
+                "summary" to "Start a Kotlin list",
+                "actions" to actions(
+                    action("collection.create", "id" to "kotlin", "name" to "Kotlin"),
+                    action("collection.addItem", "collectionId" to "kotlin", "videoId" to "v1"),
+                    action("collection.addItem", "collectionId" to "c1", "videoId" to "v8"),
+                    action("collection.rename", "collectionId" to "c1", "name" to "Rust 2"),
+                ),
+            ),
+        )
+        val proposal = outcome.actions!!
+        assertEquals(4, proposal.actions.size)
+        assertEquals(
+            listOf("Create the collection \"Kotlin\"", "Add \"Video 1\" to \"Kotlin\"", "Add \"Video 8\" to \"Rust\"", "Rename \"Rust\" to \"Rust 2\""),
+            proposal.lines,
+        )
+        assertTrue(core.performed.isEmpty())
+    }
+
+    @Test
+    fun `perform_actions rejects other actions, unknown collections and types, and warns on delete`() = runTest {
+        val tools = tools()
+        fun run(vararg list: JsonObject) = kotlinx.coroutines.runBlocking {
+            tools.execute(call("perform_actions", "summary" to "x", "actions" to actions(*list)))
+        }
+        assertTrue("action_not_allowed" in run(action("unsubscribe", "channelId" to "UC1")).content)
+        assertTrue("action_not_allowed" in run(action("history.remove", "videoId" to "v1")).content)
+        assertTrue("unknown_collection" in run(action("collection.rename", "collectionId" to "nope", "name" to "x")).content)
+        assertTrue("duplicate_collection" in run(action("collection.create", "id" to "c1", "name" to "Again")).content)
+        assertTrue("unknown_collection_type" in run(action("collection.create", "name" to "Typed", "collectionType" to "course")).content)
+        assertTrue("invalid_actions" in tools.execute(call("perform_actions", "summary" to "x", "actions" to actions())).content)
+
+        val created = run(action("collection.create", "name" to "Rainy day!")).actions!!
+        assertEquals("rainy-day", (created.actions.single() as com.morphix.core.api.Action.CollectionCreate).id)
+
+        val delete = run(action("collection.delete", "collectionId" to "c1")).actions!!
+        assertTrue("4 item(s)" in delete.warnings.single())
+        assertTrue(core.performed.isEmpty())
+    }
+
+    @Test
+    fun `a perform_actions call ends the turn with the actions waiting`() = runTest {
+        val result = Agent(ScriptedChatModel(), AgentTools(FakeCore(EvalCases.rows), { start })).run("make a collection of chess videos")
+        val outcome = assertIs<AgentOutcome.ProposedActions>(result.outcome)
+        assertEquals(6, outcome.proposal.actions.size)
+        assertEquals(listOf("preview_query", "perform_actions"), result.steps.map { it.tool })
+    }
+
     @Test
     fun `preview_query validates, then returns a count and at most five samples`() = runTest {
         val ok = json(tools().execute(call("preview_query", "query" to buildJsonObject { put("source", "feed") })).content)
         assertEquals("8", (ok["count"] as JsonPrimitive).content)
         assertEquals(5, ok["sample"]!!.jsonArray.size)
+        assertEquals("v1", (ok["sample"]!!.jsonArray.first().jsonObject["id"] as JsonPrimitive).content)
 
         val bad = json(tools().execute(call("preview_query", "query" to buildJsonObject { put("source", "nope") })).content)
         assertEquals("false", (bad["ok"] as JsonPrimitive).content)

@@ -24,6 +24,7 @@ import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.local.VideoRepository
 import com.morphix.data.youtube.VideoSource
 import com.morphix.media.PlaybackController
 import javax.inject.Inject
@@ -56,6 +57,7 @@ class MorphixKernel @Inject constructor(
     private val subscriptionRepository: SubscriptionRepository,
     private val collectionRepository: CollectionRepository,
     private val settingsRepository: SettingsRepository,
+    private val videoRepository: VideoRepository,
     private val playbackController: PlaybackController,
 ) : MorphixCore, UiCommandBus {
 
@@ -120,6 +122,17 @@ class MorphixKernel @Inject constructor(
 
             SourceKind.Remote -> remote.loadMore(query, cursor)
         }
+    }
+
+    /**
+     * Stores the title, channel and thumbnail of a video that only a remote query has shown, so a
+     * collection row does not fall back to the bare id. Always true: it is a best-effort step.
+     */
+    private suspend fun rememberMetadata(videoId: String): Boolean {
+        val video = remote.seenVideo(videoId) ?: return true
+        val stored = videoRepository.find(videoId)
+        if (stored == null || stored.title == videoId) videoRepository.upsert(video)
+        return true
     }
 
     override suspend fun perform(action: Action): ActionResult = try {
@@ -262,7 +275,7 @@ class MorphixKernel @Inject constructor(
                     collectionRepository.containsItem(action.collectionId, action.videoId) ->
                         reject(RejectCodes.INVALID_ARGUMENT, "The video is already in this collection")
 
-                    collectionRepository.addItem(
+                    rememberMetadata(action.videoId) && collectionRepository.addItem(
                         action.collectionId,
                         action.videoId,
                         action.position,

@@ -257,6 +257,18 @@ internal class FakeCollectionRepository : CollectionRepository {
     }
 }
 
+internal class FakeVideoRepository : com.morphix.data.local.VideoRepository {
+    val videos = mutableMapOf<String, VideoItem>()
+
+    override suspend fun upsert(video: VideoItem) {
+        videos[video.id] = video
+    }
+
+    override suspend fun find(videoId: String): VideoItem? = videos[videoId]
+
+    override suspend fun recordDuration(video: VideoItem) = Unit
+}
+
 internal class FakeFeedRepository : FeedRepository {
     override val feed: Flow<List<VideoItem>> = MutableStateFlow(emptyList())
     override val lastUpdated: Flow<Long?> = MutableStateFlow(null)
@@ -321,6 +333,7 @@ internal fun testKernel(
     subscriptions: FakeSubscriptionRepository = FakeSubscriptionRepository(),
     settings: FakeSettingsRepository = FakeSettingsRepository(),
     local: FakeLocalQueryExecutor = FakeLocalQueryExecutor(),
+    videos: FakeVideoRepository = FakeVideoRepository(),
 ): MorphixKernel = MorphixKernel(
     localQuery = local,
     videoSource = videoSource,
@@ -329,6 +342,7 @@ internal fun testKernel(
     subscriptionRepository = subscriptions,
     collectionRepository = collections,
     settingsRepository = settings,
+    videoRepository = videos,
     playbackController = playback,
 )
 

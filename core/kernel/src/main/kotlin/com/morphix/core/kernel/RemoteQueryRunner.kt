@@ -39,6 +39,16 @@ internal class RemoteQueryRunner(
     capacity: Int = CURSOR_CAPACITY,
 ) {
     private val cursors = CursorCache(capacity)
+    private val seen = object : LinkedHashMap<String, VideoItem>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VideoItem>?): Boolean =
+            size > SEEN_CAPACITY
+    }
+
+    /**
+     * Metadata of a video that a remote query returned recently. Remote rows are not stored, so
+     * this is the only place their title and thumbnail live until the video is watched.
+     */
+    fun seenVideo(videoId: String): VideoItem? = synchronized(seen) { seen[videoId] }
     private var recommendedCache: Pair<Long, List<VideoItem>>? = null
 
     fun first(query: Query): Flow<QueryState> = flow {
@@ -166,6 +176,7 @@ internal class RemoteQueryRunner(
     private suspend fun process(items: List<RemoteItem>, query: Query): List<Row> {
         if (items.isEmpty()) return emptyList()
         val videos = items.filterIsInstance<RemoteItem.Video>().map { it.item }
+        synchronized(seen) { videos.forEach { seen[it.id] = it } }
         val snapshots = historyRepository.watchStates(videos.map { it.id })
         val contained = query.filters.inCollection?.let { collectionId ->
             collectionRepository.containedVideoIds(collectionId, videos.map { it.id })
@@ -332,6 +343,7 @@ internal class RemoteQueryRunner(
 
     private companion object {
         const val CURSOR_CAPACITY = 32
+        const val SEEN_CAPACITY = 500
         const val MAX_PROVIDER_PAGES = 3
         const val DAY_MS = 24 * 60 * 60 * 1000L
         const val RECOMMENDED_SEEDS = 3

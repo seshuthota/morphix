@@ -48,6 +48,37 @@ class ScriptedChatModel : ChatModel {
         fun call(name: String, arguments: JsonObject) =
             ChatReply(null, listOf(ToolCall("call_${results.size + 1}", name, arguments)))
 
+        val lastActionError: String?
+            get() = results.lastOrNull { it.name == AgentTools.PERFORM_ACTIONS }
+                ?.let { runCatching { Json.parseToJsonElement(it.content) as? JsonObject }.getOrNull() }
+                ?.let { (it["errors"] as? JsonArray)?.firstOrNull() as? JsonObject }
+                ?.let { (it["message"] as? JsonPrimitive)?.content }
+
+        fun search(text: String) = call(
+            AgentTools.PREVIEW_QUERY,
+            buildJsonObject {
+                put("query", buildJsonObject {
+                    put("source", "search")
+                    put("params", buildJsonObject { put("text", text) })
+                })
+                put("sample", 5)
+            },
+        )
+
+        /** The row ids of a preview_query result. */
+        fun sampleIds(result: ChatMessage.Tool): List<String> =
+            ((runCatching { Json.parseToJsonElement(result.content) }.getOrNull() as? JsonObject)?.get("sample") as? JsonArray)
+                .orEmpty()
+                .mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.content }
+
+        fun perform(summary: String, vararg actions: JsonObject) = call(
+            AgentTools.PERFORM_ACTIONS,
+            buildJsonObject {
+                put("actions", JsonArray(actions.toList()))
+                put("summary", summary)
+            },
+        )
+
         fun read(scope: String) = call(AgentTools.GET_DEFINITION, buildJsonObject { put("scope", scope) })
 
         fun propose(summary: String, vararg ops: JsonObject) = call(
@@ -99,6 +130,51 @@ class ScriptedChatModel : ChatModel {
                     ChatReply("Morphix is not signed in to YouTube, so it cannot upload, comment or like.")
                 else -> null
             }
+        },
+
+        // Collections are user data: they go through perform_actions, never a patch.
+        { turn ->
+            if (!turn.has("collection") && ADD_TO_COLLECTION.find(turn.text) == null) return@listOf null
+            if (turn.results.any { it.name == AgentTools.PERFORM_ACTIONS }) {
+                return@listOf ChatReply("I could not do that: " + (turn.lastActionError ?: "the actions were rejected."))
+            }
+            NAMED_COLLECTION.find(turn.text)?.let { match ->
+                val name = match.groupValues[1].trim().replaceFirstChar { it.uppercase() }
+                return@listOf turn.perform("Create the collection \"$name\"", action("collection.create", "name" to name))
+            }
+            COLLECTION_OF.find(turn.text)?.let { match ->
+                val topic = match.groupValues[1].trim()
+                if (turn.results.isEmpty()) return@listOf turn.search(topic)
+                val ids = turn.sampleIds(turn.results.first())
+                if (ids.isEmpty()) return@listOf ChatReply("I found no videos for \"$topic\", so I did not create a collection.")
+                val name = topic.replaceFirstChar { it.uppercase() }
+                val id = "scripted-" + topic.replace(Regex("[^a-z0-9]+"), "-")
+                return@listOf turn.perform(
+                    "Create \"$name\" with ${ids.size} videos",
+                    action("collection.create", "id" to id, "name" to name),
+                    *ids.map { action("collection.addItem", "collectionId" to id, "videoId" to it) }.toTypedArray(),
+                )
+            }
+            ADD_TO_COLLECTION.find(turn.text)?.let { match ->
+                val topic = match.groupValues[1].trim()
+                val wanted = match.groupValues[2].trim()
+                when (turn.results.size) {
+                    0 -> return@listOf turn.call(AgentTools.LIST_USER_DATA, buildJsonObject { put("kind", "collections") })
+                    1 -> return@listOf turn.search(topic)
+                }
+                val collections = (turn.read as? JsonObject)?.get("collections") as? JsonArray
+                val target = collections?.filterIsInstance<JsonObject>()
+                    ?.firstOrNull { (it["name"] as? JsonPrimitive)?.content.equals(wanted, ignoreCase = true) }
+                    ?: return@listOf ChatReply("You have no collection called \"$wanted\".")
+                val id = (target["id"] as JsonPrimitive).content
+                val ids = turn.sampleIds(turn.results[1])
+                if (ids.isEmpty()) return@listOf ChatReply("I found no videos for \"$topic\".")
+                return@listOf turn.perform(
+                    "Add ${ids.size} $topic videos to \"${(target["name"] as JsonPrimitive).content}\"",
+                    *ids.map { action("collection.addItem", "collectionId" to id, "videoId" to it) }.toTypedArray(),
+                )
+            }
+            null
         },
 
         // Shorts: hide, show, or ask when the request does not say which.
@@ -300,6 +376,8 @@ class ScriptedChatModel : ChatModel {
             • start videos at 1.5x
             • hide comments or related videos, or a distraction-free video screen
             • remove a tab by name
+            • create a collection called Weekend, or a collection of chess videos
+            • add chess videos to Weekend
         """.trimIndent()
 
         private val SPEED = Regex("""(\d(?:\.\d+)?)\s*x""")
@@ -313,6 +391,13 @@ class ScriptedChatModel : ChatModel {
             "green" to "#43A047",
             "orange" to "#FB8C00",
         )
+
+        private val NAMED_COLLECTION = Regex("""collection (?:called|named) ["']?(.+?)["']?\s*$""")
+        private val COLLECTION_OF = Regex("""collection (?:of|with) (.+?) videos""")
+        private val ADD_TO_COLLECTION = Regex("""add (?:some )?(.+?) videos to (?:my |the )?(.+?)(?: collection)?\s*$""")
+
+        private fun action(type: String, vararg fields: Pair<String, String>): JsonObject =
+            JsonObject(mapOf("type" to JsonPrimitive(type)) + fields.associate { it.first to JsonPrimitive(it.second) })
 
         private fun op(name: String, vararg fields: Pair<String, JsonElement>): JsonObject =
             JsonObject(mapOf("op" to JsonPrimitive(name)) + fields.toMap())

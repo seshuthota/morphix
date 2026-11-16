@@ -442,6 +442,22 @@ class MorphixKernelTest {
         assertEquals(CapabilityCatalog.Default, testKernel().catalog)
     }
 
+    @Test
+    fun `adding a video seen in a remote result stores its metadata`() = runTest {
+        val source = FakeVideoSource(searchPages = listOf(listOf(testVideo("v1"))))
+        val videos = FakeVideoRepository()
+        val kernel = testKernel(videoSource = source, videos = videos)
+        kernel.perform(Action.CollectionCreate(id = "c1", name = "Track"))
+
+        kernel.observe(Query(Sources.SEARCH, params = mapOf("text" to "x"))).first { it !is QueryState.Loading }
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddItem("c1", "v1")))
+        assertEquals("Channel v1", videos.videos["v1"]?.channelName)
+
+        // A video no query has shown is still added; it just has no metadata yet.
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddItem("c1", "v2")))
+        assertEquals(null, videos.videos["v2"])
+    }
+
     private fun data(state: QueryState): QueryState.Data = state as QueryState.Data
 }
 

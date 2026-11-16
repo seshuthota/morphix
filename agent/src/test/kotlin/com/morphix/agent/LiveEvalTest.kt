@@ -123,7 +123,7 @@ class LiveEvalTest {
         val model = Patient(Pacer(OpenAiCompatChatModel(profile)))
         val report = AgentEval.run(
             cases,
-            FakeCore(),
+            FakeCore(EvalCases.rows),
             checkWording = false,
             onResult = { result ->
                 val line = "${if (result.passed) "PASS" else "FAIL"} ${result.case.name} [${result.steps} tool calls] ${result.detail}"

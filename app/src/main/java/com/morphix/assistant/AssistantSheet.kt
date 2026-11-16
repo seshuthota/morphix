@@ -288,7 +288,7 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Proposed change", style = MaterialTheme.typography.labelMedium)
+            Text(if (entry.isData) "Proposed change to your collections" else "Proposed change", style = MaterialTheme.typography.labelMedium)
             Text(entry.summary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             entry.lines.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
             entry.warnings.forEach {
@@ -300,9 +300,9 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
                     TextButton(onClick = onDiscard, modifier = Modifier.testTag("change-discard")) { Text("Discard") }
-                    Button(onClick = onApply, modifier = Modifier.testTag("change-apply")) { Text("Apply") }
+                    Button(onClick = onApply, modifier = Modifier.testTag("change-apply")) { Text(if (entry.isData) "Confirm" else "Apply") }
                 }
-                ChangeStatus.Applied -> Text("Applied. Undo is in the menu.", style = MaterialTheme.typography.labelLarge)
+                ChangeStatus.Applied -> Text(if (entry.isData) "Done. You can edit the collection in Library." else "Applied. Undo is in the menu.", style = MaterialTheme.typography.labelLarge)
                 ChangeStatus.Discarded -> Text("Discarded. Nothing changed.", style = MaterialTheme.typography.labelLarge)
                 ChangeStatus.Failed -> Text(
                     "Could not apply: ${entry.failure ?: "the app has changed since this was proposed."}",

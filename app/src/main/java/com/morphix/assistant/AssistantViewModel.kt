@@ -2,6 +2,7 @@ package com.morphix.assistant
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.morphix.agent.ActionProposal
 import com.morphix.agent.Agent
 import com.morphix.agent.AgentOutcome
 import com.morphix.agent.AgentTools
@@ -9,6 +10,7 @@ import com.morphix.agent.ChatMessage
 import com.morphix.agent.ChatModel
 import com.morphix.agent.PatchDescriber
 import com.morphix.agent.Proposal
+import com.morphix.core.api.ActionResult
 import com.morphix.core.api.MorphixCore
 import com.morphix.runtime.definition.VersionSource
 import com.morphix.runtime.engine.ApplyResult
@@ -38,6 +40,8 @@ sealed interface AssistantEntry {
         val warnings: List<String>,
         val status: ChangeStatus = ChangeStatus.Pending,
         val failure: String? = null,
+        /** True for changes to the user's collections: they run at once and Undo does not cover them. */
+        val isData: Boolean = false,
     ) : AssistantEntry
 }
 
@@ -59,7 +63,7 @@ data class AssistantState(
  */
 @HiltViewModel
 class AssistantViewModel @Inject constructor(
-    core: MorphixCore,
+    private val core: MorphixCore,
     private val engine: DefinitionEngine,
     model: ChatModel,
     private val modelStore: ModelProfileStore,
@@ -67,6 +71,7 @@ class AssistantViewModel @Inject constructor(
     private val agent = Agent(model, AgentTools(core, { engine.current }))
     private var conversation: List<ChatMessage> = emptyList()
     private val proposals = mutableMapOf<Int, Pair<Proposal, String>>()
+    private val dataProposals = mutableMapOf<Int, ActionProposal>()
     private var nextId = 0
 
     private val _state = MutableStateFlow(AssistantState(model = modelStore.settings.value))
@@ -113,14 +118,29 @@ class AssistantViewModel @Inject constructor(
                         ),
                     )
                 }
+                is AgentOutcome.ProposedActions -> {
+                    outcome.note?.let { add(AssistantEntry.Reply(nextId++, it)) }
+                    val id = nextId++
+                    dataProposals[id] = outcome.proposal
+                    add(
+                        AssistantEntry.Change(
+                            id = id,
+                            summary = outcome.proposal.summary,
+                            lines = outcome.proposal.lines,
+                            warnings = outcome.proposal.warnings,
+                            isData = true,
+                        ),
+                    )
+                }
             }
             _state.update { it.copy(busy = false) }
         }
     }
 
     fun apply(id: Int) {
-        val (proposal, request) = proposals[id] ?: return
         if (status(id) != ChangeStatus.Pending) return
+        dataProposals.remove(id)?.let { return perform(id, it) }
+        val (proposal, request) = proposals[id] ?: return
         viewModelScope.launch {
             when (val result = engine.apply(proposal.patch, VersionSource.Agent, proposal.summary, request)) {
                 is ApplyResult.Committed -> setStatus(id, ChangeStatus.Applied)
@@ -131,9 +151,28 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Runs confirmed data actions in order and stops at the first one the kernel rejects. Earlier
+     * actions stay done, so the failure message says how far it got.
+     */
+    private fun perform(id: Int, proposal: ActionProposal) {
+        viewModelScope.launch {
+            proposal.actions.forEachIndexed { index, action ->
+                val result = core.perform(action)
+                if (result is ActionResult.Rejected) {
+                    val done = if (index == 0) "Nothing was changed." else "The first $index of ${proposal.actions.size} steps were done."
+                    setStatus(id, ChangeStatus.Failed, "${proposal.lines.getOrNull(index) ?: "A step"} failed: ${result.message}. $done")
+                    return@launch
+                }
+            }
+            setStatus(id, ChangeStatus.Applied)
+        }
+    }
+
     fun discard(id: Int) {
         if (status(id) != ChangeStatus.Pending) return
         proposals.remove(id)
+        dataProposals.remove(id)
         setStatus(id, ChangeStatus.Discarded)
     }
 
@@ -141,6 +180,7 @@ class AssistantViewModel @Inject constructor(
         if (_state.value.busy) return
         conversation = emptyList()
         proposals.clear()
+        dataProposals.clear()
         _state.update { it.copy(entries = emptyList()) }
     }
 

@@ -1,9 +1,35 @@
 # Morphix — progress
 
-Last updated: 2026-11-16 (look-and-feel pass)
+Last updated: 2026-11-16 (assistant data actions)
 Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
 
-## Look-and-feel pass and schema v5 (2026-11-16, uncommitted on `phase6-agent`)
+## Assistant data actions (2026-11-16, on `phase6-agent`)
+
+Build state: `./gradlew test assembleDebug` **passes**. Not yet seen on the phone.
+
+- **`perform_actions` tool.** The assistant can create, rename and delete collections, add and
+  remove videos and set an item field. The actions are checked and listed on a card; nothing runs
+  until Confirm. A delete names what is lost. Undo does not cover these: they are data, not the
+  definition.
+- **Ids must be read, not invented.** A collection id has to come from the user's data or from a
+  create in the same call; a video id has to come from a `preview_query` result in the same
+  conversation. `preview_query` now returns each sample's id and title and takes a `sample` count
+  (up to 25).
+- **Collection rows keep their title.** A video added from search, trending or a channel was
+  stored as a placeholder showing its bare id until it was watched. The kernel now remembers the
+  metadata of the last 500 videos from remote results and stores it when one is added.
+- **Evals.** Four collection cases (create; create from a search; add to an existing collection;
+  unknown collection). Scripted: all pass. Live on `openai/gpt-oss-120b`: 4/4 for these four; the
+  rest of the suite was not rerun.
+
+Known limits:
+- There is still no native screen to rename or delete a collection; the assistant is the only way.
+- One call to `propose_changes` or `perform_actions` ends the turn, so "add a Courses tab and put
+  these videos in it" takes two requests.
+- A confirmed list stops at the first rejected step; earlier steps stay done and the card says how
+  far it got.
+
+## Look-and-feel pass and schema v5 (2026-11-16, on `phase6-agent`)
 
 Build state: `./gradlew test assembleDebug` **passes**. Checked on the API 35 emulator only; the
 vivo phone was not connected, so nothing here has been seen on the real device yet.
@@ -35,7 +61,6 @@ Known limits:
 - The old "Trending" section on the phone will now show the mixed charts instead of live streams.
 - Only three font families; no bundled or downloadable fonts.
 - Search, channel and settings are still native screens outside the definition.
-- The agent still cannot create collections or add items (`perform_actions` does not exist).
 
 ## Post-P6 — making it a usable YouTube app (in progress)
 
@@ -143,8 +168,8 @@ the two failures at 21/23 were `shorts, ambiguous` and `dark teal rounded`.
   OpenAI-compatible endpoint has been measured, not a local model.
 - The suite has 23 cases, not the plan's ~60. It covers Demo 1 well, Demo 2 partly and Demo 3 only
   through a patch target.
-- `perform_actions` does not exist, so the agent cannot create collections or add items; Demo 2 and
-  Demo 3 by natural language are not possible yet.
+- `perform_actions` was added later (see the top section); Demo 2 and Demo 3 by natural language
+  need two requests, one for the definition and one for the data.
 - The provider tier is ~7,000 input tokens/minute. Bursts still get 429; the app waits for
   `Retry-After` and retries twice, then reports the limit. A long eval therefore takes ~20 minutes.
 - Conversations are in memory (survive closing the sheet, not the process); persisted conversations

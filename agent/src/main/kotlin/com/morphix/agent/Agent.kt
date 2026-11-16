@@ -7,6 +7,9 @@ sealed interface AgentOutcome {
     /** A validated change waiting for the user's Apply or Discard. */
     data class Proposed(val proposal: Proposal, val note: String?) : AgentOutcome
 
+    /** Checked changes to the user's collections, waiting for the user's Confirm or Cancel. */
+    data class ProposedActions(val proposal: ActionProposal, val note: String?) : AgentOutcome
+
     /** A plain answer: a question back, an explanation, or "that is not possible here". */
     data class Reply(val text: String) : AgentOutcome
 
@@ -63,14 +66,20 @@ class Agent(
                 return AgentResult(outcome, steps, conversation)
             }
             var proposal: Proposal? = null
+            var actions: ActionProposal? = null
             reply.toolCalls.forEach { call ->
                 val outcome = tools.execute(call)
                 conversation += ChatMessage.Tool(call.id, call.name, outcome.content)
                 steps += AgentStep(call.name, ok = !outcome.content.startsWith("{\"ok\":false"))
                 // Only the first valid proposal in a turn counts.
-                if (proposal == null) proposal = outcome.proposal
+                if (proposal == null && actions == null) {
+                    proposal = outcome.proposal
+                    actions = outcome.actions
+                }
             }
-            proposal?.let { return AgentResult(AgentOutcome.Proposed(it, reply.text?.trim()?.ifEmpty { null }), steps, conversation) }
+            val note = reply.text?.trim()?.ifEmpty { null }
+            proposal?.let { return AgentResult(AgentOutcome.Proposed(it, note), steps, conversation) }
+            actions?.let { return AgentResult(AgentOutcome.ProposedActions(it, note), steps, conversation) }
         }
         return AgentResult(
             AgentOutcome.Failed("I could not work out a valid change in $maxIterations steps."),
@@ -105,9 +114,9 @@ class Agent(
 
         val SYSTEM_PROMPT = """
             You customise Morphix, a YouTube client whose screens, theme and behaviour are described by
-            one JSON experience definition. You change the app only by proposing patches to that
-            definition with propose_changes. You cannot run code, and nothing changes until the user
-            accepts your proposal.
+            one JSON experience definition. You change the app by proposing patches to that
+            definition with propose_changes, and you change the user's collections with
+            perform_actions. You cannot run code, and nothing changes until the user accepts.
 
             How to work:
             1. Read before you write. Start with get_definition(outline); read the part you will change.
@@ -128,7 +137,19 @@ class Agent(
             7. Do not read the whole definition. Read the outline and the one part you will change.
 
             Your tools are exactly: get_definition, get_capabilities, list_user_data, preview_query,
-            propose_changes. Use these names as written and always pass their arguments as JSON.
+            propose_changes, perform_actions. Use these names as written and always pass their
+            arguments as JSON.
+
+            Collections are the user's data, not part of the definition. To create a collection or
+            put videos in one, use perform_actions, never propose_changes:
+            - Find videos with preview_query, e.g. {"query":{"source":"search","params":{"text":
+              "kotlin tutorial"}},"sample":10}, and use the ids of its sample rows. Never invent a
+              video id.
+            - For an existing collection, get its id from list_user_data(collections).
+            - Create and fill in one call: a collection.create with an id you choose, then
+              collection.addItem actions with that id as collectionId.
+            - Delete a collection only when the user asks for exactly that, naming it.
+            One call to propose_changes or perform_actions ends your turn, so do not send both.
 
             Patch operations (the "ops" array of propose_changes). Before adding screens, nodes, data
             sources or workflows, read get_capabilities(patch) and the schema:<Name> entries you need.

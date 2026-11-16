@@ -146,6 +146,13 @@
   returns a proposal; a proposal ends the turn. Only `AssistantViewModel.apply`, triggered by the
   Apply button, calls `DefinitionEngine.apply` (source `agent`, the request stored with the
   version). The plan's `apply_changes(dry_run)` tool is replaced by this.
+- **Data changes use a second tool, `perform_actions` (added 2026-11-16).** It accepts only
+  collection actions (create, rename, delete, add item, remove item, set field), checks every id
+  against what the model has read (collections from the user's data, videos from a `preview_query`
+  result in the same conversation) and returns an `ActionProposal`. Only the card's Confirm runs
+  the actions through `MorphixCore.perform`, in order, stopping at the first rejection. They are
+  not definition versions, so Undo does not cover them and the card says so; a delete states what
+  is lost before the user confirms. Subscriptions, history and playback actions are refused.
 - **A stale proposal fails safely.** Apply re-validates against the head at that moment; if the
   definition changed and the patch no longer fits, the card shows the error and nothing is stored.
 - **The change card is written from the patch**, by `PatchDescriber`, not from the model's summary,

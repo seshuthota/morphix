@@ -12,7 +12,8 @@ screen; a native shell menu keeps Settings, Undo, Version history and Reset reac
 declarative workflows over core events, an app-scoped workflow runtime with depth/self/rate rules,
 a bounded run log and viewer, and moves autoplay next into the default definition. Phase 6 adds the
 Assistant: a chat sheet on every screen, an OpenAI-compatible model client with a Keystore-sealed
-key, agent tools that can only propose a validated patch, and an Apply/Discard change card. The
+key, agent tools that can only propose a validated patch or a checked list of collection actions, and an
+Apply/Discard change card. The
 home feed also supports a local **For you** (related to recent history, cached for ten minutes) and
 **Trending** (YouTube's kiosk) alongside the subscriptions Latest feed, and the video screen is an
 immersive YouTube-style player. See `docs/experience-schema.md`.
@@ -94,7 +95,7 @@ Compose screen tests (device/emulator):
 | `core/kernel` | Implements `MorphixCore` over Room, `VideoSource` and `PlaybackController`; app-scoped history recording, autoplay, events and remote page cursors |
 | `core/designsystem` | Theme, props-driven components (`VideoCard`, `ChannelRow`, `CommentRow`, `MiniPlayerBar`, state views), formatters |
 | `data/youtube` | The only module that imports `org.schabi.newpipe.*`; implements `VideoSource`, downloader, DASH manifest generation, URL parsing, error mapping |
-| `agent` ★ | Contract 3 (P6): `ChatModel` interface, agent tools (read the definition and catalog, preview a query, propose a patch), the loop with context trimming, plain-language change describer, eval harness with a live-provider mode, an OpenAI-compatible HTTP client, and the scripted stand-in model; pure Kotlin/JVM, no vendor SDK |
+| `agent` ★ | Contract 3 (P6): `ChatModel` interface, agent tools (read the definition and catalog, preview a query, propose a patch, propose collection actions), the loop with context trimming, plain-language change describer, eval harness with a live-provider mode, an OpenAI-compatible HTTP client, and the scripted stand-in model; pure Kotlin/JVM, no vendor SDK |
 | `runtime/definition` ★ | Contract 2, schema v5 (look-and-feel theme fields, tab labels and icons, tile cards): Experience Definition model, query templates with screen-param refs, component registry (six P4 components plus VideoList/SearchBar/Text/Spacer), collection types, video screen, workflows with fixed conditions, validator with errors and warnings, patches, codec + 1→2, 2→3, 3→4 and 4→5 migrations, JSON Schema, default definition, Demo 1/2/3 patches, version-store and workflow-run-store ports; pure Kotlin/JVM |
 | `runtime/engine` | `DefinitionEngine` (load with fallback, schema upgrade, apply/undo/reset/restore, versions, warnings), query runtime, pagination, action resolution with item/screen/event refs, `ScreenController`, `ScreenStateRegistry`, app-scoped `WorkflowRuntime`; pure Kotlin/JVM |
 | `runtime/ui` | Compose renderer for definition screens (`DynamicScreen`, 12-track grid layout, all components, Tabs, card overflow menus, theme mapping) |
@@ -115,7 +116,8 @@ Compose screen tests (device/emulator):
 - The definition is the only source of theme, tabs, video-screen layout and behaviour. Every change is a
   validated patch that becomes a new version; invalid input changes nothing and returns structured
   errors. Warnings never block a commit. Definitions encode canonically (defaults omitted).
-- The agent can only propose a validated patch; nothing it produces is executed as code. Only the
+- The agent can only propose a validated patch, or collection actions that run after the user
+  confirms them; nothing it produces is executed as code. Only the
   user's Apply commits it, through `DefinitionEngine.apply` with source `agent`, so Undo and version
   history work.
 - `core/api`, `runtime/*` (from P3) and `agent` (from P6) are pure Kotlin/JVM and never import

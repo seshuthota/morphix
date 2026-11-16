@@ -12,7 +12,7 @@ class ScriptedEvalTest {
     @Test
     fun `every scripted case passes`() = runTest {
         val cases = EvalCases.all + EvalCases.scriptedOnly
-        val report = AgentEval.run(cases, FakeCore()) { ScriptedChatModel() }
+        val report = AgentEval.run(cases, FakeCore(EvalCases.rows)) { ScriptedChatModel() }
         assertEquals(cases.size, report.passed, report.summary())
     }
 }

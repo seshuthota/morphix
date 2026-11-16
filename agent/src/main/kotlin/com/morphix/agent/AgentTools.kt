@@ -1,5 +1,6 @@
 package com.morphix.agent
 
+import com.morphix.core.api.Action
 import com.morphix.core.api.CapabilityCatalog
 import com.morphix.core.api.MorphixCore
 import com.morphix.core.api.MorphixJson
@@ -43,13 +44,30 @@ data class Proposal(
     val warnings: List<DefinitionError>,
 )
 
-data class ToolOutcome(val content: String, val proposal: Proposal? = null)
+/**
+ * Changes to the user's data (collections and their items) that the agent wants to make. Like a
+ * [Proposal] it is checked but **not run**: only the user's confirmation performs [actions], in
+ * order. [lines] describe each action in words for the confirmation card.
+ */
+data class ActionProposal(
+    val actions: List<Action>,
+    val summary: String,
+    val lines: List<String>,
+    /** What the user loses, stated before they confirm (a deleted collection cannot be restored). */
+    val warnings: List<String> = emptyList(),
+)
+
+data class ToolOutcome(
+    val content: String,
+    val proposal: Proposal? = null,
+    val actions: ActionProposal? = null,
+)
 
 /**
  * Contract 3: everything the model can do. The read tools return JSON about the definition, the
  * capability catalog and summaries of the user's data. The single write tool, `propose_changes`,
- * validates a patch and hands it back for confirmation. There is no tool that commits, and none
- * that runs code.
+ * validates a patch and hands it back for confirmation. `perform_actions` does the same for a short
+ * list of collection actions. There is no tool that commits or performs, and none that runs code.
  */
 class AgentTools(
     private val core: MorphixCore,
@@ -57,6 +75,9 @@ class AgentTools(
     private val catalog: CapabilityCatalog = core.catalog,
     private val queryTimeoutMs: Long = 10_000,
 ) {
+    /** Video ids the model has been shown, with their titles. `perform_actions` accepts only these. */
+    private val seenVideos = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     val specs: List<ToolSpec> = listOf(
         ToolSpec(
             GET_DEFINITION,
@@ -80,9 +101,35 @@ class AgentTools(
         ),
         ToolSpec(
             PREVIEW_QUERY,
-            "Run a query and return the row count and up to 5 sample rows. Use it to check that a new " +
-                "data source is valid and not empty before proposing it.",
-            params("query" to "object"),
+            "Run a query and return the row count and sample rows (id and title). sample is how many " +
+                "rows to return, 5 by default and at most $MAX_SAMPLE_ROWS. Use it to check that a new data source is " +
+                "valid and not empty, and to find the ids of videos to put in a collection.",
+            params("query" to "object", "sample" to "integer"),
+        ),
+        ToolSpec(
+            PERFORM_ACTIONS,
+            "Change the user's collections: create, rename or delete a collection, add or remove " +
+                "videos, set an item field. The actions are shown to the user and run only if they confirm. " +
+                "actions is an array of objects with a \"type\" key: " +
+                "{\"type\":\"collection.create\",\"id\":\"<new id you choose>\",\"name\":\"...\",\"collectionType\":\"<optional type id>\"}, " +
+                "{\"type\":\"collection.rename\",\"collectionId\":\"...\",\"name\":\"...\"}, " +
+                "{\"type\":\"collection.delete\",\"collectionId\":\"...\"}, " +
+                "{\"type\":\"collection.addItem\",\"collectionId\":\"...\",\"videoId\":\"...\"}, " +
+                "{\"type\":\"collection.removeItem\",\"collectionId\":\"...\",\"videoId\":\"...\"}, " +
+                "{\"type\":\"item.setField\",\"collectionId\":\"...\",\"videoId\":\"...\",\"key\":\"...\",\"value\":\"...\"}. " +
+                "Collection ids come from list_user_data(collections) or from a collection.create earlier " +
+                "in the same call. Video ids must come from a preview_query result. summary is one " +
+                "plain sentence the user will read.",
+            buildJsonObject {
+                put("type", "object")
+                put("properties", buildJsonObject {
+                    put("actions", buildJsonObject {
+                        put("type", "array")
+                        put("items", buildJsonObject { put("type", "object") })
+                    })
+                    put("summary", buildJsonObject { put("type", "string") })
+                })
+            },
         ),
         ToolSpec(
             PROPOSE_CHANGES,
@@ -108,7 +155,8 @@ class AgentTools(
             GET_DEFINITION -> ToolOutcome(getDefinition(call.arguments.text("scope") ?: "outline"))
             GET_CAPABILITIES -> ToolOutcome(getCapabilities(call.arguments.text("scope") ?: "sources"))
             LIST_USER_DATA -> ToolOutcome(listUserData(call.arguments.text("kind") ?: "collections"))
-            PREVIEW_QUERY -> ToolOutcome(previewQuery(call.arguments["query"]))
+            PREVIEW_QUERY -> ToolOutcome(previewQuery(call.arguments["query"], call.arguments["sample"]))
+            PERFORM_ACTIONS -> performActions(call.arguments)
             PROPOSE_CHANGES -> proposeChanges(call.arguments)
             else -> ToolOutcome(error("unknown_tool", "There is no tool '${call.name}'.", "Use one of: ${specs.joinToString { it.name }}."))
         }
@@ -232,7 +280,8 @@ class AgentTools(
         else -> error("unknown_kind", "Unknown kind '$kind'.", "Use collections, subscriptions or history.")
     }
 
-    private suspend fun previewQuery(argument: JsonElement?): String {
+    private suspend fun previewQuery(argument: JsonElement?, sample: JsonElement?): String {
+        val sampleRows = ((sample as? JsonPrimitive)?.content?.toIntOrNull() ?: SAMPLE_ROWS).coerceIn(1, MAX_SAMPLE_ROWS)
         val element = argument.asObject()
             ?: return error("invalid_query", "query must be an object.", "Pass {\"source\": \"feed\", ...}.")
         val query = runCatching { LenientJson.decodeFromJsonElement(Query.serializer(), element) }
@@ -252,7 +301,16 @@ class AgentTools(
                 put("ok", true)
                 put("count", state.rows.size)
                 put("more", state.cursor != null)
-                put("sample", buildJsonArray { state.rows.take(SAMPLE_ROWS).forEach { add(JsonPrimitive(it.label())) } })
+                put("sample", buildJsonArray {
+                    state.rows.take(sampleRows).forEach { row ->
+                        if (row is Row.Video) seenVideos[row.id] = row.title
+                        add(buildJsonObject {
+                            put("id", row.rowId())
+                            put("title", row.label())
+                            (row as? Row.Video)?.channelName?.let { put("channel", it) }
+                        })
+                    }
+                })
             }.toString()
             else -> error("query_failed", "The query failed.", "Check the params and try again.")
         }
@@ -296,6 +354,145 @@ class AgentTools(
     }
 
     /**
+     * Checks a list of collection actions without running any. Every id must be one the agent has
+     * actually read: a collection from the user's data (or created earlier in the same list) and a
+     * video from a `preview_query` result, so a model cannot act on an id it made up.
+     */
+    private suspend fun performActions(arguments: JsonObject): ToolOutcome {
+        val summary = arguments.text("summary")?.trim().orEmpty().take(MAX_SUMMARY)
+        if (summary.isEmpty()) {
+            return ToolOutcome(error("missing_summary", "summary is required.", "Describe the change in one plain sentence."))
+        }
+        val raw = when (val value = arguments["actions"]) {
+            is JsonArray -> value
+            is JsonPrimitive -> runCatching { Json.parseToJsonElement(value.content) as? JsonArray }.getOrNull()
+            else -> null
+        }
+        if (raw == null || raw.isEmpty()) {
+            return ToolOutcome(error("invalid_actions", "actions must be a non-empty array.", "Each action is an object with a \"type\" key."))
+        }
+        if (raw.size > MAX_ACTIONS) {
+            return ToolOutcome(error("too_many_actions", "At most $MAX_ACTIONS actions fit in one call.", "Send fewer actions."))
+        }
+
+        val stored = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>()
+        val collections = stored.associate { it.id to it.name }.toMutableMap()
+        val warnings = mutableListOf<String>()
+        val existing = collections.keys.toSet()
+        val types = currentExperience()?.collectionTypes.orEmpty().map { it.id }
+        val problems = mutableListOf<DefinitionError>()
+        val actions = mutableListOf<Action>()
+        val lines = mutableListOf<String>()
+
+        fun problem(index: Int, code: String, message: String, hint: String) {
+            problems += DefinitionError(code, "actions[$index]", message, hint)
+        }
+        fun collection(index: Int, id: String): String? = collections[id] ?: run {
+            val known = collections.entries.joinToString { "${it.key} (${it.value})" }.ifEmpty { "none yet" }
+            problem(index, "unknown_collection", "There is no collection '$id'.", "Collections: $known. Create one first with collection.create.")
+            null
+        }
+        fun video(index: Int, id: String): String? = seenVideos[id] ?: run {
+            problem(index, "unknown_video", "'$id' is not a video id from a preview_query result.", "Run preview_query and use the id of a sample row.")
+            null
+        }
+
+        raw.forEachIndexed { index, element ->
+            val json = element.asObject()
+            val type = json?.text("type")
+            if (json == null || type !in DATA_ACTIONS) {
+                problem(index, "action_not_allowed", "'${type ?: "?"}' is not an action this tool can run.", "Use one of: ${DATA_ACTIONS.joinToString()}.")
+                return@forEachIndexed
+            }
+            val action = runCatching { LenientJson.decodeFromJsonElement(Action.serializer(), json) }.getOrElse {
+                problem(index, "invalid_action", it.message?.lineSequence()?.first() ?: "cannot read the action", "See the tool description for the fields of $type.")
+                return@forEachIndexed
+            }
+            when (action) {
+                is Action.CollectionCreate -> {
+                    val name = action.name.trim()
+                    val id = action.id?.trim()?.takeIf { it.isNotEmpty() } ?: newCollectionId(name, collections.keys)
+                    when {
+                        name.isEmpty() -> problem(index, "invalid_action", "name must not be blank.", "Give the collection a name.")
+                        id in collections -> problem(index, "duplicate_collection", "A collection with id '$id' already exists.", "Choose another id, or add to the existing collection.")
+                        action.type != null && action.type !in types -> problem(
+                            index,
+                            "unknown_collection_type",
+                            "There is no collection type '${action.type}'.",
+                            if (types.isEmpty()) "Leave collectionType out." else "Use one of: ${types.joinToString()}, or leave collectionType out.",
+                        )
+                        else -> {
+                            collections[id] = name
+                            actions += Action.CollectionCreate(id = id, name = name, type = action.type)
+                            lines += "Create the collection \"$name\"" + (action.type?.let { " ($it)" } ?: "")
+                        }
+                    }
+                }
+                is Action.CollectionRename -> collection(index, action.collectionId)?.let { old ->
+                    val name = action.name.trim()
+                    if (name.isEmpty()) {
+                        problem(index, "invalid_action", "name must not be blank.", "Give the new name.")
+                    } else {
+                        collections[action.collectionId] = name
+                        actions += action.copy(name = name)
+                        lines += "Rename \"$old\" to \"$name\""
+                    }
+                }
+                is Action.CollectionDelete -> collection(index, action.collectionId)?.let { name ->
+                    val items = stored.firstOrNull { it.id == action.collectionId }?.itemCount ?: 0
+                    collections.remove(action.collectionId)
+                    actions += action
+                    lines += "Delete the collection \"$name\""
+                    warnings += "Deleting \"$name\" removes its $items item(s) from the collection and cannot be undone. " +
+                        "The videos and your watch history stay."
+                }
+                is Action.CollectionAddItem -> {
+                    val name = collection(index, action.collectionId)
+                    val title = video(index, action.videoId)
+                    if (name != null && title != null) {
+                        actions += action.copy(position = null)
+                        lines += "Add \"$title\" to \"$name\""
+                    }
+                }
+                is Action.CollectionRemoveItem -> {
+                    val name = collection(index, action.collectionId)
+                    val title = video(index, action.videoId)
+                    if (name != null && title != null) {
+                        actions += action
+                        lines += "Remove \"$title\" from \"$name\""
+                    }
+                }
+                is Action.ItemSetField -> {
+                    val name = collection(index, action.collectionId)
+                    val title = video(index, action.videoId)
+                    if (action.key.isBlank()) {
+                        problem(index, "invalid_action", "key must not be blank.", "Name the field to set.")
+                    } else if (name != null && title != null) {
+                        actions += action
+                        lines += "Set ${action.key} to \"${action.value}\" on \"$title\" in \"$name\""
+                    }
+                }
+                else -> problem(index, "action_not_allowed", "'$type' is not an action this tool can run.", "Use one of: ${DATA_ACTIONS.joinToString()}.")
+            }
+        }
+        if (problems.isNotEmpty()) return ToolOutcome(errors(problems))
+        // A rename or removal of something created in this same list is fine; nothing to check further.
+        return ToolOutcome(
+            content = buildJsonObject {
+                put("ok", true)
+                put("status", "Shown to the user. It runs only if they confirm.")
+                put("newCollections", buildJsonArray { (collections.keys - existing).forEach { add(JsonPrimitive(it)) } })
+            }.toString(),
+            actions = ActionProposal(actions, summary, lines, warnings),
+        )
+    }
+
+    private fun newCollectionId(name: String, taken: Set<String>): String {
+        val slug = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(24).ifEmpty { "collection" }
+        return generateSequence(1) { it + 1 }.map { if (it == 1) slug else "$slug-$it" }.first { it !in taken }
+    }
+
+    /**
      * `set_navigation` replaces the whole tab list, so a model that only changes labels or order can
      * silently lose the icons. Fill any missing icon from the tab with the same id or screen; an
      * explicit icon always wins.
@@ -332,6 +529,12 @@ class AgentTools(
         return (state as? QueryState.Data)?.rows.orEmpty()
     }
 
+    private fun Row.rowId(): String = when (this) {
+        is Row.Video -> id
+        is Row.Channel -> id
+        is Row.Collection -> id
+    }
+
     private fun Row.label(): String = when (this) {
         is Row.Video -> title
         is Row.Channel -> name
@@ -355,9 +558,22 @@ class AgentTools(
         const val LIST_USER_DATA = "list_user_data"
         const val PREVIEW_QUERY = "preview_query"
         const val PROPOSE_CHANGES = "propose_changes"
+        const val PERFORM_ACTIONS = "perform_actions"
 
         const val MAX_SUMMARY = 200
+        const val MAX_ACTIONS = 30
         private const val SAMPLE_ROWS = 5
+        private const val MAX_SAMPLE_ROWS = 25
+
+        /** The data actions the agent may ask for. Subscriptions, history and playback are not among them. */
+        val DATA_ACTIONS = listOf(
+            "collection.create",
+            "collection.rename",
+            "collection.delete",
+            "collection.addItem",
+            "collection.removeItem",
+            "item.setField",
+        )
         private const val COMPONENT_PREFIX = "Component_"
         private val DEFINITION_SCOPES =
             setOf("theme", "navigation", "contentRules", "videoScreen", "workflows", "collectionTypes", "dataSources")

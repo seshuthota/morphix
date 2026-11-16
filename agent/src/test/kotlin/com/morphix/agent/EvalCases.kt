@@ -1,5 +1,8 @@
 package com.morphix.agent
 
+import com.morphix.core.api.Action
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.CardStyleSpec
 import com.morphix.runtime.definition.CardSurface
 import com.morphix.runtime.definition.ColorStyle
@@ -37,7 +40,43 @@ object EvalCases {
 
     private val demo2 = defaultExperience().with(DemoPatches.unfinishedTutorials, DemoPatches.learningTracks)
 
-    val all = listOf(
+    /** Canned user data and search results for the cases that touch collections. */
+    val rows: Map<String, List<Row>> = mapOf(
+        Sources.COLLECTIONS to listOf(Row.Collection("weekend", "Weekend", itemCount = 2, completedCount = 0)),
+        Sources.SEARCH to (1..6).map { Row.Video("chess$it", "https://youtube.com/watch?v=chess$it", "Chess opening $it") },
+    )
+
+    private val searchIds = rows.getValue(Sources.SEARCH).map { (it as Row.Video).id }.toSet()
+
+    private val collectionCases: List<EvalCase> = listOf(
+        EvalCase(
+            "create a collection",
+            "Create a collection called Rainy day",
+            Expectation.Actions { actions ->
+                actions.size == 1 && (actions.single() as? Action.CollectionCreate)?.name.equals("Rainy day", ignoreCase = true)
+            },
+        ),
+        EvalCase(
+            "collection from a search",
+            "Make a collection of chess opening videos",
+            Expectation.Actions { actions ->
+                val created = actions.filterIsInstance<Action.CollectionCreate>().singleOrNull()
+                val added = actions.filterIsInstance<Action.CollectionAddItem>()
+                created != null && added.size >= 3 && added.all { it.collectionId == created.id && it.videoId in searchIds } &&
+                    actions.size == added.size + 1
+            },
+        ),
+        EvalCase(
+            "add to an existing collection",
+            "Add chess opening videos to my Weekend collection",
+            Expectation.Actions { actions ->
+                actions.isNotEmpty() && actions.all { it is Action.CollectionAddItem && it.collectionId == "weekend" && it.videoId in searchIds }
+            },
+        ),
+        EvalCase("add to an unknown collection", "Add chess opening videos to my Holiday collection", Expectation.NoChange("Holiday")),
+    )
+
+    val all: List<EvalCase> = collectionCases + listOf(
         EvalCase("hide shorts", "Hide Shorts everywhere", changes { it.contentRules.hideShorts }),
         EvalCase("hide shorts, casual", "i dont want to see shorts", changes { it.contentRules.hideShorts }),
         EvalCase(

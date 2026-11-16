@@ -9,6 +9,9 @@ sealed interface Expectation {
     /** A proposal whose preview satisfies [check]. */
     class Changes(val check: (before: Experience, after: Experience) -> Boolean) : Expectation
 
+    /** A list of data actions, not yet run, that satisfies [check]. */
+    class Actions(val check: (List<com.morphix.core.api.Action>) -> Boolean) : Expectation
+
     /** No proposal: a question back, or "that is not possible". [mentions] must appear in the reply. */
     class NoChange(val mentions: String? = null) : Expectation
 }
@@ -76,10 +79,19 @@ object AgentEval {
         is Expectation.Changes -> when (outcome) {
             is AgentOutcome.Proposed ->
                 if (expect.check(case.start, outcome.proposal.preview)) true to "ok" else false to "proposal does not do what was asked: ${outcome.proposal.summary}"
+            is AgentOutcome.ProposedActions -> false to "expected a definition change, got data actions: ${outcome.proposal.summary}"
             is AgentOutcome.Reply -> false to "expected a change, got a reply: ${outcome.text.take(80)}"
             is AgentOutcome.Failed -> false to outcome.reason
         }
+        is Expectation.Actions -> when (outcome) {
+            is AgentOutcome.ProposedActions ->
+                if (expect.check(outcome.proposal.actions)) true to "ok" else false to "actions do not do what was asked: ${outcome.proposal.lines.joinToString("; ").take(200)}"
+            is AgentOutcome.Proposed -> false to "expected data actions, got a definition change: ${outcome.proposal.summary}"
+            is AgentOutcome.Reply -> false to "expected data actions, got a reply: ${outcome.text.take(80)}"
+            is AgentOutcome.Failed -> false to outcome.reason
+        }
         is Expectation.NoChange -> when (outcome) {
+            is AgentOutcome.ProposedActions -> false to "expected no change, got: ${outcome.proposal.summary}"
             is AgentOutcome.Proposed -> false to "expected no change, got: ${outcome.proposal.summary}"
             is AgentOutcome.Reply -> {
                 val mentions = expect.mentions.takeIf { checkWording }
