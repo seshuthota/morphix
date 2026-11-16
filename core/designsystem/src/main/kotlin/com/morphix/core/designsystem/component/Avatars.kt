@@ -24,7 +24,7 @@ import com.morphix.core.designsystem.image.MorphixAsyncImage
  * semantics and the same decode budget.
  */
 @Composable
-internal fun ChannelAvatar(
+fun ChannelAvatar(
     url: String?,
     name: String?,
     size: Dp,

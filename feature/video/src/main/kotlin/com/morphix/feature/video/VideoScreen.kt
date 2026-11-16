@@ -9,6 +9,21 @@ import android.os.Build
 import android.util.Rational
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -188,99 +203,189 @@ fun VideoScreen(
 
             else -> {
                 val details = state.details!!
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(bottom = 32.dp),
-                ) {
-                    sections.forEach { section ->
-                        when (section) {
-                            VideoSectionId.Player -> item(key = "player", contentType = "player") {
-                                PlayerSection(
-                                    playback = state.playback,
-                                    hasCaptions = state.playback.hasCaptions,
-                                    fullscreen = false,
-                                    onToggleFullscreen = {
-                                        fullscreen = true
-                                        onFullscreenChange(true)
-                                    },
-                                    onBack = onBack,
-                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                    onSeekTo = viewModel::seekTo,
-                                    onSeekBy = viewModel::seekBy,
-                                    onSetSpeed = viewModel::setSpeed,
-                                    onSetQuality = viewModel::setQuality,
-                                    onToggleCaptions = viewModel::setCaptionsEnabled,
-                                    onRetry = viewModel::retryPlayback,
-                                    player = player,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
-                                    nextTitle = nextVideo?.title,
-                                    onPlayNext = playNext,
-                                    onEnterPip = enterPip,
-                                )
-                            }
+                var commentsOpen by rememberSaveable(videoId) { mutableStateOf(false) }
+                // The player stays pinned; everything else scrolls underneath it.
+                Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                    PlayerSection(
+                        playback = state.playback,
+                        hasCaptions = state.playback.hasCaptions,
+                        fullscreen = false,
+                        onToggleFullscreen = {
+                            fullscreen = true
+                            onFullscreenChange(true)
+                        },
+                        onBack = onBack,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSeekTo = viewModel::seekTo,
+                        onSeekBy = viewModel::seekBy,
+                        onSetSpeed = viewModel::setSpeed,
+                        onSetQuality = viewModel::setQuality,
+                        onToggleCaptions = viewModel::setCaptionsEnabled,
+                        onRetry = viewModel::retryPlayback,
+                        player = player,
+                        modifier = Modifier.fillMaxWidth(),
+                        doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
+                        nextTitle = nextVideo?.title,
+                        onPlayNext = playNext,
+                        onEnterPip = enterPip,
+                    )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentPadding = PaddingValues(bottom = 32.dp),
+                    ) {
+                        sections.forEach { section ->
+                            when (section) {
+                                VideoSectionId.Player -> Unit
 
-                            VideoSectionId.VideoInfo -> item(key = "info", contentType = "info") {
-                                VideoInfoSection(
-                                    details = details,
-                                    isSubscribed = state.isSubscribed,
-                                    onChannelClick = onChannelClick,
-                                    onToggleSubscription = viewModel::toggleSubscription,
-                                    onAddToCollection = onAddToCollection?.let { add -> { add(details.video.id) } },
-                                )
-                            }
-
-                            VideoSectionId.Description -> item(
-                                key = "description",
-                                contentType = "description",
-                            ) {
-                                DescriptionSection(
-                                    description = details.description,
-                                    expanded = state.descriptionExpanded,
-                                    onToggleExpanded = viewModel::toggleDescription,
-                                    onTimestampClick = viewModel::seekToTimestamp,
-                                )
-                            }
-
-                            VideoSectionId.Comments -> {
-                                item(key = "comments_header", contentType = "header") {
-                                    SectionHeader(title = "Comments")
+                                VideoSectionId.VideoInfo -> item(key = "info", contentType = "info") {
+                                    VideoInfoSection(
+                                        details = details,
+                                        isSubscribed = state.isSubscribed,
+                                        onChannelClick = onChannelClick,
+                                        onToggleSubscription = viewModel::toggleSubscription,
+                                        onAddToCollection = onAddToCollection?.let { add -> { add(details.video.id) } },
+                                    )
                                 }
-                                commentsSection(
-                                    state = state,
-                                    onRetry = viewModel::retryComments,
-                                    onLoadMore = viewModel::loadMoreComments,
-                                    onToggleExpanded = viewModel::toggleCommentExpanded,
-                                    onToggleReplies = viewModel::toggleReplies,
-                                    onLoadMoreReplies = viewModel::loadMoreReplies,
-                                    onTimestampClick = viewModel::seekToTimestamp,
-                                )
-                            }
 
-                            VideoSectionId.Related -> {
-                                if (details.related.isNotEmpty()) {
-                                    item(key = "related_header", contentType = "header") {
-                                        SectionHeader(title = "Related videos")
-                                    }
-                                    items(
-                                        items = details.related,
-                                        key = { "related_${it.id}" },
-                                        contentType = { "related" },
-                                    ) { related ->
-                                        VideoCard(
-                                            props = VideoCardProps(style = com.morphix.core.designsystem.component.CardStyle.Compact),
-                                            video = related,
-                                            onClick = { onVideoClick(related.id) },
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                        )
-                                    }
+                                VideoSectionId.Description -> item(
+                                    key = "description",
+                                    contentType = "description",
+                                ) {
+                                    DescriptionSection(
+                                        description = details.description,
+                                        expanded = state.descriptionExpanded,
+                                        onToggleExpanded = viewModel::toggleDescription,
+                                        onTimestampClick = viewModel::seekToTimestamp,
+                                    )
+                                }
+
+                                VideoSectionId.Comments -> item(key = "comments", contentType = "comments") {
+                                    CommentsTeaser(
+                                        state = state,
+                                        onOpen = { commentsOpen = true },
+                                        onRetry = viewModel::retryComments,
+                                    )
+                                }
+
+                                VideoSectionId.Related -> items(
+                                    items = details.related,
+                                    key = { "related_${it.id}" },
+                                    contentType = { "related" },
+                                ) { related ->
+                                    VideoCard(
+                                        props = VideoCardProps(
+                                            style = com.morphix.core.designsystem.component.CardStyle.Standard,
+                                            cornerRadius = com.morphix.core.designsystem.LocalThemeTokens.current.cornerRadius,
+                                        ),
+                                        video = related,
+                                        onClick = { onVideoClick(related.id) },
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    )
                                 }
                             }
                         }
                     }
                 }
+                if (commentsOpen) {
+                    ModalBottomSheet(
+                        onDismissRequest = { commentsOpen = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    ) {
+                        Text(
+                            text = "Comments",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.72f),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                        ) {
+                            commentsSection(
+                                state = state,
+                                onRetry = viewModel::retryComments,
+                                onLoadMore = viewModel::loadMoreComments,
+                                onToggleExpanded = viewModel::toggleCommentExpanded,
+                                onToggleReplies = viewModel::toggleReplies,
+                                onLoadMoreReplies = viewModel::loadMoreReplies,
+                                onTimestampClick = { seconds ->
+                                    commentsOpen = false
+                                    viewModel.seekToTimestamp(seconds)
+                                },
+                            )
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+/**
+ * The collapsed comments block: a heading and the first comment. Tapping it opens the full list in
+ * a sheet, so related videos stay one scroll away instead of sitting under every comment.
+ */
+@Composable
+private fun CommentsTeaser(
+    state: VideoUiState,
+    onOpen: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val first = state.comments.firstOrNull()
+    val failed = state.commentsError != null && first == null
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(enabled = first != null || failed) { if (failed) onRetry() else onOpen() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("comments-teaser"),
+    ) {
+        Text(text = "Comments", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(6.dp))
+        when {
+            first != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                com.morphix.core.designsystem.component.ChannelAvatar(
+                    url = first.avatarUrl,
+                    name = first.author,
+                    size = 24.dp,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+                Text(
+                    text = first.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    Icons.Filled.UnfoldMore,
+                    contentDescription = "Show comments",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                )
+            }
+
+            state.commentsLoading -> Text(
+                text = "Loading comments…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            failed -> Text(
+                text = "Couldn't load comments. Tap to retry.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            else -> Text(
+                text = "Comments are disabled or there are none.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -398,22 +503,26 @@ internal fun VideoInfoSection(
     onAddToCollection: (() -> Unit)? = null,
 ) {
     val video = details.video
-    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-        Text(text = video.title, style = MaterialTheme.typography.titleLarge)
-        Spacer(modifier = Modifier.height(4.dp))
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
+        Text(
+            text = video.title,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
         val meta = buildList {
             Formatters.formatViews(video.viewCount)?.let(::add)
             Formatters.formatRelativeTime(video.uploadedAt, video.uploadDateText)?.let(::add)
-            details.likeCount?.let { add("${Formatters.formatCount(it)} likes") }
         }.joinToString(" · ")
         if (meta.isNotEmpty()) {
             Text(
                 text = meta,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
             )
         }
-        Spacer(modifier = Modifier.height(12.dp))
         val channel = ChannelSummary(
             id = video.channelId ?: video.channelUrl.orEmpty(),
             url = video.channelUrl.orEmpty(),
@@ -426,66 +535,65 @@ internal fun VideoInfoSection(
                 showSubscribeButton = true,
                 isSubscribed = isSubscribed,
                 showSubscriberCount = true,
+                avatarSize = 36.dp,
             ),
             channel = channel,
             onClick = { channel.url.takeIf { it.isNotBlank() }?.let(onChannelClick) },
             onSubscribeClick = onToggleSubscription,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
         )
-        VideoActions(videoUrl = video.url, onAddToCollection = onAddToCollection)
+        VideoActions(
+            videoUrl = video.url,
+            likeCount = details.likeCount,
+            onAddToCollection = onAddToCollection,
+        )
     }
 }
 
+/** One scrolling row of pills, like the YouTube watch page. */
 @Composable
-private fun VideoActions(videoUrl: String, onAddToCollection: (() -> Unit)?) {
+private fun VideoActions(videoUrl: String, likeCount: Long?, onAddToCollection: (() -> Unit)?) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    var more by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilledTonalButton(
-            onClick = { shareVideo(context, videoUrl) },
-            modifier = Modifier.weight(1f),
-        ) {
-            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Share")
+        Formatters.formatCount(likeCount)?.let { likes ->
+            ActionPill(Icons.Filled.ThumbUp, likes, onClick = null)
         }
+        ActionPill(Icons.Filled.Share, "Share") { shareVideo(context, videoUrl) }
         if (onAddToCollection != null) {
-            FilledTonalButton(
-                onClick = onAddToCollection,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Save")
-            }
+            ActionPill(Icons.Filled.PlaylistAdd, "Save", onClick = onAddToCollection)
         }
-        Box {
-            IconButton(onClick = { more = true }) {
-                Icon(Icons.Filled.MoreVert, contentDescription = "More actions")
-            }
-            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                DropdownMenuItem(
-                    text = { Text("Open in YouTube") },
-                    leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
-                    onClick = {
-                        more = false
-                        openInYouTube(context, videoUrl)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Copy link") },
-                    onClick = {
-                        more = false
-                        clipboard.setText(AnnotatedString(videoUrl))
-                        Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
-                    },
-                )
-            }
+        ActionPill(Icons.Filled.ContentCopy, "Copy link") {
+            clipboard.setText(AnnotatedString(videoUrl))
+            Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
         }
+        ActionPill(Icons.Filled.OpenInNew, "Open in YouTube") { openInYouTube(context, videoUrl) }
+    }
+}
+
+/** A pill with an icon and label. A null [onClick] makes it a read-only figure (the like count). */
+@Composable
+private fun ActionPill(icon: ImageVector, label: String, onClick: (() -> Unit)?) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .height(36.dp)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
