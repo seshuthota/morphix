@@ -93,6 +93,16 @@ class MorphixKernelTest {
             kernel.observe(Query(Sources.TRENDING, limit = 50)).first { it !is QueryState.Loading },
         )
         assertEquals(listOf("t1", "t2"), state.rows.map { it.videoIds() })
+        assertEquals(null, source.trendingCategory)
+    }
+
+    @Test
+    fun `trending passes its category to the source`() = runTest {
+        val source = FakeVideoSource().apply { trendingVideos = listOf(testVideo("m1").item) }
+        val kernel = testKernel(videoSource = source)
+        val query = Query(Sources.TRENDING, params = mapOf("category" to "music"), limit = 50)
+        data(kernel.observe(query).first { it !is QueryState.Loading })
+        assertEquals("music", source.trendingCategory)
     }
 
     @Test

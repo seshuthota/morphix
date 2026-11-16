@@ -8,6 +8,7 @@ import com.morphix.core.model.PagedResult
 import com.morphix.core.model.ParsedLink
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
+import com.morphix.core.model.SimplePagedResult
 import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
@@ -81,10 +82,35 @@ class YoutubeVideoSource @Inject constructor(
         service.suggestionExtractor.suggestionList(query).orEmpty()
     }
 
-    override suspend fun trending(): PagedResult<VideoItem> = guarded {
-        val extractor = service.kioskList.defaultKioskExtractor
-        extractor.fetchPage()
-        trendingSlice(extractor, extractor.initialPage)
+    override suspend fun trending(category: String?): PagedResult<VideoItem> = guarded {
+        val kiosk = KIOSK_IDS[category]
+        if (kiosk != null) {
+            val extractor = service.kioskList.getExtractorById(kiosk, null)
+            extractor.fetchPage()
+            trendingSlice(extractor, extractor.initialPage)
+        } else {
+            // "all": one chart failing (YouTube changes them often) must not empty the others.
+            val charts = MIXED_KIOSKS.map { id ->
+                runCatching {
+                    val extractor = service.kioskList.getExtractorById(id, null)
+                    extractor.fetchPage()
+                    extractor.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() }
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+            if (charts.all { it.isFailure }) throw charts.first().exceptionOrNull()!!
+            SimplePagedResult(interleave(charts.map { it.getOrDefault(emptyList()) }))
+        }
+    }
+
+    /** Round-robin over the charts, without repeating a video. */
+    private fun interleave(lists: List<List<VideoItem>>): List<VideoItem> {
+        val seen = HashSet<String>()
+        val out = ArrayList<VideoItem>()
+        val longest = lists.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until longest) {
+            lists.forEach { list -> list.getOrNull(i)?.let { if (seen.add(it.id)) out += it } }
+        }
+        return out
     }
 
     private fun trendingSlice(
@@ -283,6 +309,14 @@ class YoutubeVideoSource @Inject constructor(
     }
 
     private companion object {
+        val KIOSK_IDS = mapOf(
+            TrendingCategories.GAMING to "trending_gaming",
+            TrendingCategories.MUSIC to "trending_music",
+            TrendingCategories.MOVIES to "trending_movies_and_shows",
+            TrendingCategories.PODCASTS to "trending_podcasts_episodes",
+            TrendingCategories.LIVE to "live",
+        )
+        val MIXED_KIOSKS = listOf("trending_gaming", "trending_music", "trending_movies_and_shows", "trending_podcasts_episodes")
         const val TAG = "YoutubeVideoSource"
         const val RSS_FAILURE_THRESHOLD = 3
     }

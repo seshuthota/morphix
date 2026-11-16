@@ -48,7 +48,11 @@ internal class FakeVideoSource(
 
     override suspend fun suggestions(query: String): List<String> = emptyList()
 
-    override suspend fun trending(): PagedResult<VideoItem> = FakePaged(listOf(trendingVideos))
+    var trendingCategory: String? = null
+    override suspend fun trending(category: String?): PagedResult<VideoItem> {
+        trendingCategory = category
+        return FakePaged(listOf(trendingVideos))
+    }
 
     override suspend fun streamDetails(videoId: String, startPositionMs: Long): StreamDetails {
         detailCalls++

@@ -134,7 +134,7 @@ internal class RemoteQueryRunner(
             SingleRemotePager(related.map { RemoteItem.Video(it) })
         }
 
-        Sources.TRENDING -> PagedRemotePager(videoSource.trending()) { RemoteItem.Video(it) }
+        Sources.TRENDING -> PagedRemotePager(videoSource.trending(query.params["category"])) { RemoteItem.Video(it) }
 
         Sources.RECOMMENDED -> SingleRemotePager(recommended().map { RemoteItem.Video(it) })
 

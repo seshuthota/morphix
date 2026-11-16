@@ -50,9 +50,24 @@ interface VideoSource {
     suspend fun related(videoId: String): PagedResult<VideoItem> =
         SimplePagedResult(streamDetails(videoId).related)
 
-    /** YouTube Trending (the default kiosk), paginated. */
-    suspend fun trending(): PagedResult<VideoItem> = SimplePagedResult(emptyList())
+    /**
+     * YouTube's trending charts. [category] is one of [TrendingCategories]; `all` (or null)
+     * interleaves the gaming, music, trailers and podcast charts into one page, because YouTube
+     * retired its single Trending page.
+     */
+    suspend fun trending(category: String? = null): PagedResult<VideoItem> = SimplePagedResult(emptyList())
 
     /** Pure URL parsing for intents. Returns null for unsupported URLs. */
     fun parseLink(url: String): ParsedLink?
+}
+
+/** Values of the `trending` source's `category` parameter. */
+object TrendingCategories {
+    const val ALL = "all"
+    const val GAMING = "gaming"
+    const val MUSIC = "music"
+    const val MOVIES = "movies"
+    const val PODCASTS = "podcasts"
+    const val LIVE = "live"
+    val all: Set<String> = setOf(ALL, GAMING, MUSIC, MOVIES, PODCASTS, LIVE)
 }

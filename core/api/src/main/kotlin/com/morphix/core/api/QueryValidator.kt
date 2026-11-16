@@ -37,6 +37,7 @@ object QueryErrorCodes {
 object QueryValidator {
 
     private val searchKinds = setOf("all", "videos", "channels")
+    private val trendingCategories = setOf("all", "gaming", "music", "movies", "podcasts", "live")
 
     fun validate(query: Query, catalog: CapabilityCatalog = CapabilityCatalog.Default): List<QueryError> {
         val errors = mutableListOf<QueryError>()
@@ -108,6 +109,18 @@ object QueryValidator {
                     "params.kind",
                     "Unknown search kind '$kind'.",
                     "Use all, videos or channels.",
+                )
+            }
+        }
+
+        if (source.name == Sources.TRENDING) {
+            val category = query.params["category"]
+            if (!category.isNullOrBlank() && category !in trendingCategories) {
+                errors += error(
+                    QueryErrorCodes.INVALID_PARAM,
+                    "params.category",
+                    "Unknown trending category '$category'.",
+                    "Use all, gaming, music, movies, podcasts or live.",
                 )
             }
         }

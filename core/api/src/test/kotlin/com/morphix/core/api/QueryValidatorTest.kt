@@ -121,6 +121,19 @@ class QueryValidatorTest {
     }
 
     @Test
+    fun `trending takes a known category only`() {
+        assertEquals(
+            emptyList(),
+            QueryValidator.validate(Query(source = Sources.TRENDING, params = mapOf("category" to "music"))),
+        )
+        assertEquals(emptyList(), QueryValidator.validate(Query(source = Sources.TRENDING)))
+        val errors = QueryValidator.validate(
+            Query(source = Sources.TRENDING, params = mapOf("category" to "news")),
+        )
+        assertEquals(QueryErrorCodes.INVALID_PARAM, errors.single().code)
+    }
+
+    @Test
     fun `invalid search kinds are rejected`() {
         val errors = QueryValidator.validate(
             Query(source = Sources.SEARCH, params = mapOf("text" to "x", "kind" to "shorts")),

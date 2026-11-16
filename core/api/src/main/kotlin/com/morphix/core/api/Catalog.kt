@@ -213,9 +213,10 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         name = Sources.TRENDING,
         kind = SourceKind.Remote,
         rowTypes = listOf(RowType.Video),
+        optionalParams = listOf("category"),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
         maxLimit = 50,
-        description = "YouTube Trending for the current region. Post-filtered page by page; up to 50 rows per page; no sort.",
+        description = "YouTube's trending charts. Optional params.category: all (default; gaming, music, trailers and podcasts mixed), gaming, music, movies, podcasts or live. Post-filtered; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
         name = Sources.RECOMMENDED,
