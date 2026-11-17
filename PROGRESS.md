@@ -56,6 +56,14 @@ Known limits:
 - Emulator: queue from For you and from related, order of Play next vs Add, Next button, and the
   automatic advance at the end of a video were checked.
 
+Phone check (vivo I2401, 2026-11-17): installed over the old build; the Room 5 → 6 upgrade kept
+the data. Settings → For you → Apply upgraded the stored Home (offer gone afterwards). Interests
+named by the model from real history (Tech Reviews, Music Videos, Vlogging, AI Development). Not
+interested + Undo, the five-entry card menu, Play next with nothing playing, Up next order, the
+Next button, the automatic advance at the end of a video and the floating mini player all worked.
+Fixed after the check: Back to an earlier video page left the player on the later video; the page
+now resumes its own video.
+
 Queue limits: search results and channel pages have no queue menu yet; the Up next list is part
 of the video screen's Related section, so a layout that hides Related hides it too; no reordering.
 

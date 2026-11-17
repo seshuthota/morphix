@@ -135,7 +135,18 @@ class VideoViewModel @Inject constructor(
     val player = playbackController.player
 
     fun load(newVideoId: String, requestedStartMs: Long = 0L) {
-        if (newVideoId == videoId && detailsState.value.details != null) return
+        val loaded = detailsState.value.details
+        if (newVideoId == videoId && loaded != null) {
+            // Back to this page after another video played (related, queue, autoplay): the page
+            // and the player must show the same video, so this one resumes where it was left.
+            if (playbackController.playback.value.videoId != newVideoId) {
+                viewModelScope.launch {
+                    val resume = runCatching { historyRepository.getPosition(newVideoId) }.getOrNull() ?: 0L
+                    playbackController.play(videoId = newVideoId, startPositionMs = resume, details = loaded)
+                }
+            }
+            return
+        }
         videoId = newVideoId
         detailsState.value = DetailsState(isLoading = true)
         commentsState.value = CommentsState()
