@@ -40,6 +40,18 @@ fun formatTimestamp(seconds: Int): String {
 /** The chapter a position falls in, or null before the first chapter starts. */
 fun chapterAt(chapters: List<Chapter>, positionMs: Long): Chapter? = chapters.lastOrNull { it.startSec * 1_000L <= positionMs }
 
+/**
+ * Where "previous chapter" goes: restart the current chapter when the position is more than
+ * [restartWindowMs] into it, otherwise go back to the previous chapter (or the start).
+ */
+fun previousChapterTarget(chapters: List<Chapter>, positionMs: Long, restartWindowMs: Long = 3_000L): Long {
+    if (chapters.isEmpty()) return 0L
+    val index = chapters.indexOfLast { it.startSec * 1_000L <= positionMs }
+    if (index < 0) return 0L
+    val start = chapters[index].startSec * 1_000L
+    return if (positionMs - start > restartWindowMs) start else chapters.getOrNull(index - 1)?.startSec?.times(1_000L) ?: 0L
+}
+
 /** `h:mm:ss`, `m:ss` or `mm:ss` to seconds; null for anything else. */
 internal fun parseTimestamp(value: String): Int? {
     val parts = value.split(':').mapNotNull { it.toIntOrNull() }

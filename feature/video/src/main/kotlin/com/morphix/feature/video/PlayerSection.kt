@@ -9,6 +9,7 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -80,6 +81,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -581,8 +584,26 @@ private fun PlayerBottomBar(
                 }
             }
             if (fullscreen) {
-                IconButton(onClick = { onSeekBy(-doubleTapSeekSec * 1_000L) }) {
-                    Icon(Icons.Filled.Replay10, contentDescription = "Back $doubleTapSeekSec seconds", tint = Color.White)
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onClick = { onSeekBy(-doubleTapSeekSec * 1_000L) },
+                            onLongClick = {
+                                if (chapters.isNotEmpty()) {
+                                    onSeekTo(previousChapterTarget(chapters, playback.positionMs))
+                                } else {
+                                    onSeekBy(-doubleTapSeekSec * 1_000L)
+                                }
+                            }
+                        )
+                        .semantics {
+                            contentDescription = "Back $doubleTapSeekSec seconds; hold for the previous chapter"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Replay10, contentDescription = null, tint = Color.White)
                 }
                 IconButton(onClick = { onSeekBy(doubleTapSeekSec * 1_000L) }) {
                     Icon(Icons.Filled.Forward10, contentDescription = "Forward $doubleTapSeekSec seconds", tint = Color.White)

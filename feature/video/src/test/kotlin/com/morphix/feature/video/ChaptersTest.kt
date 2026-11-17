@@ -53,4 +53,18 @@ class ChaptersTest {
         assertNull(chapterAt(listOf(Chapter(30, "Late start")), 29_999))
         assertNull(chapterAt(emptyList(), 10_000))
     }
+
+    @Test
+    fun `previous chapter restarts late in a chapter and steps back early`() {
+        val chapters = listOf(Chapter(0, "Intro"), Chapter(60, "Setup"), Chapter(300, "Demo"))
+        // More than 3 s into the current chapter: restart it.
+        assertEquals(60_000L, previousChapterTarget(chapters, 65_000))
+        assertEquals(300_000L, previousChapterTarget(chapters, 305_000))
+        // Within 3 s: go to the previous chapter.
+        assertEquals(0L, previousChapterTarget(chapters, 61_000))
+        assertEquals(60_000L, previousChapterTarget(chapters, 301_000))
+        // Before the first chapter, or with none, start at the beginning.
+        assertEquals(0L, previousChapterTarget(chapters, 10_000))
+        assertEquals(0L, previousChapterTarget(emptyList(), 10_000))
+    }
 }
