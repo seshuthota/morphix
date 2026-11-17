@@ -396,6 +396,27 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `the exact spot is saved when a video is left and loading is never saved`() = runTest {
+        val playback = FakePlaybackController()
+        val history = FakeHistoryRepository()
+        val kernel = testKernel(playback = playback, history = history)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+
+        // Loading a video that resumes at 4:00: the player still says 0:01.5 and is buffering.
+        playback.emit(PlaybackInfo(videoId = "v1", durationMs = 600_000, positionMs = 1_500, isBuffering = true))
+        testScheduler.advanceUntilIdle()
+        assertTrue(history.records.isEmpty())
+
+        // Left at 4:03.217 for another video: that exact position is stored.
+        playback.departed.emit(PlaybackInfo(videoId = "v1", title = "A", durationMs = 600_000, positionMs = 243_217))
+        testScheduler.advanceUntilIdle()
+        assertEquals(243_217L, history.records.single().positionMs)
+        assertFalse(history.records.single().completed)
+        kernelScope.cancel()
+    }
+
+    @Test
     fun `completion carries the collection and autoplay is left to workflows`() = runTest {
         val playback = FakePlaybackController()
         val collections = FakeCollectionRepository()

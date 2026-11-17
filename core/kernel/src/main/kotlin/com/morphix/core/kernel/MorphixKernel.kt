@@ -113,6 +113,16 @@ class MorphixKernel @Inject constructor(
             started = true
         }
         scope.launch { observePlayback() }
+        // The exact spot a video was left at when another one replaced it or playback stopped.
+        scope.launch {
+            playbackController.departures.collect { info ->
+                val videoId = info.videoId?.takeIf { it.isNotBlank() } ?: return@collect
+                if (info.positionMs < 1_000) return@collect
+                runCatching {
+                    historyRepository.record(info.toVideoItem(), info.positionMs, info.durationMs, completed = false)
+                }
+            }
+        }
     }
 
     override fun observe(query: Query): Flow<QueryState> {
@@ -654,10 +664,12 @@ class MorphixKernel @Inject constructor(
         lastSaveTick: Long,
     ): Triple<String, Long, Long>? {
         if (info.positionMs < 1_000 && !info.isEnded) return null
+        // While a video loads, the position is not yet the resume point; saving it would lose it.
+        if (info.isBuffering && !info.isEnded) return null
 
         val now = System.currentTimeMillis()
         val changedVideo = videoId != lastSavedVideoId
-        val movedEnough = abs(info.positionMs - lastSavedPosition) >= 5_000
+        val movedEnough = abs(info.positionMs - lastSavedPosition) >= SAVE_EVERY_MS
         val pausedElsewhere = !info.isPlaying && !info.isBuffering &&
             info.positionMs != lastSavedPosition
         if (!(changedVideo || movedEnough || pausedElsewhere || info.isEnded)) return null
@@ -686,5 +698,7 @@ class MorphixKernel @Inject constructor(
     private companion object {
         val PROGRESS_THRESHOLDS = listOf(25, 50, 75, 90)
         const val QUEUE_PLAYS_NEXT = "the queue plays next"
+        /** While playing, progress is saved this often; pauses and switches save the exact spot. */
+        const val SAVE_EVERY_MS = 2_000L
     }
 }

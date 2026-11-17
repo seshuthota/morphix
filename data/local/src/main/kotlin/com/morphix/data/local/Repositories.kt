@@ -124,6 +124,10 @@ interface HistoryRepository {
     /** Unfinished, most recently watched first. */
     val continueWatching: Flow<List<HistoryEntry>>
 
+    /**
+     * Where the next play of this video starts: exactly where it was last left, or 0 when it was
+     * watched to its last few seconds. Null when it is not in history.
+     */
     suspend fun getPosition(videoId: String): Long?
 
     /**

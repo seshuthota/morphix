@@ -66,6 +66,23 @@ class PlaybackControllerImpl @Inject constructor(
     private var retriedVideoId: String? = null
     private var lastError: String? = null
 
+    private val _departures = kotlinx.coroutines.flow.MutableSharedFlow<PlaybackInfo>(extraBufferCapacity = 16)
+    override val departures: kotlinx.coroutines.flow.Flow<PlaybackInfo> = _departures
+
+    /** Reports where [player] is in the video [last] describes, just before it is replaced or stopped. */
+    private fun departed(last: PlaybackInfo, player: Player) {
+        val id = last.videoId ?: return
+        if (player.currentMediaItem?.mediaId != id || player.playbackState == Player.STATE_ENDED) return
+        _departures.tryEmit(
+            last.copy(
+                positionMs = player.currentPosition.coerceAtLeast(0),
+                isPlaying = false,
+                isBuffering = false,
+                isEnded = false,
+            ),
+        )
+    }
+
     init {
         scope.launch {
             while (isActive) {
@@ -129,9 +146,11 @@ class PlaybackControllerImpl @Inject constructor(
         val item = MediaItemFactory.create(details, selection, captionsEnabled, preferredCaption)
         val c = awaitController()
         withContext(Dispatchers.Main.immediate) {
-            c.setMediaItem(item)
+            departed(_playback.value, c)
+            // The start position travels with the item: the session sets items asynchronously,
+            // and a separate seekTo sent before that finishes is lost (playback starts at 0).
+            c.setMediaItem(item, positionMs.coerceAtLeast(0))
             c.prepare()
-            if (positionMs > 0) c.seekTo(positionMs)
             c.setPlaybackSpeed(settings.defaultSpeed.coerceIn(0.25f, 3f))
             c.play()
         }
@@ -193,7 +212,9 @@ class PlaybackControllerImpl @Inject constructor(
     }
 
     override fun stop() {
+        val last = _playback.value
         onController {
+            departed(last, it)
             it.stop()
             it.clearMediaItems()
         }

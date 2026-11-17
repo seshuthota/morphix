@@ -13,6 +13,13 @@ interface PlaybackController {
     /** The live Media3 player, for rendering a surface in the UI. Null until connected. */
     val player: StateFlow<androidx.media3.common.Player?>
 
+    /**
+     * The exact state of a video at the moment it is replaced or stopped, so its watch position
+     * can be saved to the millisecond. [playback] keeps only the latest value and may skip it.
+     */
+    val departures: kotlinx.coroutines.flow.Flow<PlaybackInfo>
+        get() = kotlinx.coroutines.flow.emptyFlow()
+
     /** Resolves streams and starts playback. [startPositionMs] > 0 resumes. */
     suspend fun play(
         videoId: String,

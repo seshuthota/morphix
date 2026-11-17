@@ -32,7 +32,9 @@ class HistoryRepositoryImpl @Inject constructor(
         dao.observeContinueWatching().map { rows -> rows.map { it.toModel() } }
 
     override suspend fun getPosition(videoId: String): Long? = withContext(Dispatchers.IO) {
-        dao.positionOf(videoId)
+        val row = dao.find(videoId) ?: return@withContext null
+        // Watched to the end: the next play starts over instead of ending at once.
+        if (row.durationMs > 0 && row.positionMs >= row.durationMs - END_MARGIN_MS) 0L else row.positionMs
     }
 
     override suspend fun record(
@@ -48,13 +50,9 @@ class HistoryRepositoryImpl @Inject constructor(
                 durationMs > 0 -> durationMs
                 else -> existing?.durationMs ?: 0L
             }
-            val reported = if (completed && duration > 0) duration else positionMs
-            // A position below the restart threshold means the user began again from the top.
-            val position = when {
-                existing == null -> reported
-                reported < RESTART_THRESHOLD_MS -> reported
-                else -> maxOf(existing.positionMs, reported)
-            }
+            // The latest report wins, also when it is earlier than the stored one: the user went
+            // back, and the next play must resume exactly there.
+            val position = if (completed && duration > 0) duration else positionMs
             val reachedEnd = duration > 0 && position * 10 >= duration * 9
             val completedAt = when {
                 existing?.completedAt != null -> existing.completedAt
@@ -100,6 +98,7 @@ class HistoryRepositoryImpl @Inject constructor(
     }
 
     private companion object {
-        const val RESTART_THRESHOLD_MS = 5_000L
+        /** A saved position this close to the end counts as watched to the end. */
+        const val END_MARGIN_MS = 10_000L
     }
 }

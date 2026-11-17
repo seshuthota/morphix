@@ -156,10 +156,10 @@ class VideoViewModel @Inject constructor(
         subscriptionJob?.cancel()
 
         viewModelScope.launch {
-            val resumePosition = maxOf(
-                requestedStartMs,
-                runCatching { historyRepository.getPosition(newVideoId) }.getOrNull() ?: 0L,
-            )
+            // A link's own start time wins; otherwise the exact spot where it was left.
+            val resumePosition = requestedStartMs.takeIf { it > 0 }
+                ?: runCatching { historyRepository.getPosition(newVideoId) }.getOrNull()
+                ?: 0L
             runCatching { videoSource.streamDetails(newVideoId) }
                 .onSuccess { details ->
                     detailsState.value = DetailsState(details = details, isLoading = false)

@@ -105,6 +105,8 @@ internal class FakePlaybackController : PlaybackController {
 
     val played = mutableListOf<String>()
     var stopped = false
+    val departed = kotlinx.coroutines.flow.MutableSharedFlow<PlaybackInfo>(extraBufferCapacity = 8)
+    override val departures: kotlinx.coroutines.flow.Flow<PlaybackInfo> = departed
 
     fun emit(info: PlaybackInfo) {
         _playback.value = info

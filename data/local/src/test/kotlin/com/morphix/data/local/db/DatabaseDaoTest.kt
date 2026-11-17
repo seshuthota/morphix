@@ -91,7 +91,7 @@ class DatabaseDaoTest {
     }
 
     @Test
-    fun `record keeps the furthest position except for a restart`() = runTest {
+    fun `the last position wins, also when the user went back`() = runTest {
         val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
         val video = com.morphix.core.model.VideoItem(
             id = "v1",
@@ -100,12 +100,24 @@ class DatabaseDaoTest {
         )
 
         repository.record(video, positionMs = 60_000, durationMs = 120_000)
-        repository.record(video, positionMs = 30_000, durationMs = 120_000)
-        assertEquals(60_000L, repository.getPosition("v1"))
+        repository.record(video, positionMs = 30_500, durationMs = 120_000)
+        assertEquals(30_500L, repository.getPosition("v1"))
 
-        // A position near the start means the user restarted playback.
         repository.record(video, positionMs = 1_000, durationMs = 120_000)
         assertEquals(1_000L, repository.getPosition("v1"))
+    }
+
+    @Test
+    fun `a video watched to the end resumes from the start`() = runTest {
+        val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
+        val video = com.morphix.core.model.VideoItem(id = "v1", url = "u", title = "Video")
+
+        repository.record(video, positionMs = 100_000, durationMs = 100_000, completed = true)
+        assertEquals(0L, repository.getPosition("v1"))
+        // Completed at 90 % but left at 95 %: that exact spot is kept.
+        repository.record(video, positionMs = 95_000, durationMs = 200_000)
+        assertEquals(95_000L, repository.getPosition("v1"))
+        assertNull(repository.getPosition("missing"))
     }
 
     @Test

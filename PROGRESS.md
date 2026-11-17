@@ -71,6 +71,16 @@ seed's channel or one the user watches or follows, the interest words, or a seco
 it. A seed whose topic no other seed shares votes at half strength. Replayed on the phone's own
 data: the pool went from 200 to 115 and those items left the top 40.
 
+Resume at the exact spot (2026-11-17). Found on the phone: a video always started from 0:00,
+because the start position was sent as a separate seek right after the media item, and the
+session (which sets items asynchronously) dropped it. The position now travels with the item.
+Also fixed: the saved position only ever moved forward (going back was lost); switching videos or
+closing the player lost up to 5 s (the controller now reports the exact spot when a video is
+replaced or stopped, and progress is saved every 2 s while playing); a video watched to its last
+10 s reopened at the end and ended at once (it starts over); and a link's own start time lost to
+history. Phone: close and reopen resumed at the saved point. The related-video switch was cut
+short by the phone disconnecting; it is covered by a kernel test.
+
 Queue limits: search results and channel pages have no queue menu yet; the Up next list is part
 of the video screen's Related section, so a layout that hides Related hides it too; no reordering.
 
