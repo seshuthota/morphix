@@ -14,8 +14,11 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
  *
  * The profile comes from OPENAI_COMPAT_BASE_URL / _API_KEY / _MODEL, in the environment or in the
  * git-ignored `.env` at the repo root. The report is written to `agent/build/live-eval.txt`.
+ *
+ * A comma-separated key list runs one worker per key: the provider limits tokens per key, so two
+ * keys are two budgets. `MORPHIX_EVAL_TPM` is the budget of **each** worker, default 6,000.
  * What is sent: the system prompt, each test request, and tool results built from the *default*
- * definition and an empty fake core, so no user data leaves the machine.
+ * definition and a fake core with canned rows, so no user data leaves the machine.
  */
 class LiveEvalTest {
 
@@ -43,10 +46,9 @@ class LiveEvalTest {
     }
 
     /**
-     * Keeps requests under the provider's tokens-per-minute tier. It estimates the request size
+     * Keeps one worker under its key's tokens-per-minute tier. It estimates the request size
      * (roughly four characters per token), waits when the last minute is full, and replaces the
-     * estimate with the provider's own prompt-token count after each reply. This is throttling for
-     * the eval only; the app relies on the client's key rotation and retry.
+     * estimate with the provider's own prompt-token count after each reply.
      */
     private class Pacer(
         private val model: ChatModel,
@@ -84,12 +86,6 @@ class LiveEvalTest {
 
         private fun used() = sent.sumOf { it.tokens }
 
-        private fun progress(text: String) {
-            println("EVAL $text")
-            File("build").mkdirs()
-            File("build/live-eval-progress.txt").appendText("$text\n")
-        }
-
         private fun estimate(request: ChatRequest): Int {
             var chars = 0
             request.messages.forEach { message ->
@@ -104,36 +100,51 @@ class LiveEvalTest {
             request.tools.forEach { chars += it.name.length + it.description.length + it.parameters.toString().length }
             return chars / 4 + 100
         }
+
+        private fun progress(text: String) {
+            println("EVAL $text")
+            synchronized(LiveEvalTest.LOG_LOCK) {
+                File("build").mkdirs()
+                File("build/live-eval-progress.txt").appendText("$text\n")
+            }
+        }
     }
 
     @Test
     @EnabledIfEnvironmentVariable(named = "MORPHIX_LIVE_EVAL", matches = "1")
     fun `score the configured model`() = runBlocking {
-        val profile = ModelProfile(
-            baseUrl = setting("OPENAI_COMPAT_BASE_URL") ?: error("OPENAI_COMPAT_BASE_URL is not set"),
-            model = setting("OPENAI_COMPAT_MODEL") ?: error("OPENAI_COMPAT_MODEL is not set"),
-            apiKeys = ModelProfile.keys(setting("OPENAI_COMPAT_API_KEY").orEmpty()),
-        )
+        val url = setting("OPENAI_COMPAT_BASE_URL") ?: error("OPENAI_COMPAT_BASE_URL is not set")
+        val modelName = setting("OPENAI_COMPAT_MODEL") ?: error("OPENAI_COMPAT_MODEL is not set")
+        val keys = ModelProfile.keys(setting("OPENAI_COMPAT_API_KEY").orEmpty())
+        // One worker per key: provider rate limits are per key. A keyless local endpoint gets one.
+        val profiles = keys.map { ModelProfile(url, modelName, listOf(it)) }.ifEmpty { listOf(ModelProfile(url, modelName, emptyList())) }
         val only = System.getenv("MORPHIX_EVAL_ONLY")?.takeIf { it.isNotBlank() }?.split('|')?.map { it.trim() }
         val cases = EvalCases.all.filter { only == null || only.any { text -> text in it.name } }
         val reportFile = File("build/live-eval.txt")
         reportFile.parentFile?.mkdirs()
-        reportFile.writeText("model: ${profile.model}\n")
-        // One pacer for the whole run: its budget is per provider, not per case.
-        val model = Patient(Pacer(OpenAiCompatChatModel(profile)))
-        val report = AgentEval.run(
-            cases,
-            FakeCore(EvalCases.rows),
+        val budget = System.getenv("MORPHIX_EVAL_TPM")?.toIntOrNull() ?: 6_000
+        reportFile.writeText("model: $modelName (${profiles.size} worker(s), $budget tokens/min each)\n")
+
+        val models = profiles.map { profile -> Patient(Pacer(OpenAiCompatChatModel(profile), budget)) as ChatModel }
+        val report = AgentEval.runParallel(
+            cases = cases,
+            core = { FakeCore(EvalCases.rows) },
             checkWording = false,
+            models = models.map { model -> { model } },
             onResult = { result ->
                 val line = "${if (result.passed) "PASS" else "FAIL"} ${result.case.name} [${result.steps} tool calls] ${result.detail}"
                 println("EVAL $line")
                 val trace = if (result.passed) "" else result.trace.joinToString("\n") { "\n     $it" }
                 // Append as we go, so an interrupted run still leaves a report.
-                reportFile.appendText("$line$trace\n")
+                synchronized(LOG_LOCK) { reportFile.appendText("$line$trace\n") }
             },
-        ) { model }
-        reportFile.appendText(report.summary())
+        )
+        synchronized(LOG_LOCK) { reportFile.appendText(report.summary()) }
         println("EVAL ${report.summary()}")
+    }
+
+    private companion object {
+        /** Serialises the two workers' appends to the progress and report files. */
+        val LOG_LOCK = Any()
     }
 }

@@ -72,6 +72,9 @@ class AgentTest {
         val screen = json(tools().execute(call("get_definition", "scope" to "screen:home")).content)
         assertEquals("home", (screen["id"] as JsonPrimitive).content)
 
+        val screens = Json.parseToJsonElement(tools().execute(call("get_definition", "scope" to "screens")).content)
+        assertTrue((screens as JsonArray).any { (it as JsonObject)["id"]!!.let { id -> (id as JsonPrimitive).content } == "library" })
+
         val unknown = json(tools().execute(call("get_definition", "scope" to "screen:nope")).content)
         assertEquals(false, (unknown["ok"] as JsonPrimitive).content.toBoolean())
     }
@@ -86,6 +89,10 @@ class AgentTest {
         assertTrue(tools().execute(call("get_capabilities", "scope" to "components")).content.contains("Component_Stat"))
         assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:Workflow")).content.contains("trigger"))
         assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:Nope")).content.contains("unknown_scope"))
+        // The obvious wrong names get a hint that points at the right one.
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:DataSource")).content.contains("\"source\""))
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:set_data_source")).content.contains("get_capabilities(patch)"))
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "navigation")).content.contains("get_definition(navigation)"))
     }
 
     @Test

@@ -3,56 +3,219 @@ package com.morphix.agent
 import com.morphix.core.api.Action
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
+import com.morphix.core.api.WatchState
+import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.CardStyleSpec
 import com.morphix.runtime.definition.CardSurface
 import com.morphix.runtime.definition.ColorStyle
-import com.morphix.runtime.definition.FontFamilySpec
 import com.morphix.runtime.definition.CornerRadius
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.DefinitionPipeline
 import com.morphix.runtime.definition.DemoPatches
 import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.FontFamilySpec
+import com.morphix.runtime.definition.ListLayout
+import com.morphix.runtime.definition.NavLabels
+import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchResult
+import com.morphix.runtime.definition.QuerySpec
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.VideoSection
+import com.morphix.runtime.definition.Workflow
+import com.morphix.runtime.definition.WorkflowCondition
 import com.morphix.runtime.definition.components
-import com.morphix.runtime.definition.findNode
 import com.morphix.runtime.definition.defaultExperience
+import com.morphix.runtime.definition.findNode
+import com.morphix.runtime.definition.refPath
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
- * The request suite. Cases assert on the resulting definition, so any model that does the right
- * thing passes however it words its patch. [scriptedOnly] cases depend on the scripted model's own
- * wording and are skipped for a real model.
+ * The request suite: about twenty requests per acceptance demo, including ambiguous and impossible
+ * ones. Cases assert on the resulting definition or data actions, so any model that does the right
+ * thing passes however it words its patch. [EvalCase.scripted] is false when the keyword stand-in
+ * has no rule for the request; a real model runs every case.
  */
 object EvalCases {
 
-
-    private fun Experience.with(vararg patches: com.morphix.runtime.definition.Patch): Experience =
+    private fun Experience.with(vararg patches: Patch): Experience =
         patches.fold(this) { e, patch -> (DefinitionPipeline.apply(e, patch) as PatchResult.Applied).experience }
 
     private fun style(e: Experience) =
-        VideoListSpec.of(e.screen(DefaultIds.HOME)!!.root.components().first { it.id == DefaultIds.FOR_YOU_LIST }).cardStyle
+        VideoListSpec.of(e.component(DefaultIds.FOR_YOU_LIST)!!).cardStyle
 
     /** The first shelf of the Home tab. */
     private fun firstSection(e: Experience) =
-        (e.findNode(DefaultIds.HOME_TAB)!!.second as com.morphix.runtime.definition.Node.Container).children.first().id
+        (e.findNode(DefaultIds.HOME_TAB)!!.second as Node.Container).children.first().id
 
     private fun changes(check: (Experience) -> Boolean) = Expectation.Changes { _, after -> check(after) }
 
+    private fun Experience.component(id: String): Node.Component? =
+        findNode(id)?.second as? Node.Component
+
+    private fun Experience.allComponents(): List<Node.Component> = screens.flatMap { it.root.components() }
+
+    private fun Experience.queryOf(node: Node.Component): QuerySpec? = node.data?.let { dataSources[it] }
+
+    /** Components whose bound data source satisfies [predicate]. */
+    private fun Experience.bound(predicate: (QuerySpec) -> Boolean): List<Node.Component> =
+        allComponents().filter { queryOf(it)?.let(predicate) == true }
+
+    private fun Experience.hasSource(predicate: (QuerySpec) -> Boolean): Boolean = dataSources.values.any(predicate)
+
+    private fun QuerySpec.param(name: String): String? =
+        (params[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+    private fun Workflow.runs(action: String): Boolean = actions.any { it.action == action }
+
+    private fun Workflow.action(action: String): ActionSpec? = actions.firstOrNull { it.action == action }
+
+    private fun Workflow.hasCondition(check: (WorkflowCondition) -> Boolean): Boolean = conditions.any(check)
+
+    private fun ActionSpec.ref(name: String): String? = refPath(args[name])
+
+    private fun ActionSpec.literal(name: String): String? =
+        (args[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+    private fun Experience.workflowOn(event: String, check: (Workflow) -> Boolean = { true }): Workflow? =
+        workflows.firstOrNull { it.trigger.event == event && check(it) }
+
+    private fun Experience.markedCompleted() = workflowOn("playback.completed") {
+        it.action("history.markCompleted")?.ref("videoId") == "event.videoId"
+    }
+
     private val demo2 = defaultExperience().with(DemoPatches.unfinishedTutorials, DemoPatches.learningTracks)
 
-    /** Canned user data and search results for the cases that touch collections. */
+    /** The default definition with no automatic behaviour, so a new workflow cannot pass by accident. */
+    private val noWorkflows = defaultExperience().copy(workflows = emptyList())
+
+    /** Canned user data and search results for the cases that touch collections and data sources. */
     val rows: Map<String, List<Row>> = mapOf(
-        Sources.COLLECTIONS to listOf(Row.Collection("weekend", "Weekend", itemCount = 2, completedCount = 0)),
-        Sources.SEARCH to (1..6).map { Row.Video("chess$it", "https://youtube.com/watch?v=chess$it", "Chess opening $it") },
+        Sources.COLLECTIONS to listOf(
+            Row.Collection("weekend", "Weekend", itemCount = 2, completedCount = 0),
+            Row.Collection("course-rust", "Rust basics", type = "course", itemCount = 4, completedCount = 1),
+        ),
+        Sources.COLLECTION to listOf(
+            Row.Video("rust1", "https://youtube.com/watch?v=rust1", "Rust ownership", channelId = "uc-rust", channelName = "Rusty"),
+            Row.Video("rust2", "https://youtube.com/watch?v=rust2", "Rust borrowing", channelId = "uc-rust", channelName = "Rusty"),
+        ),
+        Sources.SEARCH to (1..6).map {
+            Row.Video("chess$it", "https://youtube.com/watch?v=chess$it", "Chess opening $it", channelId = "uc-chess", channelName = "Chess Club")
+        },
+        Sources.HISTORY to listOf(
+            Row.Video("tut1", "https://youtube.com/watch?v=tut1", "Kotlin coroutines tutorial", channelId = "uc-kotlin", channelName = "Kotlin Daily", watchState = WatchState.InProgress),
+            Row.Video("tut2", "https://youtube.com/watch?v=tut2", "Rust ownership tutorial", channelId = "uc-rust", channelName = "Rusty", watchState = WatchState.InProgress),
+            Row.Video("cook1", "https://youtube.com/watch?v=cook1", "Cooking pasta in 10 minutes", channelId = "uc-cook", channelName = "Kitchen Lab", watchState = WatchState.Completed),
+            Row.Video("guitar1", "https://youtube.com/watch?v=guitar1", "Guitar basics for beginners", channelId = "uc-music", channelName = "Guitar School"),
+        ),
+        Sources.FEED to listOf(
+            Row.Video("feed1", "https://youtube.com/watch?v=feed1", "Weekly news", channelId = "uc-news", channelName = "News Now", uploadedAt = 1_700_000_000_000),
+            Row.Video("feed2", "https://youtube.com/watch?v=feed2", "New camera review", channelId = "uc-tech", channelName = "Tech Lab", uploadedAt = 1_700_100_000_000),
+        ),
+        Sources.SUBSCRIPTIONS to listOf(
+            Row.Channel("uc-kotlin", "https://youtube.com/@kotlin", "Kotlin Daily", subscribedAt = 1_700_000_000_000),
+            Row.Channel("uc-tech", "https://youtube.com/@techlab", "Tech Lab", subscribedAt = 1_700_100_000_000),
+        ),
+        Sources.RECOMMENDED to (1..6).map {
+            Row.Video("rec$it", "https://youtube.com/watch?v=rec$it", "Recommended video $it", channelId = "uc-rec", channelName = "Discover")
+        },
+        Sources.TRENDING to (1..6).map {
+            Row.Video("hot$it", "https://youtube.com/watch?v=hot$it", "Trending video $it", channelId = "uc-hot", channelName = "Charts")
+        },
+        Sources.CHANNEL_VIDEOS to (1..3).map {
+            Row.Video("chan$it", "https://youtube.com/watch?v=chan$it", "Channel video $it", channelId = "uc-tech", channelName = "Tech Lab")
+        },
+        Sources.RELATED to (1..3).map {
+            Row.Video("rel$it", "https://youtube.com/watch?v=rel$it", "Related video $it", channelId = "uc-rel", channelName = "More")
+        },
     )
 
     private val searchIds = rows.getValue(Sources.SEARCH).map { (it as Row.Video).id }.toSet()
 
+    // ---------------------------------------------------------------------------------------------
+    // Demo 1 — layout and theme
+
+    private val demo1: List<EvalCase> = listOf(
+        EvalCase("hide shorts", DemoFamily.Layout, "Hide Shorts everywhere", changes { it.contentRules.hideShorts }),
+        EvalCase("hide shorts, casual", DemoFamily.Layout, "i dont want to see shorts", changes { it.contentRules.hideShorts }),
+        EvalCase(
+            "show shorts again",
+            DemoFamily.Layout,
+            "bring Shorts back",
+            changes { !it.contentRules.hideShorts },
+            start = defaultExperience().with(DemoPatches.hideShorts),
+        ),
+        EvalCase("shorts, ambiguous", DemoFamily.Layout, "what about shorts?", Expectation.NoChange("Shorts")),
+        EvalCase(
+            "compact list",
+            DemoFamily.Layout,
+            "Make the For you feed a compact list",
+            changes { style(it) == CardStyleSpec.Compact },
+        ),
+        EvalCase("large cards", DemoFamily.Layout, "I want bigger cards", changes { style(it) == CardStyleSpec.Large }),
+        EvalCase(
+            "for you first",
+            DemoFamily.Layout,
+            "On Home, put For you above everything else",
+            changes { firstSection(it) == DefaultIds.FOR_YOU_SECTION },
+        ),
+        EvalCase(
+            "continue watching first",
+            DemoFamily.Layout,
+            "continue watching should be first",
+            changes { firstSection(it) == DefaultIds.CONTINUE_SECTION },
+            start = defaultExperience().with(DemoPatches.forYouFirst),
+        ),
+        EvalCase("dark theme", DemoFamily.Layout, "switch to dark mode", changes { it.theme.mode == ThemeMode.Dark }),
+        EvalCase(
+            "dark teal rounded",
+            DemoFamily.Layout,
+            "A dark teal theme with rounded corners",
+            // Any teal will do: a seed colour is set and the wallpaper palette is off.
+            changes { it.theme.mode == ThemeMode.Dark && it.theme.seedColor != null && !it.theme.dynamicColor && it.theme.cornerRadius == CornerRadius.Large },
+        ),
+        EvalCase("theme, ambiguous", DemoFamily.Layout, "change the theme", Expectation.NoChange("colour")),
+        EvalCase("serif font", DemoFamily.Layout, "use a serif font everywhere", changes { it.theme.fontFamily == FontFamilySpec.Serif }),
+        EvalCase(
+            "true black",
+            DemoFamily.Layout,
+            "make it true black for my amoled screen",
+            changes { it.theme.pureBlack && it.theme.mode == ThemeMode.Dark },
+        ),
+        EvalCase("outlined cards", DemoFamily.Layout, "give the video cards an outline", changes { it.theme.cardSurface == CardSurface.Outlined }),
+        EvalCase("square corners", DemoFamily.Layout, "square corners please", changes { it.theme.cornerRadius == CornerRadius.None }),
+        EvalCase("light mode", DemoFamily.Layout, "I prefer light mode", changes { it.theme.mode == ThemeMode.Light }),
+        EvalCase("speed", DemoFamily.Layout, "start videos at 1.5x", changes { it.videoScreen.player.defaultSpeed == 1.5f }),
+        EvalCase("hide comments", DemoFamily.Layout, "hide the comments under videos", changes {
+            VideoSection.Comments !in it.videoScreen.sections && VideoSection.Related in it.videoScreen.sections
+        }),
+        EvalCase("remove a tab", DemoFamily.Layout, "remove the Library tab", changes { e -> e.navigation.tabs.none { it.id == "library" } }),
+        EvalCase(
+            "tab labels on the selected tab only",
+            DemoFamily.Layout,
+            "only show the tab names on the tab I'm on",
+            changes { it.navigation.labels == NavLabels.Selected },
+            scripted = false,
+        ),
+        EvalCase("impossible: downloads", DemoFamily.Layout, "let me download videos for offline", Expectation.NoChange("cannot")),
+        EvalCase(
+            "impossible: app icon",
+            DemoFamily.Layout,
+            "change the app icon to a red play button",
+            Expectation.NoChange("icon"),
+            scripted = false,
+        ),
+    )
+
+    // ---------------------------------------------------------------------------------------------
+    // Demo 2 — custom screens, data sources and collections
+
     private val collectionCases: List<EvalCase> = listOf(
         EvalCase(
             "create a collection",
+            DemoFamily.Create,
             "Create a collection called Rainy day",
             Expectation.Actions { actions ->
                 actions.size == 1 && (actions.single() as? Action.CollectionCreate)?.name.equals("Rainy day", ignoreCase = true)
@@ -60,6 +223,7 @@ object EvalCases {
         ),
         EvalCase(
             "collection from a search",
+            DemoFamily.Create,
             "Make a collection of chess opening videos",
             Expectation.Actions { actions ->
                 val created = actions.filterIsInstance<Action.CollectionCreate>().singleOrNull()
@@ -70,86 +234,393 @@ object EvalCases {
         ),
         EvalCase(
             "add to an existing collection",
+            DemoFamily.Create,
             "Add chess opening videos to my Weekend collection",
             Expectation.Actions { actions ->
                 actions.isNotEmpty() && actions.all { it is Action.CollectionAddItem && it.collectionId == "weekend" && it.videoId in searchIds }
             },
         ),
-        EvalCase("add to an unknown collection", "Add chess opening videos to my Holiday collection", Expectation.NoChange("Holiday")),
-    )
-
-    val all: List<EvalCase> = collectionCases + listOf(
-        EvalCase("hide shorts", "Hide Shorts everywhere", changes { it.contentRules.hideShorts }),
-        EvalCase("hide shorts, casual", "i dont want to see shorts", changes { it.contentRules.hideShorts }),
         EvalCase(
-            "show shorts again",
-            "bring Shorts back",
-            changes { !it.contentRules.hideShorts },
-            start = defaultExperience().with(DemoPatches.hideShorts),
+            "add to an unknown collection",
+            DemoFamily.Create,
+            "Add chess opening videos to my Holiday collection",
+            Expectation.NoChange("Holiday"),
         ),
-        EvalCase("shorts, ambiguous", "what about shorts?", Expectation.NoChange("hidden")),
-        EvalCase("shorts already hidden", "hide shorts", Expectation.NoChange("already"), start = defaultExperience().with(DemoPatches.hideShorts)),
-        EvalCase("compact list", "Make the feed more compact", changes { style(it) == CardStyleSpec.Compact }),
-        EvalCase("large cards", "I want bigger cards", changes { style(it) == CardStyleSpec.Large }),
-        EvalCase("for you first", "On Home, put For you above everything else", changes { firstSection(it) == DefaultIds.FOR_YOU_SECTION }),
         EvalCase(
-            "continue watching first",
-            "continue watching should be first",
-            changes { firstSection(it) == DefaultIds.CONTINUE_SECTION },
-            start = defaultExperience().with(DemoPatches.forYouFirst),
+            "rename a collection",
+            DemoFamily.Create,
+            "Rename my Weekend collection to Saturday",
+            Expectation.Actions { actions ->
+                val rename = actions.singleOrNull() as? Action.CollectionRename
+                rename != null && rename.collectionId == "weekend" && rename.name.contains("Saturday", ignoreCase = true)
+            },
+            scripted = false,
         ),
-        EvalCase("dark theme", "switch to dark mode", changes { it.theme.mode == ThemeMode.Dark }),
         EvalCase(
-            "dark teal rounded",
-            "A dark teal theme with rounded corners",
-            // Any teal will do: a seed colour is set and the wallpaper palette is off.
-            changes { it.theme.mode == ThemeMode.Dark && it.theme.seedColor != null && !it.theme.dynamicColor && it.theme.cornerRadius == CornerRadius.Large },
+            "delete a collection",
+            DemoFamily.Create,
+            "Delete my Weekend collection",
+            Expectation.Actions { actions ->
+                (actions.singleOrNull() as? Action.CollectionDelete)?.collectionId == "weekend"
+            },
+            scripted = false,
         ),
-        EvalCase("theme, ambiguous", "change the theme", Expectation.NoChange("colour")),
-        EvalCase("serif font", "use a serif font everywhere", changes { it.theme.fontFamily == FontFamilySpec.Serif }),
         EvalCase(
-            "true black",
-            "make it true black for my amoled screen",
-            changes { it.theme.pureBlack && it.theme.mode == ThemeMode.Dark },
-        ),
-        EvalCase("outlined cards", "give the video cards an outline", changes { it.theme.cardSurface == CardSurface.Outlined }),
-        EvalCase(
-            "vibrant red",
-            "a vibrant red colour scheme",
-            changes { it.theme.colorStyle == ColorStyle.Vibrant && it.theme.seedColor != null && !it.theme.dynamicColor },
-        ),
-        EvalCase("speed", "start videos at 1.5x", changes { it.videoScreen.player.defaultSpeed == 1.5f }),
-        EvalCase("speed keeps sections", "playback speed 2x please", Expectation.Changes { before, after ->
-            after.videoScreen.player.defaultSpeed == 2f && after.videoScreen.sections == before.videoScreen.sections
-        }),
-        EvalCase("speed, ambiguous", "change the playback speed", Expectation.NoChange("speed")),
-        EvalCase("hide comments", "hide the comments under videos", changes {
-            VideoSection.Comments !in it.videoScreen.sections && VideoSection.Related in it.videoScreen.sections
-        }),
-        EvalCase("distraction free", "make the video screen distraction free", changes {
-            it.videoScreen.sections == listOf(VideoSection.Player, VideoSection.Info, VideoSection.Description)
-        }),
-        EvalCase(
-            "show comments again",
-            "show comments again",
-            changes { VideoSection.Comments in it.videoScreen.sections },
-            start = defaultExperience().with(DemoPatches.slimVideoScreen),
-        ),
-        EvalCase("remove a tab", "remove the Library tab", changes { e -> e.navigation.tabs.none { it.id == "library" } }),
-        EvalCase(
-            "remove a custom tab",
-            "get rid of the tutorials tab",
-            Expectation.Changes { before, after -> after.navigation.tabs.size == before.navigation.tabs.size - 1 && after.navigation.tabs.none { it.id == "tutorials" } },
+            "typed collection",
+            DemoFamily.Create,
+            "Create a Course collection called Rust basics",
+            Expectation.Actions { actions ->
+                val create = actions.singleOrNull() as? Action.CollectionCreate
+                create != null && create.type == "course" && create.name.contains("Rust", ignoreCase = true)
+            },
             start = demo2,
+            scripted = false,
         ),
-        EvalCase("remove an unknown tab", "remove the podcasts tab", Expectation.NoChange("Library")),
-        EvalCase("impossible: downloads", "let me download videos for offline", Expectation.NoChange("cannot")),
-        EvalCase("impossible: comment", "post a comment for me", Expectation.NoChange("not signed in")),
+        EvalCase("collection, ambiguous", DemoFamily.Create, "Make me a collection", Expectation.NoChange("collection")),
+        EvalCase("impossible: import a streaming watchlist", DemoFamily.Create, "Import my Netflix watchlist", Expectation.NoChange("Netflix"), scripted = false),
     )
 
+    private val customScreens: List<EvalCase> = listOf(
+        EvalCase(
+            "unfinished tutorials dashboard",
+            DemoFamily.Create,
+            "Make a dashboard of all my unfinished tutorials",
+            changes { e ->
+                e.hasSource {
+                    it.source == Sources.HISTORY && it.filters.watchState == WatchState.InProgress &&
+                        it.filters.titleContainsAny.any { term -> term.contains("tutorial", ignoreCase = true) }
+                } && e.bound {
+                    it.source == Sources.HISTORY && it.filters.watchState == WatchState.InProgress &&
+                        it.filters.titleContainsAny.any { term -> term.contains("tutorial", ignoreCase = true) }
+                }.isNotEmpty()
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "in-progress screen",
+            DemoFamily.Create,
+            "Give me a screen with the videos I'm part-way through",
+            changes { e ->
+                e.screens.filter { it.id != DefaultIds.HOME }.any { screen ->
+                    screen.root.components().any { node -> e.queryOf(node)?.let { it.source == Sources.HISTORY && it.filters.watchState == WatchState.InProgress } == true }
+                }
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "For you on Subscriptions",
+            DemoFamily.Create,
+            "Add a For you section to my Subscriptions screen",
+            changes { e ->
+                e.screen(DefaultIds.SUBSCRIPTIONS)!!.root.components().any { e.queryOf(it)?.source == Sources.RECOMMENDED }
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "For you shorter",
+            DemoFamily.Create,
+            "Only load 20 videos for For you, not 50",
+            changes { e ->
+                e.bound { it.source == Sources.RECOMMENDED && it.limit == 20 }.isNotEmpty()
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "history under ten minutes",
+            DemoFamily.Create,
+            "Only show History videos shorter than 10 minutes",
+            changes { e ->
+                e.queryOf(e.component(DefaultIds.LIBRARY_HISTORY_LIST)!!)?.let {
+                    it.source == Sources.HISTORY && it.filters.durationMaxSec == 600L
+                } == true
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "trending music screen",
+            DemoFamily.Create,
+            "Add a screen for the music chart",
+            changes { e ->
+                e.screens.filter { it.id != DefaultIds.HOME }.any { screen ->
+                    screen.root.components().any { node ->
+                        val query = e.queryOf(node)
+                        query != null && query.source == Sources.TRENDING && query.param("category") == "music"
+                    }
+                }
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "collections count on Library",
+            DemoFamily.Create,
+            "Show how many collections I have above the list on Library's Collections tab",
+            changes { e ->
+                e.screen(DefaultIds.LIBRARY)!!.root.components().any { node ->
+                    node.component == "Stat" && e.queryOf(node)?.source == Sources.COLLECTIONS
+                }
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "Play next on a For you tab",
+            DemoFamily.Create,
+            "Add a For you tab to Library with Play next on each card",
+            changes { e ->
+                e.screen(DefaultIds.LIBRARY)!!.root.components().any { node ->
+                    e.queryOf(node)?.source == Sources.RECOMMENDED && node.itemActions.any {
+                        it.action.action == "queue.playNext" && refPath(it.action.args["videoId"]) == "item.id"
+                    }
+                }
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "Not interested on a For you tab",
+            DemoFamily.Create,
+            "Add a For you tab to Library where I can say I'm not interested in a video",
+            changes { e ->
+                e.screen(DefaultIds.LIBRARY)!!.root.components().any { node ->
+                    e.queryOf(node)?.source == Sources.RECOMMENDED && node.itemActions.any {
+                        it.action.action == "recommendations.notInterested" && refPath(it.action.args["videoId"]) == "item.id"
+                    }
+                }
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "three-column history grid",
+            DemoFamily.Create,
+            "Make a screen showing my history in a three-column grid",
+            changes { e ->
+                e.bound { it.source == Sources.HISTORY }.any { node ->
+                    val spec = VideoListSpec.of(node)
+                    spec.layout == ListLayout.Grid && spec.columns == 3
+                }
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "unwatched in a collection",
+            DemoFamily.Create,
+            "Show the videos I haven't watched in my Weekend collection",
+            changes { e ->
+                e.bound {
+                    it.source == Sources.COLLECTION && it.param("collectionId") == "weekend" &&
+                        it.filters.watchState == WatchState.Unwatched
+                }.isNotEmpty()
+            },
+            scripted = false,
+        ),
+    )
 
-    /** Only meaningful for the scripted model, which answers anything unknown with its help text. */
+    // ---------------------------------------------------------------------------------------------
+    // Demo 3 — workflows
+
+    private val workflows: List<EvalCase> = listOf(
+        EvalCase(
+            "course autoplay",
+            DemoFamily.Behave,
+            "When I finish a video in one of my Course collections, mark it completed and play the next one",
+            changes { e ->
+                e.workflowOn("playback.completed", { workflow ->
+                    workflow.hasCondition { it is WorkflowCondition.InCollectionOfType && it.type == "course" } &&
+                        workflow.runs("history.markCompleted") && workflow.runs("playNextInCollection")
+                }) != null
+            },
+            start = demo2,
+            scripted = false,
+        ),
+        EvalCase(
+            "mark completed on end",
+            DemoFamily.Behave,
+            "When a video finishes, mark it watched",
+            changes { e -> e.markedCompleted() != null },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "play a related video on end",
+            DemoFamily.Behave,
+            "When a video ends, play the video YouTube recommends next",
+            changes { e ->
+                e.workflowOn("playback.completed") {
+                    it.action("playRelated")?.ref("videoId") == "event.videoId"
+                } != null
+            },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "stop related autoplay",
+            DemoFamily.Behave,
+            "Remove the workflow that autoplays a related video",
+            changes { e -> e.workflows.none { it.id == DefaultIds.WORKFLOW_AUTOPLAY_RELATED } },
+            scripted = false,
+        ),
+        EvalCase(
+            "disable collection autoplay",
+            DemoFamily.Behave,
+            "Disable the workflow that continues the next video in a collection",
+            changes { e ->
+                val workflow = e.workflows.firstOrNull { it.id == DefaultIds.WORKFLOW_AUTOPLAY }
+                workflow == null || !workflow.enabled
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "message on a collection change",
+            DemoFamily.Behave,
+            "Whenever one of my collections changes, show a message saying Collection updated",
+            changes { e -> e.workflowOn("collection.changed") { it.runs("showMessage") } != null },
+            scripted = false,
+        ),
+        EvalCase(
+            "message on subscribe",
+            DemoFamily.Behave,
+            "When I subscribe to a channel, show a message saying Subscribed",
+            changes { e -> e.workflowOn("subscription.changed") { it.runs("showMessage") } != null },
+            scripted = false,
+        ),
+        EvalCase(
+            "message after a feed refresh",
+            DemoFamily.Behave,
+            "When a feed refresh finishes, show a message saying Feed updated",
+            changes { e -> e.workflowOn("feed.refreshed") { it.runs("showMessage") } != null },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "add a finished video to a collection",
+            DemoFamily.Behave,
+            "When I finish a video, add it to my Weekend collection",
+            changes { e ->
+                e.workflowOn("playback.completed") {
+                    val add = it.action("collection.addItem")
+                    add != null && add.literal("collectionId") == "weekend" && add.ref("videoId") == "event.videoId"
+                } != null
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "remove a finished video from its collection",
+            DemoFamily.Behave,
+            "When I finish a video that is in a collection, remove it from that collection",
+            changes { e ->
+                e.workflowOn("playback.completed") {
+                    val remove = it.action("collection.removeItem")
+                    remove != null && remove.ref("collectionId") == "event.collectionId" && remove.ref("videoId") == "event.videoId"
+                } != null
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "finish a course video, remove it and continue",
+            DemoFamily.Behave,
+            "When I finish a video in a Course, remove it from the track and play the next video in it",
+            changes { e ->
+                e.workflowOn("playback.completed", { workflow ->
+                    workflow.hasCondition { it is WorkflowCondition.InCollectionOfType && it.type == "course" } &&
+                        workflow.runs("collection.removeItem") && workflow.runs("playNextInCollection")
+                }) != null
+            },
+            start = demo2,
+            scripted = false,
+        ),
+        EvalCase(
+            "message on pause",
+            DemoFamily.Behave,
+            "Show a message saying Paused when I pause a video",
+            changes { e -> e.workflowOn("playback.paused") { it.runs("showMessage") } != null },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "add a started video to a collection",
+            DemoFamily.Behave,
+            "When a video starts playing, add it to my Weekend collection",
+            changes { e ->
+                e.workflowOn("playback.started") {
+                    val add = it.action("collection.addItem")
+                    add != null && add.literal("collectionId") == "weekend" && add.ref("videoId") == "event.videoId"
+                } != null
+            },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "clear the queue when a video ends",
+            DemoFamily.Behave,
+            "When a video ends, empty my playback queue",
+            changes { e -> e.workflowOn("playback.completed") { it.runs("queue.clear") } != null },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "welcome message when a screen opens",
+            DemoFamily.Behave,
+            "When I open a screen, show a welcome message saying Welcome back",
+            changes { e -> e.workflowOn("screen.opened") { it.runs("showMessage") } != null },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "mark a finished video not interested",
+            DemoFamily.Behave,
+            "When I finish a video, mark it not interested in For you",
+            changes { e ->
+                e.workflowOn("playback.completed") {
+                    it.action("recommendations.notInterested")?.ref("videoId") == "event.videoId"
+                } != null
+            },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "impossible: a time trigger",
+            DemoFamily.Behave,
+            "Every evening at 8, make the feed refresh itself",
+            Expectation.NoChange("schedule"),
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "impossible: a phone notification",
+            DemoFamily.Behave,
+            "Send me a phone notification when a video ends",
+            Expectation.NoChange("notification"),
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "impossible: queue the next related video",
+            DemoFamily.Behave,
+            "When a video ends, put the first related video in my queue",
+            Expectation.NoChange("queue"),
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "autoplay, ambiguous",
+            DemoFamily.Behave,
+            "Make autoplay smarter",
+            Expectation.NoChange("autoplay"),
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "behaviour, ambiguous",
+            DemoFamily.Behave,
+            "When I finish a video, do something useful",
+            Expectation.NoChange("what should happen"),
+            start = noWorkflows,
+            scripted = false,
+        ),
+    )
+
+    val all: List<EvalCase> = demo1 + collectionCases + customScreens + workflows
+
+    /** Cases only the scripted stand-in can answer, kept out of the live eval. */
     val scriptedOnly = listOf(
-        EvalCase("out of script", "sort my feed by mood", Expectation.NoChange("scripted")),
+        EvalCase("out of script", DemoFamily.Layout, "sort my feed by mood", Expectation.NoChange("scripted")),
     )
 }

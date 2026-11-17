@@ -307,8 +307,12 @@ object ExperienceCodec {
 }
 
 object PatchCodec {
-    fun decode(json: String): DecodeResult<Patch> =
-        runCatching { DefinitionJson.decodeFromString(Patch.serializer(), json) }
+    fun decode(json: String): DecodeResult<Patch> {
+        // A provider often drops the node's "type" or tries to insert a screen. Say that in the
+        // error instead of the deserializer's "class discriminator was missing", which models
+        // cannot act on.
+        patchHint(json)?.let { return DecodeResult.Failed(listOf(it)) }
+        return runCatching { DefinitionJson.decodeFromString(Patch.serializer(), json) }
             .fold(
                 onSuccess = { DecodeResult.Ok(it) },
                 onFailure = {
@@ -318,12 +322,74 @@ object PatchCodec {
                                 Codes.DECODE_FAILED,
                                 "patch",
                                 it.firstLine(),
-                                "A patch is {\"ops\": [{\"op\": \"set_props\", ...}]}.",
+                                OPS_HINT,
                             ),
                         ),
                     )
                 },
             )
+    }
+
+    /** The first structural mistake in the raw patch, with a hint the model can follow. */
+    private fun patchHint(json: String): DefinitionError? {
+        val root = runCatching { DefinitionJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
+        val ops = root["ops"] as? JsonArray ?: return null
+        ops.forEachIndexed { index, element ->
+            val target = "ops[$index]"
+            val op = element as? JsonObject ?: return failure(target, "Each op must be an object.", OPS_HINT)
+            val name = (op["op"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: return failure(target, "This op has no string \"op\".", OPS_HINT)
+            when (name) {
+                "insert" -> {
+                    if ((op["parentId"] as? JsonPrimitive)?.takeIf { it.isString }?.content == "screens") {
+                        return failure(
+                            target,
+                            "insert cannot add a screen; \"screens\" is not a container.",
+                            "Use add_screen with {\"id\", \"title\", \"root\"}; insert's parentId is an existing container id such as home_tab or subscriptions_root.",
+                        )
+                    }
+                    val node = op["node"] as? JsonObject
+                        ?: return failure(target, "insert needs a \"node\" object.", NODE_HINT)
+                    missingType(node, "node")?.let { path ->
+                        return failure(target, "The node at \"$path\" has no \"type\".", NODE_HINT)
+                    }
+                }
+                "add_screen" -> {
+                    val screen = op["screen"] as? JsonObject
+                        ?: return failure(target, "add_screen needs a \"screen\" object.", SCREEN_HINT)
+                    val rootNode = screen["root"] as? JsonObject
+                        ?: return failure(target, "The screen needs a \"root\" node.", SCREEN_HINT)
+                    missingType(rootNode, "screen.root")?.let { path ->
+                        return failure(target, "The node at \"$path\" has no \"type\".", NODE_HINT)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    /** The path of the first object in a node tree without a string `type`, or null. */
+    private fun missingType(node: JsonObject, path: String): String? {
+        val type = node["type"] as? JsonPrimitive
+        if (type == null || !type.isString) return path
+        val children = node["children"] as? JsonArray ?: return null
+        children.forEachIndexed { index, child ->
+            val obj = child as? JsonObject ?: return@forEachIndexed
+            missingType(obj, "$path.children[$index]")?.let { return it }
+        }
+        return null
+    }
+
+    private fun failure(target: String, message: String, hint: String) =
+        DefinitionError(Codes.DECODE_FAILED, target, message, hint)
+
+    private const val OPS_HINT =
+        "A patch is {\"ops\": [{\"op\": \"<name>\", ...}]}; get_capabilities(patch) lists the ops."
+    private const val NODE_HINT =
+        "Every node needs \"type\": \"container\" or \"component\". Screens are added with add_screen " +
+            "{id, title, root}; insert's parentId is an existing container id, never \"screens\"."
+    private const val SCREEN_HINT =
+        "A screen is {\"id\": \"...\", \"title\": \"...\", \"root\": <node>} and is added with add_screen."
 
     fun encode(patch: Patch): String = DefinitionJson.encodeToString(Patch.serializer(), patch)
 

@@ -82,8 +82,8 @@ class AgentTools(
         ToolSpec(
             GET_DEFINITION,
             "Read the current experience definition. scope: outline (screen and node ids, the cheapest " +
-                "place to start), all, theme, navigation, contentRules, videoScreen, workflows, " +
-                "collectionTypes, dataSources, or screen:<screenId>.",
+                "place to start), screens (every screen's nodes), all, theme, navigation, contentRules, " +
+                "videoScreen, workflows, collectionTypes, dataSources, or screen:<screenId>.",
             params("scope" to "string"),
         ),
         ToolSpec(
@@ -173,6 +173,7 @@ class AgentTools(
         val json = DefinitionJson.encodeToJsonElement(Experience.serializer(), experience).jsonObject
         if (scope == "all") return json.toString()
         if (scope == "outline") return outline(experience).toString()
+        if (scope == "screens") return (json["screens"] ?: JsonArray(emptyList())).toString()
         if (scope.startsWith("screen:")) {
             val id = scope.removePrefix("screen:")
             val screen = (json["screens"] as? JsonArray)?.firstOrNull { (it as? JsonObject)?.get("id").text() == id }
@@ -180,7 +181,12 @@ class AgentTools(
             return screen.toString()
         }
         if (scope !in DEFINITION_SCOPES) {
-            return error("unknown_scope", "Unknown scope '$scope'.", "Use outline, all, screen:<id> or one of: ${DEFINITION_SCOPES.joinToString()}.")
+            val hint = when {
+                scope == "screen" || scope == "screen:" -> "Name the screen: screen:<screenId>, e.g. screen:home."
+                scope in CAPABILITY_SCOPES -> "That is a capability, not the definition: get_capabilities($scope)."
+                else -> "Use outline, screens, all, screen:<id> or one of: ${DEFINITION_SCOPES.joinToString()}."
+            }
+            return error("unknown_scope", "Unknown scope '$scope'.", hint)
         }
         // Canonical JSON omits values equal to their default, so an absent key means "default".
         return (json[scope] ?: JsonObject(emptyMap())).toString()
@@ -243,12 +249,24 @@ class AgentTools(
                 }
             }.toString()
             else -> {
+                val isSchema = scope.startsWith("schema:")
                 val name = scope.removePrefix("schema:")
-                val schema = schemas()[name].takeIf { scope.startsWith("schema:") }
+                // The data source schema is named Query in the generator; accept the obvious guess.
+                val schemaName = if (name == "DataSource") "Query" else name
+                val schema = if (isSchema) schemas()[schemaName] else null
                 schema?.toString() ?: error(
                     "unknown_scope",
                     "Unknown scope '$scope'.",
-                    "Use sources, actions, events, patch, components or schema:<Name>; names are in get_capabilities(patch).",
+                    when {
+                        scope in DEFINITION_SCOPES || scope in setOf("all", "outline", "screens") ->
+                            "That is in the definition: get_definition($scope)."
+                        isSchema && name in PATCH_OP_NAMES ->
+                            "Patch operations have no separate schema; get_capabilities(patch) lists them with their fields. A data source query is schema:Query."
+                        isSchema ->
+                            "Schema names are in get_capabilities(patch): schema:Query (data sources), schema:Screen, schema:Node, schema:Container, schema:Component_<Name>, schema:Workflow."
+                        scope in CAPABILITY_SCOPES -> "Use get_capabilities($scope)."
+                        else -> "Use sources, actions, events, patch, components or schema:<Name>; names are in get_capabilities(patch)."
+                    },
                 )
             }
         }
@@ -576,7 +594,13 @@ class AgentTools(
         )
         private const val COMPONENT_PREFIX = "Component_"
         private val DEFINITION_SCOPES =
-            setOf("theme", "navigation", "contentRules", "videoScreen", "workflows", "collectionTypes", "dataSources")
+            setOf("theme", "navigation", "contentRules", "videoScreen", "workflows", "collectionTypes", "dataSources", "screens")
+        private val CAPABILITY_SCOPES = setOf("sources", "actions", "events", "patch", "components")
+        private val PATCH_OP_NAMES = setOf(
+            "set_props", "insert", "move", "remove", "add_screen", "remove_screen", "set_data_source",
+            "remove_data_source", "set_theme", "set_navigation", "set_content_rules", "set_video_screen",
+            "upsert_collection_type", "remove_collection_type", "upsert_workflow", "remove_workflow",
+        )
 
         private val LenientJson = Json(MorphixJson) { ignoreUnknownKeys = true }
 

@@ -105,4 +105,47 @@ class CodecTest {
         val failed = assertIs<DecodeResult.Failed>(PatchCodec.decode("""{"ops":[{"op":"upsert_workflow"}]}"""))
         assertEquals(DefinitionErrorCodes.DECODE_FAILED, failed.errors.single().code)
     }
+
+    @Test
+    fun `a node without a type gets an actionable hint`() {
+        val failed = assertIs<DecodeResult.Failed>(
+            PatchCodec.decode(
+                """{"ops":[{"op":"insert","parentId":"subscriptions_root","node":{"id":"x","container":"section","children":[]}}]}""",
+            ),
+        )
+        val error = failed.errors.single()
+        assertEquals(DefinitionErrorCodes.DECODE_FAILED, error.code)
+        assertEquals("ops[0]", error.targetId)
+        assertTrue(error.message.contains("type"))
+        assertTrue(error.hint.contains("container") && error.hint.contains("component"))
+    }
+
+    @Test
+    fun `a child node without a type names its path`() {
+        val failed = assertIs<DecodeResult.Failed>(
+            PatchCodec.decode(
+                """{"ops":[{"op":"insert","parentId":"home_tab","node":{"type":"container","id":"s","kind":"section","children":[{"id":"c"}]}}]}""",
+            ),
+        )
+        assertTrue(failed.errors.single().message.contains("children[0]"))
+    }
+
+    @Test
+    fun `inserting under screens points at add_screen`() {
+        val failed = assertIs<DecodeResult.Failed>(
+            PatchCodec.decode(
+                """{"ops":[{"op":"insert","parentId":"screens","node":{"type":"container","id":"s","kind":"column"}}]}""",
+            ),
+        )
+        assertTrue(failed.errors.single().hint.contains("add_screen"))
+    }
+
+    @Test
+    fun `a screen without a root is explained`() {
+        val failed = assertIs<DecodeResult.Failed>(
+            PatchCodec.decode("""{"ops":[{"op":"add_screen","screen":{"id":"s","title":"S"}}]}"""),
+        )
+        assertTrue(failed.errors.single().message.contains("root"))
+        assertTrue(failed.errors.single().hint.contains("add_screen"))
+    }
 }

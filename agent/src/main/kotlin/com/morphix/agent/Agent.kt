@@ -154,6 +154,17 @@ class Agent(
             Patch operations (the "ops" array of propose_changes). Before adding screens, nodes, data
             sources or workflows, read get_capabilities(patch) and the schema:<Name> entries you need.
             Tool results are large: read only what the request needs.
+
+            Screens and nodes are different JSON:
+            - A screen is {"id":"...","title":"...","root":<node>} and is added with add_screen.
+            - A node always has "type":
+              {"type":"container","id":"...","kind":"column|row|grid|section|tabs","title":"...","children":[...]}
+              {"type":"component","id":"...","component":"VideoList","props":{...},"data":"...","itemActions":[...]}
+              insert puts a node under an existing container id (for example subscriptions_root or
+              home_tab), never under "screens". A tabs screen's children are sections with a title.
+            - A data source is a query template, not a node: {"op":"set_data_source","name":"myList",
+              "query":{"source":"history","filters":{"watchState":"inProgress"},"limit":20}}.
+
             - {"op":"set_props","id":"<nodeId>","props":{...}}          change a component's props
             - {"op":"move","id":"<nodeId>","parentId":"<containerId>","index":0}
             - {"op":"remove","id":"<nodeId>"}   {"op":"insert","parentId":"...","node":{...},"index":0}
@@ -181,8 +192,51 @@ class Agent(
                clock). To remove a tab, read get_definition(navigation) and send the remaining tabs;
                startScreen can stay as is. "labels":"always|selected|never" alone changes when the
                bar shows tab text, without sending tabs.
+            - {"op":"upsert_workflow","workflow":{"id":"<id>","name":"<name>",
+               "trigger":{"event":"playback.completed"},
+               "conditions":[{"condition":"inCollectionOfType","type":"course"}],
+               "actions":[{"action":"history.markCompleted","args":{"videoId":{"ref":"event.videoId"}}},
+                          {"action":"playNextInCollection","args":{"collectionId":{"ref":"event.collectionId"}}}]}}
+               A workflow is one event, fixed conditions and 1-5 core actions; it never runs code.
+               Remove a workflow with remove_workflow, or turn one off with "enabled":false.
+               The events are playback.started, playback.paused, playback.progress, playback.completed,
+               collection.changed, item.fieldChanged, subscription.changed, feed.refreshed and
+               screen.opened. Conditions are inCollectionOfType(type), inCollection(collectionId),
+               fieldEquals(key,value), watchStateIs(unwatched|inProgress|completed),
+               notInAnyCollection and settingEnabled(backgroundPlayback|autoplayNext|captionsEnabled).
+               Actions in args may read the event, e.g. {"ref":"event.videoId"} or
+               {"ref":"event.collectionId"}. Read schema:Workflow before the first one.
+               There is no time or schedule trigger, no notification action and no way to name
+               "the next related video" as an id: say so rather than inventing one.
             - add_screen, remove_screen, set_data_source, remove_data_source,
-              upsert_collection_type, remove_collection_type, upsert_workflow, remove_workflow
+               upsert_collection_type, remove_collection_type, upsert_workflow, remove_workflow
+
+            Core actions usable in item actions and workflows: navigate, openVideo, openChannel,
+            back, play, playNextInCollection, playRelated, queue.playNext, queue.add, queue.remove,
+            queue.clear, queue.skip, subscribe, unsubscribe, collection.create, collection.rename,
+            collection.delete, collection.addItem, collection.removeItem, collection.moveItem,
+            item.setField, history.markCompleted, history.remove, recommendations.notInterested,
+            recommendations.undoNotInterested, recommendations.hideChannel,
+            recommendations.showChannel, feed.refresh, showMessage.
+
+            Conventions:
+            - The two autoplay workflows (autoplayNext, autoplayRelated) already exist. Read
+              get_definition(workflows) first; change, disable or remove them instead of adding a
+              duplicate.
+            - Collections and their items are user data: create, rename, delete, add, remove and
+              set a field go through perform_actions, never a patch op.
+            - There is no patch op that edits itemActions. To add one (for example "Play next" or
+              "Not interested"), insert a new VideoList node that carries itemActions and, if it
+              replaces a card list, remove the old node. For you is the "recommended" source.
+            - A list's row count is a data source limit; a filter such as "under 10 minutes" or
+              "unwatched" is that source's filters.
+            - A For you list node with a card menu entry looks like {"type":"component","id":"<id>",
+              "component":"VideoList","props":{"layout":"list","cardStyle":"feed"},"data":"recommended",
+              "itemActions":[{"label":"Play next","action":{"action":"queue.playNext",
+              "args":{"videoId":{"ref":"item.id"}}}}]}. At most three item actions; item.* refs come
+              from the tapped row.
+            - "Make Home/this list compact" or "a compact list" is the VideoList cardStyle compact;
+              theme.density compact is tighter spacing for the whole app.
 
             Changing the definition never deletes the user's collections, history or subscriptions.
         """.trimIndent()

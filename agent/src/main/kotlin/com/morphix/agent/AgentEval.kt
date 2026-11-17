@@ -3,6 +3,10 @@ package com.morphix.agent
 import com.morphix.core.api.MorphixCore
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.defaultExperience
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /** What a request should lead to. Cases assert on the resulting definition, never on a golden patch. */
 sealed interface Expectation {
@@ -16,11 +20,24 @@ sealed interface Expectation {
     class NoChange(val mentions: String? = null) : Expectation
 }
 
+/** Which acceptance demo a case belongs to (plan §0). The eval reports each family separately. */
+enum class DemoFamily(val label: String) {
+    Layout("Demo 1"),
+    Create("Demo 2"),
+    Behave("Demo 3"),
+}
+
 data class EvalCase(
     val name: String,
+    val family: DemoFamily,
     val request: String,
     val expect: Expectation,
     val start: Experience = defaultExperience(),
+    /**
+     * False when the keyword stand-in ([ScriptedChatModel]) has no rule for this request, so the
+     * scripted eval skips it. A real model always runs every case.
+     */
+    val scripted: Boolean = true,
 )
 
 data class EvalResult(val case: EvalCase, val passed: Boolean, val detail: String, val steps: Int, val trace: List<String> = emptyList())
@@ -31,6 +48,12 @@ data class EvalReport(val results: List<EvalResult>) {
 
     fun summary(): String = buildString {
         appendLine("$passed/${results.size} passed (${"%.0f".format(passRate * 100)}%)")
+        appendLine(
+            DemoFamily.entries.joinToString(" · ") { family ->
+                val ofFamily = results.filter { it.case.family == family }
+                "${family.label}: ${ofFamily.count { it.passed }}/${ofFamily.size}"
+            },
+        )
         results.filterNot { it.passed }.forEach { appendLine("  FAIL ${it.case.name}: ${it.detail}") }
     }
 }
@@ -51,13 +74,59 @@ object AgentEval {
         onResult: (EvalResult) -> Unit = {},
         model: () -> ChatModel,
     ): EvalReport = EvalReport(
-        cases.map { case ->
-            val agent = Agent(model(), AgentTools(core, { case.start }))
-            val result = agent.run(case.request)
-            val (passed, detail) = judge(case, result.outcome, checkWording)
-            EvalResult(case, passed, detail, result.steps.size, trace(result.conversation)).also(onResult)
-        },
+        cases.map { case -> runOne(case, core, checkWording, model()).also(onResult) },
     )
+
+    /**
+     * Runs the suite over several models (one per provider key) at once. Each worker takes the next
+     * case from a shared queue, so a slow case does not hold the others; results keep the case
+     * order. [core] is a factory because each worker needs its own stateless core instance.
+     */
+    suspend fun runParallel(
+        cases: List<EvalCase>,
+        core: () -> MorphixCore,
+        checkWording: Boolean = true,
+        onResult: (EvalResult) -> Unit = {},
+        models: List<() -> ChatModel>,
+    ): EvalReport {
+        require(models.isNotEmpty()) { "at least one model" }
+        val next = java.util.concurrent.atomic.AtomicInteger()
+        val results = java.util.concurrent.ConcurrentHashMap<Int, EvalResult>()
+        coroutineScope {
+            models.forEach { model ->
+                launch(Dispatchers.Default) {
+                    while (true) {
+                        val index = next.getAndIncrement()
+                        if (index >= cases.size) break
+                        val case = cases[index]
+                        val result = try {
+                            runOne(case, core(), checkWording, model())
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            EvalResult(case, false, "runner error: ${e.message ?: e.javaClass.simpleName}", 0)
+                        }
+                        results[index] = result
+                        onResult(result)
+                    }
+                }
+            }
+        }
+        return EvalReport((0 until cases.size).mapNotNull { results[it] })
+    }
+
+    /** Runs one case through a fresh agent and judges the outcome. */
+    suspend fun runOne(
+        case: EvalCase,
+        core: MorphixCore,
+        checkWording: Boolean = true,
+        model: ChatModel,
+    ): EvalResult {
+        val agent = Agent(model, AgentTools(core, { case.start }))
+        val result = agent.run(case.request)
+        val (passed, detail) = judge(case, result.outcome, checkWording)
+        return EvalResult(case, passed, detail, result.steps.size, trace(result.conversation))
+    }
 
     /** The tool calls and any errors, for diagnosing a failed case without a debugger. */
     private fun trace(conversation: List<ChatMessage>): List<String> = buildList {
