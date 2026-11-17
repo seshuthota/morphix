@@ -21,6 +21,11 @@ data class PlaybackInfo(
     val availableQualityHeights: List<Int> = emptyList(),
     val hasCaptions: Boolean = false,
     val captionsEnabled: Boolean = false,
+    /** Every caption track the video offers, for the language picker. */
+    val captionTracks: List<CaptionTrack> = emptyList(),
+    /** The track showing now; null when captions are off. */
+    val selectedCaptionUrl: String? = null,
+    val isLooping: Boolean = false,
     val isEnded: Boolean = false,
     val errorMessage: String? = null,
 ) {

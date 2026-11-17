@@ -12,7 +12,11 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import androidx.media3.common.Format
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.extractor.text.SubtitleExtractor
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.ByteArrayInputStream
@@ -32,7 +36,7 @@ class StreamMediaSourceFactory(
     private val progressiveFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
     private val dashFactory = DashMediaSource.Factory(dataSourceFactory)
     private val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
-    private val subtitleFactory = SingleSampleMediaSource.Factory(dataSourceFactory)
+    private val subtitleParserFactory = DefaultSubtitleParserFactory()
     private val manifestParser = DashManifestParser()
 
     override fun setDrmSessionManagerProvider(
@@ -90,13 +94,22 @@ class StreamMediaSourceFactory(
 
         val captionUrl = tag.getString(MediaItemFactory.KEY_CAPTION_URL)
         if (captionUrl != null) {
-            val subtitle = MediaItem.SubtitleConfiguration.Builder(captionUrl.toUri())
-                .setMimeType(tag.getString(MediaItemFactory.KEY_CAPTION_MIME) ?: "text/vtt")
+            // Media3's text renderer only takes captions already parsed into cues, so the file is
+            // parsed while it is extracted (what DefaultMediaSourceFactory does for side-loaded
+            // subtitles). The old SingleSampleMediaSource path crashed the player.
+            val format = Format.Builder()
+                .setSampleMimeType(tag.getString(MediaItemFactory.KEY_CAPTION_MIME) ?: "text/vtt")
                 .setLanguage(tag.getString(MediaItemFactory.KEY_CAPTION_LANG))
                 .setLabel(tag.getString(MediaItemFactory.KEY_CAPTION_LABEL))
                 .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                 .build()
-            sources += subtitleFactory.createMediaSource(subtitle, C.TIME_UNSET)
+            if (subtitleParserFactory.supportsFormat(format)) {
+                val extractors = ExtractorsFactory {
+                    arrayOf<Extractor>(SubtitleExtractor(subtitleParserFactory.create(format), format))
+                }
+                sources += ProgressiveMediaSource.Factory(dataSourceFactory, extractors)
+                    .createMediaSource(MediaItem.fromUri(captionUrl.toUri()))
+            }
         }
 
         if (sources.isEmpty()) error("No playable track in media item")

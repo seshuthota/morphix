@@ -38,5 +38,11 @@ interface PlaybackController {
 
     suspend fun setCaptionsEnabled(enabled: Boolean)
 
+    /** Shows the caption track with this url, or turns captions off for null. */
+    suspend fun selectCaption(url: String?) = setCaptionsEnabled(url != null)
+
+    /** Repeat the current video when it ends. */
+    fun setLooping(looping: Boolean) {}
+
     fun stop()
 }

@@ -181,6 +181,8 @@ fun VideoScreen(
             onSetSpeed = viewModel::setSpeed,
             onSetQuality = viewModel::setQuality,
             onToggleCaptions = viewModel::setCaptionsEnabled,
+            onSelectCaption = viewModel::selectCaption,
+            onSetLooping = viewModel::setLooping,
             onRetry = viewModel::retryPlayback,
             player = player,
             modifier = modifier.fillMaxSize(),
@@ -243,6 +245,8 @@ fun VideoScreen(
                         onSetSpeed = viewModel::setSpeed,
                         onSetQuality = viewModel::setQuality,
                         onToggleCaptions = viewModel::setCaptionsEnabled,
+                        onSelectCaption = viewModel::selectCaption,
+                        onSetLooping = viewModel::setLooping,
                         onRetry = viewModel::retryPlayback,
                         player = player,
                         modifier = Modifier.fillMaxWidth(),
@@ -706,7 +710,7 @@ private fun openInYouTube(context: Context, videoUrl: String) {
 
 /** Whether the activity is in picture-in-picture, updated as it enters and leaves. */
 @Composable
-private fun rememberInPictureInPicture(): Boolean {
+fun rememberInPictureInPicture(): Boolean {
     val activity = LocalContext.current.findActivity() as? androidx.activity.ComponentActivity
     var inPip by remember(activity) {
         mutableStateOf(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true)

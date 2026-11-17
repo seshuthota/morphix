@@ -39,6 +39,22 @@ class MorphixPlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+        // Says which request failed (host, path and track type; never the signed query).
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onLoadError(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                error: java.io.IOException,
+                wasCanceled: Boolean,
+            ) {
+                val uri = loadEventInfo.uri
+                android.util.Log.w(
+                    "MorphixPlayback",
+                    "load error: ${uri.host}${uri.path} trackType=${mediaLoadData.trackType} ${error.javaClass.simpleName}: ${error.message}",
+                )
+            }
+        })
 
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)

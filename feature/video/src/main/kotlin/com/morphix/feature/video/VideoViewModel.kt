@@ -333,6 +333,12 @@ class VideoViewModel @Inject constructor(
         viewModelScope.launch { playbackController.setCaptionsEnabled(enabled) }
     }
 
+    fun selectCaption(url: String?) {
+        viewModelScope.launch { playbackController.selectCaption(url) }
+    }
+
+    fun setLooping(looping: Boolean) = playbackController.setLooping(looping)
+
     fun retryPlayback() {
         val position = playbackController.playback.value.positionMs
         viewModelScope.launch {

@@ -83,6 +83,9 @@ class AppViewModel @Inject constructor(
 
     val playback: StateFlow<PlaybackInfo> = playbackController.playback
 
+    /** The live player, for the floating mini player and picture-in-picture surfaces. */
+    val player: StateFlow<androidx.media3.common.Player?> = playbackController.player
+
     val uiCommands: SharedFlow<UiCommand> = kernel.commands
 
     val events: SharedFlow<AppEvent> = kernel.events
@@ -104,6 +107,9 @@ class AppViewModel @Inject constructor(
     fun togglePlayPause() = playbackController.togglePlayPause()
 
     fun stopPlayback() = playbackController.stop()
+
+    /** The user closed the picture-in-picture window: like YouTube, the video stops playing. */
+    fun onPictureInPictureDismissed() = playbackController.pause()
 
     fun onAppBackgrounded() {
         if (!settings.value.backgroundPlayback) playbackController.pause()

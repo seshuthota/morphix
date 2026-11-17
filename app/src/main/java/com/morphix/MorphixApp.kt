@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -57,8 +60,6 @@ import com.morphix.core.designsystem.MorphixTheme
 import com.morphix.core.designsystem.ThemeProps
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.UiCommand
-import com.morphix.core.designsystem.component.MiniPlayerBar
-import com.morphix.core.designsystem.component.MiniPlayerProps
 import com.morphix.core.model.ParsedLink
 import com.morphix.debug.DebugScreen
 import com.morphix.debug.ExperienceDebugScreen
@@ -88,7 +89,10 @@ import androidx.compose.runtime.key
 import com.morphix.feature.channel.ChannelScreen
 import com.morphix.feature.search.SearchScreen
 import com.morphix.feature.settings.SettingsScreen
+import com.morphix.feature.video.FloatingMiniPlayer
+import com.morphix.feature.video.PictureInPictureVideo
 import com.morphix.feature.video.VideoScreen
+import com.morphix.feature.video.rememberInPictureInPicture
 import com.morphix.navigation.ChannelDestination
 import com.morphix.navigation.DebugDestination
 import com.morphix.navigation.DynamicDestination
@@ -174,6 +178,8 @@ private fun Shell(
     activity: Activity?,
 ) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val player by viewModel.player.collectAsStateWithLifecycle()
+    val inPip = rememberInPictureInPicture()
     val pendingLink by viewModel.pendingLink.collectAsStateWithLifecycle()
     run {
         val tabs: List<NavTab> = experience.navigation.tabs
@@ -340,19 +346,8 @@ private fun Shell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (!fullscreen && !onVideoScreen) {
+                if (!fullscreen && !onVideoScreen && !inPip) {
                     Column {
-                        if (playback.hasVideo && !onVideoScreen) {
-                            MiniPlayerBar(
-                                props = MiniPlayerProps(),
-                                info = playback,
-                                onExpand = {
-                                    playback.videoId?.let { stack.add(VideoDestination(it)) }
-                                },
-                                onPlayPause = viewModel::togglePlayPause,
-                                onDismiss = viewModel::stopPlayback,
-                            )
-                        }
                         ShellBottomBar(
                             tabs = tabs,
                             selectedId = tab.id,
@@ -474,7 +469,28 @@ private fun Shell(
                         }
                     },
                 )
+                // YouTube-style mini player: the video itself, floating above the bottom bar.
+                if (playback.hasVideo && !onVideoScreen && !fullscreen && !inPip) {
+                    FloatingMiniPlayer(
+                        player = player,
+                        info = playback,
+                        onExpand = { playback.videoId?.let { stack.add(VideoDestination(it)) } },
+                        onPlayPause = viewModel::togglePlayPause,
+                        onClose = viewModel::stopPlayback,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 12.dp, bottom = 12.dp)
+                            .fillMaxWidth(0.5f)
+                            .widthIn(max = 280.dp),
+                    )
+                }
             }
+        }
+
+        // Picture-in-picture away from the video screen (the app was left from Home with the mini
+        // player playing): the window shows the video alone. The video screen draws its own.
+        if (inPip && !onVideoScreen) {
+            PictureInPictureVideo(player = player, modifier = Modifier.fillMaxSize())
         }
 
         if (assistantOpen) {

@@ -138,6 +138,9 @@ fun PlayerSection(
     onChaptersClick: (() -> Unit)? = null,
     /** False in picture-in-picture: the video only, with no controls or gesture hints. */
     showControls: Boolean = true,
+    /** Picks a caption track by url; null turns captions off. */
+    onSelectCaption: (String?) -> Unit = { onToggleCaptions(it != null) },
+    onSetLooping: (Boolean) -> Unit = {},
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -439,7 +442,8 @@ fun PlayerSection(
             onDismiss = { settingsOpen = false },
             onSetSpeed = onSetSpeed,
             onSetQuality = onSetQuality,
-            onToggleCaptions = onToggleCaptions,
+            onSelectCaption = onSelectCaption,
+            onSetLooping = onSetLooping,
         )
     }
 }
@@ -728,72 +732,6 @@ private fun CircleButton(
 }
 
 @Composable
-private fun PlayerSettingsSheet(
-    playback: PlaybackInfo,
-    hasCaptions: Boolean,
-    onDismiss: () -> Unit,
-    onSetSpeed: (Float) -> Unit,
-    onSetQuality: (Int?) -> Unit,
-    onToggleCaptions: (Boolean) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Playback settings") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Speed", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SPEEDS.forEach { speed ->
-                        FilterChip(
-                            selected = playback.speed == speed,
-                            onClick = { onSetSpeed(speed) },
-                            label = { Text(Formatters.formatSpeed(speed)) },
-                        )
-                    }
-                }
-                Text("Quality", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = playback.selectedQualityHeight == null,
-                        onClick = { onSetQuality(null) },
-                        label = { Text("Auto") },
-                    )
-                    playback.availableQualityHeights.forEach { height ->
-                        FilterChip(
-                            selected = playback.selectedQualityHeight == height,
-                            onClick = { onSetQuality(height) },
-                            label = { Text("${height}p") },
-                        )
-                    }
-                }
-                if (hasCaptions) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Captions",
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = playback.captionsEnabled,
-                            onCheckedChange = onToggleCaptions,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
-        },
-    )
-}
-
-@Composable
 private fun GestureHint(overlay: GestureOverlay, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
@@ -851,4 +789,4 @@ private fun setWindowBrightness(activity: Activity?, value: Float) {
     window.attributes = attributes
 }
 
-private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+internal val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
