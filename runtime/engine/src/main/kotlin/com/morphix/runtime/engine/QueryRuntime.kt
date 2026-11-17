@@ -27,8 +27,28 @@ data class SourceState(
     val error: SourceError? = null,
     val canLoadMore: Boolean = false,
     val isLoadingMore: Boolean = false,
+    /** A newer result waiting to be shown ("New videos"); see [DataSourceHandle.applyPending]. */
+    val pending: PendingRows? = null,
 ) {
     val isInitialLoading: Boolean get() = !hasLoaded && rows.isEmpty()
+}
+
+/**
+ * A held result: its rows, and the ones near its top that the shown list does not have. Only those
+ * earn a "New videos" pill; they go first when it is tapped.
+ */
+data class PendingRows(val rows: List<Row>, val newRows: List<Row>) {
+    /** The list to show: the new rows first, then the rest in their new order. */
+    val applied: List<Row>
+        get() {
+            val first = newRows.map { it.key }.toSet()
+            return newRows + rows.filter { it.key !in first }
+        }
+
+    companion object {
+        /** How far down a held list a row counts as new for the pill. */
+        const val NEW_WINDOW = 20
+    }
 }
 
 /** Stable identity of a row for lazy keys and de-duplication. */
@@ -63,6 +83,10 @@ class DataSourceHandle internal constructor(
     private var cursor: String? = null
     private var observeJob: Job? = null
     private var pageJob: Job? = null
+    /** The cursor that goes with [SourceState.pending]. */
+    private var pendingCursor: String? = null
+    /** Set by [refresh]: the user asked, so the next held result is shown at once. */
+    private var applyNextHeld = false
 
     init {
         observe()
@@ -80,14 +104,28 @@ class DataSourceHandle internal constructor(
                         it.copy(hasLoaded = true, error = result.error, isLoadingMore = false, canLoadMore = false)
                     }
                     is QueryState.Data -> {
-                        cursor = result.cursor
                         val rows = result.rows.distinctBy { it.key }
+                        val shown = _state.value
+                        if (result.held && !applyNextHeld && shown.rows.isNotEmpty() &&
+                            shown.rows.map { it.key } != rows.map { it.key }
+                        ) {
+                            // Arrived in the background: offer it, keep the list as it is.
+                            val known = shown.rows.map { it.key }.toSet()
+                            pendingCursor = result.cursor
+                            _state.update {
+                                it.copy(pending = PendingRows(rows, rows.take(PendingRows.NEW_WINDOW).filter { row -> row.key !in known }))
+                            }
+                            return@collect
+                        }
+                        if (result.held) applyNextHeld = false
+                        cursor = result.cursor
                         _state.update {
                             it.copy(
                                 rows = rows,
                                 hasLoaded = true,
                                 error = null,
                                 isLoadingMore = false,
+                                pending = null,
                                 canLoadMore = if (isLocal) {
                                     limit < maxLimit && rows.size >= limit
                                 } else {
@@ -141,11 +179,28 @@ class DataSourceHandle internal constructor(
         }
     }
 
+    /** Shows the held result in place of the current list. */
+    fun applyPending() {
+        val pending = _state.value.pending ?: return
+        pageJob?.cancel()
+        cursor = pendingCursor
+        pendingCursor = null
+        _state.update {
+            it.copy(rows = pending.applied, pending = null, isLoadingMore = false, canLoadMore = cursor != null, error = null)
+        }
+    }
+
     /** Re-runs a remote observation (pull-to-refresh). Local sources are live and ignore it. */
     fun refresh() {
         if (isLocal) return
+        // A result already waiting is the fresh one: show it; otherwise show the next one at once.
+        if (_state.value.pending != null) {
+            applyPending()
+            return
+        }
         pageJob?.cancel()
         cursor = null
+        applyNextHeld = true
         observe()
     }
 

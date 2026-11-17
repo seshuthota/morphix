@@ -188,6 +188,11 @@ class ScreenController(
         }
     }
 
+    /** "New videos": every section on screen that holds a newer result shows it. */
+    fun applyUpdates() {
+        runtime.active().values.forEach { it.applyPending() }
+    }
+
     fun loadMore(nodeId: String) {
         val query = plans.value?.bindings?.get(nodeId) ?: return
         runtime.handle(query).loadMore()

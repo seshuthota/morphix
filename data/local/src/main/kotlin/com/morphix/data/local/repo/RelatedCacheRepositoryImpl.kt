@@ -17,6 +17,7 @@ import kotlinx.serialization.json.Json
 @Singleton
 class RelatedCacheRepositoryImpl @Inject constructor(
     private val dao: RelatedCacheDao,
+    private val settingsDao: com.morphix.data.local.db.SettingsDao,
 ) : RelatedCacheRepository {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -59,7 +60,20 @@ class RelatedCacheRepositoryImpl @Inject constructor(
         topics.forEach { (videoId, topic) -> dao.setTopic(videoId, topic) }
     }
 
-    override suspend fun clear(): Unit = withContext(Dispatchers.IO) { dao.clear() }
+    override suspend fun clear(): Unit = withContext(Dispatchers.IO) {
+        dao.clear()
+        settingsDao.put(com.morphix.data.local.db.SettingsEntity(LAST_FEED_KEY, "[]"))
+    }
+
+    override suspend fun saveLastFeed(items: List<VideoItem>): Unit = withContext(Dispatchers.IO) {
+        val json = json.encodeToString(serializer, items.take(LAST_FEED_SIZE).map(::CachedVideo))
+        settingsDao.put(com.morphix.data.local.db.SettingsEntity(LAST_FEED_KEY, json))
+    }
+
+    override suspend fun lastFeed(): List<VideoItem> = withContext(Dispatchers.IO) {
+        val stored = settingsDao.get(LAST_FEED_KEY) ?: return@withContext emptyList()
+        runCatching { json.decodeFromString(serializer, stored).map { it.toItem() } }.getOrDefault(emptyList())
+    }
 
     @Serializable
     private data class CachedVideo(
@@ -95,5 +109,7 @@ class RelatedCacheRepositoryImpl @Inject constructor(
     private companion object {
         /** Rows nobody asked for in a month are dropped. */
         const val KEEP_MS = 30L * 24 * 60 * 60 * 1000
+        const val LAST_FEED_KEY = "for_you_last_feed"
+        const val LAST_FEED_SIZE = 200
     }
 }

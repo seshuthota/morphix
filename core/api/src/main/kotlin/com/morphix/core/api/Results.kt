@@ -18,6 +18,11 @@ sealed interface QueryState {
         val rows: List<Row>,
         /** Opaque cursor for [MorphixCore.loadMore], null when there is no next page. */
         val cursor: String? = null,
+        /**
+         * A newer result that arrived in the background, not because the user asked: a screen
+         * already showing rows offers it ("New videos") instead of swapping the list under them.
+         */
+        val held: Boolean = false,
     ) : QueryState
 
     @Serializable

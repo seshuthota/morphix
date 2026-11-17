@@ -55,6 +55,48 @@ class QueryRuntimeTest {
     }
 
     @Test
+    fun `a background result is offered, not swapped in, and refresh shows the next one at once`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val results = kotlinx.coroutines.flow.MutableSharedFlow<com.morphix.core.api.QueryState>()
+        val observations = mutableListOf<Unit>()
+        core.remoteFlows[Sources.RECOMMENDED] = kotlinx.coroutines.flow.flow {
+            observations += Unit
+            results.collect { emit(it) }
+        }
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val handle = QueryRuntime(core, scope).handle(Query(Sources.RECOMMENDED, limit = 50))
+
+        // The saved list shows at once; the new one waits behind "New videos".
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("a"), video("b"))))
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("c"), video("a")), held = true))
+        assertEquals(listOf("a", "b"), handle.state.value.rows.map { (it as Row.Video).id })
+        assertEquals(listOf("c"), handle.state.value.pending!!.newRows.map { (it as Row.Video).id })
+
+        handle.applyPending()
+        assertEquals(listOf("c", "a"), handle.state.value.rows.map { (it as Row.Video).id })
+        kotlin.test.assertNull(handle.state.value.pending)
+
+        // New rows go first when the offer is taken, even when the ranking put them lower.
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("c"), video("a"), video("n")), held = true))
+        handle.applyPending()
+        assertEquals(listOf("n", "c", "a"), handle.state.value.rows.map { (it as Row.Video).id })
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("c"), video("a")), held = true))
+        handle.applyPending()
+
+        // The same list again changes nothing and offers nothing.
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("c"), video("a")), held = true))
+        kotlin.test.assertNull(handle.state.value.pending)
+
+        // Pull-to-refresh: the user asked, so the next held result replaces the list.
+        handle.refresh()
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("d")), held = true))
+        assertEquals(listOf("d"), handle.state.value.rows.map { (it as Row.Video).id })
+        kotlin.test.assertNull(handle.state.value.pending)
+        assertEquals(2, observations.size)
+        scope.cancel()
+    }
+
+    @Test
     fun `identical re-emissions do not change state`() = runTest(UnconfinedTestDispatcher()) {
         val core = FakeCore()
         val rows = core.localRows(Sources.FEED)

@@ -70,7 +70,7 @@ internal class ForYouFeed(
             .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.FrequentChannel) }
         trending(now).forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
 
-        return ForYouRanker.rank(
+        val ranked = ForYouRanker.rank(
             seeds = seeds,
             related = signals.mapValues { it.value.related },
             uploads = uploads,
@@ -82,6 +82,21 @@ internal class ForYouFeed(
             hiddenChannels = feedback.hiddenChannels,
             dislikedChannels = feedback.notInterestedChannels,
         )
+        runCatching { relatedCache.saveLastFeed(ranked) }
+        return ranked
+    }
+
+    /**
+     * The list the last [build] produced, kept on the device, minus what has been watched or
+     * dismissed since. Shown at start while a new one is built.
+     */
+    suspend fun lastFeed(history: List<HistoryEntry>, feedback: RecommendationFeedback): List<VideoItem> {
+        val gone = history.map { it.videoId }.toSet() + feedback.notInterested
+        return runCatching { relatedCache.lastFeed() }.getOrDefault(emptyList())
+            .filter { item ->
+                item.id !in gone &&
+                    ForYouRanker.channelKey(item.channelName, item.channelUrl, item.channelId) !in feedback.hiddenChannels
+            }
     }
 
     /**

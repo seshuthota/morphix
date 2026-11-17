@@ -100,6 +100,8 @@ class RenderActions(
     val onSearch: (text: String) -> Unit = {},
     val onRetry: () -> Unit = {},
     val onSelectTab: (sectionId: String) -> Unit = {},
+    /** Shows the newer lists waiting behind the "New videos" pill. */
+    val onApplyUpdates: () -> Unit = {},
     /** The native "Add to collection" sheet; null hides the menu row. */
     val onAddToCollection: ((row: DataRow.Video) -> Unit)? = null,
     /** The playback queue: "Play next" ([next] true) or "Add to queue"; null hides both menu rows. */

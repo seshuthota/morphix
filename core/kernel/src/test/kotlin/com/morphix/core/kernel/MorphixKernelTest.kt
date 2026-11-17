@@ -132,6 +132,25 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `For you shows the saved list first and offers the new one`() = runTest {
+        val history = FakeHistoryRepository()
+        history.historyFlow.value = listOf(com.morphix.core.model.HistoryEntry("seed", "Seed"))
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("fresh").item) }
+        val cache = FakeRelatedCacheRepository().apply {
+            lastFeed = listOf(testVideo("old1").item, testVideo("seed").item, testVideo("old2").item)
+        }
+        val kernel = testKernel(videoSource = source, history = history, relatedCache = cache)
+
+        val states = kernel.observe(Query(Sources.RECOMMENDED, limit = 50)).take(2).toList()
+        // The saved list, without what has been watched since, and no loading state first.
+        assertEquals(listOf("old1", "old2"), data(states[0]).rows.map { it.videoIds() })
+        assertFalse(data(states[0]).held)
+        assertTrue(data(states[1]).held)
+        assertTrue("fresh" in data(states[1]).rows.map { it.videoIds() })
+        assertTrue(cache.lastFeed.any { it.id == "fresh" })
+    }
+
+    @Test
     fun `recommended reloads after a new video is watched`() = runTest {
         val history = FakeHistoryRepository()
         history.historyFlow.value = listOf(com.morphix.core.model.HistoryEntry("seed", "Seed"))

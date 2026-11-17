@@ -96,11 +96,25 @@ internal class RemoteQueryRunner(
                 lastFeedback = fb
                 if (first) {
                     first = false
+                    // The last list shows at once; the new one is offered when it is ready.
+                    val last = lastFeed()
+                    if (last.isNotEmpty()) {
+                        emit(pageOf(query, last))
+                        emit(firstPage(query).held())
+                        return@transformLatest
+                    }
                     emit(QueryState.Loading)
-                } else if (!feedbackOnly) {
-                    delay(RECOMMENDED_SETTLE_MS)
+                    emit(firstPage(query))
+                    return@transformLatest
                 }
-                emit(firstPage(query))
+                // "Not interested" applies at once. A new watch or upload is offered, not swapped
+                // in, so the list does not change under the user.
+                if (feedbackOnly) {
+                    emit(firstPage(query))
+                } else {
+                    delay(RECOMMENDED_SETTLE_MS)
+                    emit(firstPage(query).held())
+                }
             }
     }
 
@@ -111,6 +125,22 @@ internal class RemoteQueryRunner(
             // Sorted: progress while a video plays reorders weights but should not trigger a rebuild.
             ForYouRanker.seeds(history, System.currentTimeMillis()).map { it.videoId }.sorted()
         }
+
+    private fun QueryState.held(): QueryState = if (this is QueryState.Data) copy(held = true) else this
+
+    private suspend fun lastFeed(): List<VideoItem> {
+        val feed = forYou ?: return emptyList()
+        val history = historyRepository.history.first()
+        val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
+        return feed.lastFeed(history, feedback)
+    }
+
+    /** The first page of a list already in hand, paged like any remote result. */
+    private suspend fun pageOf(query: Query, items: List<VideoItem>): QueryState = try {
+        fill(CursorState(queryKey(query), SingleRemotePager(items.map { RemoteItem.Video(it) })), query, includeCurrent = true)
+    } catch (error: Exception) {
+        QueryState.Failed(error.toSourceError())
+    }
 
     suspend fun firstPage(query: Query): QueryState {
         val problem = validationProblem(query)

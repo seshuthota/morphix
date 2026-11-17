@@ -387,7 +387,18 @@ internal class FakeRelatedCacheRepository : com.morphix.data.local.RelatedCacheR
         topics.forEach { (id, topic) -> stored[id]?.let { stored[id] = it.copy(topic = topic) } }
     }
 
-    override suspend fun clear() = stored.clear()
+    var lastFeed: List<VideoItem> = emptyList()
+
+    override suspend fun saveLastFeed(items: List<VideoItem>) {
+        lastFeed = items
+    }
+
+    override suspend fun lastFeed(): List<VideoItem> = lastFeed
+
+    override suspend fun clear() {
+        stored.clear()
+        lastFeed = emptyList()
+    }
 }
 
 internal class FakeFeedbackRepository : com.morphix.data.local.RecommendationFeedbackRepository {

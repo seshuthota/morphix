@@ -71,6 +71,11 @@ interface RelatedCacheRepository {
     /** Stores topic names for videos already in the cache; others are ignored. */
     suspend fun setTopics(topics: Map<String, String>)
 
+    /** Keeps the last "For you" list so the next start shows it at once. [clear] drops it. */
+    suspend fun saveLastFeed(items: List<com.morphix.core.model.VideoItem>) {}
+
+    suspend fun lastFeed(): List<com.morphix.core.model.VideoItem> = emptyList()
+
     suspend fun clear()
 }
 

@@ -63,6 +63,13 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.foundation.clickable
 
 /**
  * One per navigation entry; owns that screen's scroll position. The data runtime itself lives in
@@ -86,6 +93,7 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         onSearch = { text -> viewModelScope.launch { controller.search(text) } },
         onRetry = controller::refresh,
         onSelectTab = controller::selectTab,
+        onApplyUpdates = controller::applyUpdates,
         onAddToCollection = onAddToCollection,
         onManageCollection = onManageCollection,
         onQueue = onQueue,
@@ -149,6 +157,7 @@ fun ScreenContent(
     onBack: (() -> Unit)? = null,
 ) {
     val screen = snapshot.screen
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -244,6 +253,75 @@ fun ScreenContent(
                             }
                             ScreenGrid(body, snapshot, actions, onLoadMore, gridState, Modifier.weight(1f))
                         }
+                    }
+                }
+            }
+            // Only a list with something new near its top is offered; a reshuffle waits for a refresh.
+            val waiting = snapshot.sources.values.mapNotNull { it.pending }.filter { it.newRows.isNotEmpty() }
+            NewItemsPill(
+                visible = snapshot.loaded && screen != null && waiting.isNotEmpty(),
+                avatars = waiting.flatMap { it.newRows }
+                    .filterIsInstance<com.morphix.core.api.Row.Video>()
+                    .mapNotNull { it.channelAvatarUrl }
+                    .distinct()
+                    .take(3),
+                onClick = {
+                    actions.onApplyUpdates()
+                    scope.launch { gridState.animateScrollToItem(0) }
+                },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * "New videos": a newer list arrived in the background. The list on screen stays as it is until
+ * this is tapped, so nothing moves while the user reads.
+ */
+@Composable
+private fun NewItemsPill(visible: Boolean, avatars: List<String>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it },
+        modifier = modifier,
+    ) {
+        val accent = LocalThemeTokens.current.accent
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .shadow(6.dp, RoundedCornerShape(50))
+                .background(accent, RoundedCornerShape(50))
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onClick)
+                .padding(start = 12.dp, end = if (avatars.isEmpty()) 14.dp else 6.dp, top = 6.dp, bottom = 6.dp)
+                .testTag("new-items"),
+        ) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp,
+                contentDescription = null,
+                tint = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+            if (avatars.isEmpty()) {
+                Text(
+                    "New videos",
+                    color = androidx.compose.ui.graphics.Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            } else {
+                Row(modifier = Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                    avatars.forEach { url ->
+                        com.morphix.core.designsystem.image.MorphixAsyncImage(
+                            url = url,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .border(2.dp, accent, CircleShape)
+                                .clip(CircleShape),
+                        )
                     }
                 }
             }

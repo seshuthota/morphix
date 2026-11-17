@@ -60,6 +60,8 @@ class FakeCore : MorphixCore {
     var expireNextCursor = false
     var performResult: ActionResult = ActionResult.Ok()
     var performHandler: ((Action) -> ActionResult)? = null
+    /** A remote source's whole observation, when a test drives it by hand. */
+    val remoteFlows = mutableMapOf<String, Flow<QueryState>>()
 
     fun localRows(source: String) = local.getOrPut(source) { MutableStateFlow(emptyList()) }
 
@@ -74,6 +76,7 @@ class FakeCore : MorphixCore {
                 }
             }
         } else {
+            remoteFlows[query.source]?.let { return it }
             flow {
                 emit(QueryState.Loading)
                 val pages = remotePages[query.source].orEmpty()

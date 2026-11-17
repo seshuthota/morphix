@@ -81,6 +81,15 @@ replaced or stopped, and progress is saved every 2 s while playing); a video wat
 history. Phone: close and reopen resumed at the saved point. The related-video switch was cut
 short by the phone disconnecting; it is covered by a kernel test.
 
+Instant For you at start (2026-11-17). The last For you list is kept on the device (settings
+row `for_you_last_feed`, cleared with the related cache) and shown at once, minus what was
+watched or dismissed since; the new one is built in the background. A result that arrives in the
+background (`QueryState.Data.held`) does not replace the list: when it has videos near its top
+the list does not have, a "New videos" pill with their channel avatars appears; tapping it puts
+them first and scrolls up. Pull-to-refresh and "Not interested" apply at once. Phone: first For
+you card 19.1 s after a cold start before, 2.9 s now; the pill appeared after the rebuild and
+tapping it brought its two videos to the top.
+
 Queue limits: search results and channel pages have no queue menu yet; the Up next list is part
 of the video screen's Related section, so a layout that hides Related hides it too; no reordering.
 
