@@ -338,6 +338,7 @@ internal fun testKernel(
     feedback: FakeFeedbackRepository = FakeFeedbackRepository(),
     labeler: InterestLabeler = InterestLabeler.None,
     interests: com.morphix.data.local.InterestProfileStore = com.morphix.data.local.repo.InterestProfileStoreImpl(),
+    queue: com.morphix.media.PlaybackQueue = com.morphix.media.PlaybackQueue(),
 ): MorphixKernel = MorphixKernel(
     localQuery = local,
     videoSource = videoSource,
@@ -352,6 +353,7 @@ internal fun testKernel(
     feedbackRepository = feedback,
     interestLabeler = labeler,
     interestProfile = interests,
+    queue = queue,
 )
 
 internal fun testVideo(id: String, durationSec: Long? = 100, uploadedAt: Long? = 1_000L): SearchResultItem.Video =

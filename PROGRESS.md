@@ -38,7 +38,26 @@ Known limits:
 - The first For you build after install fetches up to 15 streams (bounded at 25 s); until then the
   section waits.
 - Trending is YouTube's default kiosk; it is used only as a filtered source.
-- No playback queue yet ("Play next" / "Add to queue").
+
+### Playback queue (2026-11-17)
+
+- "Play next" and "Add to queue" on every video card menu of definition screens, and on the video
+  screen's related videos. With nothing playing, the video opens instead. A snackbar confirms
+  with Undo.
+- The video screen shows "Up next · N videos" above the related list (tap to play, menu to
+  remove, Clear). The player's Next button plays the queue first.
+- When a video ends, the first queued video plays, even with "Autoplay next" off; the autoplay
+  workflows step aside for that completion (`the queue plays next`).
+- Catalog actions `queue.playNext`, `queue.add`, `queue.remove`, `queue.clear`, `queue.skip`, so
+  the definition and the Assistant can use them. The queue lives in memory (`media`
+  `PlaybackQueue`) and is lost when the app process ends.
+- Fixed: snackbars with an Undo button stayed up until tapped (Material's default for an action);
+  they now last the long duration, and a new message replaces the old one.
+- Emulator: queue from For you and from related, order of Play next vs Add, Next button, and the
+  automatic advance at the end of a video were checked.
+
+Queue limits: search results and channel pages have no queue menu yet; the Up next list is part
+of the video screen's Related section, so a layout that hides Related hides it too; no reordering.
 
 ## YouTube look, round 1 (2026-11-16, on `phase6-agent`, uncommitted)
 

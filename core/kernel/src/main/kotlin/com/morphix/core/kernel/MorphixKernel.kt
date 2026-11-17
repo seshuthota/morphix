@@ -30,6 +30,7 @@ import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.local.VideoRepository
 import com.morphix.data.youtube.VideoSource
 import com.morphix.media.PlaybackController
+import com.morphix.media.PlaybackQueue
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -66,6 +67,7 @@ class MorphixKernel @Inject constructor(
     private val feedbackRepository: RecommendationFeedbackRepository,
     private val interestLabeler: InterestLabeler,
     private val interestProfile: InterestProfileStore,
+    private val queue: PlaybackQueue,
 ) : MorphixCore, UiCommandBus {
 
     override val catalog: CapabilityCatalog = CapabilityCatalog.Default
@@ -196,8 +198,10 @@ class MorphixKernel @Inject constructor(
 
             is Action.PlayNextInCollection -> {
                 val current = playbackController.playback.value.videoId
-                val next = collectionRepository.nextVideoId(action.collectionId, current)
-                if (next == null) {
+                val next = if (queueOwnsNext(current)) null else collectionRepository.nextVideoId(action.collectionId, current)
+                if (queueOwnsNext(current)) {
+                    reject(RejectCodes.NO_NEXT, QUEUE_PLAYS_NEXT)
+                } else if (next == null) {
                     reject(RejectCodes.NO_NEXT, "end of collection")
                 } else {
                     playbackController.play(next)
@@ -208,6 +212,8 @@ class MorphixKernel @Inject constructor(
             is Action.PlayRelated -> {
                 if (action.videoId.isBlank()) {
                     reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+                } else if (queueOwnsNext(action.videoId)) {
+                    reject(RejectCodes.NO_NEXT, QUEUE_PLAYS_NEXT)
                 } else {
                     // A failed lookup throws and becomes Rejected(failed) below.
                     val related = videoSource.streamDetails(action.videoId).related.firstOrNull()
@@ -442,6 +448,30 @@ class MorphixKernel @Inject constructor(
                 }
             }
 
+            is Action.QueuePlayNext -> enqueue(action.videoId, next = true)
+
+            is Action.QueueAdd -> enqueue(action.videoId, next = false)
+
+            is Action.QueueRemove -> {
+                queue.remove(action.videoId)
+                ActionResult.Ok()
+            }
+
+            Action.QueueClear -> {
+                queue.clear()
+                ActionResult.Ok()
+            }
+
+            Action.QueueSkip -> {
+                val next = queue.poll()
+                if (next == null) {
+                    reject(RejectCodes.NO_NEXT, "the queue is empty")
+                } else {
+                    playQueued(next.id)
+                    ActionResult.Ok()
+                }
+            }
+
             Action.FeedRefresh -> {
                 val result = feedRepository.refresh(force = true)
                 emit(AppEvent.FeedRefreshed(result.itemCount))
@@ -455,6 +485,56 @@ class MorphixKernel @Inject constructor(
             RejectCodes.FAILED,
             error.message ?: error.javaClass.simpleName,
         )
+    }
+
+    /**
+     * The video the queue started after [queueAdvance]'s first id ended. While either of the two
+     * is current, the autoplay actions step aside so a completion workflow cannot replace it.
+     */
+    @Volatile
+    private var queueAdvance: Pair<String, String>? = null
+
+    private fun queueOwnsNext(currentVideoId: String?): Boolean {
+        val (ended, started) = queueAdvance ?: return false
+        return currentVideoId != null && (currentVideoId == ended || currentVideoId == started)
+    }
+
+    private suspend fun enqueue(videoId: String, next: Boolean): ActionResult {
+        if (videoId.isBlank()) return reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+        val current = playbackController.playback.value.videoId?.takeIf { it.isNotBlank() }
+        // Nothing loaded: a queue would never start, so the video opens now.
+        if (current == null) return publish(UiCommand.OpenVideo(videoId))
+        if (videoId == current) return reject(RejectCodes.INVALID_ARGUMENT, "this video is playing now")
+
+        val known = remote.seenVideo(videoId) ?: runCatching { videoRepository.find(videoId) }.getOrNull()
+        val item = known ?: VideoItem(id = videoId, url = "https://www.youtube.com/watch?v=$videoId", title = "")
+        val message = if (next) {
+            queue.playNext(item)
+            "Playing next"
+        } else if (queue.add(item)) {
+            "Added to queue"
+        } else {
+            return publishQuietly(UiCommand.ShowMessage("Already in the queue"))
+        }
+        if (known == null || known.title.isBlank() || known.title == videoId) {
+            appScope.launch {
+                runCatching { videoSource.streamDetails(videoId).video }
+                    .onSuccess { video -> if (queue.contains(videoId)) queue.update(video) }
+            }
+        }
+        return publishQuietly(UiCommand.ShowMessage(message, actionLabel = "Undo", action = Action.QueueRemove(videoId)))
+    }
+
+    /** A confirmation the user may miss in the background; the action itself already succeeded. */
+    private fun publishQuietly(command: UiCommand): ActionResult {
+        publish(command)
+        return ActionResult.Ok()
+    }
+
+    /** Plays a queued video, resuming where the user left it. */
+    private suspend fun playQueued(videoId: String) {
+        val resume = runCatching { historyRepository.getPosition(videoId) }.getOrNull() ?: 0L
+        playbackController.play(videoId, startPositionMs = resume)
     }
 
     private fun publish(command: UiCommand): ActionResult {
@@ -546,6 +626,18 @@ class MorphixKernel @Inject constructor(
             // Emit after the history write so a completion workflow can act on a stored row.
             if (info.isEnded && completedFor != videoId) {
                 completedFor = videoId
+                // The queue goes first, whatever the autoplay setting: the user picked these.
+                val queued = queue.poll()
+                queueAdvance = queued?.let { videoId to it.id }
+                if (queued != null) {
+                    try {
+                        playQueued(queued.id)
+                    } catch (error: kotlinx.coroutines.CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // A queued video that fails to resolve is dropped; the player shows the error.
+                    }
+                }
                 val collection = runCatching { collectionRepository.firstForVideo(videoId) }.getOrNull()
                 emit(AppEvent.PlaybackCompleted(videoId, collection?.id, collection?.type))
             }
@@ -593,5 +685,6 @@ class MorphixKernel @Inject constructor(
 
     private companion object {
         val PROGRESS_THRESHOLDS = listOf(25, 50, 75, 90)
+        const val QUEUE_PLAYS_NEXT = "the queue plays next"
     }
 }

@@ -97,6 +97,11 @@ class JsonRoundTripTest {
             Action.RecommendationsHideChannel("UC1", "Channel"),
             Action.RecommendationsUndoNotInterested("v1"),
             Action.RecommendationsShowChannel("UC1"),
+            Action.QueuePlayNext("v1"),
+            Action.QueueAdd("v1"),
+            Action.QueueRemove("v1"),
+            Action.QueueClear,
+            Action.QueueSkip,
             Action.FeedRefresh,
             Action.ShowMessage("hello"),
         )

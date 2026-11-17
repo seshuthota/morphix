@@ -58,6 +58,7 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import com.morphix.core.designsystem.MorphixTheme
 import com.morphix.core.designsystem.ThemeProps
+import com.morphix.core.api.Action
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.UiCommand
 import com.morphix.core.model.ParsedLink
@@ -318,7 +319,14 @@ private fun Shell(
                         }
 
                         is UiCommand.ShowMessage -> scope.launch {
-                            val result = snackbar.showSnackbar(command.text, actionLabel = command.actionLabel.takeIf { command.action != null })
+                            val actionLabel = command.actionLabel.takeIf { command.action != null }
+                            // With an action, Material's default would keep the bar up until tapped.
+                            snackbar.currentSnackbarData?.dismiss()
+                            val result = snackbar.showSnackbar(
+                                command.text,
+                                actionLabel = actionLabel,
+                                duration = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                            )
                             val action = command.action
                             if (result == SnackbarResult.ActionPerformed && action != null) viewModel.perform(action)
                         }
@@ -398,6 +406,9 @@ private fun Shell(
                                 },
                                 onAddToCollection = { row -> addToCollectionVideo = row.id },
                                 onManageCollection = { row, change -> managedCollection = row to change },
+                                onQueue = { row, next ->
+                                    viewModel.perform(if (next) Action.QueuePlayNext(row.id) else Action.QueueAdd(row.id))
+                                },
                             )
                         }
                         entry<SearchDestination> {
@@ -460,6 +471,9 @@ private fun Shell(
                                 onFullscreenChange = { fullscreen = it },
                                 videoScreen = experience.videoScreen,
                                 onAddToCollection = { videoId -> addToCollectionVideo = videoId },
+                                onQueue = { videoId, next ->
+                                    viewModel.perform(if (next) Action.QueuePlayNext(videoId) else Action.QueueAdd(videoId))
+                                },
                             )
                         }
                         entry<ChannelDestination> { destination ->

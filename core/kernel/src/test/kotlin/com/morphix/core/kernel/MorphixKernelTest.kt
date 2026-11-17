@@ -186,6 +186,65 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `play next goes first, add goes last, and a repeat add changes nothing`() = runTest {
+        val playback = FakePlaybackController()
+        playback.emit(PlaybackInfo(videoId = "v0", isPlaying = true))
+        val queue = com.morphix.media.PlaybackQueue()
+        val kernel = testKernel(playback = playback, queue = queue)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.QueueAdd("a")))
+        kernel.perform(Action.QueueAdd("b"))
+        kernel.perform(Action.QueuePlayNext("c"))
+        kernel.perform(Action.QueueAdd("a"))
+        assertEquals(listOf("c", "a", "b"), queue.items.value.map { it.id })
+
+        kernel.perform(Action.QueuePlayNext("b"))
+        assertEquals(listOf("b", "c", "a"), queue.items.value.map { it.id })
+        kernel.perform(Action.QueueRemove("c"))
+        assertEquals(listOf("b", "a"), queue.items.value.map { it.id })
+
+        val playing = kernel.perform(Action.QueueAdd("v0"))
+        assertEquals(RejectCodes.INVALID_ARGUMENT, (playing as ActionResult.Rejected).code)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.QueueSkip))
+        assertEquals(listOf("b"), playback.played)
+        kernel.perform(Action.QueueClear)
+        assertTrue(queue.items.value.isEmpty())
+        assertEquals(RejectCodes.NO_NEXT, (kernel.perform(Action.QueueSkip) as ActionResult.Rejected).code)
+    }
+
+    @Test
+    fun `a queued video plays when the current one ends and autoplay steps aside`() = runTest {
+        val playback = FakePlaybackController()
+        val queue = com.morphix.media.PlaybackQueue()
+        val source = FakeVideoSource()
+        val kernel = testKernel(playback = playback, queue = queue, videoSource = source)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+
+        playback.emit(PlaybackInfo(videoId = "v1", durationMs = 100_000, positionMs = 50_000, isPlaying = true))
+        kernel.perform(Action.QueueAdd("q1"))
+        playback.emit(PlaybackInfo(videoId = "v1", durationMs = 100_000, positionMs = 100_000, isEnded = true))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf("q1"), playback.played)
+        assertTrue(queue.items.value.isEmpty())
+        // The completion workflows run after this; their autoplay must not replace the queued video.
+        val related = kernel.perform(Action.PlayRelated("v1"))
+        assertEquals(RejectCodes.NO_NEXT, (related as ActionResult.Rejected).code)
+        assertEquals(listOf("q1"), playback.played)
+
+        // Once the queued video ends with an empty queue, autoplay is back in charge.
+        playback.emit(PlaybackInfo(videoId = "q1", durationMs = 100_000, positionMs = 100_000, isEnded = true))
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("q1"), playback.played)
+        assertTrue(kernel.perform(Action.PlayNextInCollection("missing")) is ActionResult.Rejected)
+        val guard = kernel.perform(Action.PlayRelated("q1")) as? ActionResult.Rejected
+        assertTrue(guard == null || guard.message != "the queue plays next")
+        kernelScope.cancel()
+    }
+
+    @Test
     fun `remote rows are enriched with watch state`() = runTest {
         val history = FakeHistoryRepository()
         history.states["v1"] = WatchSnapshot(positionMs = 20_000, durationMs = 100_000, completedAt = null)

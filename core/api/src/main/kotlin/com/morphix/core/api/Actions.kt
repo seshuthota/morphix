@@ -48,6 +48,29 @@ sealed interface Action {
     @SerialName("playRelated")
     data class PlayRelated(val videoId: String) : Action
 
+    /** Puts a video at the front of the playback queue; plays it now when nothing is loaded. */
+    @Serializable
+    @SerialName("queue.playNext")
+    data class QueuePlayNext(val videoId: String) : Action
+
+    /** Puts a video at the end of the playback queue; plays it now when nothing is loaded. */
+    @Serializable
+    @SerialName("queue.add")
+    data class QueueAdd(val videoId: String) : Action
+
+    @Serializable
+    @SerialName("queue.remove")
+    data class QueueRemove(val videoId: String) : Action
+
+    @Serializable
+    @SerialName("queue.clear")
+    data object QueueClear : Action
+
+    /** Plays the first queued video now. */
+    @Serializable
+    @SerialName("queue.skip")
+    data object QueueSkip : Action
+
     @Serializable
     @SerialName("subscribe")
     data class Subscribe(

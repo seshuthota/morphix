@@ -265,6 +265,24 @@ private fun defaultActions(): List<ActionCapability> = listOf(
             "there is none).",
     ),
     ActionCapability(
+        "queue.playNext",
+        listOf(ParamCapability("videoId", "string")),
+        "Put a video at the front of the playback queue. Queued videos play when the current one " +
+            "ends, before any autoplay. When nothing is playing the video opens now.",
+    ),
+    ActionCapability(
+        "queue.add",
+        listOf(ParamCapability("videoId", "string")),
+        "Put a video at the end of the playback queue. When nothing is playing the video opens now.",
+    ),
+    ActionCapability("queue.remove", listOf(ParamCapability("videoId", "string")), "Take a video out of the playback queue."),
+    ActionCapability("queue.clear", emptyList(), "Empty the playback queue."),
+    ActionCapability(
+        "queue.skip",
+        emptyList(),
+        "Play the first queued video now (rejected with no_next when the queue is empty).",
+    ),
+    ActionCapability(
         "subscribe",
         listOf(
             ParamCapability("channelId", "string"),

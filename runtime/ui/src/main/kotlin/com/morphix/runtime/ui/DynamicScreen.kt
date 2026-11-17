@@ -77,6 +77,7 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         controller: ScreenController,
         onAddToCollection: ((Row.Video) -> Unit)? = null,
         onManageCollection: ((Row.Collection, CollectionChangeKind) -> Unit)? = null,
+        onQueue: ((Row.Video, Boolean) -> Unit)? = null,
     ) = RenderActions(
         onItemClick = { nodeId, row -> viewModelScope.launch { controller.itemClick(nodeId, row) } },
         onItemAction = { nodeId, index, row -> viewModelScope.launch { controller.itemAction(nodeId, index, row) } },
@@ -87,6 +88,7 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         onSelectTab = controller::selectTab,
         onAddToCollection = onAddToCollection,
         onManageCollection = onManageCollection,
+        onQueue = onQueue,
     )
 }
 
@@ -105,6 +107,8 @@ fun DynamicScreen(
     onBack: (() -> Unit)? = null,
     onAddToCollection: ((Row.Video) -> Unit)? = null,
     onManageCollection: ((Row.Collection, CollectionChangeKind) -> Unit)? = null,
+    /** "Play next" ([Boolean] true) and "Add to queue" in video menus; null hides them. */
+    onQueue: ((Row.Video, Boolean) -> Unit)? = null,
     viewModel: DynamicScreenViewModel = if (stateOwner != null) {
         hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:${controller.screenId}:${controller.params}")
     } else {
@@ -114,7 +118,7 @@ fun DynamicScreen(
     val snapshot by controller.snapshot.collectAsStateWithLifecycle()
     ScreenContent(
         snapshot = snapshot,
-        actions = viewModel.actions(controller, onAddToCollection, onManageCollection),
+        actions = viewModel.actions(controller, onAddToCollection, onManageCollection, onQueue),
         onRefresh = controller::refresh,
         onLoadMore = controller::loadMore,
         modifier = modifier,

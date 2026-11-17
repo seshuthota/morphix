@@ -254,6 +254,11 @@ second. Workflows that can trigger each other get a `workflow_cycle` warning at 
 - `playNextInCollection` never wraps around, and `playRelated(videoId)` plays the first related
   video. When either has nothing to play (the last item of a collection, no related video) the run
   is logged as skipped with that reason, not failed.
+- The playback queue goes first. When the user has queued videos ("Play next", "Add to queue",
+  or the `queue.playNext` / `queue.add` actions), the next one starts as soon as a video ends,
+  whatever `autoplayNext` says, and `playNextInCollection` / `playRelated` for that completion are
+  skipped with the reason "the queue plays next". The other queue actions are `queue.remove`,
+  `queue.clear` and `queue.skip` (play the first queued video now).
 - Limits: 20 workflows, 5 actions and 10 conditions per workflow.
 - Every attempt is logged to `workflow_runs` (newest 200) with `ran`, `skipped`, `failed` or
   `blocked`, a short reason, the event summary and the chain depth. Settings → Workflows →

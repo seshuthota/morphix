@@ -69,7 +69,15 @@ class VideoViewModel @Inject constructor(
     private val subscriptionRepository: SubscriptionRepository,
     private val historyRepository: HistoryRepository,
     private val playbackController: PlaybackController,
+    private val playbackQueue: com.morphix.media.PlaybackQueue,
 ) : ViewModel() {
+
+    /** "Play next" / "Add to queue" picks; they play before autoplay when the video ends. */
+    val queue: StateFlow<List<com.morphix.core.model.VideoItem>> = playbackQueue.items
+
+    fun removeFromQueue(videoId: String) = playbackQueue.remove(videoId)
+
+    fun clearQueue() = playbackQueue.clear()
 
     private data class DetailsState(
         val details: StreamDetails? = null,

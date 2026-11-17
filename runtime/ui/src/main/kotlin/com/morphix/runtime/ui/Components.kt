@@ -102,6 +102,8 @@ class RenderActions(
     val onSelectTab: (sectionId: String) -> Unit = {},
     /** The native "Add to collection" sheet; null hides the menu row. */
     val onAddToCollection: ((row: DataRow.Video) -> Unit)? = null,
+    /** The playback queue: "Play next" ([next] true) or "Add to queue"; null hides both menu rows. */
+    val onQueue: ((row: DataRow.Video, next: Boolean) -> Unit)? = null,
     /** The native rename and delete dialogs for a collection row; null hides both menu rows. */
     val onManageCollection: ((row: DataRow.Collection, change: CollectionChangeKind) -> Unit)? = null,
 )
@@ -166,7 +168,8 @@ internal fun RenderedVideo(
 ) {
     val tokens = LocalThemeTokens.current
     val addToCollection = actions.onAddToCollection
-    val hasMenu = spec.showMenu && (itemActions.isNotEmpty() || addToCollection != null)
+    val queue = actions.onQueue
+    val hasMenu = spec.showMenu && (itemActions.isNotEmpty() || addToCollection != null || queue != null)
     VideoCard(
         props = spec.cardProps(tokens.cornerRadius).let { if (inset) it.copy(inset = true) else it },
         video = row.toVideoItem(),
@@ -179,6 +182,9 @@ internal fun RenderedVideo(
                     actions = itemActions,
                     onAction = { index -> actions.onItemAction(nodeId, index, row) },
                     onAddToCollection = addToCollection?.let { add -> { add(row) } },
+                    leading = queue?.let { enqueue ->
+                        listOf("Play next" to { enqueue(row, true) }, "Add to queue" to { enqueue(row, false) })
+                    }.orEmpty(),
                 )
             }
         } else {
@@ -217,8 +223,10 @@ internal fun ItemOverflowMenu(
     testTag: String = "item-menu",
     /** Native rows after the definition's own, as label to handler. */
     extra: List<Pair<String, () -> Unit>> = emptyList(),
+    /** Native rows before the definition's own (the queue), as label to handler. */
+    leading: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
-    if (actions.isEmpty() && onAddToCollection == null && extra.isEmpty()) return
+    if (actions.isEmpty() && onAddToCollection == null && extra.isEmpty() && leading.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         // A plain glyph beside the title, as on YouTube; the touch target is 32dp.
@@ -238,6 +246,15 @@ internal fun ItemOverflowMenu(
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            leading.forEach { (label, handler) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        open = false
+                        handler()
+                    },
+                )
+            }
             actions.forEachIndexed { index, action ->
                 DropdownMenuItem(
                     text = { Text(action.label) },

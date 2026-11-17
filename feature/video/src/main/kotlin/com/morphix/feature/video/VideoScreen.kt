@@ -100,15 +100,28 @@ fun VideoScreen(
     /** Order/visibility and player defaults from the Experience Definition. */
     videoScreen: com.morphix.runtime.definition.VideoScreenSpec = com.morphix.runtime.definition.VideoScreenSpec(),
     onAddToCollection: ((videoId: String) -> Unit)? = null,
+    /** "Play next" ([Boolean] true) or "Add to queue" for a related video; null hides the menu. */
+    onQueue: ((videoId: String, next: Boolean) -> Unit)? = null,
     viewModel: VideoViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val player by viewModel.player.collectAsStateWithLifecycle()
+    val queue by viewModel.queue.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val nextVideo = state.details?.related?.firstOrNull()
-    val playNext: (() -> Unit)? = nextVideo?.let { next -> { onVideoClick(next.id) } }
+    // The queue comes before YouTube's first related video, as it does when a video ends.
+    val queuedNext = queue.firstOrNull { it.id != videoId }
+    val nextVideo = queuedNext ?: state.details?.related?.firstOrNull()
+    val playQueued: (com.morphix.core.model.VideoItem) -> Unit = { item ->
+        viewModel.removeFromQueue(item.id)
+        onVideoClick(item.id)
+    }
+    val playNext: (() -> Unit)? = when {
+        queuedNext != null -> { { playQueued(queuedNext) } }
+        nextVideo != null -> { { onVideoClick(nextVideo.id) } }
+        else -> null
+    }
     val enterPip: (() -> Unit)? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         {
             context.findActivity()?.enterPictureInPictureMode(
@@ -305,19 +318,55 @@ fun VideoScreen(
                                     )
                                 }
 
-                                VideoSectionId.Related -> items(
-                                    items = details.related,
-                                    key = { "related_${it.id}" },
-                                    contentType = { "related" },
-                                ) { related ->
-                                    VideoCard(
-                                        props = VideoCardProps(
-                                            style = com.morphix.core.designsystem.component.CardStyle.Feed,
-                                        ),
-                                        video = related,
-                                        onClick = { onVideoClick(related.id) },
-                                        modifier = Modifier.padding(bottom = 4.dp),
-                                    )
+                                VideoSectionId.Related -> {
+                                    if (queue.isNotEmpty()) {
+                                        item(key = "queue_header", contentType = "queue_header") {
+                                            QueueHeader(count = queue.size, onClear = viewModel::clearQueue)
+                                        }
+                                        items(
+                                            items = queue,
+                                            key = { "queue_${it.id}" },
+                                            contentType = { "queue" },
+                                        ) { queued ->
+                                            VideoCard(
+                                                props = VideoCardProps(
+                                                    style = com.morphix.core.designsystem.component.CardStyle.Compact,
+                                                ),
+                                                video = if (queued.title.isBlank()) queued.copy(title = "Loading…") else queued,
+                                                onClick = { playQueued(queued) },
+                                                modifier = Modifier.testTag("queue:${queued.id}"),
+                                                menu = {
+                                                    QueueItemMenu(
+                                                        entries = listOf("Remove from queue" to { viewModel.removeFromQueue(queued.id) }),
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                    items(
+                                        items = details.related,
+                                        key = { "related_${it.id}" },
+                                        contentType = { "related" },
+                                    ) { related ->
+                                        VideoCard(
+                                            props = VideoCardProps(
+                                                style = com.morphix.core.designsystem.component.CardStyle.Feed,
+                                            ),
+                                            video = related,
+                                            onClick = { onVideoClick(related.id) },
+                                            modifier = Modifier.padding(bottom = 4.dp),
+                                            menu = onQueue?.let { enqueue ->
+                                                {
+                                                    QueueItemMenu(
+                                                        entries = listOf(
+                                                            "Play next" to { enqueue(related.id, true) },
+                                                            "Add to queue" to { enqueue(related.id, false) },
+                                                        ),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -723,4 +772,52 @@ fun rememberInPictureInPicture(): Boolean {
         onDispose { activity?.removeOnPictureInPictureModeChangedListener(listener) }
     }
     return inPip
+}
+
+/** "Up next" above the related list while the queue has videos. */
+@Composable
+private fun QueueHeader(count: Int, onClear: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp)
+            .testTag("queue-header"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (count == 1) "Up next · 1 video" else "Up next · $count videos",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.TextButton(onClick = onClear, modifier = Modifier.testTag("queue-clear")) {
+            Text("Clear")
+        }
+    }
+}
+
+/** A card's three-dot menu with native entries only. */
+@Composable
+private fun QueueItemMenu(entries: List<Pair<String, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp).testTag("queue-menu")) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = "More",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            entries.forEach { (label, handler) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        open = false
+                        handler()
+                    },
+                )
+            }
+        }
+    }
 }
