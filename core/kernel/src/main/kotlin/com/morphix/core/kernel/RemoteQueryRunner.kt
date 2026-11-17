@@ -62,7 +62,6 @@ internal class RemoteQueryRunner(
      * this is the only place their title and thumbnail live until the video is watched.
      */
     fun seenVideo(videoId: String): VideoItem? = synchronized(seen) { seen[videoId] }
-    private var recommendedCache: RecommendedCache? = null
 
     fun first(query: Query): Flow<QueryState> {
         if (query.source == Sources.RECOMMENDED) return recommendedFlow(query)
@@ -211,19 +210,15 @@ internal class RemoteQueryRunner(
     /**
      * The "For you" pool. With a [ForYouFeed] it is the ranked mix of related videos, subscription
      * uploads and frequently watched channels (see [ForYouRanker]); without one (tests that do not
-     * wire it) it falls back to the related videos of the last few watched. The pool is cached
-     * while its inputs are unchanged, for at most ten minutes.
+     * wire it) it falls back to the related videos of the last few watched. It is rebuilt on every
+     * call: a new observation (pull-to-refresh) or a changed input. That is cheap because the
+     * feed caches its network inputs (related lists on the device, channels and trending for an
+     * hour); rebuilds for unchanged inputs are already filtered out by [recommendedFlow].
      */
     private suspend fun recommended(): List<VideoItem> {
-        val now = System.currentTimeMillis()
         val history = historyRepository.history.first()
-        val feed = feedRepository?.feed?.first()?.take(FEED_SIGNATURE_ITEMS)?.map { it.id }.orEmpty()
         val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
-        val signature = seedSignature(history) + feed + feedback.toString()
-        recommendedCache?.let { cache ->
-            if (cache.seeds == signature && now - cache.at < RECOMMENDED_TTL_MS) return cache.items
-        }
-        val items = forYou?.build(history, feedback) ?: run {
+        return forYou?.build(history, feedback) ?: run {
             val watched = history.map { it.videoId }.toSet()
             val seen = mutableSetOf<String>()
             history.take(RECOMMENDED_SEEDS).map { it.videoId }
@@ -232,8 +227,6 @@ internal class RemoteQueryRunner(
                 }
                 .filter { it.id !in watched && seen.add(it.id) }
         }
-        recommendedCache = RecommendedCache(now, signature, items)
-        return items
     }
 
     private suspend fun process(items: List<RemoteItem>, query: Query): List<Row> {
@@ -410,10 +403,7 @@ internal class RemoteQueryRunner(
         const val MAX_PROVIDER_PAGES = 3
         const val DAY_MS = 24 * 60 * 60 * 1000L
         const val RECOMMENDED_SEEDS = 3
-        const val RECOMMENDED_TTL_MS = 10 * 60 * 1000L
         const val RECOMMENDED_SETTLE_MS = 5_000L
         const val FEED_SIGNATURE_ITEMS = 20
     }
-
-    private data class RecommendedCache(val at: Long, val seeds: List<String>, val items: List<VideoItem>)
 }

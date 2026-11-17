@@ -41,6 +41,11 @@ class RecommendationFeedbackRepositoryImpl @Inject constructor(
         Unit
     }
 
+    override suspend fun restoreVideo(videoId: String): Unit = withContext(Dispatchers.IO) {
+        dao.delete(KIND_VIDEO, videoId)
+        Unit
+    }
+
     override suspend fun muteTopic(label: String): Unit = withContext(Dispatchers.IO) {
         dao.upsert(RecommendationFeedbackEntity(KIND_TOPIC, label, null, label, System.currentTimeMillis()))
     }

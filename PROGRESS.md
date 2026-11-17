@@ -1,7 +1,44 @@
 # Morphix — progress
 
-Last updated: 2026-11-16 (YouTube look, round 1)
+Last updated: 2026-11-17 (For you main feed)
 Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
+
+## For you as the main feed (2026-11-17, on `phase6-agent`)
+
+Build state: `./gradlew test assembleDebug` **passes**. Checked on the API 35 emulator only; the
+phone was not reachable (ADB over Tailscale needs wireless-debugging pairing), so none of this has
+been seen on the vivo yet.
+
+- **Stock Home** is now Continue watching + a paginated For you. Latest and Trending sections were
+  removed from Home (Latest lives on Subscriptions).
+- **Ranking** (`core/kernel` `ForYouRanker`, `ForYouFeed`). Seeds are weighted by engagement and
+  recency (14-day half-life), Shorts count less, at most 3 per channel and 15 in all. Candidates
+  are voted for by the seeds' related lists and scored on channel affinity, subscriptions,
+  freshness, popularity and topic match. Uploads from subscriptions and often-watched channels are
+  mixed in; trending only when it matches an interest or a watched channel. The mix limits channel
+  repeats and how much one seed or topic can take.
+- **Signals stored** (Room v6, `related_cache`): related list, YouTube category and tags per
+  watched video, cached for 3 days.
+- **AI interest names** with the Assistant's model (Groq). Watch titles, channel names, category
+  and tags are sent to it; turn off with Settings → For you → "Name my interests with AI".
+- **Feedback** (Room v6, `recommendation_feedback`): "Not interested" and "Don't recommend channel"
+  in the card menu, each with an **Undo** snackbar. Settings → For you lists interests (remove /
+  restore) and hidden videos and channels.
+- **Pull to refresh** rebuilds For you; inputs stay cached inside `ForYouFeed`.
+- **Clear watch history** also clears the stored signals and the interest list.
+- **Home upgrade for existing layouts.** Settings → For you shows "Make For you Home's main feed"
+  when the stored Home is the old one. Apply removes Latest/Trending, puts the stock For you where
+  the old one was (or after Continue watching) and is a normal, undoable version
+  (`HomeUpgrades.forYouMainFeed`).
+
+To do on the phone: pair ADB, install, then Settings → For you → Apply (not Reset, which would drop
+the rest of the layout). Check that the Assistant model is set so interests get names.
+
+Known limits:
+- The first For you build after install fetches up to 15 streams (bounded at 25 s); until then the
+  section waits.
+- Trending is YouTube's default kiosk; it is used only as a filtered source.
+- No playback queue yet ("Play next" / "Add to queue").
 
 ## YouTube look, round 1 (2026-11-16, on `phase6-agent`, uncommitted)
 

@@ -172,6 +172,20 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `undo brings a dismissed video and a hidden channel back`() = runTest {
+        val feedback = FakeFeedbackRepository()
+        val kernel = testKernel(feedback = feedback)
+        kernel.perform(Action.RecommendationsNotInterested("v1"))
+        kernel.perform(Action.RecommendationsHideChannel("UC1", "Chan"))
+        assertEquals(setOf("v1"), feedback.state.value.notInterested)
+        assertEquals(setOf("UC1"), feedback.state.value.hiddenChannels)
+        kernel.perform(Action.RecommendationsUndoNotInterested("v1"))
+        kernel.perform(Action.RecommendationsShowChannel("UC1"))
+        assertEquals(emptySet<String>(), feedback.state.value.notInterested)
+        assertEquals(emptySet<String>(), feedback.state.value.hiddenChannels)
+    }
+
+    @Test
     fun `remote rows are enriched with watch state`() = runTest {
         val history = FakeHistoryRepository()
         history.states["v1"] = WatchSnapshot(positionMs = 20_000, durationMs = 100_000, completedAt = null)

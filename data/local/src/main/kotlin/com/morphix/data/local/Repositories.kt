@@ -105,6 +105,9 @@ interface RecommendationFeedbackRepository {
 
     suspend fun unhideChannel(channelId: String)
 
+    /** Undoes [notInterested] for one video. */
+    suspend fun restoreVideo(videoId: String)
+
     suspend fun muteTopic(label: String)
 
     suspend fun unmuteTopic(label: String)

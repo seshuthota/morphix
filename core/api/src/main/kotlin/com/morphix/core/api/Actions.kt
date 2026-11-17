@@ -137,6 +137,16 @@ sealed interface Action {
     ) : Action
 
     /** Keeps a channel out of "For you". Search, subscriptions and channel pages are unaffected. */
+    /** Undoes [RecommendationsNotInterested]. */
+    @Serializable
+    @SerialName("recommendations.undoNotInterested")
+    data class RecommendationsUndoNotInterested(val videoId: String) : Action
+
+    /** Undoes [RecommendationsHideChannel]. */
+    @Serializable
+    @SerialName("recommendations.showChannel")
+    data class RecommendationsShowChannel(val channelId: String) : Action
+
     @Serializable
     @SerialName("recommendations.hideChannel")
     data class RecommendationsHideChannel(
@@ -179,7 +189,12 @@ sealed interface UiCommand {
     @SerialName("back")
     data object Back : UiCommand
 
+    /** A short message; with [action], the snackbar offers [actionLabel] (e.g. Undo) to run it. */
     @Serializable
     @SerialName("showMessage")
-    data class ShowMessage(val text: String) : UiCommand
+    data class ShowMessage(
+        val text: String,
+        val actionLabel: String? = null,
+        val action: Action? = null,
+    ) : UiCommand
 }

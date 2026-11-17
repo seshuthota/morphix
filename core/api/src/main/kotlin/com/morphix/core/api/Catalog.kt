@@ -354,6 +354,16 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "Never show this video in For you again; its channel ranks a little lower.",
     ),
     ActionCapability(
+        "recommendations.undoNotInterested",
+        listOf(ParamCapability("videoId", "string")),
+        "Let a video marked Not interested appear in For you again.",
+    ),
+    ActionCapability(
+        "recommendations.showChannel",
+        listOf(ParamCapability("channelId", "string")),
+        "Let a hidden channel appear in For you again.",
+    ),
+    ActionCapability(
         "recommendations.hideChannel",
         listOf(ParamCapability("channelId", "string"), ParamCapability("channelName", "string", required = false)),
         "Keep a channel out of For you. Search, subscriptions and channel pages still show it.",

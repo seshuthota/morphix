@@ -404,9 +404,25 @@ class MorphixKernel @Inject constructor(
                     reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
                 } else {
                     feedbackRepository.notInterested(action.videoId, action.channelId?.takeIf { it.isNotBlank() }, action.title)
-                    publish(UiCommand.ShowMessage("You won't see this video in For you"))
+                    publish(
+                        UiCommand.ShowMessage(
+                            "You won't see this video in For you",
+                            actionLabel = "Undo",
+                            action = Action.RecommendationsUndoNotInterested(action.videoId),
+                        ),
+                    )
                     ActionResult.Ok()
                 }
+            }
+
+            is Action.RecommendationsUndoNotInterested -> {
+                feedbackRepository.restoreVideo(action.videoId)
+                ActionResult.Ok()
+            }
+
+            is Action.RecommendationsShowChannel -> {
+                feedbackRepository.unhideChannel(action.channelId)
+                ActionResult.Ok()
             }
 
             is Action.RecommendationsHideChannel -> {
@@ -415,7 +431,13 @@ class MorphixKernel @Inject constructor(
                 } else {
                     feedbackRepository.hideChannel(action.channelId, action.channelName)
                     val name = action.channelName?.takeIf { it.isNotBlank() } ?: "this channel"
-                    publish(UiCommand.ShowMessage("You won't see $name in For you"))
+                    publish(
+                        UiCommand.ShowMessage(
+                            "You won't see $name in For you",
+                            actionLabel = "Undo",
+                            action = Action.RecommendationsShowChannel(action.channelId),
+                        ),
+                    )
                     ActionResult.Ok()
                 }
             }

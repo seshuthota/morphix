@@ -12,6 +12,7 @@ import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.Interest
 import com.morphix.data.local.InterestProfileStore
 import com.morphix.data.local.RecommendationFeedbackRepository
+import com.morphix.data.local.RelatedCacheRepository
 import com.morphix.data.local.SearchHistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import com.morphix.runtime.definition.HomeUpgrades
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.ThemeSpec
@@ -43,7 +45,8 @@ class SettingsViewModel @Inject constructor(
     private val history: HistoryRepository,
     private val definitionEngine: DefinitionEngine,
     private val feedback: RecommendationFeedbackRepository,
-    interestProfile: InterestProfileStore,
+    private val interestProfile: InterestProfileStore,
+    private val relatedCache: RelatedCacheRepository,
 ) : ViewModel() {
 
     /** The "For you" section: interests from the last feed build, plus what the user hid. */
@@ -51,8 +54,10 @@ class SettingsViewModel @Inject constructor(
         interestProfile.interests,
         feedback.feedback,
         settingsRepository.settings,
-    ) { interests, fb, settings ->
+        definitionEngine.state.map { state -> state.experience?.let(HomeUpgrades::forYouMainFeed) != null },
+    ) { interests, fb, settings, upgradable ->
         ForYouSettings(
+            homeUpgradeAvailable = upgradable,
             aiLabels = settings.aiInterestLabels,
             interests = interests,
             removedTopics = fb.mutedTopics.sorted(),
@@ -60,6 +65,18 @@ class SettingsViewModel @Inject constructor(
             notInterestedCount = fb.notInterested.size,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouSettings())
+
+    /** Applies [HomeUpgrades.forYouMainFeed] to the saved layout; undoable from version history. */
+    fun upgradeHome() {
+        viewModelScope.launch {
+            val patch = definitionEngine.current?.let(HomeUpgrades::forYouMainFeed) ?: return@launch
+            val result = definitionEngine.apply(patch, source = VersionSource.Manual, summary = HomeUpgrades.FOR_YOU_SUMMARY)
+            _message.value = when (result) {
+                is ApplyResult.Rejected -> "Home not changed: ${result.errors.first().message}"
+                else -> "For you is now Home's main feed. Undo from the menu or Version history."
+            }
+        }
+    }
 
     fun setAiInterestLabels(enabled: Boolean) = update { it.copy(aiInterestLabels = enabled) }
 
@@ -203,6 +220,9 @@ class SettingsViewModel @Inject constructor(
     fun clearWatchHistory() {
         viewModelScope.launch {
             history.clear()
+            // What the recommender learned from those videos goes with them.
+            relatedCache.clear()
+            interestProfile.publish(emptyList())
             _message.value = "Watch history cleared"
         }
     }
@@ -231,6 +251,8 @@ class SettingsViewModel @Inject constructor(
 }
 
 data class ForYouSettings(
+    /** The saved Home still has the old Latest/Trending layout. */
+    val homeUpgradeAvailable: Boolean = false,
     val aiLabels: Boolean = true,
     val interests: List<Interest> = emptyList(),
     val removedTopics: List<String> = emptyList(),

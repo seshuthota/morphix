@@ -405,6 +405,10 @@ internal class FakeFeedbackRepository : com.morphix.data.local.RecommendationFee
         state.value = state.value.copy(hiddenChannels = state.value.hiddenChannels - channelId)
     }
 
+    override suspend fun restoreVideo(videoId: String) {
+        state.value = state.value.copy(notInterested = state.value.notInterested - videoId)
+    }
+
     override suspend fun muteTopic(label: String) {
         state.value = state.value.copy(mutedTopics = state.value.mutedTopics + label)
     }

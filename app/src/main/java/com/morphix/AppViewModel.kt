@@ -43,6 +43,11 @@ class AppViewModel @Inject constructor(
     /** The Experience Definition drives tabs and theme; null experience means "still loading". */
     val engineState: StateFlow<EngineState> = definitionEngine.state
 
+    /** Runs a core action for the shell, such as a message's Undo. */
+    fun perform(action: com.morphix.core.api.Action) {
+        viewModelScope.launch { kernel.perform(action) }
+    }
+
     /** The snackbar's one-tap Undo. */
     fun undoDefinition() {
         viewModelScope.launch { definitionEngine.undoLast() }

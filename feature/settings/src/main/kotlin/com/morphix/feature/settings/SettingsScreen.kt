@@ -134,6 +134,7 @@ fun SettingsScreen(
                 onRestoreInterest = viewModel::restoreInterest,
                 onShowChannel = viewModel::showChannelAgain,
                 onClearNotInterested = viewModel::clearNotInterested,
+                onUpgradeHome = viewModel::upgradeHome,
             )
         },
     )
@@ -360,8 +361,19 @@ internal fun ForYouSection(
     onRestoreInterest: (String) -> Unit,
     onShowChannel: (String) -> Unit,
     onClearNotInterested: () -> Unit,
+    onUpgradeHome: () -> Unit = {},
 ) {
     SettingsSection("For you")
+    if (state.homeUpgradeAvailable) {
+        ListItem(
+            headlineContent = { Text("Make For you Home's main feed") },
+            supportingContent = {
+                Text("Replaces Latest and Trending on Home with the endless For you feed. Your other changes stay; undo from Version history.")
+            },
+            trailingContent = { TextButton(onClick = onUpgradeHome) { Text("Apply") } },
+            modifier = Modifier.testTag("for-you-home-upgrade"),
+        )
+    }
     SwitchRow(
         title = "Name my interests with AI",
         subtitle = "Sends the titles, channels and tags of videos you watch most to the Assistant's " +

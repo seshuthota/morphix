@@ -318,7 +318,9 @@ private fun Shell(
                         }
 
                         is UiCommand.ShowMessage -> scope.launch {
-                            snackbar.showSnackbar(command.text)
+                            val result = snackbar.showSnackbar(command.text, actionLabel = command.actionLabel.takeIf { command.action != null })
+                            val action = command.action
+                            if (result == SnackbarResult.ActionPerformed && action != null) viewModel.perform(action)
                         }
                     }
                 }
