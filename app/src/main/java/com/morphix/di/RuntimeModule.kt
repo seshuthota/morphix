@@ -9,6 +9,8 @@ import com.morphix.assistant.ModelProfileStore
 import com.morphix.core.kernel.InterestLabeler
 import com.morphix.core.api.MorphixCore
 import com.morphix.data.local.SettingsRepository
+import com.morphix.media.QueueStore
+import com.morphix.playback.PrefsQueueStore
 import com.morphix.runtime.definition.DefinitionVersionStore
 import com.morphix.runtime.definition.WorkflowRunStore
 import com.morphix.runtime.definition.WorkflowSettingsKeys
@@ -67,6 +69,11 @@ object RuntimeModule {
     @Singleton
     fun provideModelProfileStore(@ApplicationContext context: Context): ModelProfileStore =
         ModelProfileStore(context)
+
+    /** The playback queue survives process death in prefs; the queue logic stays in `media`. */
+    @Provides
+    @Singleton
+    fun provideQueueStore(store: PrefsQueueStore): QueueStore = store
 
     /**
      * The model behind the assistant: the endpoint the user configured, or the scripted stand-in

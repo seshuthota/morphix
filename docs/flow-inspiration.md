@@ -1,0 +1,308 @@
+# Flow → Morphix: what to borrow (2026-11-18)
+
+Flow (`io.github.aedev.flow`, at `~/Documents/hermes-projects/YT_experiments/Flow`) is a mature
+Android YouTube/music client: Compose + Hilt + Media3, a native InnerTube client with a NewPipe
+fallback, downloads, casting, lyrics, sync and an on-device recommender. Morphix is deliberately
+different: one JSON Experience Definition drives screens/theme/workflows, capabilities live behind
+`core/api`, and an agent edits the definition. This report keeps that difference: it borrows
+**patterns and product ideas**, not Flow's architecture or code.
+
+Method: four parallel read-only deep dives (playback/media, data/offline/integrations,
+personalization/UX, engineering practices), each starting from `graphify` and reading the cited
+sources. Paths below are Flow evidence; each item says where it would live in Morphix, a size
+(S/M/L) and the main risk. Both projects are GPL-3; any code copied would need a license/attribution
+review, so the default is to reimplement the idea.
+
+## Executive summary — the best ideas
+
+1. **Make the seek bar carry more of the video's structure.** Morphix already cuts chapter gaps;
+   the missing parts are a scrub read-out that names the chapter and Flow's "back a little restarts
+   this chapter, earlier goes to the previous one" rule.
+2. **Persist the playback queue and use explicit resume thresholds.** The queue is in RAM today, so
+   Up next dies with the process; Flow's thresholds (skip < 0.5 s, restart past 98 %/1.5 s from the
+   end, 4 h fallback) are small and testable.
+3. **A sleep timer with three modes** (countdown, end of media, close app), as a singleton with a
+   `StateFlow`, not a Compose-held object.
+4. **Audio-only as a mode** that disables video tracks and switches the wake mode, plus a
+   "keep playing after task swipe" preference. This is what makes Morphix usable for background
+   listening without becoming a music app.
+5. **Downloads as a first-class subsystem**: Room rows are the queue, one unique WorkManager job is
+   the engine, the request is resolved only when a slot is free, transfers resume by byte block, and
+   playback checks a local copy before any network call.
+6. **Read-only SponsorBlock and DeArrow** as the cheapest community integrations: small HTTP
+   clients, pure policy objects, opt-in, with the same skip/mute policy expressed in the player.
+7. **Per-channel subscription refresh with TTLs**, plus a bucketed feed cache with expiry. Morphix's
+   refresh is all-or-nothing and gets slower as subscriptions grow.
+8. **Post-rank policy stages** over the existing For you ranker: lane quotas, channel spacing,
+   comfort-duration demotion, seeded exploration. Pure functions, unit-tested, no ML.
+9. **"Why this" origins on feed cards** and a single "Your taste" screen with a visible, reversible
+   hidden-content list and a pause-learning switch.
+10. **Engineering gates**: Spotless/ktlint with a ratchet, CI jobs, Robolectric-hosted Compose tests,
+    eval regression floors, a baseline profile + startup benchmark, and a device-state script for
+    the ADB workflow.
+
+## 1. Playback and media
+
+### Adopt now (small, visible)
+
+- **Scrub read-out and chapter-skip rule** — the bar already cuts chapter gaps; show the chapter
+  name with the time while scrubbing, and use `chapterSkipTarget` (restart the current chapter if
+  more than 3 s in, else go to the previous one) for a previous-chapter control. Flow:
+  `ui/components/shared/MediaSeekTrackDrawing.kt`, `ui/components/videoplayer/controls/ScrubInfo.kt`,
+  `ui/components/videoplayer/gesture/ChapterSkip.kt`. Morphix: `feature/video/PlayerSection.kt`.
+  **S.** No new data.
+- **Chapter sheet highlight policy** — a tapped chapter highlights immediately and holds the
+  highlight until the seek lands, so the previous chapter never flashes. Flow:
+  `ui/components/videoplayer/sheet/ChapterHighlightPolicy.kt`. Morphix: `feature/video`. **S.**
+- **Sleep timer** — countdown, "pause at end of media", "close app"; one owner, observable state.
+  Flow: `player/SleepTimerManager.kt`, `player/PlaybackShutdown.kt`. Morphix: `media/` + a player
+  sheet. **S.**
+- **Persisted queue** — ids/index/title only, written when there are two or more items, debounced.
+  Flow: `data/video/VideoQueueStore.kt`. Morphix: `media/PlaybackQueue.kt` (it is a `StateFlow`
+  today). **S.**
+- **Resume policy** — explicit thresholds and event-driven saves (pause/transition/destroy), no
+  polling timer. Flow: `player/PlaybackResumePolicy.kt`, `player/MusicResumeTracker.kt`. Morphix
+  already resumes at the exact spot; adopt the constants and the no-timer rule. **S.**
+- **Audio-only mode + wake mode** — entering audio-only disables video tracks, uses
+  `WAKE_MODE_NETWORK` for streaming and `LOCAL` for a file, survives queue advances, and restores
+  video only when a surface exists. Flow: `player/AudioOnlyMode.kt`,
+  `EnhancedPlayerManager.kt:3636-3686`. Morphix: `media`. **S.**
+- **Keep playing after task swipe** preference, with `onTaskRemoved` deliberately not stopping a
+  live session. Flow: `service/Media3MusicService.kt:1514-1540`. Morphix: `media` + Settings. **S.**
+- **Lock mode and immersive policy** — a touch shield with only an unlock affordance, a thin locked
+  seek bar, and immersive landscape for compact windows. Flow:
+  `ui/components/videoplayer/controls/LockModeTouchShield.kt`,
+  `ui/components/videoplayer/PlayerImmersivePolicy.kt`. Morphix: `feature/video`. **S/M.**
+- **Player settings as pages** (Video/Playback/Audio/Captions/Overlay/Display) instead of one
+  growing dialog. Flow: `ui/components/videoplayer/settings/PlayerSettingsSheet.kt`. **S/M.**
+- **Tap detector made for a player** — tap-up before the double-tap timeout, an edge strip reserved
+  for system Back, repeated side-taps accumulating a seek, long-press speed boost. Flow:
+  `ui/components/videoplayer/gesture/PlayerTapGestures.kt`, `DoubleTapSeekZones.kt`. Morphix uses
+  `detectTapGestures`, so taps feel ~300 ms late. **M.**
+
+### Reliability (adopt with care)
+
+- **Stream cache** — `SimpleCache`/`CacheDataSource`, per-video keys, size caps, "clear this video".
+  Flow: `player/cache/PlayerCacheManager.kt`. Morphix: `media`. **M.** Every replay currently
+  re-downloads.
+- **Retry below the player** — `DataSource` wrappers that re-open a refused 403 or unreachable host
+  before ExoPlayer sees a fatal error, and one in-place decoder re-prepare. Flow:
+  `player/datasource/RefusedStreamRetryDataSource.kt`, `player/error/VideoDecoderRecoveryPolicy.kt`.
+  **M.** Needs a re-resolve callback from `data/youtube`.
+- **Playability verdict** — distinguish "gone" from "blocked/rate-limited/retryable" so a dead id is
+  not re-fetched. Flow: `player/stream/PlayabilityVerdict.kt`. Morphix: `data/youtube/ErrorMapping`.
+  **S/M.**
+- **In-flight request coalescer** — one shared `Deferred` per key, cancelled when the last waiter
+  leaves. Flow: `player/stream/InFlightRequestCoalescer.kt`. Morphix: `core/kernel` utility. **S.**
+- **Preload the next item** and prefetch extraction on tap. Flow:
+  `player/preload/GaplessPreloadController.kt`, `player/stream/PlaybackPrefetcher.kt`. **M/L**; the
+  cancellation/stale-target rules are the whole feature.
+- **Stats for nerds and a diagnostics ring buffer** with "Copy logs". Flow:
+  `player/stats/PlayerStatsReader.kt`, `player/error/PlayerDiagnostics.kt`. Morphix: `media` +
+  player overlay/debug. **S.** High support value given extractor churn.
+- **Loudness normalization** from YouTube's `loudnessDb`, keyed per media id, and
+  `setSkipSilenceEnabled` instead of a custom processor. Flow: `player/audio/LoudnessGain.kt`. **S.**
+
+### Bigger, only against a stated need
+
+- Storyboard scrub previews and the "most replayed" heatmap need raw InnerTube data that NewPipe
+  does not expose (`player/stream/StoryboardSpec.kt`,
+  `innertube/models/response/VideoHeatmap.kt`). A thumbnail-only preview is the cheap fallback.
+- DLNA casting without Google Play Services: SSDP discovery + SOAP + a local HTTP proxy
+  (`player/dlna/`). **L**; only for TV output without GMS.
+- Ambient mode via a 32×18 `PixelCopy` pipeline, not per-frame Compose animation
+  (`ui/components/videoplayer/ambient/`). **M.**
+- Shorts as a 3-slot player pool (`player/shorts/`). Copy the slot-ownership rules; prefer one
+  player + a preloaded next item for battery/audio-focus reasons.
+
+## 2. Data, offline and integrations
+
+### Downloads
+
+The only adoption that changes Morphix's product category. Flow's architecture is worth copying
+conceptually:
+
+1. **Room rows are the queue; one unique WorkManager job drains it.** Every request is a row; the
+   worker is unique, persisted, foreground `dataSync`, and `requeueInterrupted()` on start. A pure
+   plan function decides start/stop from status and a 1–5 concurrency limit. Flow:
+   `data/video/downloader/work/DownloadQueue.kt`, `DownloadQueueWorker.kt`. **M.**
+2. **Resolve streams only when a slot is free.** Store the `DownloadRequest` (quality/codec/itags/
+   tracks/subtitles) in the row and resolve at run time, so a queued URL cannot expire. Flow:
+   `data/video/downloader/request/DownloadRequest.kt`, `work/DownloadRunner.kt`. **S/M** — the most
+   important design decision.
+3. **Resume by byte block**, with a persisted block map keyed by role/itag/size and atomic
+   temp+rename writes. Flow: `transfer/RangeDownloader.kt`, `TransferState.kt`. **S.**
+4. **Validate before complete** — mux audio+video, then open with `MediaExtractor` and require the
+   expected tracks and a duration within 5 s/5 %. Flow: `work/DownloadValidator.kt`, `StallLimit.kt`.
+   **M**; the validator and stall detector are worth porting first.
+5. **Local copy wins before any network call**, including captions downloaded beside the video and
+   offline SponsorBlock segments. Flow: `player/stream/PlaybackLoadResolver.kt`,
+   `data/video/OfflineSubtitleStore.kt`. **S/M.**
+6. **Download collections are first-class** and own the files they created
+   (`download_collections` / `download_collection_items`, per-item WANTED/EXCLUDED). Flow:
+   `data/local/entity/DownloadCollectionEntity.kt`. Morphix: `data/local` schema + `data/downloads`.
+   **M.**
+7. **Pure format/quality policy** (codec priority differs from playback; AAC-only audio for MP4;
+   labels from resolution+codec+fps+HDR). Flow: `data/video/DownloadStreamPolicy.kt`. **S.**
+
+Storage/recovery (reinstall scans, SAF trees, tombstones) is **M/L** and should come after the queue
+works. Avoid `MANAGE_EXTERNAL_STORAGE`; SAF-only is the safer path.
+
+### Feeds, subscriptions, history
+
+- **Per-channel refresh TTL planner** (30 min), RSS first, channel tabs only for the rest,
+  progressive emission under one refresh lock. Flow:
+  `data/subscriptions/SubscriptionRefreshPlanner.kt`, `SubscriptionFeedRepository.kt`. Morphix:
+  `data/local` feed refresh. **M.**
+- **A periodic subscription worker** sharing the same repository/lock, with backoff and 10-channel
+  chunks. Flow: `notification/SubscriptionCheckWorker.kt`. **S.**
+- **Bucketed feed cache with `expiresAt` and caps** (`home_feed_cache`). Flow:
+  `data/local/HomeFeedCacheRepository.kt`. Morphix already has `fetchedAt`; add expiry. **S.**
+- **History keyset paging** (`timestamp < before OR (timestamp = before AND id > last)`) to avoid a
+  whole-table `CursorWindow`; plus text search, filters, year filter and a pause-history switch.
+  Flow: `data/local/dao/WatchHistoryDao.kt`, `ui/screens/history/HistoryViewModel.kt`. Morphix:
+  `data/local` + the History definition screen. **S/M.**
+- **A visible pause-learning / pause-history gate** consulted by every writer. Flow:
+  `PrivacyGate` + `isLearningPaused()`. **S/M.**
+
+### Integrations
+
+- **SponsorBlock**: `sponsor.ajay.app/api/skipSegments` with 4-char SHA-256 prefixes, per-category
+  skip/mute, seek-bar colouring, offline segments on the download row; submission separate and
+  opt-in. Flow: `data/repository/SponsorBlockRepository.kt`,
+  `player/sponsorblock/SponsorBlockHandler.kt`. **M.** Third-party privacy/ToS disclosure required.
+- **DeArrow** (community titles/thumbnails): one GET, negative results cached, 1 h LRU, bounded
+  fan-out. Flow: `data/repository/DeArrowRepository.kt`. **S.** Needs an off switch and attribution.
+- **Return YouTube Dislike**: one optional GET, never blocks first frame. **S.**
+- **Lyrics**: start with LRCLIB only; Flow's 12-provider chain (`data/lyrics/`) carries legal and
+  breakage risk. **M.**
+- **Backup/import breadth**: Flow imports NewPipe (including history SQLite), LibreTube, FreeTube,
+  Takeout, CSVs, playlists (`data/backup/ImportSource.kt`). Morphix has NewPipe + Takeout; add
+  LibreTube/FreeTube history next, cap sizes and error counts. **S per format.**
+- **Local media via MediaStore + ContentObserver + generation checks**
+  (`data/localmedia/`). **L** and needs a new `localMedia` capability + `isLocal` history rows.
+- **Sync**: do file export/import first. Flow's `sync/` (LAN/QR, SAS, HLC CRDT) is a sensible
+  reference if sync ever becomes a requirement; `sync2/` is a product of its own. **L.**
+
+### Small shared utilities
+
+- Coalescer (above), `PlayabilityVerdict`, and Room patterns: `@Upsert` over `REPLACE` where FKs
+  cascade, `ABORT` on unique file paths, composed `@Transaction` reads, keyset paging.
+
+## 3. Personalization and UX
+
+FlowNeuroEngine is **not ML**: it is a deterministic vector-space ranker with heuristic factors and
+seeded jitter (`data/recommendation/`). That validates Morphix's on-device approach; copy structure,
+not the constants.
+
+- **Lane quotas, then policy stages.** Compose Home from quota'd lanes (subscriptions 35–40 %,
+  related 25–30 %, discovery 25 %, channel-memory rest), round-robin with a channel gap, then demote
+  (never drop) poor fits by comfort duration and low-effort titles. Flow:
+  `data/recommendation/feed/` + `HomeFeedLogicTest`. Morphix: `core/kernel` `ForYouRanker`/`mix()`.
+  **M.**
+- **Seen/impression memory** gated by ≥50 % visible for 1 s, with decay and caps, so a refresh does
+  not repeat cards. **S/M.**
+- **Two-strength negative feedback** (explicit hides everywhere vs inferred suppression only where
+  the app chose the card), escalating repeated channel rejections, with a reversible hidden list.
+  Morphix has Not interested/hide channel; add topic-level and an undo page. **M.**
+- **"More like this"** as a positive item action that injects a related chain after the current item.
+  Flow: `FeedExclusions`/`LIKED`. Morphix: new `recommendations.moreLikeThis` action + ranker input.
+  **S.**
+- **A feed invalidation bus** that strips a blocked/Not-interested id from cached query results
+  immediately, then refetches. **S.**
+- **Card origins / "Why this"** — every card knows whether it came from a subscription, a related
+  seed (with title), a search query or a frequent channel. Morphix's `Scored.origin` already
+  exists; surface it. **S.**
+- **Interest chips as declarative descriptors** `{kind, args, ttl}` rendered by one component, with
+  stable names/keys and a 24 h recompute rule. This is a natural definition component. **M.**
+- **One "Your taste" screen**: taste shape, interests with evidence labels, channel strengths,
+  engine counts, last generated queries; hidden content in one reversible list; reset/export; a
+  pause-learning switch with remaining time. Morphix's Settings → For you is a hard-coded slice of
+  this. **S/M.**
+- **A local monthly ledger + recap** only on demand, opt-in, nothing during pause, per-month
+  deletion. **L.**
+- **An offline replay harness with regression floors** (NDCG, ILD, group coverage, seen-repeat,
+  fixed seed) so ranker changes are measured. Flow: `data/recommendation/eval/NeuroBenchmarkTest.kt`.
+  Morphix: `agent` eval is the model analogue; add a ranker replay test. **S/M.**
+- **Cold start** with starter queries/topics, capped imported-history weight, gentle exploration,
+  and a decaying onboarding boost. **M.**
+- **Search**: recent searches above suggestions, prefix-first, fill-in-place, voice via
+  `RecognizerIntent`, and watched/unwatched filter chips. **S.** Morphix has suggestions and recent
+  searches separately.
+- **Fresh content never jumps the list** — Morphix already has the "New videos" pill; Flow's
+  load-more rule (hold <4 cards; only an answered-empty response ends the feed) is the remaining
+  idea. **S.**
+
+Avoid: the "Neuro" ML framing and tuned constants, rank-time tokenization/IDF over hundreds of
+candidates, persona labels, co-watch neighbour graphs, generated-query discovery by default, and
+permanent not-interested marks without a review path. Also seed any jitter so a feed is replayable.
+
+## 4. Engineering and quality
+
+- **Spotless + ktlint with `ratchetFrom`**, LF `.gitattributes`, `.editorconfig`. Flow:
+  root `build.gradle.kts`. Morphix: root build. **S.** No mass reformat; only touched files must
+  pass. (Morphix currently has no formatter.)
+- **CI as four jobs** (checks, tests, lint, build) with a CI-only `gradle.properties`, timeouts,
+  `concurrency` cancellation, and `compile*AndroidTestKotlin` in the test job. Flow:
+  `.github/workflows/build.yml`. Morphix has no `.github`. **M.**
+- **Robolectric-hosted Compose tests** for components/screens, so composition/semantics run on the
+  JVM instead of an emulator. Flow: `app/src/test/.../PlayerSettingsSheetTest.kt` (+ 25 more). **M.**
+- **Characterization harnesses** with real `StateFlow`s and small fixtures instead of mocking the
+  world. Flow: `VideoPlayerViewModelHarness.kt`, `PlayerTestFixtures.kt`. **M.**
+- **Eval/benchmark floors in the build**, not only a checked-in report. Flow:
+  `NeuroBenchmarkTest.kt`, `NeuroRankCostBenchmarkTest.kt`. Morphix: live eval + a ranker replay.
+  **S.**
+- **Deterministic fuzzing without a dependency** (`-Dflow.fuzz.cases/seed`, prints the failing
+  seed). Flow: `sync2/Fuzz.kt`. Morphix: fuzz the definition validator and patch codec. **S.**
+- **Golden vectors** for the definition/patch codec (Flow's sync fixtures; Morphix's `DocsSyncTest`
+  is the same idea). **S.**
+- **Baseline profile + macrobenchmarks** in a `:benchmark` module, with named trace sections and a
+  separate startup journey; ship `profileinstaller`. Flow: `benchmark/`,
+  `utils/AsyncTrace.kt`. Morphix: new `:benchmark`. **M.** Measure before/after; do not commit a
+  50k-line profile.
+- **Cadence contracts** written down: 1 Hz player state, a 250 ms tick only with a live consumer,
+  per-frame values read in draw phase, `WhileSubscribed(5_000)`, one fetch per cause. **S/M.**
+- **Bounded shared pools** for network I/O and media retrieval, injected rather than global. Flow:
+  `utils/PerformanceDispatcher.kt`. **S.**
+- **Diagnostics ring buffer + copy**, release identity/flavors, nightly-notes validation,
+  Dependabot/CodeQL with documented exclusions, and a translation format-string test. **S each.**
+- **A device-state script** that tars/restores `shared_prefs` before destructive device tests — a
+  mechanical version of Morphix's AGENTS.md "leave the user's settings alone" rule. Flow:
+  `scripts/device_state.sh`. **S.**
+- **Accessibility/RTL**: Flow documents the rationale but has no automated a11y checks. Morphix can
+  go further with semantics assertions in the Robolectric Compose tests and an RTL qualifier run.
+  **S/M.**
+
+Do not copy: Flow's single-module monolith and unenforced file-size budgets; `abortOnError = false`
+lint; blanket R8 keeps with `-dontobfuscate`; the 5,994-line `PlayerPreferences`, `getInstance()`
+service locators, per-profile databases, or two player owners. Morphix's 17 modules and single
+Hilt-injected player are the better base.
+
+## 5. Suggested order for Morphix
+
+**Branch 1 — `flow-inspired` (small, safe, visible):**
+1. Persisted playback queue + explicit resume thresholds.
+2. Sleep timer (countdown / end of media / close app).
+3. Scrub read-out naming the chapter, plus the previous-chapter rule (the gaps already exist).
+4. Spotless + ktlint ratchet, LF attributes, a first CI workflow.
+5. Ranker/eval regression floors (offline, synthetic fixtures).
+
+**Branch 2 — P7 polish:** "Why this" origins, feed invalidation bus, pause-learning/history gate,
+a definition-driven "Your taste" screen, hidden-content undo.
+
+**Branch 3 — reliability + media:** streaming cache, retry DataSources, decoder re-prepare,
+playability verdict, diagnostics, audio-only/wake-mode completion.
+
+**Branch 4 — product breadth:** downloads (queue first), read-only SponsorBlock/DeArrow,
+per-channel refresh TTL, history keyset/search, baseline profile + startup benchmark.
+
+**Later / only with a requirement:** local media, sync/export, casting, Shorts pool, lyrics,
+ambient mode. **Never:** a second InnerTube extraction stack, the sync2 protocol, or tuned
+Neuro constants.
+
+## 6. What the first branch will contain
+
+The first branch starts from `master` (it does not depend on the unreviewed P6 work) and ships the
+small items above in this order: queue persistence, sleep timer, seek-bar chapters, then the
+build/CI gates. Every change keeps Morphix's rules: the player and queue stay native, nothing new
+bypasses `core/api`, and nothing applies a change to the user's definition without Apply.
