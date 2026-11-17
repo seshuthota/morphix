@@ -140,7 +140,10 @@ fun PlayerSection(
     showControls: Boolean = true,
     /** Picks a caption track by url; null turns captions off. */
     onSelectCaption: (String?) -> Unit = { onToggleCaptions(it != null) },
-    onSetLooping: (Boolean) -> Unit = {}
+    onSetLooping: (Boolean) -> Unit = {},
+    sleep: com.morphix.media.SleepTimer.State = com.morphix.media.SleepTimer.State(),
+    onStartSleep: (Int) -> Unit = {},
+    onCancelSleep: () -> Unit = {}
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -449,7 +452,10 @@ fun PlayerSection(
             onSetSpeed = onSetSpeed,
             onSetQuality = onSetQuality,
             onSelectCaption = onSelectCaption,
-            onSetLooping = onSetLooping
+            onSetLooping = onSetLooping,
+            sleep = sleep,
+            onStartSleep = onStartSleep,
+            onCancelSleep = onCancelSleep
         )
     }
 }

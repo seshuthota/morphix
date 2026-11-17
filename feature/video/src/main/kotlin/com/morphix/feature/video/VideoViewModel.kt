@@ -29,7 +29,7 @@ enum class VideoSectionId(val id: String) {
     VideoInfo("video_info"),
     Description("description"),
     Comments("comments"),
-    Related("related"),
+    Related("related")
 }
 
 data class RepliesUiState(
@@ -37,7 +37,7 @@ data class RepliesUiState(
     val expanded: Boolean = false,
     val isLoading: Boolean = false,
     val hasMore: Boolean = false,
-    val error: SourceError? = null,
+    val error: SourceError? = null
 )
 
 data class VideoUiState(
@@ -46,7 +46,7 @@ data class VideoUiState(
         VideoSectionId.VideoInfo,
         VideoSectionId.Description,
         VideoSectionId.Comments,
-        VideoSectionId.Related,
+        VideoSectionId.Related
     ),
     val videoId: String = "",
     val details: StreamDetails? = null,
@@ -60,7 +60,7 @@ data class VideoUiState(
     val commentsError: SourceError? = null,
     val expandedComments: Set<String> = emptySet(),
     val replies: Map<String, RepliesUiState> = emptyMap(),
-    val playback: PlaybackInfo = PlaybackInfo(),
+    val playback: PlaybackInfo = PlaybackInfo()
 )
 
 @HiltViewModel
@@ -70,7 +70,15 @@ class VideoViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
     private val playbackController: PlaybackController,
     private val playbackQueue: com.morphix.media.PlaybackQueue,
+    private val sleepTimer: com.morphix.media.SleepTimer
 ) : ViewModel() {
+
+    /** The app-wide sleep timer, so it keeps running after this screen is closed. */
+    val sleep: kotlinx.coroutines.flow.StateFlow<com.morphix.media.SleepTimer.State> = sleepTimer.state
+
+    fun startSleep(minutes: Int) = sleepTimer.start(minutes)
+
+    fun cancelSleep() = sleepTimer.cancel()
 
     /** "Play next" / "Add to queue" picks; they play before autoplay when the video ends. */
     val queue: StateFlow<List<com.morphix.core.model.VideoItem>> = playbackQueue.items
@@ -79,18 +87,14 @@ class VideoViewModel @Inject constructor(
 
     fun clearQueue() = playbackQueue.clear()
 
-    private data class DetailsState(
-        val details: StreamDetails? = null,
-        val isLoading: Boolean = true,
-        val error: SourceError? = null,
-    )
+    private data class DetailsState(val details: StreamDetails? = null, val isLoading: Boolean = true, val error: SourceError? = null)
 
     private data class CommentsState(
         val items: List<CommentItem> = emptyList(),
         val isLoading: Boolean = false,
         val hasMore: Boolean = false,
         val hasLoaded: Boolean = false,
-        val error: SourceError? = null,
+        val error: SourceError? = null
     )
 
     private val detailsState = MutableStateFlow(DetailsState())
@@ -111,7 +115,7 @@ class VideoViewModel @Inject constructor(
         subscribed,
         combine(descriptionExpanded, expandedComments, replies) { expanded, comments, replies ->
             Triple(expanded, comments, replies)
-        },
+        }
     ) { details, comments, playback, isSubscribed, extra ->
         val (expanded, expandedComments, replies) = extra
         VideoUiState(
@@ -127,7 +131,7 @@ class VideoViewModel @Inject constructor(
             commentsError = comments.error,
             expandedComments = expandedComments,
             replies = replies,
-            playback = playback,
+            playback = playback
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VideoUiState())
 
@@ -174,7 +178,7 @@ class VideoViewModel @Inject constructor(
                         playbackController.play(
                             videoId = newVideoId,
                             startPositionMs = resumePosition,
-                            details = details,
+                            details = details
                         )
                     }
                 }
@@ -182,7 +186,7 @@ class VideoViewModel @Inject constructor(
                     detailsState.value = DetailsState(
                         isLoading = false,
                         error = (error as? SourceException)?.error
-                            ?: SourceError.Unknown(error.message),
+                            ?: SourceError.Unknown(error.message)
                     )
                 }
         }
@@ -199,7 +203,7 @@ class VideoViewModel @Inject constructor(
                     commentsState.value = CommentsState(
                         items = page.items,
                         hasMore = page.hasMore,
-                        hasLoaded = true,
+                        hasLoaded = true
                     )
                 }
                 .onFailure { error ->
@@ -207,7 +211,7 @@ class VideoViewModel @Inject constructor(
                         isLoading = false,
                         hasLoaded = true,
                         error = (error as? SourceException)?.error
-                            ?: SourceError.Unknown(error.message),
+                            ?: SourceError.Unknown(error.message)
                     )
                 }
         }
@@ -226,7 +230,7 @@ class VideoViewModel @Inject constructor(
                             items = it.items + next.items,
                             hasMore = next.hasMore,
                             isLoading = false,
-                            error = null,
+                            error = null
                         )
                     }
                 }
@@ -235,7 +239,7 @@ class VideoViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             error = (error as? SourceException)?.error
-                                ?: SourceError.Unknown(error.message),
+                                ?: SourceError.Unknown(error.message)
                         )
                     }
                 }
@@ -273,8 +277,11 @@ class VideoViewModel @Inject constructor(
         replies.update { it + (commentId to current.copy(isLoading = true, error = null)) }
         viewModelScope.launch {
             val result = runCatching {
-                if (reset) videoSource.replies(videoId, commentId)
-                else repliesPage(commentId)?.nextPage()
+                if (reset) {
+                    videoSource.replies(videoId, commentId)
+                } else {
+                    repliesPage(commentId)?.nextPage()
+                }
             }
             result.fold(
                 onSuccess = { page ->
@@ -292,7 +299,7 @@ class VideoViewModel @Inject constructor(
                                 items = if (reset) page.items else previous.items + page.items,
                                 hasMore = page.hasMore,
                                 isLoading = false,
-                                expanded = true,
+                                expanded = true
                             )
                             )
                     }
@@ -303,11 +310,11 @@ class VideoViewModel @Inject constructor(
                             commentId to current.copy(
                                 isLoading = false,
                                 error = (error as? SourceException)?.error
-                                    ?: SourceError.Unknown(error.message),
+                                    ?: SourceError.Unknown(error.message)
                             )
                             )
                     }
-                },
+                }
             )
         }
     }
@@ -323,7 +330,7 @@ class VideoViewModel @Inject constructor(
             url = details.video.channelUrl ?: return,
             name = details.video.channelName ?: "Channel",
             avatarUrl = details.uploaderAvatarUrl ?: details.video.channelAvatarUrl,
-            subscriberCount = details.subscriberCount,
+            subscriberCount = details.subscriberCount
         )
         viewModelScope.launch {
             if (subscribed.value) {
@@ -364,7 +371,7 @@ class VideoViewModel @Inject constructor(
             playbackController.play(
                 videoId = videoId,
                 startPositionMs = position,
-                details = detailsState.value.details,
+                details = detailsState.value.details
             )
         }
     }
