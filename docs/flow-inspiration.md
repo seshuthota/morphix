@@ -308,14 +308,14 @@ far:
 1. **Persisted playback queue** (`media` `QueueStore` + app `PrefsQueueStore`): two or more queued
    videos survive process death; fewer are deliberately not kept. Tests cover load/save, clearing,
    single items and corrupt storage.
-2. **Chapter name while scrubbing** (`feature/video`): the seek bar already cut chapter gaps; the
-   scrub label now reads "time · chapter", backed by a pure `chapterAt` helper and tests.
+2. **Chapter controls** (`feature/video`): the seek bar already cut chapter gaps; the scrub label now
+   reads "time · chapter", and holding the fullscreen back-10 button jumps to the start of the
+   current chapter (or the previous one when within 3 s), backed by pure helpers and tests.
 3. **Countdown sleep timer** (`media` `SleepTimer` + player settings): app-scoped, pauses whatever
    is playing at zero, and shows the remaining time. Tests drive it with a test scope.
 4. **Engineering gate** (root build): Spotless + ktlint 1.8 with `ratchetFrom("master")`, an
    `.editorconfig`, LF `.gitattributes`, and a GitHub Actions job that runs `spotlessCheck`, `test`
    and `assembleDebug`.
 
-Still to do on this branch or the next: the end-of-video and close-app sleep modes, the
-previous-chapter rule (the helper can come with a control), a ranker replay/regression test, and the
-"why this" origin on feed cards.
+Still to do on this branch or the next: the end-of-video and close-app sleep modes, a ranker
+replay/regression test, and the "why this" origin on feed cards.
