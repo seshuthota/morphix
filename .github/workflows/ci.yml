@@ -30,6 +30,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Provide master for the formatter ratchet
+        run: git rev-parse --verify master || git branch master origin/master
+
       - name: Format check
         run: ./gradlew spotlessCheck
 
