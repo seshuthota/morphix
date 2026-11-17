@@ -1,5 +1,38 @@
 # Decisions
 
+## P6 finish — the request suite, profiles and the probe (2026-11-18)
+
+- **The suite is split by demo.** Every case names a `DemoFamily` (layout/theme, custom screens and
+  data, behaviour), and the report gives a score per family as well as the total. That is how the
+  plan's "20 per demo family" can be checked. `EvalSuiteTest` guards the shape: at least 60 cases,
+  18–26 per family, unique names, valid start definitions, and no change case that already passes
+  on its start.
+- **Some cases are live-only.** The scripted stand-in is keyword rules, not AI. `EvalCase.scripted`
+  marks the cases it has a rule for; `ScriptedEvalTest` runs exactly those, so a passing scripted
+  run still proves the harness without pretending the stand-in understands workflows. A real model
+  runs every case.
+- **The prompt carries a workflow reference and the action catalog.** Demo 3 needs a workflow shape,
+  event names and conditions, and the action names (`queue.*`, `recommendations.*`, …) that were
+  previously only in `get_capabilities`. Sending them once saves a schema read per case.
+- **Profiles are a list.** `ModelProfileStore` stores a JSON list in the same preferences file:
+  id, name, endpoint, model, a sealed key per profile, and the last probe result. One is active; a
+  null active id means the scripted stand-in. The first profile added becomes active; selecting or
+  adding one starts a new conversation. The single pre-list profile (three plain keys) is adopted
+  once on first read and those keys are removed.
+- **The probe measures what the Assistant needs.** `CapabilityProbe` (pure `agent`) sends a tool
+  call the model must make with a valid argument, asks for a strict JSON object, then sends a short
+  context ladder. The context number is a lower bound ("at least 8k tokens"), not the model's
+  advertised window; a rate limit stops the ladder with a note instead of failing the profile. The
+  result is stored and shown in the model list, with a re-check button. It runs without a network in
+  tests through the `CapabilityProber` seam.
+- **Plain HTTP is allowed for a local endpoint.** Android blocks cleartext by default, and Ollama or
+  LM Studio on the user's machine is normally reached over plain HTTP on the LAN, so the application
+  sets `usesCleartextTraffic`. The form warns that a key sent over HTTP is readable on that network;
+  local endpoints usually need no key. Nothing downloads or uploads beyond the endpoint the user
+  configured.
+- **The dialog says what leaves the device**, including that checking a profile sends it a few short
+  test requests. Keys still never enter the repo, logs or the APK.
+
 ## Look-and-feel pass — schema v5 (2026-11-16)
 
 - **The player is pinned.** The video screen is a column: the player, then one scrolling list. The

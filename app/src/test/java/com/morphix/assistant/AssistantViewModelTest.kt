@@ -11,6 +11,9 @@ import com.morphix.core.api.PageFailureCodes
 import com.morphix.core.api.PageResult
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
+import com.morphix.agent.ModelProfile
+import com.morphix.agent.ProbeReport
+import com.morphix.agent.ScriptedChatModel
 import com.morphix.runtime.definition.DefinitionVersionStore
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.Patch
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -33,6 +37,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -44,6 +49,16 @@ import org.robolectric.annotation.Config
 class FakeSecretBox : SecretBox {
     override fun seal(plain: String) = "sealed:" + plain.reversed()
     override fun open(sealed: String) = sealed.removePrefix("sealed:").takeIf { it != sealed }?.reversed()
+}
+
+/** Records probes and returns a fixed report, so tests never touch a network. */
+private class FakeProber : CapabilityProber {
+    val probed = mutableListOf<ModelProfile>()
+    var report = ProbeReport(toolCalling = true, jsonReliable = true, contextTokens = 8_000, latencyMs = 12)
+    override suspend fun probe(profile: ModelProfile): ProbeReport {
+        probed += profile
+        return report
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -87,6 +102,7 @@ class AssistantViewModelTest {
     private var ids = 0
     private val engine = DefinitionEngine(store, newId = { "v${ids++}" })
     private val modelStore = ModelProfileStore(ApplicationProvider.getApplicationContext<Context>(), FakeSecretBox())
+    private val prober = FakeProber()
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -96,7 +112,8 @@ class AssistantViewModelTest {
 
     private suspend fun viewModel(): AssistantViewModel {
         engine.start()
-        return AssistantViewModel(core, engine, ConfiguredChatModel(modelStore), modelStore)
+        // The scripted model keeps unit tests off the network; the profile list is still real.
+        return AssistantViewModel(core, engine, ScriptedChatModel(), modelStore, prober)
     }
 
     private fun AssistantViewModel.change() = state.value.entries.filterIsInstance<AssistantEntry.Change>().last()
@@ -172,16 +189,24 @@ class AssistantViewModelTest {
     }
 
     @Test
-    fun `model settings are stored with the key sealed and never exposed`() = runTest {
+    fun `profiles are stored with each key sealed, and the active one is used`() = runTest {
         val viewModel = viewModel()
         viewModel.send("hide shorts")
-        viewModel.saveModel(" https://api.example.test/v1 ", "big-model", "key-one, key-two")
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.entries.isNotEmpty())
+        viewModel.saveProfile(null, "Big", " https://api.example.test/v1 ", "big-model", "key-one, key-two")
 
         val state = viewModel.state.value
         assertTrue(state.entries.isEmpty())
         assertEquals("big-model via api.example.test", state.modelNote)
-        assertTrue(state.model.hasKey)
+        val big = state.model.active!!
+        assertTrue(big.hasKey)
+        assertEquals("Big", big.label)
         assertFalse(state.toString().contains("key-one"))
+        assertEquals("adding a profile checks it", 1, prober.probed.size)
+        assertEquals("api.example.test", prober.probed.single().chatUrl.substringAfter("//").substringBefore("/"))
+        assertEquals(8_000, state.model.profiles.single().probe?.contextTokens ?: -1)
+        assertNull(state.checkingProfile)
 
         val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("assistant_model", Context.MODE_PRIVATE)
         assertFalse(prefs.all.values.any { it.toString().contains("key-one") })
@@ -189,13 +214,40 @@ class AssistantViewModelTest {
         assertEquals(listOf("key-one", "key-two"), profile.apiKeys)
         assertEquals("https://api.example.test/v1/chat/completions", profile.chatUrl)
 
-        // Null keeps the key, blank removes it, clear goes back to the scripted model.
-        modelStore.save("https://api.example.test/v1", "other", null)
+        // Null keeps the key; a blank one removes it (a local model needs none).
+        modelStore.saveProfile(big.id, "Big", "https://api.example.test/v1", "other", null)
         assertEquals(2, modelStore.profile()!!.apiKeys.size)
-        modelStore.save("http://localhost:11434/v1", "local", "")
+        val localId = modelStore.saveProfile(null, "Local", "http://localhost:11434/v1", "local", "")
+        assertEquals("Local", modelStore.settings.value.active!!.label)
         assertTrue(modelStore.profile()!!.apiKeys.isEmpty())
-        viewModel.useScriptedModel()
+
+        // The list keeps both and the active one can be picked.
+        assertEquals(2, modelStore.settings.value.profiles.size)
+        assertEquals(localId, modelStore.settings.value.activeId)
+        modelStore.select(big.id)
+        assertEquals(2, modelStore.profile()!!.apiKeys.size)
+        modelStore.select(null)
         assertEquals(null, modelStore.profile())
+    }
+
+    @Test
+    fun `picking another model starts a new conversation, and removing the active one goes scripted`() = runTest {
+        val viewModel = viewModel()
+        viewModel.saveProfile(null, "Big", "https://api.example.test/v1", "big-model", "key-one")
+        val id = viewModel.state.value.model.active!!.id
+        viewModel.send("hide shorts")
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.entries.isNotEmpty())
+
+        viewModel.selectProfile(null)
+        assertTrue(viewModel.state.value.entries.isEmpty())
+        assertTrue(viewModel.state.value.modelNote.contains("Scripted"))
+
+        viewModel.selectProfile(id)
+        viewModel.removeProfile(id)
+        assertEquals(emptyList<ModelProfileSettings>(), viewModel.state.value.model.profiles)
+        assertEquals(null, viewModel.state.value.model.active)
+        viewModel.useScriptedModel()
         assertTrue(viewModel.state.value.modelNote.contains("Scripted"))
     }
 }

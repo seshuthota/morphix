@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -25,11 +27,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -181,87 +185,271 @@ fun AssistantSheet(
     if (modelDialog) {
         ModelDialog(
             settings = state.model,
-            onSave = { baseUrl, model, apiKey ->
-                viewModel.saveModel(baseUrl, model, apiKey)
-                modelDialog = false
+            checkingId = state.checkingProfile,
+            onSave = { id, name, baseUrl, model, apiKey ->
+                viewModel.saveProfile(id, name, baseUrl, model, apiKey)
             },
-            onUseScripted = {
-                viewModel.useScriptedModel()
-                modelDialog = false
-            },
+            onSelect = viewModel::selectProfile,
+            onRemove = viewModel::removeProfile,
+            onProbe = viewModel::probe,
             onDismiss = { modelDialog = false },
         )
     }
 }
 
+/** The sentinel "editing" value for the add form; a saved profile's id is always non-blank. */
+private const val NEW_PROFILE = ""
+
 /**
- * Where the assistant's requests go. The key field never shows a stored key; leaving it empty
- * keeps the one already saved.
+ * The model dialog: a list of saved profiles, which one is active, and a check of what each can do.
+ * The key field never shows a stored key; leaving it empty keeps the one already saved.
  */
 @Composable
 private fun ModelDialog(
     settings: ModelSettings,
-    onSave: (baseUrl: String, model: String, apiKey: String?) -> Unit,
-    onUseScripted: () -> Unit,
+    checkingId: String?,
+    onSave: (id: String?, name: String, baseUrl: String, model: String, apiKey: String?) -> Unit,
+    onSelect: (String?) -> Unit,
+    onRemove: (String) -> Unit,
+    onProbe: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var baseUrl by rememberSaveable { mutableStateOf(settings.baseUrl) }
-    var model by rememberSaveable { mutableStateOf(settings.model) }
-    var apiKey by remember { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmRemove by rememberSaveable { mutableStateOf<String?>(null) }
+    val existing = settings.profiles.firstOrNull { it.id == editing }
+    val title = when (editing) {
+        null -> "Assistant model"
+        NEW_PROFILE -> "New model"
+        else -> "Edit model"
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Assistant model") },
+        title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    label = { Text("Base URL (OpenAI-compatible)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("model-url"),
-                )
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text("Model") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("model-name"),
-                )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text(if (settings.hasKey) "API key (saved; leave empty to keep)" else "API key") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth().testTag("model-key"),
-                )
-                Text(
-                    "With a model set, each request sends this endpoint your message, the app's current " +
-                        "layout definition, and what the assistant looks up: collection names and counts, " +
-                        "and up to five titles when it previews a list. The key is stored encrypted on this " +
-                        "device and is not included in backups.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (editing == null) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = !settings.isConfigured,
+                            onClick = { onSelect(null) },
+                            modifier = Modifier.testTag("model-scripted"),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text("Scripted demo", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "No network. Answers a few fixed requests.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (settings.profiles.isNotEmpty()) {
+                        HorizontalDivider()
+                        settings.profiles.forEach { profile ->
+                            ProfileRow(
+                                profile = profile,
+                                active = settings.activeId == profile.id,
+                                checking = checkingId == profile.id,
+                                onSelect = { onSelect(profile.id) },
+                                onCheck = { onProbe(profile.id) },
+                                onEdit = { editing = profile.id },
+                            )
+                        }
+                    }
+                    TextButton(onClick = { editing = NEW_PROFILE }, modifier = Modifier.testTag("model-add")) {
+                        Text("Add a model")
+                    }
+                    Text(
+                        "Each request sends the active endpoint your message, the app's current layout " +
+                            "definition and what the assistant looks up: collection names and counts, and " +
+                            "up to five titles when it previews a list. Keys are encrypted on this device and " +
+                            "are not in backups. Checking a model sends it a few short test requests.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                ModelForm(
+                    profile = existing,
+                    onSave = { name, baseUrl, model, apiKey ->
+                        onSave(existing?.id, name, baseUrl, model, apiKey)
+                        editing = null
+                    },
+                    onDelete = existing?.let { profile -> { confirmRemove = profile.id } },
                 )
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = baseUrl.isNotBlank() && model.isNotBlank(),
-                onClick = { onSave(baseUrl, model, apiKey.ifBlank { null }) },
-                modifier = Modifier.testTag("model-save"),
-            ) { Text("Save") }
+            if (editing == null) {
+                TextButton(onClick = onDismiss) { Text("Done") }
+            }
         },
         dismissButton = {
-            Row {
-                if (settings.isConfigured) {
-                    TextButton(onClick = onUseScripted, modifier = Modifier.testTag("model-scripted")) { Text("Use demo") }
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+            if (editing != null) {
+                TextButton(onClick = { editing = null }) { Text("Cancel") }
             }
         },
     )
+
+    confirmRemove?.let { id ->
+        val name = settings.profiles.firstOrNull { it.id == id }?.label ?: "this model"
+        AlertDialog(
+            onDismissRequest = { confirmRemove = null },
+            title = { Text("Delete $name?") },
+            text = { Text("Its endpoint and saved key are removed from this device. The scripted demo is used if it was the active model.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRemove(id)
+                        confirmRemove = null
+                        editing = null
+                    },
+                    modifier = Modifier.testTag("model-delete-confirm"),
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun ProfileRow(
+    profile: ModelProfileSettings,
+    active: Boolean,
+    checking: Boolean,
+    onSelect: () -> Unit,
+    onCheck: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = active, onClick = onSelect)
+            Column(Modifier.weight(1f)) {
+                Text(profile.label, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "${profile.model} via ${profile.host}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val probe = profile.probe
+                Text(
+                    when {
+                        checking -> "Checking what the model can do…"
+                        probe == null -> "Not checked yet"
+                        else -> probe.line()
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (!checking && probe != null && !probe.ready) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.testTag("model-probe-${profile.id}"),
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onCheck, enabled = !checking) {
+                Text(if (checking) "Checking…" else if (profile.probe == null) "Check" else "Re-check")
+            }
+            TextButton(onClick = onEdit) { Text("Edit") }
+        }
+    }
+}
+
+@Composable
+private fun ModelForm(
+    profile: ModelProfileSettings?,
+    onSave: (name: String, baseUrl: String, model: String, apiKey: String?) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    var name by rememberSaveable(profile?.id) { mutableStateOf(profile?.name.orEmpty()) }
+    var baseUrl by rememberSaveable(profile?.id) { mutableStateOf(profile?.baseUrl.orEmpty()) }
+    var model by rememberSaveable(profile?.id) { mutableStateOf(profile?.model.orEmpty()) }
+    var apiKey by remember(profile?.id) { mutableStateOf("") }
+    var removeKey by rememberSaveable(profile?.id) { mutableStateOf(false) }
+    Column(
+        Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Name (optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("model-profile-name"),
+        )
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { baseUrl = it },
+            label = { Text("Base URL (OpenAI-compatible)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("model-url"),
+        )
+        if (baseUrl.trim().startsWith("http://")) {
+            Text(
+                "Plain HTTP is for a local endpoint on your own network only. An API key sent over it " +
+                    "would be readable on that network.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        OutlinedTextField(
+            value = model,
+            onValueChange = { model = it },
+            label = { Text("Model") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("model-name"),
+        )
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it },
+            label = {
+                Text(
+                    when {
+                        profile?.hasKey == true && !removeKey -> "API key (saved; leave empty to keep)"
+                        profile?.hasKey == true -> "New API key"
+                        else -> "API key (leave empty if none)"
+                    },
+                )
+            },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth().testTag("model-key"),
+        )
+        if (profile?.hasKey == true) {
+            TextButton(onClick = { removeKey = !removeKey }, modifier = Modifier.testTag("model-remove-key")) {
+                Text(if (removeKey) "Keep the saved key" else "Remove the saved key")
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (onDelete != null) {
+                TextButton(onClick = onDelete, modifier = Modifier.testTag("model-delete")) { Text("Delete") }
+            } else {
+                Spacer(Modifier)
+            }
+            TextButton(
+                enabled = baseUrl.isNotBlank() && model.isNotBlank(),
+                onClick = {
+                    onSave(
+                        name,
+                        baseUrl,
+                        model,
+                        when {
+                            removeKey -> ""
+                            apiKey.isBlank() -> null
+                            else -> apiKey
+                        },
+                    )
+                },
+                modifier = Modifier.testTag("model-save"),
+            ) { Text("Save") }
+        }
+    }
 }
 
 @Composable

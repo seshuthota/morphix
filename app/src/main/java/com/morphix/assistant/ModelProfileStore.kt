@@ -10,8 +10,10 @@ import com.morphix.agent.ChatRequest
 import com.morphix.agent.ModelException
 import com.morphix.agent.ModelProfile
 import com.morphix.agent.OpenAiCompatChatModel
+import com.morphix.agent.ProbeReport
 import com.morphix.agent.ScriptedChatModel
 import java.security.KeyStore
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -19,6 +21,8 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** Encrypts the API key at rest. An interface so the store is testable without a real Keystore. */
 interface SecretBox {
@@ -63,22 +67,31 @@ class KeystoreSecretBox : SecretBox {
     }
 }
 
-/** What the UI may know about the configured model. The key itself is never exposed. */
-data class ModelSettings(
-    val baseUrl: String = "",
-    val model: String = "",
-    val hasKey: Boolean = false,
+/** One saved endpoint, as the UI may see it. The key itself is never exposed. */
+data class ModelProfileSettings(
+    val id: String,
+    val name: String,
+    val baseUrl: String,
+    val model: String,
+    val hasKey: Boolean,
+    /** What the last capability probe measured, if any. */
+    val probe: ProbeReport? = null,
 ) {
-    val isConfigured: Boolean get() = baseUrl.isNotBlank() && model.isNotBlank()
+    /** A short name for the list; falls back to the model, then the host. */
+    val label: String get() = name.ifBlank { model.ifBlank { host } }
 
     /** Host only, for the "where do my requests go" line. */
     val host: String get() = runCatching { java.net.URI(baseUrl.trim()).host }.getOrNull() ?: baseUrl
+
+    val isConfigured: Boolean get() = baseUrl.isNotBlank() && model.isNotBlank()
 }
 
 /**
- * The one model profile (plan P6: provider profiles; a list of them comes later). Base URL and
- * model name are stored in plain preferences; the key is stored only encrypted by [SecretBox].
- * The preferences file is excluded from backups. Nothing here is ever logged.
+ * The saved model profiles and which one is active (plan P6: a list of profiles, a capability
+ * probe and a local endpoint). A null [activeId] means the scripted stand-in.
+ *
+ * Base URLs, names and probe results are plain preferences; every API key is stored only sealed by
+ * [SecretBox]. The preferences file is excluded from backups. Nothing here is ever logged.
  */
 class ModelProfileStore(context: Context, private val box: SecretBox = KeystoreSecretBox()) {
     private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -86,49 +99,166 @@ class ModelProfileStore(context: Context, private val box: SecretBox = KeystoreS
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<ModelSettings> = _settings
 
-    /** [apiKey] null keeps the stored key; blank removes it (local models need none). */
-    fun save(baseUrl: String, model: String, apiKey: String?) {
-        prefs.edit().apply {
-            putString(KEY_URL, baseUrl.trim())
-            putString(KEY_MODEL, model.trim())
-            when {
-                apiKey == null -> Unit
-                apiKey.isBlank() -> remove(KEY_SECRET)
-                else -> putString(KEY_SECRET, box.seal(apiKey.trim()))
-            }
-        }.apply()
-        _settings.value = read()
+    /**
+     * Adds a profile ([id] null) or updates one, and makes a new one active. [apiKey] null keeps
+     * the stored key; blank removes it (local models need none). Returns the profile id.
+     */
+    @Synchronized
+    fun saveProfile(id: String?, name: String, baseUrl: String, model: String, apiKey: String?): String {
+        val file = load()
+        val existing = id?.let { pid -> file.profiles.firstOrNull { it.id == pid } }
+        val pid = existing?.id ?: newId(file.profiles.map { it.id }.toSet())
+        val sealedKey = when {
+            apiKey == null -> existing?.sealedKey
+            apiKey.isBlank() -> null
+            else -> box.seal(apiKey.trim())
+        }
+        val record = ProfileRecord(
+            id = pid,
+            name = name.trim().ifEmpty { model.trim() },
+            baseUrl = baseUrl.trim(),
+            model = model.trim(),
+            sealedKey = sealedKey,
+            // A probe describes one endpoint and model; an edit that changes either needs a new one.
+            probe = existing?.probe?.takeIf { existing.baseUrl == baseUrl.trim() && existing.model == model.trim() },
+        )
+        val profiles = if (existing == null) file.profiles + record else file.profiles.map { if (it.id == pid) record else it }
+        write(file.copy(activeId = if (existing == null) pid else file.activeId, profiles = profiles))
+        return pid
     }
 
-    /** Back to the scripted stand-in; the stored key is deleted. */
-    fun clear() {
-        prefs.edit().clear().apply()
-        _settings.value = read()
+    /** Picks the active profile; null goes back to the scripted stand-in. Unknown ids are ignored. */
+    @Synchronized
+    fun select(id: String?) {
+        val file = load()
+        if (id != null && file.profiles.none { it.id == id }) return
+        write(file.copy(activeId = id))
     }
 
-    /** The full profile, key included, for the client only. Null when no model is configured. */
-    fun profile(): ModelProfile? {
-        val settings = read()
-        if (!settings.isConfigured) return null
-        val keys = prefs.getString(KEY_SECRET, null)?.let(box::open).orEmpty()
-        return ModelProfile(settings.baseUrl, settings.model, ModelProfile.keys(keys))
+    /** Deletes a profile and its key. Removing the active profile falls back to the scripted model. */
+    @Synchronized
+    fun remove(id: String) {
+        val file = load()
+        write(file.copy(activeId = if (file.activeId == id) null else file.activeId, profiles = file.profiles.filterNot { it.id == id }))
     }
 
-    private fun read() = ModelSettings(
-        baseUrl = prefs.getString(KEY_URL, "").orEmpty(),
-        model = prefs.getString(KEY_MODEL, "").orEmpty(),
-        hasKey = prefs.getString(KEY_SECRET, null)?.let(box::open) != null,
+    /** Records the result of [CapabilityProbe] for one profile. */
+    @Synchronized
+    fun setProbe(id: String, probe: ProbeReport?) {
+        val file = load()
+        write(file.copy(profiles = file.profiles.map { if (it.id == id) it.copy(probe = probe) else it }))
+    }
+
+    /** The active profile, key included, for the client only. Null when the scripted model is active. */
+    fun profile(): ModelProfile? = profile(load().activeId)
+
+    /** A specific profile by id, key included, for the client and the probe only. */
+    fun profile(id: String?): ModelProfile? {
+        if (id == null) return null
+        val record = load().profiles.firstOrNull { it.id == id } ?: return null
+        if (record.baseUrl.isBlank() || record.model.isBlank()) return null
+        val keys = record.sealedKey?.let(box::open).orEmpty()
+        return ModelProfile(record.baseUrl, record.model, ModelProfile.keys(keys))
+    }
+
+    private fun read(): ModelSettings = settingsOf(load())
+
+    @Synchronized
+    private fun load(): ProfileFile {
+        val raw = prefs.getString(KEY_PROFILES, null)
+        if (raw != null) {
+            return runCatching { Json.decodeFromString(ProfileFile.serializer(), raw) }.getOrElse { ProfileFile() }
+        }
+        // One profile was stored as three plain keys before the list existed; adopt it once.
+        val oldUrl = prefs.getString(KEY_URL, "").orEmpty()
+        val oldModel = prefs.getString(KEY_MODEL, "").orEmpty()
+        if (oldUrl.isBlank() || oldModel.isBlank()) return ProfileFile()
+        val record = ProfileRecord(
+            id = newId(emptySet()),
+            name = "",
+            baseUrl = oldUrl,
+            model = oldModel,
+            sealedKey = prefs.getString(KEY_SECRET, null),
+        )
+        val file = ProfileFile(activeId = record.id, profiles = listOf(record))
+        // Persist here, not through write(): load() runs in the property initializer too.
+        persist(file)
+        prefs.edit().remove(KEY_URL).remove(KEY_MODEL).remove(KEY_SECRET).apply()
+        return file
+    }
+
+    @Synchronized
+    private fun write(file: ProfileFile) {
+        persist(file)
+        _settings.value = settingsOf(file)
+    }
+
+    private fun persist(file: ProfileFile) {
+        prefs.edit().putString(KEY_PROFILES, Json.encodeToString(ProfileFile.serializer(), file)).apply()
+    }
+
+    private fun settingsOf(file: ProfileFile) = ModelSettings(
+        profiles = file.profiles.map { record ->
+            ModelProfileSettings(
+                id = record.id,
+                name = record.name,
+                baseUrl = record.baseUrl,
+                model = record.model,
+                hasKey = record.sealedKey?.let(box::open) != null,
+                probe = record.probe,
+            )
+        },
+        activeId = file.activeId,
+    )
+
+    private fun newId(taken: Set<String>): String {
+        while (true) {
+            val id = "p" + UUID.randomUUID().toString().replace("-", "").take(10)
+            if (id !in taken) return id
+        }
+    }
+
+    @Serializable
+    private data class ProfileRecord(
+        val id: String,
+        val name: String = "",
+        val baseUrl: String,
+        val model: String,
+        val sealedKey: String? = null,
+        val probe: ProbeReport? = null,
+    )
+
+    @Serializable
+    private data class ProfileFile(
+        val activeId: String? = null,
+        val profiles: List<ProfileRecord> = emptyList(),
     )
 
     private companion object {
         const val FILE = "assistant_model"
+        const val KEY_PROFILES = "profiles"
+        // Pre-list keys, read once by load() and then removed.
         const val KEY_URL = "baseUrl"
         const val KEY_MODEL = "model"
         const val KEY_SECRET = "apiKey"
     }
 }
 
-/** The assistant's model: the configured endpoint when there is one, otherwise the scripted stand-in. */
+/** What the model dialog and the sheet show: the saved profiles and the active one. */
+data class ModelSettings(
+    val profiles: List<ModelProfileSettings> = emptyList(),
+    val activeId: String? = null,
+) {
+    val active: ModelProfileSettings? get() = profiles.firstOrNull { it.id == activeId }
+
+    val isConfigured: Boolean get() = active != null
+
+    /** Shown in the sheet: which model answers, or that it is the scripted stand-in. */
+    val modelNote: String
+        get() = active?.let { "${it.model} via ${it.host}" } ?: "Scripted demo, not a real AI model"
+}
+
+/** The assistant's model: the active profile when there is one, otherwise the scripted stand-in. */
 class ConfiguredChatModel(private val store: ModelProfileStore) : ChatModel {
     private val scripted = ScriptedChatModel()
 

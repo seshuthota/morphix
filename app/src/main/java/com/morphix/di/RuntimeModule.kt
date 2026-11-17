@@ -3,9 +3,11 @@ package com.morphix.di
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.morphix.agent.ChatModel
+import com.morphix.assistant.CapabilityProber
 import com.morphix.assistant.ConfiguredChatModel
 import com.morphix.assistant.ModelInterestLabeler
 import com.morphix.assistant.ModelProfileStore
+import com.morphix.assistant.NetworkCapabilityProber
 import com.morphix.core.kernel.InterestLabeler
 import com.morphix.core.api.MorphixCore
 import com.morphix.data.local.SettingsRepository
@@ -67,6 +69,11 @@ object RuntimeModule {
     @Singleton
     fun provideModelProfileStore(@ApplicationContext context: Context): ModelProfileStore =
         ModelProfileStore(context)
+
+    /** Probes a new profile's tool calling, JSON reliability and context size. */
+    @Provides
+    @Singleton
+    fun provideCapabilityProber(): CapabilityProber = NetworkCapabilityProber()
 
     /**
      * The model behind the assistant: the endpoint the user configured, or the scripted stand-in

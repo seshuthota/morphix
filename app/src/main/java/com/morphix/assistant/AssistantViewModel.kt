@@ -49,10 +49,11 @@ data class AssistantState(
     val entries: List<AssistantEntry> = emptyList(),
     val busy: Boolean = false,
     val model: ModelSettings = ModelSettings(),
+    /** The profile whose capability probe is running right now. */
+    val checkingProfile: String? = null,
 ) {
     /** Shown in the sheet: which model answers, or that it is the scripted stand-in. */
-    val modelNote: String
-        get() = if (model.isConfigured) "${model.model} via ${model.host}" else "Scripted demo, not a real AI model"
+    val modelNote: String get() = model.modelNote
 }
 
 /**
@@ -67,6 +68,7 @@ class AssistantViewModel @Inject constructor(
     private val engine: DefinitionEngine,
     model: ChatModel,
     private val modelStore: ModelProfileStore,
+    private val prober: CapabilityProber,
 ) : ViewModel() {
     private val agent = Agent(model, AgentTools(core, { engine.current }))
     private var conversation: List<ChatMessage> = emptyList()
@@ -83,15 +85,41 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
-    /** [apiKey] null keeps the stored key. A new model starts a new conversation. */
-    fun saveModel(baseUrl: String, model: String, apiKey: String?) {
-        modelStore.save(baseUrl, model, apiKey)
+    /**
+     * Adds ([id] null) or updates a profile and makes a new one active. A new model starts a new
+     * conversation, then its capabilities are measured. [apiKey] null keeps the stored key.
+     */
+    fun saveProfile(id: String?, name: String, baseUrl: String, model: String, apiKey: String?) {
+        val profileId = modelStore.saveProfile(id, name, baseUrl, model, apiKey)
+        clear()
+        probe(profileId)
+    }
+
+    /** Switches the assistant to a saved profile, or back to the scripted stand-in with null. */
+    fun selectProfile(id: String?) {
+        modelStore.select(id)
         clear()
     }
 
+    fun removeProfile(id: String) {
+        val wasActive = modelStore.settings.value.activeId == id
+        modelStore.remove(id)
+        if (wasActive) clear()
+    }
+
     fun useScriptedModel() {
-        modelStore.clear()
-        clear()
+        selectProfile(null)
+    }
+
+    /** Runs the capability probe for one profile and stores its result. */
+    fun probe(id: String) {
+        val profile = modelStore.profile(id) ?: return
+        _state.update { it.copy(checkingProfile = id) }
+        viewModelScope.launch {
+            val report = prober.probe(profile)
+            modelStore.setProbe(id, report)
+            _state.update { it.copy(checkingProfile = null) }
+        }
     }
 
     fun send(text: String) {
