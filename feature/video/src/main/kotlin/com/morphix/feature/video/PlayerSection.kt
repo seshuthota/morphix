@@ -8,7 +8,6 @@ import android.provider.Settings
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -67,6 +66,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -140,7 +140,7 @@ fun PlayerSection(
     showControls: Boolean = true,
     /** Picks a caption track by url; null turns captions off. */
     onSelectCaption: (String?) -> Unit = { onToggleCaptions(it != null) },
-    onSetLooping: (Boolean) -> Unit = {},
+    onSetLooping: (Boolean) -> Unit = {}
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -200,7 +200,7 @@ fun PlayerSection(
     Box(
         modifier = modifier
             .then(if (fullscreen) Modifier.fillMaxSize() else inlineModifier)
-            .background(Color.Black),
+            .background(Color.Black)
     ) {
         AndroidView(
             factory = { ctx ->
@@ -213,7 +213,7 @@ fun PlayerSection(
             },
             update = { playerView -> playerView.player = player },
             onRelease = { playerView -> playerView.player = null },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize()
         )
 
         // Gestures. Taps toggle the controls; a double tap seeks; a drag seeks or changes
@@ -229,7 +229,7 @@ fun PlayerSection(
                             val seconds = if (forward) doubleTapSeekSec else -doubleTapSeekSec
                             onSeekBy(seconds * 1_000L)
                             seekRipple = forward to doubleTapSeekSec
-                        },
+                        }
                     )
                 }
                 .pointerInput(Unit) {
@@ -273,17 +273,20 @@ fun PlayerSection(
                                         overlay = GestureOverlay.Seek(target)
                                     }
                                 }
+
                                 DragMode.Volume -> {
                                     val delta = (-total.y / size.height * maxVolume).roundToInt()
                                     val target = (startVolume + delta).coerceIn(0, maxVolume)
                                     audio?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
                                     overlay = GestureOverlay.Volume(target, maxVolume)
                                 }
+
                                 DragMode.Brightness -> {
                                     val target = (startBrightness - total.y / size.height).coerceIn(0.05f, 1f)
                                     setWindowBrightness(activity, target)
                                     overlay = GestureOverlay.Brightness(target)
                                 }
+
                                 DragMode.None -> Unit
                             }
                             if (mode != DragMode.None) change.consume()
@@ -296,16 +299,16 @@ fun PlayerSection(
                         onDragCancel = {
                             overlay = null
                             mode = DragMode.None
-                        },
+                        }
                     )
-                },
+                }
         )
 
         if (playback.isBuffering || (!playback.isReady && playback.errorMessage == null)) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center).size(40.dp),
                 color = Color.White,
-                strokeWidth = 3.dp,
+                strokeWidth = 3.dp
             )
         }
 
@@ -319,12 +322,12 @@ fun PlayerSection(
                     fullscreen = fullscreen,
                     onBack = onBack,
                     onToggleCaptions = onToggleCaptions,
-                    onOpenSettings = { settingsOpen = true },
+                    onOpenSettings = { settingsOpen = true }
                 )
                 Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(28.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         CircleButton(
                             icon = if (playback.isPlaying && !playback.isEnded) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -333,14 +336,14 @@ fun PlayerSection(
                             onClick = {
                                 if (playback.isEnded) onSeekTo(0)
                                 onTogglePlayPause()
-                            },
+                            }
                         )
                         if (onPlayNext != null) {
                             CircleButton(
                                 icon = Icons.Filled.SkipNext,
                                 description = "Next video",
                                 size = 52.dp,
-                                onClick = onPlayNext,
+                                onClick = onPlayNext
                             )
                         }
                     }
@@ -354,7 +357,7 @@ fun PlayerSection(
                     onToggleFullscreen = onToggleFullscreen,
                     onEnterPip = onEnterPip,
                     chapters = chapters,
-                    onChaptersClick = onChaptersClick,
+                    onChaptersClick = onChaptersClick
                 )
             }
         }
@@ -365,7 +368,7 @@ fun PlayerSection(
                     .align(Alignment.Center)
                     .background(Color.Black.copy(alpha = 0.75f), MaterialTheme.shapes.medium)
                     .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
@@ -379,12 +382,12 @@ fun PlayerSection(
                     .align(Alignment.Center)
                     .background(Color.Black.copy(alpha = 0.72f), MaterialTheme.shapes.large)
                     .padding(horizontal = 24.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = "Up next",
                     color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium
                 )
                 Text(
                     text = nextTitle ?: playback.title.orEmpty(),
@@ -392,10 +395,13 @@ fun PlayerSection(
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(vertical = 6.dp),
+                    modifier = Modifier.padding(vertical = 6.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = { onSeekTo(0); onTogglePlayPause() }) { Text("Replay") }
+                    TextButton(onClick = {
+                        onSeekTo(0)
+                        onTogglePlayPause()
+                    }) { Text("Replay") }
                     if (onPlayNext != null) {
                         TextButton(onClick = onPlayNext) { Text("Play next") }
                     }
@@ -406,7 +412,7 @@ fun PlayerSection(
         overlay?.let { current ->
             GestureHint(
                 overlay = current,
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.align(Alignment.Center)
             )
         }
 
@@ -417,19 +423,19 @@ fun PlayerSection(
                     .padding(horizontal = 24.dp)
                     .background(Color.White.copy(alpha = 0.16f), CircleShape)
                     .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "${if (forward) "+" else "-"}$seconds s",
                     color = Color.White,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }
@@ -443,7 +449,7 @@ fun PlayerSection(
             onSetSpeed = onSetSpeed,
             onSetQuality = onSetQuality,
             onSelectCaption = onSelectCaption,
-            onSetLooping = onSetLooping,
+            onSetLooping = onSetLooping
         )
     }
 }
@@ -457,19 +463,19 @@ private fun PlayerTopBar(
     fullscreen: Boolean,
     onBack: () -> Unit,
     onToggleCaptions: (Boolean) -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent),
-                ),
+                    listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent)
+                )
             )
             .then(if (fullscreen) Modifier.statusBarsPadding() else Modifier)
             .padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
@@ -481,7 +487,7 @@ private fun PlayerTopBar(
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (!channelName.isNullOrBlank()) {
@@ -490,7 +496,7 @@ private fun PlayerTopBar(
                     color = Color.White.copy(alpha = 0.7f),
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -499,7 +505,7 @@ private fun PlayerTopBar(
                 Icon(
                     Icons.Filled.ClosedCaption,
                     contentDescription = if (captionsEnabled) "Turn captions off" else "Turn captions on",
-                    tint = if (captionsEnabled) com.morphix.core.designsystem.LocalThemeTokens.current.accent else Color.White,
+                    tint = if (captionsEnabled) com.morphix.core.designsystem.LocalThemeTokens.current.accent else Color.White
                 )
             }
         }
@@ -519,7 +525,7 @@ private fun PlayerBottomBar(
     onToggleFullscreen: () -> Unit,
     onEnterPip: (() -> Unit)?,
     chapters: List<Chapter>,
-    onChaptersClick: (() -> Unit)?,
+    onChaptersClick: (() -> Unit)?
 ) {
     val duration = playback.durationMs
     val current = chapters.lastOrNull { it.startSec * 1_000L <= playback.positionMs }
@@ -528,11 +534,11 @@ private fun PlayerBottomBar(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f)),
-                ),
+                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                )
             )
             .then(if (fullscreen) Modifier.navigationBarsPadding() else Modifier)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // A dark pill with "position / length", then the current chapter, as on YouTube.
@@ -542,27 +548,29 @@ private fun PlayerBottomBar(
                         (Formatters.formatDurationMs(duration) ?: "--:--"),
                     color = Color.White,
                     style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
+                    maxLines = 1
                 )
             }
             // The chapter pill takes the free space up to the buttons, then ellipsises.
             Box(modifier = Modifier.weight(1f).padding(start = 6.dp, end = 4.dp)) {
-                if (current != null) OverlayPill(onClick = onChaptersClick) {
-                    Text(
-                        text = current.label,
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (onChaptersClick != null) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp),
+                if (current != null) {
+                    OverlayPill(onClick = onChaptersClick) {
+                        Text(
+                            text = current.label,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (onChaptersClick != null) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -583,7 +591,7 @@ private fun PlayerBottomBar(
                 Icon(
                     imageVector = if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
                     contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
-                    tint = Color.White,
+                    tint = Color.White
                 )
             }
         }
@@ -591,7 +599,7 @@ private fun PlayerBottomBar(
             playback = playback,
             onSeekTo = onSeekTo,
             chapters = chapters,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -601,7 +609,7 @@ private fun PlayerSeekBar(
     playback: PlaybackInfo,
     onSeekTo: (Long) -> Unit,
     chapters: List<Chapter> = emptyList(),
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     var scrub by remember { mutableStateOf<Long?>(null) }
     val duration = playback.durationMs
@@ -618,7 +626,7 @@ private fun PlayerSeekBar(
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 2.dp, bottom = 1.dp),
+                modifier = Modifier.padding(start = 2.dp, bottom = 1.dp)
             )
         }
         Canvas(
@@ -629,8 +637,7 @@ private fun PlayerSeekBar(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (duration <= 0) return@awaitEachGesture
-                        fun targetFor(x: Float): Long =
-                            (x / size.width * duration).toLong().coerceIn(0L, duration)
+                        fun targetFor(x: Float): Long = (x / size.width * duration).toLong().coerceIn(0L, duration)
                         scrub = targetFor(down.position.x)
                         down.consume()
                         var up = false
@@ -647,7 +654,7 @@ private fun PlayerSeekBar(
                         scrub?.let(onSeekTo)
                         scrub = null
                     }
-                },
+                }
         ) {
             val barHeight = 3.dp.toPx()
             val radius = barHeight / 2f
@@ -656,14 +663,14 @@ private fun PlayerSeekBar(
                 color = Color.White.copy(alpha = 0.3f),
                 topLeft = Offset(0f, top),
                 size = Size(size.width, barHeight),
-                cornerRadius = CornerRadius(radius),
+                cornerRadius = CornerRadius(radius)
             )
             if (buffered > 0f) {
                 drawRoundRect(
                     color = Color.White.copy(alpha = 0.5f),
                     topLeft = Offset(0f, top),
                     size = Size(size.width * buffered, barHeight),
-                    cornerRadius = CornerRadius(radius),
+                    cornerRadius = CornerRadius(radius)
                 )
             }
             if (played > 0f) {
@@ -671,7 +678,7 @@ private fun PlayerSeekBar(
                     color = playedColor,
                     topLeft = Offset(0f, top),
                     size = Size(size.width * played, barHeight),
-                    cornerRadius = CornerRadius(radius),
+                    cornerRadius = CornerRadius(radius)
                 )
             }
             // Chapter starts cut small gaps into the bar.
@@ -688,7 +695,7 @@ private fun PlayerSeekBar(
             drawCircle(
                 color = playedColor,
                 radius = 6.dp.toPx(),
-                center = Offset(size.width * played, size.height / 2f),
+                center = Offset(size.width * played, size.height / 2f)
             )
         }
     }
@@ -699,7 +706,7 @@ private fun PlayerSeekBar(
 private fun OverlayPill(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
 ) {
     Row(
         modifier = modifier
@@ -708,7 +715,7 @@ private fun OverlayPill(
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        content = content,
+        content = content
     )
 }
 
@@ -717,19 +724,19 @@ private fun CircleButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     size: androidx.compose.ui.unit.Dp,
-    onClick: () -> Unit,
+    onClick: () -> Unit
 ) {
     IconButton(
         onClick = onClick,
         modifier = Modifier
             .size(size)
-            .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+            .background(Color.Black.copy(alpha = 0.45f), CircleShape)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
             tint = Color.White,
-            modifier = Modifier.size(size * 0.5f),
+            modifier = Modifier.size(size * 0.5f)
         )
     }
 }
@@ -740,32 +747,34 @@ private fun GestureHint(overlay: GestureOverlay, modifier: Modifier = Modifier) 
         modifier = modifier
             .background(Color.Black.copy(alpha = 0.7f), MaterialTheme.shapes.medium)
             .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         when (overlay) {
             is GestureOverlay.Seek -> {
                 Text(
                     text = Formatters.formatDurationMs(overlay.positionMs) ?: "0:00",
                     color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium
                 )
             }
+
             is GestureOverlay.Volume -> {
                 Icon(Icons.Filled.VolumeUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "${overlay.level * 100 / overlay.max.coerceAtLeast(1)}%",
                     color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium
                 )
             }
+
             is GestureOverlay.Brightness -> {
                 Icon(Icons.Filled.Brightness6, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "${(overlay.value * 100).roundToInt()}%",
                     color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium
                 )
             }
         }

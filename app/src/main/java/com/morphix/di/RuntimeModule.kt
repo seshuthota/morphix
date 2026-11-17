@@ -1,13 +1,12 @@
 package com.morphix.di
 
 import android.content.Context
-import dagger.hilt.android.qualifiers.ApplicationContext
 import com.morphix.agent.ChatModel
 import com.morphix.assistant.ConfiguredChatModel
 import com.morphix.assistant.ModelInterestLabeler
 import com.morphix.assistant.ModelProfileStore
-import com.morphix.core.kernel.InterestLabeler
 import com.morphix.core.api.MorphixCore
+import com.morphix.core.kernel.InterestLabeler
 import com.morphix.data.local.SettingsRepository
 import com.morphix.media.QueueStore
 import com.morphix.playback.PrefsQueueStore
@@ -21,6 +20,7 @@ import com.morphix.runtime.engine.WorkflowSettings
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +48,7 @@ object RuntimeModule {
         core: MorphixCore,
         engine: DefinitionEngine,
         runs: WorkflowRunStore,
-        settingsRepository: SettingsRepository,
+        settingsRepository: SettingsRepository
     ): WorkflowRuntime = WorkflowRuntime(
         core = core,
         currentExperience = { engine.current },
@@ -62,13 +62,12 @@ object RuntimeModule {
                 else -> false
             }
         },
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     )
 
     @Provides
     @Singleton
-    fun provideModelProfileStore(@ApplicationContext context: Context): ModelProfileStore =
-        ModelProfileStore(context)
+    fun provideModelProfileStore(@ApplicationContext context: Context): ModelProfileStore = ModelProfileStore(context)
 
     /** The playback queue survives process death in prefs; the queue logic stays in `media`. */
     @Provides

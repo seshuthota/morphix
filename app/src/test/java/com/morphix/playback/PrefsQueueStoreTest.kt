@@ -23,7 +23,7 @@ class PrefsQueueStoreTest {
         title = "Video $id",
         channelName = "Channel",
         thumbnailUrl = "https://img/$id.jpg",
-        durationSec = 120,
+        durationSec = 120
     )
 
     @Test

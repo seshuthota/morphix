@@ -21,9 +21,9 @@ class ChaptersTest {
             listOf(
                 Chapter(0, "Intro"),
                 Chapter(83, "Setup"),
-                Chapter(3723, "Deep dive"),
+                Chapter(3723, "Deep dive")
             ),
-            parseChapters(description),
+            parseChapters(description)
         )
     }
 

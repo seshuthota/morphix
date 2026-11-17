@@ -44,19 +44,21 @@ class PrefsQueueStore @Inject constructor(@ApplicationContext context: Context) 
         val channelId: String? = null,
         val channelName: String? = null,
         val thumbnailUrl: String? = null,
-        val durationSec: Long? = null,
+        val durationSec: Long? = null
     ) {
-        fun toVideoItem(): VideoItem? =
-            if (id.isBlank() || url.isBlank()) null
-            else VideoItem(
+        fun toVideoItem(): VideoItem? = if (id.isBlank() || url.isBlank()) {
+            null
+        } else {
+            VideoItem(
                 id = id,
                 url = url,
                 title = title,
                 channelId = channelId,
                 channelName = channelName,
                 thumbnailUrl = thumbnailUrl,
-                durationSec = durationSec,
+                durationSec = durationSec
             )
+        }
 
         companion object {
             fun of(item: VideoItem) = StoredItem(
@@ -66,7 +68,7 @@ class PrefsQueueStore @Inject constructor(@ApplicationContext context: Context) 
                 channelId = item.channelId,
                 channelName = item.channelName,
                 thumbnailUrl = item.thumbnailUrl,
-                durationSec = item.durationSec,
+                durationSec = item.durationSec
             )
         }
     }
