@@ -11,9 +11,9 @@ container, per-item actions, a configurable video screen and a Library that is i
 screen; a native shell menu keeps Settings, Undo, Version history and Reset reachable. Phase 5 adds
 declarative workflows over core events, an app-scoped workflow runtime with depth/self/rate rules,
 a bounded run log and viewer, and moves autoplay next into the default definition. Phase 6 adds the
-Assistant: a chat sheet on every screen, an OpenAI-compatible model client with a Keystore-sealed
-key, agent tools that can only propose a validated patch or a checked list of collection actions, and an
-Apply/Discard change card. The
+Assistant: a chat sheet on every screen, an OpenAI-compatible model client with a list of profiles,
+a Keystore-sealed key per profile and a capability probe, agent tools that can only propose a
+validated patch or a checked list of collection actions, and an Apply/Discard change card. The
 home feed is a local **For you** feed ranked on the device from watch history, subscriptions and
 channels watched often, with **Trending** (YouTube's kiosk) available as a source, and the video screen is an
 immersive YouTube-style player. See `docs/experience-schema.md`.
@@ -57,8 +57,13 @@ MORPHIX_LIVE_EVAL=1 MORPHIX_EVAL_ONLY='hide shorts|dark theme' ./gradlew :agent:
 ```
 
 It writes per-case lines to `agent/build/live-eval.txt` and request pacing to
-`agent/build/live-eval-progress.txt`. On the phone, the Assistant sheet's **Model** dialog stores the
-endpoint and an encrypted key; with none set it uses the scripted demo model.
+`agent/build/live-eval-progress.txt`. A comma-separated key list runs one worker per key (provider
+limits are per key); `MORPHIX_EVAL_TPM` (default 6,000) is each worker's budget.
+On the phone, the Assistant sheet's **Model** dialog keeps a list of OpenAI-compatible profiles,
+picks the active one, and checks a new one's tool calling, JSON reliability and context size. Keys
+are Keystore-encrypted per profile; with no active profile it uses the scripted demo model. A local
+endpoint (Ollama, LM Studio) may use plain HTTP; the dialog warns that a key sent that way is
+readable on the local network.
 
 ## Feeds, history and the player
 
@@ -103,7 +108,7 @@ Compose screen tests (device/emulator):
 | `core/kernel` | Implements `MorphixCore` over Room, `VideoSource` and `PlaybackController`; app-scoped history recording, autoplay, events and remote page cursors |
 | `core/designsystem` | Theme, props-driven components (`VideoCard`, `ChannelRow`, `CommentRow`, `MiniPlayerBar`, state views), formatters |
 | `data/youtube` | The only module that imports `org.schabi.newpipe.*`; implements `VideoSource`, downloader, DASH manifest generation, URL parsing, error mapping |
-| `agent` ★ | Contract 3 (P6): `ChatModel` interface, agent tools (read the definition and catalog, preview a query, propose a patch, propose collection actions), the loop with context trimming, plain-language change describer, eval harness with a live-provider mode, an OpenAI-compatible HTTP client, and the scripted stand-in model; pure Kotlin/JVM, no vendor SDK |
+| `agent` ★ | Contract 3 (P6): `ChatModel` interface, agent tools (read the definition and catalog, preview a query, propose a patch, propose collection actions), the loop with context trimming, plain-language change describer, eval harness with a live-provider mode and per-key workers, an OpenAI-compatible HTTP client, a capability probe (tool calling, JSON, context), and the scripted stand-in model; pure Kotlin/JVM, no vendor SDK |
 | `runtime/definition` ★ | Contract 2, schema v5 (look-and-feel theme fields, tab labels and icons, tile cards): Experience Definition model, query templates with screen-param refs, component registry (six P4 components plus VideoList/SearchBar/Text/Spacer), collection types, video screen, workflows with fixed conditions, validator with errors and warnings, patches, codec + 1→2, 2→3, 3→4 and 4→5 migrations, JSON Schema, default definition, Demo 1/2/3 patches, version-store and workflow-run-store ports; pure Kotlin/JVM |
 | `runtime/engine` | `DefinitionEngine` (load with fallback, schema upgrade, apply/undo/reset/restore, versions, warnings), query runtime, pagination, action resolution with item/screen/event refs, `ScreenController`, `ScreenStateRegistry`, app-scoped `WorkflowRuntime`; pure Kotlin/JVM |
 | `runtime/ui` | Compose renderer for definition screens (`DynamicScreen`, 12-track grid layout, all components, Tabs, card overflow menus, theme mapping) |
