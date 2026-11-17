@@ -80,7 +80,7 @@ class LiveEvalTest {
                 if (sent.isEmpty() || used() + cost <= tokensPerMinute) {
                     return Sent(now, cost).also { sent += it }
                 }
-                delay((60_000 - (now - sent.first().at) + 500).coerceAtLeast(500))
+                delay((60_000 - (now - sent.first().at) + 5_000).coerceAtLeast(1_000))
             }
         }
 
