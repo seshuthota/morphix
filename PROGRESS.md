@@ -64,6 +64,13 @@ Next button, the automatic advance at the end of a video and the floating mini p
 Fixed after the check: Back to an earlier video page left the player on the later video; the page
 now resumes its own video.
 
+For you, less off-topic (after the phone check): YouTube's related lists drift after the first
+few entries (a Spanish vlog brought news clips, a kids' cartoon and Indian comedy). Past the
+first two entries an item now needs a tie: a word shared with the seed's title or tags, the
+seed's channel or one the user watches or follows, the interest words, or a second seed listing
+it. A seed whose topic no other seed shares votes at half strength. Replayed on the phone's own
+data: the pool went from 200 to 115 and those items left the top 40.
+
 Queue limits: search results and channel pages have no queue menu yet; the Up next list is part
 of the video screen's Related section, so a layout that hides Related hides it too; no reordering.
 

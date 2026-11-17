@@ -121,6 +121,45 @@ class ForYouRankerTest {
     }
 
     @Test
+    fun `deep related entries need a tie to the seed or the user`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s", "techchan")), now)
+        val topics = mapOf("s" to ForYouRanker.SeedTopics("Science & Technology", listOf("ipad mini", "oled"), title = "iPad mini OLED review"))
+        val related = mapOf(
+            "s" to listOf(
+                video("head1", "x1"),
+                video("head2", "x2"),
+                video("cartoon", "kids").copy(title = "Cartoon compilation episode 12"),
+                video("news", "newsdesk").copy(title = "Leaders meet at the summit"),
+                video("match", "reviewer").copy(title = "iPad mini 8 long-term review"),
+                video("samechannel", "techchan").copy(title = "Studio tour"),
+            ),
+        )
+        val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now, topics = topics)
+            .map { it.id }.toSet()
+        assertEquals(setOf("head1", "head2", "match", "samechannel"), ranked)
+    }
+
+    @Test
+    fun `a one-off watch counts less than a topic watched several times`() {
+        val history = listOf(
+            watched("t1", "tech1"), watched("t2", "tech2"), watched("t3", "tech3"), watched("odd", "vlogs"),
+        )
+        val seeds = ForYouRanker.seeds(history, now)
+        val topics = mapOf(
+            "t1" to ForYouRanker.SeedTopics("Science & Technology", emptyList(), "Tech Reviews"),
+            "t2" to ForYouRanker.SeedTopics("Science & Technology", emptyList(), "Tech Reviews"),
+            "t3" to ForYouRanker.SeedTopics("Science & Technology", emptyList(), "Tech Reviews"),
+            "odd" to ForYouRanker.SeedTopics("Entertainment", emptyList(), "Vlogging"),
+        )
+        val related = mapOf(
+            "t1" to listOf(video("techpick", "other1")),
+            "odd" to listOf(video("vlogpick", "other2")),
+        )
+        val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now, topics = topics)
+        assertEquals(listOf("techpick", "vlogpick"), ranked.map { it.id })
+    }
+
+    @Test
     fun `an upload matching your tags beats one that does not`() {
         val seeds = ForYouRanker.seeds(listOf(watched("s", "a")), now)
         val topics = mapOf("s" to ForYouRanker.SeedTopics("Science & Technology", listOf("rust")))

@@ -56,7 +56,8 @@ internal class ForYouFeed(
             signals = signals + withLabels(seedSignals(unfetched), history)
             seeds = seeds.filterNot { muted(signals, it) }
         }
-        val topics = signals.mapValues { ForYouRanker.SeedTopics(it.value.category, it.value.tags, it.value.topic) }
+        val titles = history.associate { it.videoId to it.title }
+        val topics = signals.mapValues { (id, s) -> ForYouRanker.SeedTopics(s.category, s.tags, s.topic, titles[id].orEmpty()) }
         interestProfile?.publish(
             ForYouRanker.interests(seeds, topics).map { (label, share) -> Interest(label, share) },
         )

@@ -18,6 +18,8 @@ import kotlin.math.pow
  *    little) a popular one. Anything in history, Shorts, videos marked "Not interested" and
  *    channels marked "Don't recommend" are dropped; channels of not-interested videos rank lower.
  *    Trending videos only count when they match the interest words or a channel you watch.
+ *    Past its first two entries a related list only counts what ties back to the seed or to the
+ *    user ([onTopic]), and a seed whose topic no other seed shares counts half.
  * 3. The mix spreads the result out: a channel does not repeat within a few slots, no single seed
  *    and no single topic (the language model's name, else YouTube's category) supplies more than
  *    its share of any stretch, and fresh uploads are spread through the list.
@@ -40,7 +42,13 @@ internal object ForYouRanker {
     data class Scored(val item: VideoItem, val score: Double, val origin: Origin, val group: String, val topic: String = group)
 
     /** YouTube's category, the uploader's tags and the model's topic name for one seed video. */
-    data class SeedTopics(val category: String?, val tags: List<String>, val label: String? = null) {
+    data class SeedTopics(
+        val category: String?,
+        val tags: List<String>,
+        val label: String? = null,
+        /** The seed's own title; with [tags] it decides what in its related list is on topic. */
+        val title: String = "",
+    ) {
         /** The topic used for balancing: the model's name when there is one, else the category. */
         val topic: String? get() = label ?: category
     }
@@ -184,9 +192,18 @@ internal object ForYouRanker {
         val relevance = mutableMapOf<String, Double>()
         val bestSeed = mutableMapOf<String, Pair<String, Double>>()
         val items = linkedMapOf<String, VideoItem>()
+        val listedBy = mutableMapOf<String, Int>()
+        seeds.forEach { seed -> related[seed.videoId].orEmpty().distinctBy { it.id }.forEach { listedBy.merge(it.id, 1, Int::plus) } }
+        // A watch whose topic no other seed shares is a one-off: its related list counts for less.
+        val topicCounts = seeds.mapNotNull { topics[it.videoId]?.topic }.groupingBy { it }.eachCount()
         seeds.forEach { seed ->
+            val seedTopic = topics[seed.videoId]?.topic
+            val oneOff = seedTopic != null && seeds.size > 2 && (topicCounts[seedTopic] ?: 0) <= 1
+            val factor = if (oneOff) ONE_OFF_FACTOR else 1.0
+            val seedWords = topics[seed.videoId]?.let { t -> (words(t.title) + t.tags.flatMap(::words)).toSet() }.orEmpty()
             related[seed.videoId].orEmpty().forEachIndexed { position, item ->
-                val vote = (seed.weight / topSeed) / (1.0 + position * POSITION_DECAY)
+                if (!onTopic(item, position, seed, seedWords, listedBy, interests, affinityByKey, subscribed)) return@forEachIndexed
+                val vote = factor * (seed.weight / topSeed) / (1.0 + position * POSITION_DECAY)
                 relevance[item.id] = relevance.getOrDefault(item.id, 0.0) + vote
                 val best = bestSeed[item.id]
                 if (best == null || vote > best.second) bestSeed[item.id] = seed.videoId to vote
@@ -230,6 +247,32 @@ internal object ForYouRanker {
             .sortedByDescending { it.score }
 
         return mix(scored, size).map { it.item }
+    }
+
+    /**
+     * Past its first few entries a related list drifts into whatever is popular (news clips, kids'
+     * cartoons, unrelated shows). A deeper entry counts only when something ties it to the user: it
+     * shares a word with the seed's title or tags, comes from the seed's channel or a channel the
+     * user watches or follows, matches the interest words, or another seed lists it too. A seed with
+     * no known title or tags keeps its whole list.
+     */
+    private fun onTopic(
+        item: VideoItem,
+        position: Int,
+        seed: Seed,
+        seedWords: Set<String>,
+        listedBy: Map<String, Int>,
+        interests: Map<String, Double>,
+        affinity: Map<String, Double>,
+        subscribed: Set<String>,
+    ): Boolean {
+        if (position < RELATED_HEAD || seedWords.isEmpty()) return true
+        if ((listedBy[item.id] ?: 0) > 1) return true
+        val key = channelKey(item.channelName, item.channelUrl, item.channelId)
+        if (key != null && (key == seed.channelKey || (affinity[key] ?: 0.0) > 0.0 || key in subscribed)) return true
+        val titleWords = words(item.title)
+        if (titleWords.any { it in seedWords }) return true
+        return topicMatch(item.title, interests) >= TRENDING_MIN_MATCH
     }
 
     /**
@@ -298,6 +341,10 @@ internal object ForYouRanker {
     private const val TRENDING_MIN_MATCH = 0.3
     private const val DISLIKED_CHANNEL_PENALTY = 0.4
     private const val TOPIC_SHARE = 0.5
+    /** Entries of a related list that count without a tie to the user (see [onTopic]). */
+    private const val RELATED_HEAD = 2
+    /** Vote factor of a seed whose topic no other seed shares. */
+    private const val ONE_OFF_FACTOR = 0.5
     private const val INTEREST_TAGS = 40
     private const val MIN_TAG_LENGTH = 3
     private val GENERIC_WORDS = setOf(
@@ -305,6 +352,7 @@ internal object ForYouRanker {
         "video", "videos", "youtube", "new", "best", "easy", "learn", "tutorial", "tutorials", "guide",
         "beginner", "beginners", "full", "course", "explained", "shorts", "short", "viral", "trending",
         "tips", "tricks", "official", "vlog", "channel", "subscribe", "like", "make", "made", "way", "top",
+        "about", "not", "just", "all", "can", "are", "was", "will", "one", "out", "now", "here", "who", "its",
     )
     private val NON_WORD = Regex("[^\\p{L}\\p{N}+#]+")
     private const val CHANNEL_GAP = 3
