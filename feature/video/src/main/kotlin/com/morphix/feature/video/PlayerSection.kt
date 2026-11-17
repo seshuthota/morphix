@@ -611,10 +611,13 @@ private fun PlayerSeekBar(
     val playedColor = com.morphix.core.designsystem.LocalThemeTokens.current.accent
     Column(modifier) {
         if (scrub != null) {
+            val chapter = chapterAt(chapters, shown)
             Text(
-                text = Formatters.formatDurationMs(shown) ?: "0:00",
+                text = listOfNotNull(Formatters.formatDurationMs(shown) ?: "0:00", chapter?.label).joinToString(" · "),
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 2.dp, bottom = 1.dp),
             )
         }

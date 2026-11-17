@@ -38,6 +38,10 @@ fun formatTimestamp(seconds: Int): String {
     }
 }
 
+/** The chapter a position falls in, or null before the first chapter starts. */
+fun chapterAt(chapters: List<Chapter>, positionMs: Long): Chapter? =
+    chapters.lastOrNull { it.startSec * 1_000L <= positionMs }
+
 /** `h:mm:ss`, `m:ss` or `mm:ss` to seconds; null for anything else. */
 internal fun parseTimestamp(value: String): Int? {
     val parts = value.split(':').mapNotNull { it.toIntOrNull() }

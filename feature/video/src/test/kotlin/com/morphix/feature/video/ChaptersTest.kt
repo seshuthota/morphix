@@ -1,6 +1,7 @@
 package com.morphix.feature.video
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ChaptersTest {
@@ -39,5 +40,17 @@ class ChaptersTest {
         assertEquals("0:00", formatTimestamp(0))
         assertEquals("1:23", formatTimestamp(83))
         assertEquals("1:02:03", formatTimestamp(3723))
+    }
+
+    @Test
+    fun `finds the chapter a position is in`() {
+        val chapters = listOf(Chapter(0, "Intro"), Chapter(60, "Setup"), Chapter(300, "Demo"))
+        assertNull(chapterAt(chapters, -1))
+        assertEquals("Intro", chapterAt(chapters, 0)?.label)
+        assertEquals("Intro", chapterAt(chapters, 59_999)?.label)
+        assertEquals("Setup", chapterAt(chapters, 60_000)?.label)
+        assertEquals("Demo", chapterAt(chapters, 900_000)?.label)
+        assertNull(chapterAt(listOf(Chapter(30, "Late start")), 29_999))
+        assertNull(chapterAt(emptyList(), 10_000))
     }
 }
