@@ -215,3 +215,32 @@ data class WorkflowRunEntity(
     val depth: Int,
     val at: Long,
 )
+
+/**
+ * v6: what the recommender learned about one watched video: its related-videos list (JSON) and
+ * YouTube's category and tags (JSON). It is read instead of extracting the stream again and is
+ * refetched when older than the recommender's limit.
+ */
+@Entity(tableName = "related_cache", indices = [Index(value = ["fetchedAt"])])
+data class RelatedCacheEntity(
+    @PrimaryKey val videoId: String,
+    val fetchedAt: Long,
+    val itemsJson: String,
+    val category: String? = null,
+    val tagsJson: String = "[]",
+    /** A short topic name from the language model ("Rust web development"), when labelled. */
+    val topic: String? = null,
+)
+
+/**
+ * v6: what the user told "For you". [kind] is `video` (Not interested; [channelKey] is its channel),
+ * `channel` (Don't recommend channel; [key] is the channel id) or `topic` (a removed interest).
+ */
+@Entity(tableName = "recommendation_feedback", primaryKeys = ["kind", "key"])
+data class RecommendationFeedbackEntity(
+    val kind: String,
+    val key: String,
+    val channelKey: String?,
+    val label: String?,
+    val createdAt: Long,
+)

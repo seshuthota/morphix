@@ -93,6 +93,8 @@ class JsonRoundTripTest {
             Action.ItemSetField("col1", "v1", "finished", "true"),
             Action.HistoryMarkCompleted("v1"),
             Action.HistoryRemove("v1"),
+            Action.RecommendationsNotInterested("v1", "UC1", "Title"),
+            Action.RecommendationsHideChannel("UC1", "Channel"),
             Action.FeedRefresh,
             Action.ShowMessage("hello"),
         )

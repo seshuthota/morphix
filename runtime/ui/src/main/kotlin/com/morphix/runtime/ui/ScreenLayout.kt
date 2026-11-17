@@ -198,13 +198,30 @@ object ScreenLayout {
         } else {
             (root as Node.Container).children.firstOrNull { it.id == selected } ?: root
         }
-        val paginating = content.paginatingList()
         // The tab row already names the selected section, so its own header is left out.
-        val items = if (selected != null && content is Node.Container && content.kind == ContainerKind.Section) {
-            content.children.flatMap { flatten(it, sources) }
-        } else {
-            flatten(content, sources)
+        val blocks = when {
+            selected != null && content is Node.Container && content.kind == ContainerKind.Section -> content.children
+            content is Node.Container && content.kind == ContainerKind.Column -> content.children
+            else -> listOf(content)
         }
+        // A section that hides until it has rows keeps its place while it loads: whatever comes
+        // after it waits, so it never appears above content the user is already looking at.
+        val items = mutableListOf<GridItem>()
+        val shown = mutableListOf<Node>()
+        var waitingOn: Node? = null
+        for (block in blocks) {
+            if (isPending(block, sources)) {
+                waitingOn = block
+                break
+            }
+            shown += block
+            items += flatten(block, sources)
+        }
+        if (waitingOn != null) {
+            if (items.none { it !is GridItem.Header }) return ScreenBody.FullLoading
+            items += GridItem.Loading(waitingOn.id)
+        }
+        val paginating = content.paginatingList()?.takeIf { list -> shown.any { it.contains(list) } }
         if (paginating != null) {
             val state = sources[paginating.id] ?: SourceState()
             val spec = VideoListSpec.of(paginating)
@@ -359,6 +376,27 @@ object ScreenLayout {
             else -> false
         }
     }
+
+    /**
+     * True while a list that hides when empty is still on its first load, so nobody yet knows
+     * whether it will show. Only bound lists count: [sources] has an entry for each of them.
+     */
+    private fun isPending(node: Node, sources: Map<String, SourceState>): Boolean = when (node) {
+        is Node.Container -> node.children.any { isPending(it, sources) }
+        is Node.Component -> {
+            val state = sources[node.id]
+            val hides = when (node.component) {
+                ComponentNames.VIDEO_LIST -> VideoListSpec.of(node).whenEmpty == WhenEmpty.Hide
+                ComponentNames.CHANNEL_LIST -> ChannelListSpec.of(node).whenEmpty == WhenEmpty.Hide
+                ComponentNames.COLLECTION_LIST -> CollectionListSpec.of(node).whenEmpty == WhenEmpty.Hide
+                else -> false
+            }
+            hides && state != null && state.isInitialLoading
+        }
+    }
+
+    private fun Node.contains(target: Node): Boolean =
+        this == target || (this is Node.Container && children.any { it.contains(target) })
 
     private fun Node.paginatingList(): Node.Component? {
         var found: Node.Component? = null

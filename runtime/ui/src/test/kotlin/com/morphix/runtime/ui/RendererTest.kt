@@ -62,21 +62,21 @@ class RendererTest {
     private val home = defaultExperience().screen(DefaultIds.HOME)!!
 
     @Test
-    fun `home renders continue watching, latest and opens a video`() {
+    fun `home renders continue watching, for you and opens a video`() {
         val clicks = mutableListOf<Pair<String, String>>()
         render(
             home,
             mapOf(
                 DefaultIds.CONTINUE_LIST to SourceState(listOf(video("resume12345").copy(title = "Resume me")), hasLoaded = true),
-                DefaultIds.LATEST_LIST to SourceState(listOf(video("abc12345678").copy(title = "A fresh upload")), hasLoaded = true),
+                DefaultIds.FOR_YOU_LIST to SourceState(listOf(video("abc12345678").copy(title = "A fresh upload")), hasLoaded = true),
             ),
             RenderActions(onItemClick = { node, row -> clicks += node to (row as Row.Video).id }),
         )
         compose.onNodeWithText("Continue watching").assertIsDisplayed()
-        compose.onNodeWithText("Latest").assertIsDisplayed()
+        compose.onNodeWithText("For you").assertIsDisplayed()
         compose.onNodeWithText("Resume me").assertIsDisplayed()
         compose.onNodeWithText("A fresh upload").performClick()
-        assertEquals(listOf(DefaultIds.LATEST_LIST to "abc12345678"), clicks)
+        assertEquals(listOf(DefaultIds.FOR_YOU_LIST to "abc12345678"), clicks)
     }
 
     @Test
@@ -84,12 +84,12 @@ class RendererTest {
         val actions = mutableListOf<String>()
         render(
             home,
-            mapOf(DefaultIds.CONTINUE_LIST to data(), DefaultIds.LATEST_LIST to data()),
+            mapOf(DefaultIds.CONTINUE_LIST to data(), DefaultIds.FOR_YOU_LIST to data()),
             RenderActions(onEmptyAction = { actions += it }),
         )
         compose.onNodeWithTag("full-empty").assertIsDisplayed()
         compose.onNodeWithText("Import subscriptions").performClick()
-        assertEquals(listOf(DefaultIds.LATEST_LIST), actions)
+        assertEquals(listOf(DefaultIds.FOR_YOU_LIST), actions)
     }
 
     @Test
@@ -185,19 +185,19 @@ class RendererTest {
 
     @Test
     fun `one lazy grid per screen`() {
-        render(home, mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.LATEST_LIST to data("f1", "f2")))
+        render(home, mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.FOR_YOU_LIST to data("f1", "f2")))
         compose.onAllNodes(hasTestTag("screen-grid")).assertCountEquals(1)
     }
 
     @Test
     fun `content loading above the first item keeps a top-of-list user at the top`() {
         val state = LazyGridState()
-        var sources by mutableStateOf(mapOf(DefaultIds.CONTINUE_LIST to SourceState(), DefaultIds.LATEST_LIST to data("f1", "f2", "f3")))
+        var sources by mutableStateOf(mapOf(DefaultIds.CONTINUE_LIST to SourceState(), DefaultIds.FOR_YOU_LIST to data("f1", "f2", "f3")))
         compose.setContent {
             MorphixTheme { ScreenContent(snapshot(home, sources), RenderActions(), {}, {}, gridState = state) }
         }
         compose.waitForIdle()
-        sources = mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.LATEST_LIST to data("f1", "f2", "f3"))
+        sources = mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.FOR_YOU_LIST to data("f1", "f2", "f3"))
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
         assertEquals("h:continue_section", state.layoutInfo.visibleItemsInfo.first().key)
@@ -206,7 +206,7 @@ class RendererTest {
     @Test
     fun `a definition patch keeps the scroll position`() {
         val rows = (1..60).map { "f$it" }.toTypedArray()
-        val sources = mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.LATEST_LIST to data(*rows))
+        val sources = mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.FOR_YOU_LIST to data(*rows))
         val state = LazyGridState()
         var experience by mutableStateOf(defaultExperience())
         compose.setContent {

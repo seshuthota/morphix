@@ -121,6 +121,10 @@ data class StreamDetails(
     val related: List<VideoItem> = emptyList(),
     val chapters: List<Chapter> = emptyList(),
     val startPositionMs: Long = 0,
+    /** YouTube's category ("Howto & Style", "Science & Technology"), when known. */
+    val category: String? = null,
+    /** The uploader's tags (keywords), trimmed and de-duplicated. */
+    val tags: List<String> = emptyList(),
 )
 
 /** An item from the RSS based subscription feed. */

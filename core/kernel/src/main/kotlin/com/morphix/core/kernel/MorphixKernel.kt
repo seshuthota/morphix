@@ -22,6 +22,9 @@ import com.morphix.core.model.VideoItem
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.InterestProfileStore
+import com.morphix.data.local.RecommendationFeedbackRepository
+import com.morphix.data.local.RelatedCacheRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.local.VideoRepository
@@ -59,11 +62,30 @@ class MorphixKernel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val videoRepository: VideoRepository,
     private val playbackController: PlaybackController,
+    private val relatedCache: RelatedCacheRepository,
+    private val feedbackRepository: RecommendationFeedbackRepository,
+    private val interestLabeler: InterestLabeler,
+    private val interestProfile: InterestProfileStore,
 ) : MorphixCore, UiCommandBus {
 
     override val catalog: CapabilityCatalog = CapabilityCatalog.Default
 
-    private val remote = RemoteQueryRunner(videoSource, historyRepository, collectionRepository)
+    private val remote = RemoteQueryRunner(
+        videoSource,
+        historyRepository,
+        collectionRepository,
+        forYou = ForYouFeed(
+            videoSource,
+            relatedCache,
+            feedRepository,
+            subscriptionRepository,
+            labeler = interestLabeler,
+            interestProfile = interestProfile,
+            labelsEnabled = { settingsRepository.settings.first().aiInterestLabels },
+        ),
+        feedRepository = feedRepository,
+        feedbackRepository = feedbackRepository,
+    )
 
     private val _events = MutableSharedFlow<AppEvent>(
         extraBufferCapacity = 64,
@@ -373,6 +395,27 @@ class MorphixKernel @Inject constructor(
                     reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
                 } else {
                     historyRepository.delete(action.videoId)
+                    ActionResult.Ok()
+                }
+            }
+
+            is Action.RecommendationsNotInterested -> {
+                if (action.videoId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+                } else {
+                    feedbackRepository.notInterested(action.videoId, action.channelId?.takeIf { it.isNotBlank() }, action.title)
+                    publish(UiCommand.ShowMessage("You won't see this video in For you"))
+                    ActionResult.Ok()
+                }
+            }
+
+            is Action.RecommendationsHideChannel -> {
+                if (action.channelId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "channelId must not be blank")
+                } else {
+                    feedbackRepository.hideChannel(action.channelId, action.channelName)
+                    val name = action.channelName?.takeIf { it.isNotBlank() } ?: "this channel"
+                    publish(UiCommand.ShowMessage("You won't see $name in For you"))
                     ActionResult.Ok()
                 }
             }

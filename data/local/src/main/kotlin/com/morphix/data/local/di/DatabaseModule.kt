@@ -7,6 +7,8 @@ import com.morphix.data.local.db.DefinitionDao
 import com.morphix.data.local.db.FeedDao
 import com.morphix.data.local.db.HistoryDao
 import com.morphix.data.local.db.MorphixDatabase
+import com.morphix.data.local.db.RecommendationFeedbackDao
+import com.morphix.data.local.db.RelatedCacheDao
 import com.morphix.data.local.db.SearchHistoryDao
 import com.morphix.data.local.db.SettingsDao
 import com.morphix.data.local.db.SubscriptionDao
@@ -53,6 +55,13 @@ object DatabaseModule {
 
     @Provides
     fun provideWorkflowRunDao(database: MorphixDatabase): WorkflowRunDao = database.workflowRunDao()
+
+    @Provides
+    fun provideRelatedCacheDao(database: MorphixDatabase): RelatedCacheDao = database.relatedCacheDao()
+
+    @Provides
+    fun provideRecommendationFeedbackDao(database: MorphixDatabase): RecommendationFeedbackDao =
+        database.recommendationFeedbackDao()
 
     @Provides
     fun provideSettingsDao(database: MorphixDatabase): SettingsDao = database.settingsDao()

@@ -1,0 +1,191 @@
+package com.morphix.core.kernel
+
+import com.morphix.core.model.HistoryEntry
+import com.morphix.core.model.VideoItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ForYouRankerTest {
+
+    private val now = 100L * DAY
+
+    private fun watched(id: String, channel: String, daysAgo: Double = 0.0, completed: Boolean = true, positionMs: Long = 600_000) =
+        HistoryEntry(
+            videoId = id,
+            title = id,
+            channelName = channel,
+            channelUrl = "https://youtube.com/channel/UC${channel.padEnd(22, 'x')}",
+            durationMs = 600_000,
+            positionMs = positionMs,
+            lastWatchedAt = now - (daysAgo * DAY).toLong(),
+            completedAt = if (completed) 1L else null,
+        )
+
+    private fun video(id: String, channel: String, views: Long? = 10_000, uploadedDaysAgo: Double? = 30.0) = VideoItem(
+        id = id,
+        url = "https://youtube.com/watch?v=$id",
+        title = id,
+        channelId = "UC${channel.padEnd(22, 'x')}",
+        channelName = channel,
+        viewCount = views,
+        uploadedAt = uploadedDaysAgo?.let { now - (it * DAY).toLong() },
+    )
+
+    @Test
+    fun `a finished recent watch outweighs a quick skip and an old one`() {
+        val finished = ForYouRanker.weight(watched("a", "c"), now)
+        val skipped = ForYouRanker.weight(watched("b", "c", completed = false, positionMs = 10_000), now)
+        val old = ForYouRanker.weight(watched("d", "c", daysAgo = 28.0), now)
+        assertTrue(finished > skipped * 5)
+        assertEquals(0.25, old, 0.01)
+    }
+
+    @Test
+    fun `a finished Short counts much less than a finished video`() {
+        val short = watched("s", "c").copy(durationMs = 45_000, positionMs = 45_000)
+        assertTrue(ForYouRanker.weight(short, now) < 0.5 * ForYouRanker.weight(watched("v", "c"), now))
+    }
+
+    @Test
+    fun `seeds reach past the last three videos and cap each channel`() {
+        val history = (1..6).map { watched("cook$it", "cooking", daysAgo = it * 0.01) } +
+            (1..4).map { watched("rust$it", "rust", daysAgo = 1.0 + it) }
+        val seeds = ForYouRanker.seeds(history, now)
+        assertEquals(3, seeds.count { it.videoId.startsWith("cook") })
+        assertEquals(3, seeds.count { it.videoId.startsWith("rust") })
+    }
+
+    @Test
+    fun `a video related to several seeds ranks first and history is excluded`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s1", "a"), watched("s2", "b")), now)
+        val related = mapOf(
+            "s1" to listOf(video("only1", "x"), video("both", "y"), video("s2", "b")),
+            "s2" to listOf(video("only2", "z"), video("both", "y")),
+        )
+        val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), setOf("s1", "s2"), now)
+        assertEquals("both", ranked.first().id)
+        assertFalse(ranked.any { it.id == "s2" })
+    }
+
+    @Test
+    fun `one binge does not take over the feed`() {
+        val history = (1..3).map { watched("cook$it", "cooking$it") } + watched("rust", "rust", daysAgo = 3.0)
+        val seeds = ForYouRanker.seeds(history, now)
+        val related = seeds.associate { seed ->
+            seed.videoId to (1..10).map { video("${seed.videoId}-r$it", "${seed.videoId}-ch$it") }
+        }
+        val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now)
+        val firstTen = ranked.take(10)
+        assertTrue("rust shows up near the top", firstTen.any { it.id.startsWith("rust-") })
+        // No seed supplies more than 4 of any 10 slots.
+        ranked.windowed(10).forEach { window ->
+            window.groupBy { it.id.substringBefore("-r") }.values.forEach { assertTrue(it.size <= 4) }
+        }
+    }
+
+    @Test
+    fun `a channel does not repeat back to back`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s", "a")), now)
+        // YouTube lists them together; the mix pulls them apart.
+        val related = mapOf("s" to (1..8).map { video("v$it", if (it <= 2) "same" else "other$it") })
+        val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now)
+        assertEquals(8, ranked.size)
+        val positions = ranked.withIndex().filter { it.value.channelName == "same" }.map { it.index }
+        assertTrue("same channel at $positions", positions[1] - positions[0] > 3)
+    }
+
+    @Test
+    fun `the feed ends instead of repeating one channel`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s", "a")), now)
+        val related = mapOf("s" to listOf(video("x1", "other")) + (1..4).map { video("v$it", "same") })
+        val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now)
+        ranked.zipWithNext().forEach { (a, b) -> assertTrue(a.channelName != b.channelName) }
+    }
+
+    @Test
+    fun `words shared by strong watches lead the interest profile`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("a", "c1"), watched("b", "c2"), watched("old", "c3", daysAgo = 30.0)), now)
+        val topics = mapOf(
+            "a" to ForYouRanker.SeedTopics("Science & Technology", listOf("rust axum", "Rust web development", "tutorial")),
+            "b" to ForYouRanker.SeedTopics("Science & Technology", listOf("rust lang", "learn rust", "Tokio")),
+            "old" to ForYouRanker.SeedTopics("Howto & Style", listOf("pizza dough")),
+        )
+        val interests = ForYouRanker.interestTags(seeds, topics)
+        assertEquals(1.0, interests.getValue("rust"), 0.001)
+        assertFalse("generic words are dropped", "tutorial" in interests || "learn" in interests)
+        assertTrue(interests.getValue("pizza") < interests.getValue("axum"))
+        assertEquals(1.0, ForYouRanker.topicMatch("Build a REST API in Rust!", interests), 0.001)
+        assertEquals(0.0, ForYouRanker.topicMatch("Trusty old router", interests), 0.001)
+    }
+
+    @Test
+    fun `an upload matching your tags beats one that does not`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s", "a")), now)
+        val topics = mapOf("s" to ForYouRanker.SeedTopics("Science & Technology", listOf("rust")))
+        val uploads = listOf(
+            ForYouRanker.Candidate(video("cats", "sub1").copy(title = "Funny cats compilation"), ForYouRanker.Origin.Subscription),
+            ForYouRanker.Candidate(video("rusty", "sub2").copy(title = "Rust async in 10 minutes"), ForYouRanker.Origin.Subscription),
+        )
+        val ranked = ForYouRanker.rank(seeds, emptyMap(), uploads, emptyList(), emptySet(), emptySet(), now, topics = topics)
+        assertEquals(listOf("rusty", "cats"), ranked.map { it.id })
+    }
+
+    @Test
+    fun `one category fills at most half of any ten slots while others are left`() {
+        val history = (1..3).map { watched("tech$it", "tech$it") } + (1..2).map { watched("cook$it", "cook$it", daysAgo = 5.0) }
+        val seeds = ForYouRanker.seeds(history, now)
+        val topics = seeds.associate { seed ->
+            seed.videoId to ForYouRanker.SeedTopics(if (seed.videoId.startsWith("tech")) "Science & Technology" else "Howto & Style", emptyList())
+        }
+        val related = seeds.associate { seed ->
+            seed.videoId to (1..10).map { video("${seed.videoId}-r$it", "${seed.videoId}-ch$it") }
+        }
+        val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now, topics = topics)
+        ranked.take(20).windowed(10).forEach { window ->
+            assertTrue(window.count { it.id.startsWith("tech") } <= 5)
+        }
+    }
+
+    @Test
+    fun `hidden channels are dropped and disliked channels sink`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s", "a")), now)
+        val related = mapOf("s" to listOf(video("h", "hidden"), video("d", "disliked"), video("ok", "fine")))
+        val ranked = ForYouRanker.rank(
+            seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now,
+            hiddenChannels = setOf(video("x", "hidden").channelId!!),
+            dislikedChannels = setOf(video("x", "disliked").channelId!!),
+        )
+        assertEquals(listOf("ok", "d"), ranked.map { it.id })
+    }
+
+    @Test
+    fun `trending only gets in when it matches your interests or channels`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s", "a")), now)
+        val topics = mapOf("s" to ForYouRanker.SeedTopics("Science & Technology", listOf("rust")))
+        val trending = listOf(
+            video("t1", "pop").copy(title = "Celebrity gossip roundup"),
+            video("t2", "dev").copy(title = "Rust 2.0 announced"),
+            video("t3", "a").copy(title = "Unrelated title from a channel you watch"),
+        ).map { ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
+        val affinity = ForYouRanker.channelAffinity(listOf(watched("s", "a")), now)
+        val ranked = ForYouRanker.rank(seeds, emptyMap(), trending, affinity, emptySet(), emptySet(), now, topics = topics)
+        assertEquals(setOf("t2", "t3"), ranked.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `fresh subscription uploads are mixed in and shorts are dropped`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s", "a")), now)
+        val related = mapOf("s" to (1..12).map { video("r$it", "ch$it") })
+        val uploads = listOf(
+            ForYouRanker.Candidate(video("fresh", "sub", uploadedDaysAgo = 0.5), ForYouRanker.Origin.Subscription),
+            ForYouRanker.Candidate(video("short", "sub2").copy(isShort = true), ForYouRanker.Origin.Subscription),
+        )
+        val ranked = ForYouRanker.rank(seeds, related, uploads, emptyList(), setOf("UC" + "sub".padEnd(22, 'x')), emptySet(), now)
+        assertTrue(ranked.take(5).any { it.id == "fresh" })
+        assertFalse(ranked.any { it.id == "short" })
+    }
+}
+
+private const val DAY = 24 * 60 * 60 * 1000L

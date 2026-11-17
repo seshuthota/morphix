@@ -62,7 +62,8 @@ internal data class ScreenPlan(
     val params: ScreenParams,
     val bindings: Map<String, Query>,
 ) {
-    val usesFeed: Boolean get() = bindings.values.any { it.source == Sources.FEED }
+    /** "For you" is built partly from subscription uploads, so it counts as using the feed. */
+    val usesFeed: Boolean get() = bindings.values.any { it.source == Sources.FEED || it.source == Sources.RECOMMENDED }
 }
 
 private data class RefreshState(val isRefreshing: Boolean = false, val error: String? = null)
@@ -121,7 +122,7 @@ class ScreenController(
         // subscriptions go from none to some (an import while the screen is open).
         scope.launch {
             val first = plans.filterNotNull().first()
-            if (first.usesFeed) refresh()
+            if (first.usesFeed) refreshFeed()
         }
         scope.launch {
             var previous: Boolean? = null
@@ -139,7 +140,7 @@ class ScreenController(
                 .filterNotNull()
                 .distinctUntilChanged()
                 .collect { hasSubscriptions ->
-                    if (previous == false && hasSubscriptions) refresh()
+                    if (previous == false && hasSubscriptions) refreshFeed()
                     previous = hasSubscriptions
                 }
         }
@@ -163,23 +164,27 @@ class ScreenController(
     }
 
     /**
-     * Pull-to-refresh (a renderer rule, not schema): `feed.refresh` when the screen uses the feed,
-     * otherwise re-observe the screen's remote sources.
+     * Pull-to-refresh (a renderer rule, not schema): re-observe the shown remote sources, and
+     * `feed.refresh` when the screen uses the feed.
      */
     fun refresh() {
         val plan = plans.value ?: return
-        if (plan.usesFeed) {
-            if (refresh.value.isRefreshing) return
-            refresh.value = RefreshState(isRefreshing = true)
-            scope.launch {
-                val result = core.perform(Action.FeedRefresh)
-                refresh.update {
-                    RefreshState(isRefreshing = false, error = (result as? ActionResult.Rejected)?.message)
-                }
+        // Every remote section on screen reloads ("For you", "Trending"); the feed also fetches.
+        val tab = resolveSelectedTab(plan.screen, selectedTab.value)
+        activeBindings(plan, tab).values.toSet()
+            .filter { it.source != Sources.FEED }
+            .forEach { runtime.handle(it).refresh() }
+        if (plan.usesFeed) refreshFeed()
+    }
+
+    private fun refreshFeed() {
+        if (plans.value?.usesFeed != true || refresh.value.isRefreshing) return
+        refresh.value = RefreshState(isRefreshing = true)
+        scope.launch {
+            val result = core.perform(Action.FeedRefresh)
+            refresh.update {
+                RefreshState(isRefreshing = false, error = (result as? ActionResult.Rejected)?.message)
             }
-        } else {
-            val tab = resolveSelectedTab(plan.screen, selectedTab.value)
-            activeBindings(plan, tab).values.toSet().forEach { runtime.handle(it).refresh() }
         }
     }
 

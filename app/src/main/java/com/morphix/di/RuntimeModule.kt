@@ -4,7 +4,9 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.morphix.agent.ChatModel
 import com.morphix.assistant.ConfiguredChatModel
+import com.morphix.assistant.ModelInterestLabeler
 import com.morphix.assistant.ModelProfileStore
+import com.morphix.core.kernel.InterestLabeler
 import com.morphix.core.api.MorphixCore
 import com.morphix.data.local.SettingsRepository
 import com.morphix.runtime.definition.DefinitionVersionStore
@@ -73,4 +75,9 @@ object RuntimeModule {
     @Provides
     @Singleton
     fun provideChatModel(store: ModelProfileStore): ChatModel = ConfiguredChatModel(store)
+
+    /** Names "For you" interests with the same model; does nothing until one is configured. */
+    @Provides
+    @Singleton
+    fun provideInterestLabeler(store: ModelProfileStore): InterestLabeler = ModelInterestLabeler(store)
 }

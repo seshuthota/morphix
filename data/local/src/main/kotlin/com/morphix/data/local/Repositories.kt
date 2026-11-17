@@ -52,6 +52,69 @@ data class WatchSnapshot(
     val completedAt: Long?,
 )
 
+/** What the recommender keeps about one watched video. */
+data class VideoSignals(
+    val related: List<VideoItem>,
+    val category: String? = null,
+    val tags: List<String> = emptyList(),
+    /** The language model's topic name, when the video was labelled. */
+    val topic: String? = null,
+)
+
+/** Related lists, categories and tags of watched videos, kept on the device for the recommender. */
+interface RelatedCacheRepository {
+    /** The entries for [videoIds] that are newer than [maxAgeMs]; missing ids are absent. */
+    suspend fun get(videoIds: List<String>, maxAgeMs: Long): Map<String, VideoSignals>
+
+    suspend fun put(videoId: String, signals: VideoSignals)
+
+    /** Stores topic names for videos already in the cache; others are ignored. */
+    suspend fun setTopics(topics: Map<String, String>)
+
+    suspend fun clear()
+}
+
+/** One interest in the "For you" profile: a topic name and its share of recent watching (0..1). */
+data class Interest(val label: String, val share: Double)
+
+/** The latest interest profile the recommender computed, for Settings to show. In memory only. */
+interface InterestProfileStore {
+    val interests: kotlinx.coroutines.flow.StateFlow<List<Interest>>
+
+    fun publish(interests: List<Interest>)
+}
+
+/** What the user told "For you": videos they are not interested in, and channels to leave out. */
+data class RecommendationFeedback(
+    val notInterested: Set<String> = emptySet(),
+    /** Channels of the videos marked not interested; they rank a little lower. */
+    val notInterestedChannels: Set<String> = emptySet(),
+    val hiddenChannels: Set<String> = emptySet(),
+    /** Channel id → name, for listing hidden channels. */
+    val hiddenChannelNames: Map<String, String?> = emptyMap(),
+    /** Interests the user removed; videos on these topics no longer feed "For you". */
+    val mutedTopics: Set<String> = emptySet(),
+)
+
+interface RecommendationFeedbackRepository {
+    val feedback: Flow<RecommendationFeedback>
+
+    suspend fun notInterested(videoId: String, channelId: String?, title: String?)
+
+    suspend fun hideChannel(channelId: String, channelName: String?)
+
+    suspend fun unhideChannel(channelId: String)
+
+    suspend fun muteTopic(label: String)
+
+    suspend fun unmuteTopic(label: String)
+
+    /** Forgets every "Not interested" video. */
+    suspend fun clearNotInterested()
+
+    suspend fun clear()
+}
+
 interface HistoryRepository {
     val history: Flow<List<HistoryEntry>>
 

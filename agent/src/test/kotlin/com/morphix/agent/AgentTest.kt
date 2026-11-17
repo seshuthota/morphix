@@ -56,7 +56,7 @@ class AgentTest {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
     private fun latestStyle(e: Experience) =
-        VideoListSpec.of(e.screen(DefaultIds.HOME)!!.root.components().first { it.id == DefaultIds.LATEST_LIST }).cardStyle
+        VideoListSpec.of(e.screen(DefaultIds.HOME)!!.root.components().first { it.id == DefaultIds.FOR_YOU_LIST }).cardStyle
 
     // Tools ---------------------------------------------------------------------------------------
 
@@ -64,7 +64,7 @@ class AgentTest {
     fun `get_definition returns the outline, a scope and a screen`() = runTest {
         val outline = json(tools().execute(call("get_definition", "scope" to "outline")).content)
         assertEquals("home", outline["screens"]!!.jsonArray.first().jsonObject["id"]!!.let { (it as JsonPrimitive).content })
-        assertTrue(outline.toString().contains(DefaultIds.LATEST_LIST))
+        assertTrue(outline.toString().contains(DefaultIds.FOR_YOU_LIST))
 
         val workflows = Json.parseToJsonElement(tools().execute(call("get_definition", "scope" to "workflows")).content)
         assertEquals(2, (workflows as JsonArray).size)
@@ -195,7 +195,7 @@ class AgentTest {
 
     @Test
     fun `propose_changes returns structured errors, no_change and missing summary`() = runTest {
-        val badEnum = Json.parseToJsonElement("""[{"op":"set_props","id":"latest_list","props":{"cardStyle":"tiny"}}]""")
+        val badEnum = Json.parseToJsonElement("""[{"op":"set_props","id":"for_you_list","props":{"cardStyle":"tiny"}}]""")
         val rejected = tools().execute(call("propose_changes", "ops" to badEnum, "summary" to "x"))
         assertNull(rejected.proposal)
         val error = json(rejected.content)["errors"]!!.jsonArray.first().jsonObject

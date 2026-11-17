@@ -101,7 +101,7 @@ internal fun v1Json(): String = """
         "children": [
           {
             "type": "component",
-            "id": "latest_list",
+            "id": "for_you_list",
             "component": "VideoList",
             "props": {
               "whenEmpty": "message",

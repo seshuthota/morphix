@@ -162,8 +162,12 @@ internal fun StreamInfo.toStreamDetails(): StreamDetails {    val kind = when (s
         related = relatedItems.orEmpty().filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>()
             .mapNotNull { it.toVideoItem() },
         startPositionMs = startPosition.coerceAtLeast(0) * 1000,
+        category = category?.trim()?.takeIf { it.isNotEmpty() },
+        tags = tags.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(MAX_TAGS),
     )
 }
+
+private const val MAX_TAGS = 30
 
 
 internal fun String.cleanDescription(): String {

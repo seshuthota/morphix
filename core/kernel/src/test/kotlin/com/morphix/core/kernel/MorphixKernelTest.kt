@@ -17,6 +17,10 @@ import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchState
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.data.local.WatchSnapshot
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -125,6 +129,46 @@ class MorphixKernelTest {
             kernel.observe(Query(Sources.RECOMMENDED, limit = 50)).first { it !is QueryState.Loading },
         ).rows.map { it.videoIds() }
         assertEquals(listOf("r1", "r2"), rows)
+    }
+
+    @Test
+    fun `recommended reloads after a new video is watched`() = runTest {
+        val history = FakeHistoryRepository()
+        history.historyFlow.value = listOf(com.morphix.core.model.HistoryEntry("seed", "Seed"))
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        val kernel = testKernel(videoSource = source, history = history)
+        val results = kernel.observe(Query(Sources.RECOMMENDED, limit = 50))
+            .filterIsInstance<QueryState.Data>()
+            .onEach {
+                if (history.historyFlow.value.size == 1) {
+                    source.relatedVideos = listOf(testVideo("r2").item)
+                    history.historyFlow.value = listOf(
+                        com.morphix.core.model.HistoryEntry("next", "Next"),
+                        com.morphix.core.model.HistoryEntry("seed", "Seed"),
+                    )
+                }
+            }
+            .take(2)
+            .toList()
+        // The new video's related list joins in; the earlier seed's (now cached) list still counts.
+        assertEquals(listOf(listOf("r1"), listOf("r2", "r1")), results.map { state -> state.rows.map { it.videoIds() } })
+        assertEquals("each seed is extracted once; the cache serves repeats", 2, source.detailCalls)
+    }
+
+    @Test
+    fun `not interested removes a video from for you at once`() = runTest {
+        val history = FakeHistoryRepository()
+        history.historyFlow.value = listOf(com.morphix.core.model.HistoryEntry("seed", "Seed"))
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item, testVideo("r2").item) }
+        val kernel = testKernel(videoSource = source, history = history)
+        val results = kernel.observe(Query(Sources.RECOMMENDED, limit = 50))
+            .filterIsInstance<QueryState.Data>()
+            .onEach { state ->
+                if (state.rows.size == 2) kernel.perform(Action.RecommendationsNotInterested("r1"))
+            }
+            .take(2)
+            .toList()
+        assertEquals(listOf(listOf("r1", "r2"), listOf("r2")), results.map { state -> state.rows.map { it.videoIds() } })
     }
 
     @Test

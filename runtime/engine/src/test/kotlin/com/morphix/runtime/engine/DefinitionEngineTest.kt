@@ -80,8 +80,8 @@ class DefinitionEngineTest {
     @Test
     fun `a no-op patch does not create a version`() = runTest {
         engine.start()
-        engine.apply(DemoPatches.subscriptionsFirst, summary = "a")
-        engine.apply(DemoPatches.subscriptionsFirst, summary = "b")
+        engine.apply(DemoPatches.forYouFirst, summary = "a")
+        engine.apply(DemoPatches.forYouFirst, summary = "b")
         assertEquals(2, store.commits)
     }
 
@@ -219,9 +219,9 @@ class DefinitionEngineTest {
         DemoPatches.all.forEach { (name, patch) -> assertIs<ApplyResult.Committed>(engine.apply(patch, summary = name)) }
         val homeTab = engine.current!!.findNode(DefaultIds.HOME_TAB)!!.second
         val children = (homeTab as com.morphix.runtime.definition.Node.Container).children
-        // "Subscriptions first" moved Latest to the top; the stock sections follow in order.
+        // Step 3 moved For you to the top; Continue watching follows.
         assertEquals(
-            listOf(DefaultIds.LATEST_SECTION, DefaultIds.CONTINUE_SECTION, DefaultIds.FOR_YOU_SECTION, DefaultIds.TRENDING_SECTION),
+            listOf(DefaultIds.FOR_YOU_SECTION, DefaultIds.CONTINUE_SECTION),
             children.map { it.id },
         )
         assertEquals(com.morphix.runtime.definition.NavLabels.Selected, engine.current!!.navigation.labels)

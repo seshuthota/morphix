@@ -36,7 +36,7 @@ class MigrationsTest {
         val home = defaultExperience().screen(DefaultIds.HOME)!!
         val root = home.root as Node.Container
         val oldRoot = root.copy(
-            children = root.children.filter { it.id == DefaultIds.CONTINUE_SECTION || it.id == DefaultIds.LATEST_SECTION },
+            children = root.children.filter { it.id == DefaultIds.CONTINUE_SECTION || it.id == DefaultIds.FOR_YOU_SECTION },
         )
         val v4 = defaultExperience(theme = ThemeSpec()).let { e ->
             e.copy(

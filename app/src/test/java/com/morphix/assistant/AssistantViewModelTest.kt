@@ -148,7 +148,7 @@ class AssistantViewModelTest {
         viewModel.send("make the feed compact")
         val card = viewModel.change()
         // The list the proposal targets is removed before the user taps Apply.
-        val removed = engine.apply(Patch(listOf(PatchOp.Remove(DefaultIds.LATEST_SECTION))), summary = "Remove Latest")
+        val removed = engine.apply(Patch(listOf(PatchOp.Remove(DefaultIds.FOR_YOU_SECTION))), summary = "Remove Latest")
         assertTrue(removed is ApplyResult.Committed)
         val head = store.headId
 

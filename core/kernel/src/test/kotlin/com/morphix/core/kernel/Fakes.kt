@@ -334,6 +334,10 @@ internal fun testKernel(
     settings: FakeSettingsRepository = FakeSettingsRepository(),
     local: FakeLocalQueryExecutor = FakeLocalQueryExecutor(),
     videos: FakeVideoRepository = FakeVideoRepository(),
+    relatedCache: FakeRelatedCacheRepository = FakeRelatedCacheRepository(),
+    feedback: FakeFeedbackRepository = FakeFeedbackRepository(),
+    labeler: InterestLabeler = InterestLabeler.None,
+    interests: com.morphix.data.local.InterestProfileStore = com.morphix.data.local.repo.InterestProfileStoreImpl(),
 ): MorphixKernel = MorphixKernel(
     localQuery = local,
     videoSource = videoSource,
@@ -344,6 +348,10 @@ internal fun testKernel(
     settingsRepository = settings,
     videoRepository = videos,
     playbackController = playback,
+    relatedCache = relatedCache,
+    feedbackRepository = feedback,
+    interestLabeler = labeler,
+    interestProfile = interests,
 )
 
 internal fun testVideo(id: String, durationSec: Long? = 100, uploadedAt: Long? = 1_000L): SearchResultItem.Video =
@@ -360,3 +368,56 @@ internal fun testVideo(id: String, durationSec: Long? = 100, uploadedAt: Long? =
     )
 
 internal fun QueryState.rowsOrEmpty(): List<Row> = (this as? QueryState.Data)?.rows.orEmpty()
+
+internal class FakeRelatedCacheRepository : com.morphix.data.local.RelatedCacheRepository {
+    val stored = mutableMapOf<String, com.morphix.data.local.VideoSignals>()
+
+    override suspend fun get(videoIds: List<String>, maxAgeMs: Long): Map<String, com.morphix.data.local.VideoSignals> =
+        videoIds.mapNotNull { id -> stored[id]?.let { id to it } }.toMap()
+
+    override suspend fun put(videoId: String, signals: com.morphix.data.local.VideoSignals) {
+        stored[videoId] = signals
+    }
+
+    override suspend fun setTopics(topics: Map<String, String>) {
+        topics.forEach { (id, topic) -> stored[id]?.let { stored[id] = it.copy(topic = topic) } }
+    }
+
+    override suspend fun clear() = stored.clear()
+}
+
+internal class FakeFeedbackRepository : com.morphix.data.local.RecommendationFeedbackRepository {
+    val state = MutableStateFlow(com.morphix.data.local.RecommendationFeedback())
+    override val feedback: Flow<com.morphix.data.local.RecommendationFeedback> = state
+
+    override suspend fun notInterested(videoId: String, channelId: String?, title: String?) {
+        state.value = state.value.copy(
+            notInterested = state.value.notInterested + videoId,
+            notInterestedChannels = state.value.notInterestedChannels + listOfNotNull(channelId),
+        )
+    }
+
+    override suspend fun hideChannel(channelId: String, channelName: String?) {
+        state.value = state.value.copy(hiddenChannels = state.value.hiddenChannels + channelId)
+    }
+
+    override suspend fun unhideChannel(channelId: String) {
+        state.value = state.value.copy(hiddenChannels = state.value.hiddenChannels - channelId)
+    }
+
+    override suspend fun muteTopic(label: String) {
+        state.value = state.value.copy(mutedTopics = state.value.mutedTopics + label)
+    }
+
+    override suspend fun unmuteTopic(label: String) {
+        state.value = state.value.copy(mutedTopics = state.value.mutedTopics - label)
+    }
+
+    override suspend fun clearNotInterested() {
+        state.value = state.value.copy(notInterested = emptySet(), notInterestedChannels = emptySet())
+    }
+
+    override suspend fun clear() {
+        state.value = com.morphix.data.local.RecommendationFeedback()
+    }
+}

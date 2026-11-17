@@ -27,29 +27,29 @@ class PatchTest {
 
     @Test
     fun `set_props merges component props`() {
-        val result = apply(PatchOp.SetProps(Ids.LATEST_LIST, props("cardStyle" to "compact"))).applied()
-        val node = result.findNode(Ids.LATEST_LIST)!!.second as Node.Component
+        val result = apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("cardStyle" to "compact"))).applied()
+        val node = result.findNode(Ids.FOR_YOU_LIST)!!.second as Node.Component
         assertEquals(JsonPrimitive("compact"), node.props["cardStyle"])
         assertEquals(JsonPrimitive(true), node.props["paginate"], "other props are kept")
     }
 
     @Test
     fun `set_props null resets a prop to its default`() {
-        val result = apply(PatchOp.SetProps(Ids.LATEST_LIST, props("cardStyle" to null))).applied()
-        val node = result.findNode(Ids.LATEST_LIST)!!.second as Node.Component
+        val result = apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("cardStyle" to null))).applied()
+        val node = result.findNode(Ids.FOR_YOU_LIST)!!.second as Node.Component
         assertNull(node.props["cardStyle"])
         assertEquals(CardStyleSpec.Standard, VideoListSpec.of(node).cardStyle)
     }
 
     @Test
     fun `set_props on a section changes its title`() {
-        val result = apply(PatchOp.SetProps(Ids.LATEST_SECTION, props("title" to "Subscriptions"))).applied()
-        assertEquals("Subscriptions", (result.findNode(Ids.LATEST_SECTION)!!.second as Node.Container).title)
+        val result = apply(PatchOp.SetProps(Ids.FOR_YOU_SECTION, props("title" to "Subscriptions"))).applied()
+        assertEquals("Subscriptions", (result.findNode(Ids.FOR_YOU_SECTION)!!.second as Node.Container).title)
     }
 
     @Test
     fun `set_props on a container rejects unknown keys`() {
-        assertEquals(listOf(Codes.UNKNOWN_PROP), apply(PatchOp.SetProps(Ids.LATEST_SECTION, props("layout" to "grid"))).rejectedCodes())
+        assertEquals(listOf(Codes.UNKNOWN_PROP), apply(PatchOp.SetProps(Ids.FOR_YOU_SECTION, props("layout" to "grid"))).rejectedCodes())
     }
 
     @Test
@@ -59,10 +59,10 @@ class PatchTest {
 
     @Test
     fun `set_props with a bad value fails validation`() {
-        assertEquals(listOf(Codes.INVALID_ENUM), apply(PatchOp.SetProps(Ids.LATEST_LIST, props("cardStyle" to "tiny"))).rejectedCodes())
-        assertEquals(listOf(Codes.PROP_OUT_OF_RANGE), apply(PatchOp.SetProps(Ids.LATEST_LIST, props("titleMaxLines" to 9))).rejectedCodes())
-        assertEquals(listOf(Codes.INVALID_PROP_TYPE), apply(PatchOp.SetProps(Ids.LATEST_LIST, props("showViews" to "yes"))).rejectedCodes())
-        assertEquals(listOf(Codes.UNKNOWN_PROP), apply(PatchOp.SetProps(Ids.LATEST_LIST, props("title" to "x"))).rejectedCodes())
+        assertEquals(listOf(Codes.INVALID_ENUM), apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("cardStyle" to "tiny"))).rejectedCodes())
+        assertEquals(listOf(Codes.PROP_OUT_OF_RANGE), apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("titleMaxLines" to 9))).rejectedCodes())
+        assertEquals(listOf(Codes.INVALID_PROP_TYPE), apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("showViews" to "yes"))).rejectedCodes())
+        assertEquals(listOf(Codes.UNKNOWN_PROP), apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("title" to "x"))).rejectedCodes())
     }
 
     // insert --------------------------------------------------------------------------------
@@ -70,7 +70,7 @@ class PatchTest {
     @Test
     fun `insert at an index`() {
         val result = apply(PatchOp.Insert(Ids.HOME_TAB, text("hello", "Hi"), index = 1)).applied()
-        assertEquals(listOf(Ids.CONTINUE_SECTION, "hello", Ids.FOR_YOU_SECTION, Ids.TRENDING_SECTION, Ids.LATEST_SECTION), result.homeChildren())
+        assertEquals(listOf(Ids.CONTINUE_SECTION, "hello", Ids.FOR_YOU_SECTION), result.homeChildren())
     }
 
     @Test
@@ -86,35 +86,35 @@ class PatchTest {
     @Test
     fun `insert under a missing parent or a component`() {
         assertEquals(listOf(Codes.UNKNOWN_TARGET), apply(PatchOp.Insert("nope", text("t", "x"))).rejectedCodes())
-        assertEquals(listOf(Codes.NOT_A_CONTAINER), apply(PatchOp.Insert(Ids.LATEST_LIST, text("t", "x"))).rejectedCodes())
+        assertEquals(listOf(Codes.NOT_A_CONTAINER), apply(PatchOp.Insert(Ids.FOR_YOU_LIST, text("t", "x"))).rejectedCodes())
     }
 
     @Test
     fun `insert with an existing id is rejected`() {
-        assertEquals(listOf(Codes.DUPLICATE_ID), apply(PatchOp.Insert(Ids.HOME_ROOT, text(Ids.LATEST_LIST, "x"))).rejectedCodes())
+        assertEquals(listOf(Codes.DUPLICATE_ID), apply(PatchOp.Insert(Ids.HOME_ROOT, text(Ids.FOR_YOU_LIST, "x"))).rejectedCodes())
     }
 
     // move ----------------------------------------------------------------------------------
 
     @Test
     fun `move reorders sections`() {
-        val result = apply(PatchOp.Move(Ids.LATEST_SECTION, Ids.HOME_TAB, 0)).applied()
-        assertEquals(listOf(Ids.LATEST_SECTION, Ids.CONTINUE_SECTION, Ids.FOR_YOU_SECTION, Ids.TRENDING_SECTION), result.homeChildren())
+        val result = apply(PatchOp.Move(Ids.FOR_YOU_SECTION, Ids.HOME_TAB, 0)).applied()
+        assertEquals(listOf(Ids.FOR_YOU_SECTION, Ids.CONTINUE_SECTION), result.homeChildren())
     }
 
     @Test
     fun `move into another container and clamp`() {
-        val result = apply(PatchOp.Move(Ids.CONTINUE_LIST, Ids.LATEST_SECTION, 42)).applied()
-        val latest = result.findNode(Ids.LATEST_SECTION)!!.second as Node.Container
-        assertEquals(listOf(Ids.LATEST_LIST, Ids.CONTINUE_LIST), latest.children.map { it.id })
+        val result = apply(PatchOp.Move(Ids.CONTINUE_LIST, Ids.FOR_YOU_SECTION, 42)).applied()
+        val latest = result.findNode(Ids.FOR_YOU_SECTION)!!.second as Node.Container
+        assertEquals(listOf(Ids.FOR_YOU_LIST, Ids.CONTINUE_LIST), latest.children.map { it.id })
     }
 
     @Test
     fun `move errors`() {
         assertEquals(listOf(Codes.UNKNOWN_TARGET), apply(PatchOp.Move("nope", Ids.HOME_ROOT)).rejectedCodes())
-        assertEquals(listOf(Codes.UNKNOWN_TARGET), apply(PatchOp.Move(Ids.LATEST_LIST, "nope")).rejectedCodes())
-        assertEquals(listOf(Codes.NOT_A_CONTAINER), apply(PatchOp.Move(Ids.LATEST_SECTION, Ids.CONTINUE_LIST)).rejectedCodes())
-        assertEquals(listOf(Codes.CANNOT_REMOVE_ROOT), apply(PatchOp.Move(Ids.HOME_ROOT, Ids.LATEST_SECTION)).rejectedCodes())
+        assertEquals(listOf(Codes.UNKNOWN_TARGET), apply(PatchOp.Move(Ids.FOR_YOU_LIST, "nope")).rejectedCodes())
+        assertEquals(listOf(Codes.NOT_A_CONTAINER), apply(PatchOp.Move(Ids.FOR_YOU_SECTION, Ids.CONTINUE_LIST)).rejectedCodes())
+        assertEquals(listOf(Codes.CANNOT_REMOVE_ROOT), apply(PatchOp.Move(Ids.HOME_ROOT, Ids.FOR_YOU_SECTION)).rejectedCodes())
     }
 
     @Test
@@ -129,7 +129,7 @@ class PatchTest {
     @Test
     fun `remove a section and its children`() {
         val result = apply(PatchOp.Remove(Ids.CONTINUE_SECTION)).applied()
-        assertEquals(listOf(Ids.FOR_YOU_SECTION, Ids.TRENDING_SECTION, Ids.LATEST_SECTION), result.homeChildren())
+        assertEquals(listOf(Ids.FOR_YOU_SECTION), result.homeChildren())
         assertNull(result.findNode(Ids.CONTINUE_LIST))
     }
 
@@ -151,7 +151,7 @@ class PatchTest {
                 },
             ),
             PatchOp.SetNavigation(buildJsonObject { put("labels", "never") }),
-            PatchOp.SetProps(Ids.LATEST_LIST, buildJsonObject { put("cardStyle", "tile"); put("showMenu", false) }),
+            PatchOp.SetProps(Ids.FOR_YOU_LIST, buildJsonObject { put("cardStyle", "tile"); put("showMenu", false) }),
         ).applied()
         assertEquals(FontFamilySpec.Serif, result.theme.fontFamily)
         assertEquals(ColorStyle.Vibrant, result.theme.colorStyle)
@@ -160,7 +160,7 @@ class PatchTest {
         assertEquals(NavLabels.Never, result.navigation.labels)
         // Merging one navigation key keeps the tabs.
         assertEquals(defaultExperience().navigation.tabs, result.navigation.tabs)
-        val list = VideoListSpec.of(result.findNode(Ids.LATEST_LIST)!!.second as Node.Component)
+        val list = VideoListSpec.of(result.findNode(Ids.FOR_YOU_LIST)!!.second as Node.Component)
         assertEquals(CardStyleSpec.Tile, list.cardStyle)
         assertEquals(false, list.showMenu)
 

@@ -3,6 +3,9 @@ package com.morphix.data.local.di
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.InterestProfileStore
+import com.morphix.data.local.RecommendationFeedbackRepository
+import com.morphix.data.local.RelatedCacheRepository
 import com.morphix.data.local.SearchHistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
@@ -14,6 +17,9 @@ import com.morphix.runtime.definition.DefinitionVersionStore
 import com.morphix.runtime.definition.WorkflowRunStore
 import com.morphix.data.local.repo.FeedRepositoryImpl
 import com.morphix.data.local.repo.HistoryRepositoryImpl
+import com.morphix.data.local.repo.InterestProfileStoreImpl
+import com.morphix.data.local.repo.RecommendationFeedbackRepositoryImpl
+import com.morphix.data.local.repo.RelatedCacheRepositoryImpl
 import com.morphix.data.local.repo.SearchHistoryRepositoryImpl
 import com.morphix.data.local.repo.SettingsRepositoryImpl
 import com.morphix.data.local.repo.SubscriptionRepositoryImpl
@@ -45,6 +51,15 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindSearchHistoryRepository(impl: SearchHistoryRepositoryImpl): SearchHistoryRepository
+
+    @Binds
+    abstract fun bindRelatedCacheRepository(impl: RelatedCacheRepositoryImpl): RelatedCacheRepository
+
+    @Binds
+    abstract fun bindRecommendationFeedbackRepository(impl: RecommendationFeedbackRepositoryImpl): RecommendationFeedbackRepository
+
+    @Binds
+    abstract fun bindInterestProfileStore(impl: InterestProfileStoreImpl): InterestProfileStore
 
     @Binds
     abstract fun bindSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository

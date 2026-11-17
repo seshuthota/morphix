@@ -1,0 +1,188 @@
+package com.morphix.core.kernel
+
+import com.morphix.core.model.HistoryEntry
+import com.morphix.core.model.VideoItem
+import com.morphix.data.local.FeedRepository
+import com.morphix.data.local.Interest
+import com.morphix.data.local.InterestProfileStore
+import com.morphix.data.local.RecommendationFeedback
+import com.morphix.data.local.RelatedCacheRepository
+import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.local.VideoSignals
+import com.morphix.data.youtube.VideoSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Gathers the "For you" candidates and hands them to [ForYouRanker]. Related lists are kept on the
+ * device ([RelatedCacheRepository]), so after the first run only newly watched videos cost a
+ * network call. Uploads of channels the user watches often but does not follow (RSS, or the
+ * channel's Videos tab now that YouTube's RSS is gone) and the trending page are cached in memory
+ * for an hour. The user's "Not interested" and "Don't recommend channel" feedback is applied here.
+ */
+internal class ForYouFeed(
+    private val videoSource: VideoSource,
+    private val relatedCache: RelatedCacheRepository,
+    private val feedRepository: FeedRepository,
+    private val subscriptionRepository: SubscriptionRepository,
+    private val labeler: InterestLabeler = InterestLabeler.None,
+    private val interestProfile: InterestProfileStore? = null,
+    private val labelsEnabled: suspend () -> Boolean = { true },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val channelUploads = mutableMapOf<String, Pair<Long, List<VideoItem>>>()
+    private var trendingCache: Pair<Long, List<VideoItem>>? = null
+
+    suspend fun build(history: List<HistoryEntry>, feedback: RecommendationFeedback = RecommendationFeedback()): List<VideoItem> {
+        val now = clock()
+        val candidates = ForYouRanker.seeds(history, now, count = ForYouRanker.SEED_COUNT * 2)
+        val affinity = ForYouRanker.channelAffinity(history, now)
+        val subscriptions = subscriptionRepository.subscriptions.first()
+        val subscribed = subscriptions.map { it.channelId }.toSet()
+
+        // A removed interest stops feeding the feed: its seeds are dropped and the next strongest
+        // watches take their place (fetched in a second pass, then checked again).
+        fun muted(signals: Map<String, VideoSignals>, seed: ForYouRanker.Seed) =
+            signals[seed.videoId]?.let(::topicOf)?.let { it in feedback.mutedTopics } == true
+        var signals = withLabels(seedSignals(candidates.take(ForYouRanker.SEED_COUNT).map { it.videoId }), history)
+        var seeds = candidates.filterNot { muted(signals, it) }.take(ForYouRanker.SEED_COUNT)
+        val unfetched = seeds.map { it.videoId }.filter { it !in signals }
+        if (unfetched.isNotEmpty()) {
+            signals = signals + withLabels(seedSignals(unfetched), history)
+            seeds = seeds.filterNot { muted(signals, it) }
+        }
+        val topics = signals.mapValues { ForYouRanker.SeedTopics(it.value.category, it.value.tags, it.value.topic) }
+        interestProfile?.publish(
+            ForYouRanker.interests(seeds, topics).map { (label, share) -> Interest(label, share) },
+        )
+
+        val uploads = mutableListOf<ForYouRanker.Candidate>()
+        feedRepository.feed.first()
+            .take(SUBSCRIPTION_UPLOADS)
+            .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Subscription) }
+        frequentChannelUploads(affinity, subscribed + feedback.hiddenChannels, now)
+            .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.FrequentChannel) }
+        trending(now).forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
+
+        return ForYouRanker.rank(
+            seeds = seeds,
+            related = signals.mapValues { it.value.related },
+            uploads = uploads,
+            affinity = affinity,
+            subscribed = subscribed,
+            excluded = history.map { it.videoId }.toSet() + feedback.notInterested,
+            now = now,
+            topics = topics,
+            hiddenChannels = feedback.hiddenChannels,
+            dislikedChannels = feedback.notInterestedChannels,
+        )
+    }
+
+    /**
+     * Cached entries first; missing ones are fetched a few at a time, and the wait is bounded. One
+     * stream extraction gives the related list, the category and the tags together.
+     */
+    private suspend fun seedSignals(videoIds: List<String>): Map<String, VideoSignals> {
+        val cached = relatedCache.get(videoIds, RELATED_MAX_AGE_MS)
+        val missing = videoIds.filter { it !in cached }
+        if (missing.isEmpty()) return cached
+        val fetched = mutableMapOf<String, VideoSignals>()
+        val gate = Semaphore(FETCH_PARALLELISM)
+        withTimeoutOrNull(FETCH_BUDGET_MS) {
+            coroutineScope {
+                missing.map { videoId ->
+                    async {
+                        gate.withPermit {
+                            val details = runCatching { videoSource.streamDetails(videoId) }.getOrNull()
+                            if (details != null) {
+                                val signals = VideoSignals(details.related, details.category, details.tags)
+                                synchronized(fetched) { fetched[videoId] = signals }
+                                runCatching { relatedCache.put(videoId, signals) }
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+        return cached + synchronized(fetched) { fetched.toMap() }
+    }
+
+    private suspend fun frequentChannelUploads(
+        affinity: List<ForYouRanker.ChannelAffinity>,
+        subscribed: Set<String>,
+        now: Long,
+    ): List<VideoItem> {
+        val channels = affinity
+            .filter { it.channelId != null && it.channelId !in subscribed && it.score >= MIN_CHANNEL_AFFINITY }
+            .take(FREQUENT_CHANNELS)
+        return channels.flatMap { channel ->
+            val id = channel.channelId!!
+            val hit = synchronized(channelUploads) { channelUploads[id] }
+            if (hit != null && now - hit.first < CHANNEL_TTL_MS) return@flatMap hit.second
+            val items = withTimeoutOrNull(CHANNEL_TIMEOUT_MS) {
+                runCatching { videoSource.channelFeed(id, channel.channelName.orEmpty()).map { it.video } }
+                    .recoverCatching { videoSource.channelVideos("https://www.youtube.com/channel/$id").items }
+                    .getOrNull()
+            } ?: return@flatMap hit?.second.orEmpty()
+            val recent = items.take(UPLOADS_PER_CHANNEL)
+            synchronized(channelUploads) { channelUploads[id] = now to recent }
+            recent
+        }
+    }
+
+    private fun topicOf(signals: VideoSignals): String? = signals.topic ?: signals.category
+
+    /**
+     * Asks the labeller to name the topic of seeds that have none yet, at most once per video
+     * (labels are stored with the cached signals). Failures and timeouts leave them unlabelled.
+     */
+    private suspend fun withLabels(signals: Map<String, VideoSignals>, history: List<HistoryEntry>): Map<String, VideoSignals> {
+        if (labeler === InterestLabeler.None || !labelsEnabled()) return signals
+        val missing = signals.filterValues { it.topic == null }
+        if (missing.isEmpty()) return signals
+        val byId = history.associateBy { it.videoId }
+        val inputs = missing.map { (videoId, s) ->
+            LabelInput(videoId, byId[videoId]?.title.orEmpty(), byId[videoId]?.channelName, s.category, s.tags.take(LABEL_TAGS))
+        }
+        val known = (signals.values.mapNotNull { it.topic } + interestProfile?.interests?.value.orEmpty().map { it.label }).distinct()
+        val labels = withTimeoutOrNull(LABEL_TIMEOUT_MS) {
+            runCatching { labeler.label(inputs, known) }.getOrNull()
+        }.orEmpty()
+            .mapValues { it.value.trim().take(MAX_LABEL_LENGTH) }
+            .filter { (id, label) -> id in missing && label.isNotEmpty() }
+        if (labels.isEmpty()) return signals
+        runCatching { relatedCache.setTopics(labels) }
+        return signals.mapValues { (id, s) -> labels[id]?.let { s.copy(topic = it) } ?: s }
+    }
+
+    /** The first trending page, at most once an hour; the ranker keeps only what matches. */
+    private suspend fun trending(now: Long): List<VideoItem> {
+        trendingCache?.let { (at, items) -> if (now - at < TRENDING_TTL_MS) return items }
+        val items = withTimeoutOrNull(CHANNEL_TIMEOUT_MS) {
+            runCatching { videoSource.trending(null).items }.getOrNull()
+        } ?: return trendingCache?.second.orEmpty()
+        trendingCache = now to items
+        return items
+    }
+
+    private companion object {
+        const val TRENDING_TTL_MS = 60 * 60 * 1000L
+        const val LABEL_TIMEOUT_MS = 20_000L
+        const val LABEL_TAGS = 10
+        const val MAX_LABEL_LENGTH = 40
+        const val RELATED_MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
+        const val FETCH_PARALLELISM = 4
+        const val FETCH_BUDGET_MS = 25_000L
+        const val SUBSCRIPTION_UPLOADS = 60
+        const val FREQUENT_CHANNELS = 4
+        const val MIN_CHANNEL_AFFINITY = 0.15
+        const val UPLOADS_PER_CHANNEL = 5
+        const val CHANNEL_TTL_MS = 60 * 60 * 1000L
+        const val CHANNEL_TIMEOUT_MS = 8_000L
+    }
+}

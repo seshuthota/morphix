@@ -24,12 +24,12 @@ object DemoPatches {
 
     /** Step 2 — Home's feed becomes a compact list. */
     val compactList = Patch(
-        listOf(PatchOp.SetProps(Ids.LATEST_LIST, buildJsonObject { put("cardStyle", "compact") })),
+        listOf(PatchOp.SetProps(Ids.FOR_YOU_LIST, buildJsonObject { put("cardStyle", "compact") })),
     )
 
-    /** Step 3 — subscriptions (the Latest feed section) first. */
-    val subscriptionsFirst = Patch(
-        listOf(PatchOp.Move(Ids.LATEST_SECTION, Ids.HOME_TAB, 0)),
+    /** Step 3 — the For you feed above Continue watching. */
+    val forYouFirst = Patch(
+        listOf(PatchOp.Move(Ids.FOR_YOU_SECTION, Ids.HOME_TAB, 0)),
     )
 
     /** Step 4 — a dark teal theme with large corners. */
@@ -313,7 +313,7 @@ object DemoPatches {
     val all: List<Pair<String, Patch>> = listOf(
         "1. Hide Shorts" to hideShorts,
         "2. Compact list" to compactList,
-        "3. Subscriptions first" to subscriptionsFirst,
+        "3. For you first" to forYouFirst,
         "4. Dark teal theme" to theme,
         "5. Unfinished tutorials" to unfinishedTutorials,
         "6. Learning tracks" to learningTracks,

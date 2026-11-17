@@ -199,7 +199,7 @@ class ScriptedChatModel : ChatModel {
             }
             fun setStyle(value: String) = turn.propose(
                 "Show the Home feed as $style cards",
-                op("set_props", "id" to JsonPrimitive("latest_list"), "props" to buildJsonObject { put("cardStyle", value) }),
+                op("set_props", "id" to JsonPrimitive("for_you_list"), "props" to buildJsonObject { put("cardStyle", value) }),
             )
             when {
                 turn.results.isEmpty() -> turn.read("screen:home")
@@ -214,8 +214,8 @@ class ScriptedChatModel : ChatModel {
             val first = turn.has("first", "top", "above")
             val section = when {
                 !first -> return@listOf null
-                turn.has("continue watching") && !turn.has("subscription", "latest") -> "continue_section" to "Continue watching"
-                turn.has("subscription", "latest", "feed") -> "latest_section" to "the subscriptions feed"
+                turn.has("continue watching") && !turn.has("for you", "feed") -> "continue_section" to "Continue watching"
+                turn.has("for you", "feed", "recommend") -> "for_you_section" to "For you"
                 else -> return@listOf null
             }
             readThenPropose(turn, "screen:home", { _ ->

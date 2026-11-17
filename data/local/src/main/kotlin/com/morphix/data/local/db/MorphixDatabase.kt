@@ -20,8 +20,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DefinitionVersionEntity::class,
         DefinitionHeadEntity::class,
         WorkflowRunEntity::class,
+        RelatedCacheEntity::class,
+        RecommendationFeedbackEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class MorphixDatabase : RoomDatabase() {
@@ -42,6 +44,10 @@ abstract class MorphixDatabase : RoomDatabase() {
     abstract fun definitionDao(): DefinitionDao
 
     abstract fun workflowRunDao(): WorkflowRunDao
+
+    abstract fun relatedCacheDao(): RelatedCacheDao
+
+    abstract fun recommendationFeedbackDao(): RecommendationFeedbackDao
 
     companion object {
         const val NAME = "morphix.db"
@@ -237,6 +243,42 @@ abstract class MorphixDatabase : RoomDatabase() {
             }
         }
 
-        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        /**
+         * v6 adds the recommender's tables: related lists, categories and tags of watched videos,
+         * and the user's "Not interested" / "Don't recommend channel" feedback. Only creates tables.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `related_cache` (
+                        `videoId` TEXT NOT NULL,
+                        `fetchedAt` INTEGER NOT NULL,
+                        `itemsJson` TEXT NOT NULL,
+                        `category` TEXT,
+                        `tagsJson` TEXT NOT NULL,
+                        `topic` TEXT,
+                        PRIMARY KEY(`videoId`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_related_cache_fetchedAt` ON `related_cache` (`fetchedAt`)")
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `recommendation_feedback` (
+                        `kind` TEXT NOT NULL,
+                        `key` TEXT NOT NULL,
+                        `channelKey` TEXT,
+                        `label` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`kind`, `key`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> =
+            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
     }
 }

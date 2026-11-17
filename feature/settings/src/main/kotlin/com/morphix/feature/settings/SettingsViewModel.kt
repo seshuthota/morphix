@@ -9,6 +9,9 @@ import android.net.Uri
 import com.morphix.core.model.ImportResult
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.Interest
+import com.morphix.data.local.InterestProfileStore
+import com.morphix.data.local.RecommendationFeedbackRepository
 import com.morphix.data.local.SearchHistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
@@ -17,6 +20,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import com.morphix.runtime.definition.Patch
@@ -38,7 +42,48 @@ class SettingsViewModel @Inject constructor(
     private val subscriptions: SubscriptionRepository,
     private val history: HistoryRepository,
     private val definitionEngine: DefinitionEngine,
+    private val feedback: RecommendationFeedbackRepository,
+    interestProfile: InterestProfileStore,
 ) : ViewModel() {
+
+    /** The "For you" section: interests from the last feed build, plus what the user hid. */
+    val forYou: StateFlow<ForYouSettings> = combine(
+        interestProfile.interests,
+        feedback.feedback,
+        settingsRepository.settings,
+    ) { interests, fb, settings ->
+        ForYouSettings(
+            aiLabels = settings.aiInterestLabels,
+            interests = interests,
+            removedTopics = fb.mutedTopics.sorted(),
+            hiddenChannels = fb.hiddenChannels.map { it to (fb.hiddenChannelNames[it] ?: it) }.sortedBy { it.second.lowercase() },
+            notInterestedCount = fb.notInterested.size,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouSettings())
+
+    fun setAiInterestLabels(enabled: Boolean) = update { it.copy(aiInterestLabels = enabled) }
+
+    fun removeInterest(label: String) {
+        viewModelScope.launch {
+            feedback.muteTopic(label)
+            _message.value = "\"$label\" removed from For you"
+        }
+    }
+
+    fun restoreInterest(label: String) {
+        viewModelScope.launch { feedback.unmuteTopic(label) }
+    }
+
+    fun showChannelAgain(channelId: String) {
+        viewModelScope.launch { feedback.unhideChannel(channelId) }
+    }
+
+    fun clearNotInterested() {
+        viewModelScope.launch {
+            feedback.clearNotInterested()
+            _message.value = "Dismissed videos can appear in For you again"
+        }
+    }
 
     /**
      * Theme comes from the Experience Definition (review R3), not from [AppSettings]. The rows
@@ -184,3 +229,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.update(transform) }
     }
 }
+
+data class ForYouSettings(
+    val aiLabels: Boolean = true,
+    val interests: List<Interest> = emptyList(),
+    val removedTopics: List<String> = emptyList(),
+    /** Channel id to name. */
+    val hiddenChannels: List<Pair<String, String>> = emptyList(),
+    val notInterestedCount: Int = 0,
+)

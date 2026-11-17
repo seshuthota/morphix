@@ -93,7 +93,7 @@ class CodecTest {
 
     @Test
     fun `patch json decodes with op discriminator`() {
-        val json = """{"ops":[{"op":"set_props","id":"latest_list","props":{"cardStyle":"compact"}}]}"""
+        val json = """{"ops":[{"op":"set_props","id":"for_you_list","props":{"cardStyle":"compact"}}]}"""
         val patch = assertIs<DecodeResult.Ok<Patch>>(PatchCodec.decode(json)).value
         val op = assertIs<PatchOp.SetProps>(patch.ops.single())
         assertEquals(JsonPrimitive("compact"), op.props["cardStyle"])

@@ -35,42 +35,68 @@ class ScreenLayoutTest {
     private val home = defaultExperience().screen(DefaultIds.HOME)!!
 
     @Test
-    fun `default home flattens continue carousel above latest cards`() {
+    fun `default home flattens continue carousel above for you cards`() {
         val body = ScreenLayout.body(
             home,
-            mapOf(DefaultIds.CONTINUE_LIST to data("c1", "c2"), DefaultIds.LATEST_LIST to data("f1", "f2", "f3")),
+            mapOf(DefaultIds.CONTINUE_LIST to data("c1", "c2"), DefaultIds.FOR_YOU_LIST to data("f1", "f2", "f3")),
         ) as ScreenBody.Grid
         assertEquals(
-            listOf("h:continue_section", "carousel:continue_list", "h:latest_section", "latest_list/v:f1", "latest_list/v:f2", "latest_list/v:f3"),
+            listOf("h:continue_section", "carousel:continue_list", "h:for_you_section", "for_you_list/v:f1", "for_you_list/v:f2", "for_you_list/v:f3"),
             body.items.map { it.key },
         )
-        assertEquals(DefaultIds.LATEST_LIST, body.paginatingNodeId)
+        assertEquals(DefaultIds.FOR_YOU_LIST, body.paginatingNodeId)
     }
 
     @Test
     fun `section hides when every child is empty`() {
-        val body = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to data(), DefaultIds.LATEST_LIST to data("f1"))) as ScreenBody.Grid
+        val body = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to data(), DefaultIds.FOR_YOU_LIST to data("f1"))) as ScreenBody.Grid
         assertTrue(body.items.none { it.key == "h:continue_section" })
-        // Still loading counts as empty too: no flash of an empty heading.
-        val loading = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to SourceState(), DefaultIds.LATEST_LIST to data("f1"))) as ScreenBody.Grid
-        assertTrue(loading.items.none { it.key == "h:continue_section" })
+        // Still loading shows no empty heading, and nothing below it jumps in first.
+        val loading = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to SourceState(), DefaultIds.FOR_YOU_LIST to data("f1")))
+        assertEquals(ScreenBody.FullLoading, loading)
+    }
+
+    @Test
+    fun `sections below a loading section wait so nothing is pushed down`() {
+        val screen = Screen(
+            "s",
+            "S",
+            container(
+                "root",
+                ContainerKind.Column,
+                container("top_section", ContainerKind.Section, list("top"), title = "Top"),
+                container("mid_section", ContainerKind.Section, list("mid", "whenEmpty" to "hide"), title = "Mid"),
+                container("feed_section", ContainerKind.Section, list("feed", "paginate" to true), title = "Feed"),
+            ),
+        )
+        val sources = mapOf("top" to data("t1"), "mid" to SourceState(), "feed" to data("f1", "f2"))
+        val body = ScreenLayout.body(screen, sources) as ScreenBody.Grid
+        assertEquals(listOf("h:top_section", "top/v:t1", "loading:mid_section"), body.items.map { it.key })
+        assertEquals(null, body.paginatingNodeId)
+
+        val loaded = ScreenLayout.body(screen, sources + ("mid" to data("m1"))) as ScreenBody.Grid
+        assertEquals(
+            listOf("h:top_section", "top/v:t1", "h:mid_section", "mid/v:m1", "h:feed_section", "feed/v:f1", "feed/v:f2"),
+            loaded.items.map { it.key },
+        )
+        assertEquals("feed", loaded.paginatingNodeId)
     }
 
     @Test
     fun `paginating list owns full-page loading, error and empty`() {
-        assertEquals(ScreenBody.FullLoading, ScreenLayout.body(home, mapOf(DefaultIds.LATEST_LIST to SourceState())))
-        val error = ScreenLayout.body(home, mapOf(DefaultIds.LATEST_LIST to SourceState(hasLoaded = true, error = SourceError.Network)))
+        assertEquals(ScreenBody.FullLoading, ScreenLayout.body(home, mapOf(DefaultIds.FOR_YOU_LIST to SourceState())))
+        val error = ScreenLayout.body(home, mapOf(DefaultIds.FOR_YOU_LIST to SourceState(hasLoaded = true, error = SourceError.Network)))
         assertTrue(error is ScreenBody.FullError)
-        val empty = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to data(), DefaultIds.LATEST_LIST to data()))
+        val empty = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to data(), DefaultIds.FOR_YOU_LIST to data()))
         empty as ScreenBody.FullEmpty
         assertEquals("Import subscriptions", empty.actionLabel)
     }
 
     @Test
     fun `empty feed with continue watching stays a grid with an inline message`() {
-        val body = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.LATEST_LIST to data())) as ScreenBody.Grid
+        val body = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.FOR_YOU_LIST to data())) as ScreenBody.Grid
         assertTrue(body.items.any { it is GridItem.Carousel })
-        assertTrue(body.items.any { it is GridItem.Empty && it.nodeId == DefaultIds.LATEST_LIST })
+        assertTrue(body.items.any { it is GridItem.Empty && it.nodeId == DefaultIds.FOR_YOU_LIST })
     }
 
     @Test
@@ -128,7 +154,7 @@ class ScreenLayoutTest {
 
     @Test
     fun `item keys are unique and stable across theme or card changes`() {
-        val sources = mapOf(DefaultIds.CONTINUE_LIST to data("x"), DefaultIds.LATEST_LIST to data("x", "y"))
+        val sources = mapOf(DefaultIds.CONTINUE_LIST to data("x"), DefaultIds.FOR_YOU_LIST to data("x", "y"))
         val keys = (ScreenLayout.body(home, sources) as ScreenBody.Grid).items.map { it.key }
         assertEquals(keys.size, keys.toSet().size)
     }

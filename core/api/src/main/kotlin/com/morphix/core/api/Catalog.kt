@@ -224,7 +224,7 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         rowTypes = listOf(RowType.Video),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
         maxLimit = 50,
-        description = "Videos related to the last few videos you watched, minus anything already watched. One page; cached for ten minutes.",
+        description = "The For you feed: related videos of what you watched (weighted by how much and how recently), uploads from subscriptions and from channels you watch often, ranked and mixed so no topic or channel takes over. Shorts and anything already watched are left out. Up to 200 rows, paged 50 at a time; rebuilt when you watch something or subscriptions upload.",
     ),
 )
 
@@ -343,6 +343,20 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "history.remove",
         listOf(ParamCapability("videoId", "string")),
         "Remove one video from history.",
+    ),
+    ActionCapability(
+        "recommendations.notInterested",
+        listOf(
+            ParamCapability("videoId", "string"),
+            ParamCapability("channelId", "string", required = false),
+            ParamCapability("title", "string", required = false),
+        ),
+        "Never show this video in For you again; its channel ranks a little lower.",
+    ),
+    ActionCapability(
+        "recommendations.hideChannel",
+        listOf(ParamCapability("channelId", "string"), ParamCapability("channelName", "string", required = false)),
+        "Keep a channel out of For you. Search, subscriptions and channel pages still show it.",
     ),
     ActionCapability("feed.refresh", emptyList(), "Refresh the subscription feed now."),
     ActionCapability(

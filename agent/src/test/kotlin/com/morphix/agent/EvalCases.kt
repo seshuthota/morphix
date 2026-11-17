@@ -32,7 +32,7 @@ object EvalCases {
         patches.fold(this) { e, patch -> (DefinitionPipeline.apply(e, patch) as PatchResult.Applied).experience }
 
     private fun style(e: Experience) =
-        VideoListSpec.of(e.screen(DefaultIds.HOME)!!.root.components().first { it.id == DefaultIds.LATEST_LIST }).cardStyle
+        VideoListSpec.of(e.screen(DefaultIds.HOME)!!.root.components().first { it.id == DefaultIds.FOR_YOU_LIST }).cardStyle
 
     /** The first shelf of the Home tab. */
     private fun firstSection(e: Experience) =
@@ -91,12 +91,12 @@ object EvalCases {
         EvalCase("shorts already hidden", "hide shorts", Expectation.NoChange("already"), start = defaultExperience().with(DemoPatches.hideShorts)),
         EvalCase("compact list", "Make the feed more compact", changes { style(it) == CardStyleSpec.Compact }),
         EvalCase("large cards", "I want bigger cards", changes { style(it) == CardStyleSpec.Large }),
-        EvalCase("subscriptions first", "On Home, put the latest videos from my subscriptions above everything else", changes { firstSection(it) == DefaultIds.LATEST_SECTION }),
+        EvalCase("for you first", "On Home, put For you above everything else", changes { firstSection(it) == DefaultIds.FOR_YOU_SECTION }),
         EvalCase(
             "continue watching first",
             "continue watching should be first",
             changes { firstSection(it) == DefaultIds.CONTINUE_SECTION },
-            start = defaultExperience().with(DemoPatches.subscriptionsFirst),
+            start = defaultExperience().with(DemoPatches.forYouFirst),
         ),
         EvalCase("dark theme", "switch to dark mode", changes { it.theme.mode == ThemeMode.Dark }),
         EvalCase(

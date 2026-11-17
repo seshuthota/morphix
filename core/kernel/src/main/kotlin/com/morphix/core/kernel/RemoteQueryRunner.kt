@@ -18,13 +18,23 @@ import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.SourceError
 import com.morphix.core.model.VideoItem
 import com.morphix.data.local.CollectionRepository
+import com.morphix.data.local.FeedRepository
+import com.morphix.data.local.RecommendationFeedback
+import com.morphix.data.local.RecommendationFeedbackRepository
 import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.WatchSnapshot
 import com.morphix.data.youtube.VideoSource
 import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.encodeToString
 
 /**
@@ -36,6 +46,9 @@ internal class RemoteQueryRunner(
     private val videoSource: VideoSource,
     private val historyRepository: HistoryRepository,
     private val collectionRepository: CollectionRepository,
+    private val forYou: ForYouFeed? = null,
+    private val feedRepository: FeedRepository? = null,
+    private val feedbackRepository: RecommendationFeedbackRepository? = null,
     capacity: Int = CURSOR_CAPACITY,
 ) {
     private val cursors = CursorCache(capacity)
@@ -49,12 +62,56 @@ internal class RemoteQueryRunner(
      * this is the only place their title and thumbnail live until the video is watched.
      */
     fun seenVideo(videoId: String): VideoItem? = synchronized(seen) { seen[videoId] }
-    private var recommendedCache: Pair<Long, List<VideoItem>>? = null
+    private var recommendedCache: RecommendedCache? = null
 
-    fun first(query: Query): Flow<QueryState> = flow {
-        emit(QueryState.Loading)
-        emit(firstPage(query))
+    fun first(query: Query): Flow<QueryState> {
+        if (query.source == Sources.RECOMMENDED) return recommendedFlow(query)
+        return flow {
+            emit(QueryState.Loading)
+            emit(firstPage(query))
+        }
     }
+
+    /**
+     * "For you" follows what was watched and what subscriptions uploaded: it re-runs when the seed
+     * videos or the subscription feed change, a little after the change so it does not compete
+     * with the video that just started.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun recommendedFlow(query: Query): Flow<QueryState> {
+        var first = true
+        var lastFeedback: RecommendationFeedback? = null
+        val feedIds = feedRepository?.feed?.map { items -> items.take(FEED_SIGNATURE_ITEMS).map { it.id } }
+            ?: flowOf(emptyList())
+        val feedback = feedbackRepository?.feedback ?: flowOf(RecommendationFeedback())
+        return combine(
+            historyRepository.history.map(::seedSignature).distinctUntilChanged(),
+            feedIds.distinctUntilChanged(),
+            feedback.distinctUntilChanged(),
+        ) { seeds, feed, fb -> Triple(seeds, feed, fb) }
+            .distinctUntilChanged()
+            .transformLatest { (_, _, fb) ->
+                // Feedback ("Not interested") applies at once; a new watch waits a moment so the
+                // rebuild does not compete with the video that just started.
+                val feedbackOnly = lastFeedback != null && lastFeedback != fb
+                lastFeedback = fb
+                if (first) {
+                    first = false
+                    emit(QueryState.Loading)
+                } else if (!feedbackOnly) {
+                    delay(RECOMMENDED_SETTLE_MS)
+                }
+                emit(firstPage(query))
+            }
+    }
+
+    private fun seedSignature(history: List<com.morphix.core.model.HistoryEntry>): List<String> =
+        if (forYou == null) {
+            history.take(RECOMMENDED_SEEDS).map { it.videoId }
+        } else {
+            // Sorted: progress while a video plays reorders weights but should not trigger a rebuild.
+            ForYouRanker.seeds(history, System.currentTimeMillis()).map { it.videoId }.sorted()
+        }
 
     suspend fun firstPage(query: Query): QueryState {
         val problem = validationProblem(query)
@@ -152,24 +209,30 @@ internal class RemoteQueryRunner(
     }
 
     /**
-     * A local recommendation feed: related videos from the last few watched videos, de-duplicated
-     * and without anything already in history. It is cached for ten minutes because each seed costs
-     * a stream extraction.
+     * The "For you" pool. With a [ForYouFeed] it is the ranked mix of related videos, subscription
+     * uploads and frequently watched channels (see [ForYouRanker]); without one (tests that do not
+     * wire it) it falls back to the related videos of the last few watched. The pool is cached
+     * while its inputs are unchanged, for at most ten minutes.
      */
     private suspend fun recommended(): List<VideoItem> {
         val now = System.currentTimeMillis()
-        recommendedCache?.let { (at, items) ->
-            if (now - at < RECOMMENDED_TTL_MS) return items
-        }
         val history = historyRepository.history.first()
-        val watched = history.map { it.videoId }.toSet()
-        val seen = mutableSetOf<String>()
-        val items = history.take(RECOMMENDED_SEEDS)
-            .flatMap { entry ->
-                runCatching { videoSource.related(entry.videoId).items }.getOrDefault(emptyList())
-            }
-            .filter { it.id !in watched && seen.add(it.id) }
-        recommendedCache = now to items
+        val feed = feedRepository?.feed?.first()?.take(FEED_SIGNATURE_ITEMS)?.map { it.id }.orEmpty()
+        val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
+        val signature = seedSignature(history) + feed + feedback.toString()
+        recommendedCache?.let { cache ->
+            if (cache.seeds == signature && now - cache.at < RECOMMENDED_TTL_MS) return cache.items
+        }
+        val items = forYou?.build(history, feedback) ?: run {
+            val watched = history.map { it.videoId }.toSet()
+            val seen = mutableSetOf<String>()
+            history.take(RECOMMENDED_SEEDS).map { it.videoId }
+                .flatMap { videoId ->
+                    runCatching { videoSource.related(videoId).items }.getOrDefault(emptyList())
+                }
+                .filter { it.id !in watched && seen.add(it.id) }
+        }
+        recommendedCache = RecommendedCache(now, signature, items)
         return items
     }
 
@@ -348,5 +411,9 @@ internal class RemoteQueryRunner(
         const val DAY_MS = 24 * 60 * 60 * 1000L
         const val RECOMMENDED_SEEDS = 3
         const val RECOMMENDED_TTL_MS = 10 * 60 * 1000L
+        const val RECOMMENDED_SETTLE_MS = 5_000L
+        const val FEED_SIGNATURE_ITEMS = 20
     }
+
+    private data class RecommendedCache(val at: Long, val seeds: List<String>, val items: List<VideoItem>)
 }

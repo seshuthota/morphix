@@ -137,7 +137,9 @@ All list props and defaults are also in the generated JSON Schema.
 The paginating list owns the screen's full-page loading, error and empty states. A warning
 (`content_after_paginating_list`) is returned when content follows it. `onItemClick` defaults to
 `openVideo` with `videoId = {"ref":"item.id"}`; refs: `item.id`, `item.url`, `item.title`,
-`item.channelId`, `item.channelUrl`, and `item.collectionId` when the bound source is `collection`.
+`item.channelId`, `item.channelUrl`, `item.channelName`, and `item.collectionId` when the bound
+source is `collection`. A ref with no value on the row is left out when the action param is
+optional, and makes the action fail when it is required.
 
 **ChannelList** — needs `data` (channel rows).
 
@@ -292,8 +294,10 @@ commit. Codes are listed in `Errors.kt` (for example `unknown_target`, `unknown_
 ## Default definition
 
 Home is a tabs screen, like the YouTube app. Its "Home" tab (`home_tab`) holds Continue watching (a
-tile carousel), For you (`recommended`), Trending (`trending`) and the paginated subscriptions
-Latest feed, so a fresh install without subscriptions is not empty. Music, Live and Gaming are
+tile carousel) and For you (`recommended`), the paginated main feed: related videos of what was
+watched, subscription uploads and channels watched often, ranked and mixed in the kernel. The
+subscriptions feed alone lives on the Subscriptions screen. For you cards carry "Not interested"
+(`recommendations.notInterested`) and "Don't recommend channel" (`recommendations.hideChannel`). Music, Live and Gaming are
 paginated `trending` feeds for those categories. A tabs screen observes only the selected tab's
 sources, so the other tabs load when first opened.
 History rows carry a "Remove from history" item action.
@@ -527,49 +531,9 @@ collection.
                     "props": {
                       "layout": "list",
                       "cardStyle": "feed",
-                      "maxItems": 10,
-                      "whenEmpty": "hide"
-                    },
-                    "data": "recommended"
-                  }
-                ]
-              },
-              {
-                "type": "container",
-                "id": "trending_section",
-                "kind": "section",
-                "title": "Trending",
-                "children": [
-                  {
-                    "type": "component",
-                    "id": "trending_list",
-                    "component": "VideoList",
-                    "props": {
-                      "layout": "list",
-                      "cardStyle": "feed",
-                      "maxItems": 10,
-                      "whenEmpty": "hide"
-                    },
-                    "data": "trending"
-                  }
-                ]
-              },
-              {
-                "type": "container",
-                "id": "latest_section",
-                "kind": "section",
-                "title": "Latest",
-                "children": [
-                  {
-                    "type": "component",
-                    "id": "latest_list",
-                    "component": "VideoList",
-                    "props": {
-                      "layout": "list",
-                      "cardStyle": "feed",
                       "paginate": true,
                       "whenEmpty": "message",
-                      "emptyMessage": "Import your subscriptions or subscribe from a channel page to build your feed. Pull to refresh.",
+                      "emptyMessage": "Watch a few videos, import your subscriptions or subscribe from a channel page, and your feed builds from them. Pull to refresh.",
                       "emptyAction": {
                         "label": "Import subscriptions",
                         "action": {
@@ -580,7 +544,40 @@ collection.
                         }
                       }
                     },
-                    "data": "latest"
+                    "data": "recommended",
+                    "itemActions": [
+                      {
+                        "label": "Not interested",
+                        "action": {
+                          "action": "recommendations.notInterested",
+                          "args": {
+                            "videoId": {
+                              "ref": "item.id"
+                            },
+                            "channelId": {
+                              "ref": "item.channelId"
+                            },
+                            "title": {
+                              "ref": "item.title"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "label": "Don't recommend channel",
+                        "action": {
+                          "action": "recommendations.hideChannel",
+                          "args": {
+                            "channelId": {
+                              "ref": "item.channelId"
+                            },
+                            "channelName": {
+                              "ref": "item.channelName"
+                            }
+                          }
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -872,7 +869,7 @@ watching, which is history-backed (content rules never filter history).
   "ops": [
     {
       "op": "set_props",
-      "id": "latest_list",
+      "id": "for_you_list",
       "props": {
         "cardStyle": "compact"
       }
@@ -881,16 +878,16 @@ watching, which is history-backed (content rules never filter history).
 }
 ```
 
-### 3. Subscriptions first
+### 3. For you first
 
-Moves the Latest section above Continue watching.
+Moves the For you section above Continue watching.
 
 ```json
 {
   "ops": [
     {
       "op": "move",
-      "id": "latest_section",
+      "id": "for_you_section",
       "parentId": "home_tab",
       "index": 0
     }

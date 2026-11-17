@@ -97,6 +97,7 @@ object Refs {
         "item.title",
         "item.channelId",
         "item.channelUrl",
+        "item.channelName",
     )
 
     /** Extra video ref available only inside a `collection` source. */

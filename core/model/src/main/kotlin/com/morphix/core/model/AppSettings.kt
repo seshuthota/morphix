@@ -23,4 +23,9 @@ data class AppSettings(
     val autoplayNext: Boolean = false,
     val defaultSpeed: Float = 1f,
     val captionsEnabled: Boolean = false,
+    /**
+     * Name "For you" interests with the Assistant's language model. Sends the titles, channels,
+     * categories and tags of the most-watched recent videos to that model's provider.
+     */
+    val aiInterestLabels: Boolean = true,
 )

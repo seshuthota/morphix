@@ -49,6 +49,8 @@ class RoomSchemaV1Test {
                 "definition_versions",
                 "definition_head",
                 "workflow_runs",
+                "related_cache",
+                "recommendation_feedback",
             ),
             tables,
         )
@@ -293,6 +295,48 @@ class RoomSchemaV1Test {
     }
 
     @Test
+    fun `migration five to six adds the related cache and keeps user data`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = openHelper(
+            context,
+            MIGRATION_DATABASE,
+            5,
+            "subscriptions",
+            "feed_items",
+            "watch_history",
+            "videos",
+            "collections",
+            "collection_items",
+            "item_fields",
+            "search_history",
+            "settings",
+            "feed_meta",
+            "definition_versions",
+            "definition_head",
+            "workflow_runs",
+        )
+        try {
+            val database = helper.writableDatabase
+            database.execSQL(
+                "INSERT INTO collections (id, name, type, parentId, position, createdAt) " +
+                    "VALUES ('track', 'Kotlin track', 'track', NULL, 0, 5)",
+            )
+
+            MorphixDatabase.MIGRATION_5_6.migrate(database)
+
+            assertEquals(setOf("videoId", "fetchedAt", "itemsJson", "category", "tagsJson", "topic"), columns(database, "related_cache"))
+            assertEquals(setOf("kind", "key", "channelKey", "label", "createdAt"), columns(database, "recommendation_feedback"))
+            database.query("SELECT COUNT(*) FROM collections").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(1, cursor.getInt(0))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(MIGRATION_DATABASE)
+        }
+    }
+
+    @Test
     fun `generated database opens at the current version and serves queries`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.databaseBuilder(context, MorphixDatabase::class.java, TEST_DATABASE)
@@ -371,7 +415,7 @@ class RoomSchemaV1Test {
     }
 
     private companion object {
-        const val CURRENT_VERSION = 5
+        const val CURRENT_VERSION = 6
         const val TEST_DATABASE = "schema-test.db"
         const val MIGRATION_DATABASE = "migration-test.db"
     }

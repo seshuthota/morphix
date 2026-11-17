@@ -1,0 +1,316 @@
+package com.morphix.core.kernel
+
+import com.morphix.core.model.HistoryEntry
+import com.morphix.core.model.VideoItem
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+
+/**
+ * The "For you" ranking, kept free of I/O so it can be tested directly.
+ *
+ * 1. [seeds]: every watched video gets a weight from how much of it was watched and how long ago.
+ *    The strongest ones (at most a few per channel) are the seeds whose related lists are read.
+ * 2. [rank]: candidates come from those related lists, from subscription uploads, and from uploads
+ *    of channels watched often. A video related to several seeds scores higher, as does a channel
+ *    watched a lot, a fresh upload, a title that matches the words in the seeds' tags, and (a
+ *    little) a popular one. Anything in history, Shorts, videos marked "Not interested" and
+ *    channels marked "Don't recommend" are dropped; channels of not-interested videos rank lower.
+ *    Trending videos only count when they match the interest words or a channel you watch.
+ * 3. The mix spreads the result out: a channel does not repeat within a few slots, no single seed
+ *    and no single topic (the language model's name, else YouTube's category) supplies more than
+ *    its share of any stretch, and fresh uploads are spread through the list.
+ */
+internal object ForYouRanker {
+
+    data class Seed(val videoId: String, val channelKey: String?, val weight: Double)
+
+    /** A channel the user watches, with its share of all watch weight (0..1). */
+    data class ChannelAffinity(val key: String, val channelId: String?, val channelName: String?, val score: Double)
+
+    enum class Origin { Related, Subscription, FrequentChannel, Trending }
+
+    data class Candidate(val item: VideoItem, val origin: Origin)
+
+    /**
+     * [group] is the seed that found a related video (or the channel of an upload); [topic] is the
+     * YouTube category of that seed, or the group when the category is unknown.
+     */
+    data class Scored(val item: VideoItem, val score: Double, val origin: Origin, val group: String, val topic: String = group)
+
+    /** YouTube's category, the uploader's tags and the model's topic name for one seed video. */
+    data class SeedTopics(val category: String?, val tags: List<String>, val label: String? = null) {
+        /** The topic used for balancing: the model's name when there is one, else the category. */
+        val topic: String? get() = label ?: category
+    }
+
+    /**
+     * Each topic's share of the seeds' weight, largest first: what "Your interests" shows. Seeds
+     * without any topic are left out.
+     */
+    fun interests(seeds: List<Seed>, topics: Map<String, SeedTopics>, limit: Int = 12): List<Pair<String, Double>> {
+        val totals = mutableMapOf<String, Double>()
+        seeds.forEach { seed ->
+            val topic = topics[seed.videoId]?.topic ?: return@forEach
+            totals[topic] = totals.getOrDefault(topic, 0.0) + seed.weight
+        }
+        val sum = totals.values.sum().takeIf { it > 0 } ?: return emptyList()
+        return totals.entries.sortedByDescending { it.value }.take(limit).map { it.key to it.value / sum }
+    }
+
+    /**
+     * Interest words: the words inside each seed's tags ("rust programming tutorial" gives "rust" and
+     * "programming"), counted within the seed so a word its uploader repeats counts more, then
+     * weighted by the seed's weight. Words several strong watches share lead. Scaled so the
+     * strongest word is 1; short and generic words are dropped.
+     */
+    fun interestTags(seeds: List<Seed>, topics: Map<String, SeedTopics>, limit: Int = INTEREST_TAGS): Map<String, Double> {
+        val totals = mutableMapOf<String, Double>()
+        seeds.forEach { seed ->
+            val counts = topics[seed.videoId]?.tags.orEmpty()
+                .flatMap(::words)
+                .groupingBy { it }
+                .eachCount()
+            val most = counts.values.maxOrNull() ?: return@forEach
+            counts.forEach { (word, count) ->
+                totals[word] = totals.getOrDefault(word, 0.0) + seed.weight * (0.5 + 0.5 * count / most)
+            }
+        }
+        val top = totals.values.maxOrNull()?.takeIf { it > 0 } ?: return emptyMap()
+        return totals.entries.sortedByDescending { it.value }.take(limit).associate { it.key to it.value / top }
+    }
+
+    /** How strongly a title matches the interest words, 0..1. */
+    fun topicMatch(title: String, interests: Map<String, Double>): Double {
+        if (interests.isEmpty()) return 0.0
+        val total = words(title).toSet().sumOf { interests[it] ?: 0.0 }
+        return min(total, 1.0)
+    }
+
+    private fun words(text: String): List<String> =
+        text.lowercase().split(NON_WORD).filter { it.length >= MIN_TAG_LENGTH && it !in GENERIC_WORDS && !it.all(Char::isDigit) }
+
+    /**
+     * How much one watch says about taste: finished counts fully, a quick skip barely counts. A
+     * Short (a minute or less) is finished in seconds and YouTube's related list for it is mostly
+     * unrelated popular videos, so it counts for a third.
+     */
+    fun engagement(entry: HistoryEntry): Double {
+        val base = watchEngagement(entry)
+        return if (entry.durationMs in 1..SHORT_MAX_MS) base * SHORT_FACTOR else base
+    }
+
+    private fun watchEngagement(entry: HistoryEntry): Double {
+        if (entry.completedAt != null) return 1.0
+        val watched = entry.positionMs
+        if (watched < QUICK_SKIP_MS) return 0.1
+        if (entry.durationMs <= 0) return 0.5
+        val fraction = watched.toDouble() / entry.durationMs
+        return (0.2 + 0.8 * fraction).coerceIn(0.2, 1.0)
+    }
+
+    /** Halves every [RECENCY_HALF_LIFE_DAYS]. */
+    fun recency(lastWatchedAt: Long, now: Long): Double {
+        val days = max(0L, now - lastWatchedAt).toDouble() / DAY_MS
+        return 0.5.pow(days / RECENCY_HALF_LIFE_DAYS)
+    }
+
+    fun weight(entry: HistoryEntry, now: Long): Double = engagement(entry) * recency(entry.lastWatchedAt, now)
+
+    fun channelKey(name: String?, url: String?, id: String? = null): String? =
+        id?.takeIf { it.isNotBlank() }
+            ?: url?.let(::channelIdFromUrl)
+            ?: url?.takeIf { it.isNotBlank() }?.trimEnd('/')?.lowercase()
+            ?: name?.takeIf { it.isNotBlank() }?.lowercase()
+
+    /** `UC…` from a /channel/ URL, null for handles and anything else. */
+    fun channelIdFromUrl(url: String): String? = CHANNEL_ID.find(url)?.groupValues?.get(1)
+
+    fun seeds(history: List<HistoryEntry>, now: Long, count: Int = SEED_COUNT, perChannel: Int = SEEDS_PER_CHANNEL): List<Seed> {
+        val perChannelUsed = mutableMapOf<String, Int>()
+        return history
+            .map { Seed(it.videoId, channelKey(it.channelName, it.channelUrl), weight(it, now)) }
+            .filter { it.weight >= MIN_SEED_WEIGHT }
+            .sortedByDescending { it.weight }
+            .filter { seed ->
+                val key = seed.channelKey ?: return@filter true
+                val used = perChannelUsed.getOrDefault(key, 0)
+                if (used >= perChannel) return@filter false
+                perChannelUsed[key] = used + 1
+                true
+            }
+            .take(count)
+    }
+
+    fun channelAffinity(history: List<HistoryEntry>, now: Long): List<ChannelAffinity> {
+        val totals = mutableMapOf<String, Double>()
+        val ids = mutableMapOf<String, String?>()
+        val names = mutableMapOf<String, String?>()
+        history.forEach { entry ->
+            val key = channelKey(entry.channelName, entry.channelUrl) ?: return@forEach
+            totals[key] = totals.getOrDefault(key, 0.0) + weight(entry, now)
+            ids.putIfAbsent(key, entry.channelUrl?.let(::channelIdFromUrl))
+            names.putIfAbsent(key, entry.channelName)
+        }
+        val top = totals.values.maxOrNull()?.takeIf { it > 0 } ?: return emptyList()
+        return totals.map { (key, total) -> ChannelAffinity(key, ids[key], names[key], total / top) }
+            .sortedByDescending { it.score }
+    }
+
+    /**
+     * Scores and mixes the candidates. [related] maps a seed id to its related list, in YouTube's
+     * order. [subscribed] holds the channel keys of subscriptions.
+     */
+    fun rank(
+        seeds: List<Seed>,
+        related: Map<String, List<VideoItem>>,
+        uploads: List<Candidate>,
+        affinity: List<ChannelAffinity>,
+        subscribed: Set<String>,
+        excluded: Set<String>,
+        now: Long,
+        size: Int = POOL_SIZE,
+        topics: Map<String, SeedTopics> = emptyMap(),
+        hiddenChannels: Set<String> = emptySet(),
+        dislikedChannels: Set<String> = emptySet(),
+    ): List<VideoItem> {
+        val interests = interestTags(seeds, topics)
+        val topSeed = seeds.maxOfOrNull { it.weight }?.takeIf { it > 0 } ?: 1.0
+        val affinityByKey = affinity.associate { it.key to it.score }
+
+        // Relevance: each seed votes for its related videos, earlier positions vote more. A video
+        // several seeds point at collects several votes; that overlap is the strongest signal.
+        val relevance = mutableMapOf<String, Double>()
+        val bestSeed = mutableMapOf<String, Pair<String, Double>>()
+        val items = linkedMapOf<String, VideoItem>()
+        seeds.forEach { seed ->
+            related[seed.videoId].orEmpty().forEachIndexed { position, item ->
+                val vote = (seed.weight / topSeed) / (1.0 + position * POSITION_DECAY)
+                relevance[item.id] = relevance.getOrDefault(item.id, 0.0) + vote
+                val best = bestSeed[item.id]
+                if (best == null || vote > best.second) bestSeed[item.id] = seed.videoId to vote
+                items.putIfAbsent(item.id, item)
+            }
+        }
+        val origins = mutableMapOf<String, Origin>()
+        items.keys.forEach { origins[it] = Origin.Related }
+        uploads.forEach { candidate ->
+            if (items.putIfAbsent(candidate.item.id, candidate.item) == null) origins[candidate.item.id] = candidate.origin
+        }
+
+        val scored = items.values
+            .filter { it.id !in excluded && !it.isShort }
+            .mapNotNull { item ->
+                val key = channelKey(item.channelName, item.channelUrl, item.channelId)
+                if (key != null && key in hiddenChannels) return@mapNotNull null
+                val channel = key?.let { affinityByKey[it] } ?: 0.0
+                val isSubscribed = key != null && key in subscribed
+                val origin = origins.getValue(item.id)
+                val match = topicMatch(item.title, interests)
+                // Trending only gets in when it is about something you watch, or from a channel
+                // you watch or follow.
+                if (origin == Origin.Trending && match < TRENDING_MIN_MATCH && channel <= 0.0 && !isSubscribed) {
+                    return@mapNotNull null
+                }
+                val score = RELEVANCE_WEIGHT * min(relevance[item.id] ?: 0.0, RELEVANCE_CAP) +
+                    CHANNEL_WEIGHT * channel +
+                    (if (isSubscribed) SUBSCRIBED_BONUS else 0.0) +
+                    FRESH_WEIGHT * freshness(item.uploadedAt, now) +
+                    POPULARITY_WEIGHT * popularity(item.viewCount) +
+                    TOPIC_WEIGHT * match -
+                    (if (key != null && key in dislikedChannels) DISLIKED_CHANNEL_PENALTY else 0.0)
+                // Related videos group by the seed that found them and take its category as their
+                // topic; uploads group by channel.
+                val seed = bestSeed[item.id]?.first
+                val group = seed?.let { "seed:$it" } ?: "channel:${key ?: item.id}"
+                val topic = seed?.let { topics[it]?.topic }?.let { "topic:$it" } ?: group
+                Scored(item, score, origin, group, topic)
+            }
+            .sortedByDescending { it.score }
+
+        return mix(scored, size).map { it.item }
+    }
+
+    /**
+     * Greedy mix: take the best candidate that does not break a rule. A channel waits [CHANNEL_GAP]
+     * slots before it repeats; in any [GROUP_WINDOW] slots one seed fills at most [GROUP_SHARE] and
+     * one topic (YouTube category) at most [TOPIC_SHARE] (both relaxed when nothing else is left). Every [UPLOAD_EVERY]th slot prefers an upload. When only
+     * a channel that just appeared is left, the feed ends there rather than repeat it.
+     */
+    fun mix(scored: List<Scored>, size: Int): List<Scored> {
+        val remaining = scored.toMutableList()
+        val out = mutableListOf<Scored>()
+        val groupLimit = max(1, (GROUP_WINDOW * GROUP_SHARE).toInt())
+        val topicLimit = max(1, (GROUP_WINDOW * TOPIC_SHARE).toInt())
+        while (out.size < size && remaining.isNotEmpty()) {
+            val recentChannels = out.takeLast(CHANNEL_GAP).map { channelOf(it) }.toSet()
+            val window = out.takeLast(GROUP_WINDOW - 1)
+            fun allowed(s: Scored): Boolean =
+                channelOf(s) !in recentChannels &&
+                    window.count { it.group == s.group } < groupLimit &&
+                    window.count { it.topic == s.topic } < topicLimit
+            val wantUpload = (out.size + 1) % UPLOAD_EVERY == 0 && out.takeLast(UPLOAD_EVERY - 1).none { it.origin != Origin.Related }
+            val pick = (if (wantUpload) remaining.firstOrNull { it.origin != Origin.Related && allowed(it) } else null)
+                ?: remaining.firstOrNull(::allowed)
+                ?: remaining.firstOrNull { channelOf(it) !in recentChannels }
+                ?: break
+            remaining.remove(pick)
+            out += pick
+        }
+        return out
+    }
+
+    private fun channelOf(s: Scored): String =
+        channelKey(s.item.channelName, s.item.channelUrl, s.item.channelId) ?: s.item.id
+
+    /** 1 for today, halving every week; 0.3 when the date is unknown. */
+    fun freshness(uploadedAt: Long?, now: Long): Double {
+        if (uploadedAt == null) return UNKNOWN_FRESHNESS
+        val days = max(0L, now - uploadedAt).toDouble() / DAY_MS
+        return 0.5.pow(days / FRESH_HALF_LIFE_DAYS)
+    }
+
+    /** 0 at 1K views or fewer, 1 at 10M or more, on a log scale. */
+    fun popularity(views: Long?): Double {
+        if (views == null || views <= 0) return 0.0
+        return ((log10(views.toDouble()) - 3.0) / 4.0).coerceIn(0.0, 1.0)
+    }
+
+    const val SEED_COUNT = 15
+    const val SEEDS_PER_CHANNEL = 3
+    const val POOL_SIZE = 200
+    private const val MIN_SEED_WEIGHT = 0.02
+    private const val QUICK_SKIP_MS = 30_000L
+    private const val SHORT_MAX_MS = 65_000L
+    private const val SHORT_FACTOR = 0.3
+    private const val RECENCY_HALF_LIFE_DAYS = 14.0
+    private const val FRESH_HALF_LIFE_DAYS = 7.0
+    private const val UNKNOWN_FRESHNESS = 0.3
+    private const val POSITION_DECAY = 0.15
+    private const val RELEVANCE_CAP = 2.5
+    private const val RELEVANCE_WEIGHT = 1.0
+    private const val CHANNEL_WEIGHT = 0.5
+    private const val SUBSCRIBED_BONUS = 0.25
+    private const val FRESH_WEIGHT = 0.35
+    private const val POPULARITY_WEIGHT = 0.1
+    private const val TOPIC_WEIGHT = 0.4
+    private const val TRENDING_MIN_MATCH = 0.3
+    private const val DISLIKED_CHANNEL_PENALTY = 0.4
+    private const val TOPIC_SHARE = 0.5
+    private const val INTEREST_TAGS = 40
+    private const val MIN_TAG_LENGTH = 3
+    private val GENERIC_WORDS = setOf(
+        "the", "and", "for", "with", "how", "you", "your", "what", "why", "this", "that", "from", "into",
+        "video", "videos", "youtube", "new", "best", "easy", "learn", "tutorial", "tutorials", "guide",
+        "beginner", "beginners", "full", "course", "explained", "shorts", "short", "viral", "trending",
+        "tips", "tricks", "official", "vlog", "channel", "subscribe", "like", "make", "made", "way", "top",
+    )
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}+#]+")
+    private const val CHANNEL_GAP = 3
+    private const val GROUP_WINDOW = 10
+    private const val GROUP_SHARE = 0.4
+    private const val UPLOAD_EVERY = 5
+    private const val DAY_MS = 24 * 60 * 60 * 1000L
+    private val CHANNEL_ID = Regex("/channel/(UC[\\w-]{22})")
+}

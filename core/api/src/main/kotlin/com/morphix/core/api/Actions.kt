@@ -127,6 +127,23 @@ sealed interface Action {
     @SerialName("history.remove")
     data class HistoryRemove(val videoId: String) : Action
 
+    /** Drops one video from "For you" for good; its channel ranks a little lower. */
+    @Serializable
+    @SerialName("recommendations.notInterested")
+    data class RecommendationsNotInterested(
+        val videoId: String,
+        val channelId: String? = null,
+        val title: String? = null,
+    ) : Action
+
+    /** Keeps a channel out of "For you". Search, subscriptions and channel pages are unaffected. */
+    @Serializable
+    @SerialName("recommendations.hideChannel")
+    data class RecommendationsHideChannel(
+        val channelId: String,
+        val channelName: String? = null,
+    ) : Action
+
     @Serializable
     @SerialName("feed.refresh")
     data object FeedRefresh : Action

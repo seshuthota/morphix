@@ -60,6 +60,7 @@ fun SettingsScreen(
     val videoScreen by viewModel.videoScreen.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val forYou by viewModel.forYou.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var confirmClearHistory by remember { mutableStateOf(false) }
 
@@ -125,6 +126,16 @@ fun SettingsScreen(
         onOpenWorkflowRuns = onOpenWorkflowRuns,
         modifier = modifier,
         menu = menu,
+        forYou = {
+            ForYouSection(
+                state = forYou,
+                onAiLabels = viewModel::setAiInterestLabels,
+                onRemoveInterest = viewModel::removeInterest,
+                onRestoreInterest = viewModel::restoreInterest,
+                onShowChannel = viewModel::showChannelAgain,
+                onClearNotInterested = viewModel::clearNotInterested,
+            )
+        },
     )
 
     if (confirmClearHistory) {
@@ -180,6 +191,7 @@ internal fun SettingsContent(
     onOpenWorkflowRuns: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
+    forYou: @Composable () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
@@ -279,6 +291,9 @@ internal fun SettingsContent(
             )
 
             HorizontalDivider()
+            forYou()
+
+            HorizontalDivider()
             SettingsSection("Data")
             ListItem(
                 headlineContent = { Text("Clear watch history") },
@@ -334,6 +349,73 @@ internal fun SettingsContent(
                 modifier = Modifier.padding(16.dp),
             )
         }
+    }
+}
+
+@Composable
+internal fun ForYouSection(
+    state: ForYouSettings,
+    onAiLabels: (Boolean) -> Unit,
+    onRemoveInterest: (String) -> Unit,
+    onRestoreInterest: (String) -> Unit,
+    onShowChannel: (String) -> Unit,
+    onClearNotInterested: () -> Unit,
+) {
+    SettingsSection("For you")
+    SwitchRow(
+        title = "Name my interests with AI",
+        subtitle = "Sends the titles, channels and tags of videos you watch most to the Assistant's " +
+            "model to name topics. Needs a model set up in the Assistant.",
+        checked = state.aiLabels,
+        onCheckedChange = onAiLabels,
+    )
+    Text(
+        text = "Your interests",
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+    )
+    if (state.interests.isEmpty()) {
+        Text(
+            text = "Shown after For you has been built from a few watched videos.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+    state.interests.forEach { interest ->
+        ListItem(
+            headlineContent = { Text(interest.label) },
+            supportingContent = { Text("${(interest.share * 100).toInt().coerceAtLeast(1)}% of recent watching") },
+            trailingContent = { TextButton(onClick = { onRemoveInterest(interest.label) }) { Text("Remove") } },
+            modifier = Modifier.testTag("interest-${interest.label}"),
+        )
+    }
+    state.removedTopics.forEach { topic ->
+        ListItem(
+            headlineContent = { Text(topic) },
+            supportingContent = { Text("Removed: no longer shapes For you") },
+            trailingContent = { TextButton(onClick = { onRestoreInterest(topic) }) { Text("Restore") } },
+        )
+    }
+    if (state.hiddenChannels.isNotEmpty()) {
+        Text(
+            text = "Channels you don't want recommended",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+        )
+        state.hiddenChannels.forEach { (id, name) ->
+            ListItem(
+                headlineContent = { Text(name) },
+                trailingContent = { TextButton(onClick = { onShowChannel(id) }) { Text("Show again") } },
+            )
+        }
+    }
+    if (state.notInterestedCount > 0) {
+        ListItem(
+            headlineContent = { Text("Videos marked Not interested") },
+            supportingContent = { Text("${state.notInterestedCount} hidden from For you") },
+            trailingContent = { TextButton(onClick = onClearNotInterested) { Text("Clear") } },
+        )
     }
 }
 

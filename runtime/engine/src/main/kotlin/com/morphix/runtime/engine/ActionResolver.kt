@@ -1,6 +1,7 @@
 package com.morphix.runtime.engine
 
 import com.morphix.core.api.Action
+import com.morphix.core.api.CapabilityCatalog
 import com.morphix.core.api.MorphixJson
 import com.morphix.core.api.Row
 import com.morphix.runtime.definition.ActionSpec
@@ -50,10 +51,13 @@ object ActionResolver {
             if (ref == null) {
                 args[key] = value
             } else {
-                args[key] = JsonPrimitive(
-                    resolveText(value, item, screenParams, extraItemRefs, eventRefs)
-                        ?: return Resolution.Unresolved("'$ref' has no value here"),
-                )
+                val resolved = resolveText(value, item, screenParams, extraItemRefs, eventRefs)
+                when {
+                    resolved != null -> args[key] = JsonPrimitive(resolved)
+                    // An optional param whose ref has no value is left out, not an error.
+                    isOptional(spec.action, key) -> Unit
+                    else -> return Resolution.Unresolved("'$ref' has no value here")
+                }
             }
         }
         val json = JsonObject(args + ("type" to JsonPrimitive(spec.action)))
@@ -63,6 +67,11 @@ object ActionResolver {
                 onFailure = { Resolution.Unresolved(it.message?.lineSequence()?.first() ?: "cannot build '${spec.action}'") },
             )
     }
+
+    private fun isOptional(action: String, param: String): Boolean =
+        CapabilityCatalog.Default.actions.firstOrNull { it.name == action }
+            ?.params?.firstOrNull { it.name == param }
+            ?.required == false
 
     /** A literal string, an item ref or a screen-param ref. */
     fun resolveText(
@@ -87,6 +96,7 @@ object ActionResolver {
             "item.title" -> row.title
             "item.channelId" -> row.channelId
             "item.channelUrl" -> row.channelUrl
+            "item.channelName" -> row.channelName
             else -> null
         }
         is Row.Channel -> when (ref) {

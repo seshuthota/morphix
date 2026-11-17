@@ -52,7 +52,7 @@ class HomeEquivalenceTest {
                         loaded = true,
                         screen = home,
                         sources = mapOf(
-                            DefaultIds.LATEST_LIST to SourceState(listOf(fresh), hasLoaded = true),
+                            DefaultIds.FOR_YOU_LIST to SourceState(listOf(fresh), hasLoaded = true),
                             DefaultIds.CONTINUE_LIST to SourceState(listOf(resume), hasLoaded = true),
                         ),
                     ),
@@ -80,7 +80,7 @@ class HomeEquivalenceTest {
                         loaded = true,
                         screen = home,
                         sources = mapOf(
-                            DefaultIds.LATEST_LIST to SourceState(hasLoaded = true),
+                            DefaultIds.FOR_YOU_LIST to SourceState(hasLoaded = true),
                             DefaultIds.CONTINUE_LIST to SourceState(hasLoaded = true),
                         ),
                     ),

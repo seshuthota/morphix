@@ -12,6 +12,8 @@ val DISCOVERY_SOURCES: Set<String> = setOf(
     Sources.SEARCH,
     Sources.CHANNEL_VIDEOS,
     Sources.RELATED,
+    Sources.RECOMMENDED,
+    Sources.TRENDING,
 )
 
 /**

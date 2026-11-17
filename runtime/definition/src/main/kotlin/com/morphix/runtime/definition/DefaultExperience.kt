@@ -18,12 +18,8 @@ object DefaultIds {
     const val HOME_TAB = "home_tab"
     const val CONTINUE_SECTION = "continue_section"
     const val CONTINUE_LIST = "continue_list"
-    const val LATEST_SECTION = "latest_section"
-    const val LATEST_LIST = "latest_list"
     const val FOR_YOU_SECTION = "for_you_section"
     const val FOR_YOU_LIST = "for_you_list"
-    const val TRENDING_SECTION = "trending_section"
-    const val TRENDING_LIST = "trending_list"
     const val CONTINUE_SOURCE = "continueWatching"
     const val LATEST_SOURCE = "latest"
     const val FOR_YOU_SOURCE = "recommended"
@@ -175,44 +171,10 @@ fun defaultExperience(
                         kind = ContainerKind.Section,
                         title = "For you",
                         children = listOf(
+                            // The main feed: related videos of what was watched, subscription
+                            // uploads and channels watched often, ranked and mixed in the kernel.
                             Node.Component(
                                 id = DefaultIds.FOR_YOU_LIST,
-                                component = ComponentNames.VIDEO_LIST,
-                                props = buildJsonObject {
-                                    put("layout", "list")
-                                    put("cardStyle", "feed")
-                                    put("maxItems", 10)
-                                    put("whenEmpty", "hide")
-                                },
-                                data = DefaultIds.FOR_YOU_SOURCE,
-                            ),
-                        ),
-                    ),
-                    Node.Container(
-                        id = DefaultIds.TRENDING_SECTION,
-                        kind = ContainerKind.Section,
-                        title = "Trending",
-                        children = listOf(
-                            Node.Component(
-                                id = DefaultIds.TRENDING_LIST,
-                                component = ComponentNames.VIDEO_LIST,
-                                props = buildJsonObject {
-                                    put("layout", "list")
-                                    put("cardStyle", "feed")
-                                    put("maxItems", 10)
-                                    put("whenEmpty", "hide")
-                                },
-                                data = DefaultIds.TRENDING_SOURCE,
-                            ),
-                        ),
-                    ),
-                    Node.Container(
-                        id = DefaultIds.LATEST_SECTION,
-                        kind = ContainerKind.Section,
-                        title = "Latest",
-                        children = listOf(
-                            Node.Component(
-                                id = DefaultIds.LATEST_LIST,
                                 component = ComponentNames.VIDEO_LIST,
                                 props = buildJsonObject {
                                     put("layout", "list")
@@ -221,7 +183,7 @@ fun defaultExperience(
                                     put("whenEmpty", "message")
                                     put(
                                         "emptyMessage",
-                                        "Import your subscriptions or subscribe from a channel page to build your feed. Pull to refresh.",
+                                        "Watch a few videos, import your subscriptions or subscribe from a channel page, and your feed builds from them. Pull to refresh.",
                                     )
                                     putJsonObject("emptyAction") {
                                         put("label", "Import subscriptions")
@@ -233,7 +195,30 @@ fun defaultExperience(
                                         }
                                     }
                                 },
-                                data = DefaultIds.LATEST_SOURCE,
+                                data = DefaultIds.FOR_YOU_SOURCE,
+                                itemActions = listOf(
+                                    ItemAction(
+                                        label = "Not interested",
+                                        action = ActionSpec(
+                                            action = "recommendations.notInterested",
+                                            args = buildJsonObject {
+                                                put("videoId", buildJsonObject { put("ref", "item.id") })
+                                                put("channelId", buildJsonObject { put("ref", "item.channelId") })
+                                                put("title", buildJsonObject { put("ref", "item.title") })
+                                            },
+                                        ),
+                                    ),
+                                    ItemAction(
+                                        label = "Don't recommend channel",
+                                        action = ActionSpec(
+                                            action = "recommendations.hideChannel",
+                                            args = buildJsonObject {
+                                                put("channelId", buildJsonObject { put("ref", "item.channelId") })
+                                                put("channelName", buildJsonObject { put("ref", "item.channelName") })
+                                            },
+                                        ),
+                                    ),
+                                ),
                             ),
                         ),
                     ),

@@ -145,11 +145,11 @@ class ScreenControllerTest {
         core.localRows(Sources.FEED).value = listOf(video("f1"), video("s1", isShort = true))
         core.localRows(Sources.HISTORY).value = listOf(video("h1", isShort = true))
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
-        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        val controller = ScreenController(core, flow, DefaultIds.SUBSCRIPTIONS, scope)
         val snapshot = controller.snapshot.value
         assertTrue(snapshot.loaded)
         assertTrue(snapshot.usesFeed)
-        assertEquals(2, snapshot.sources[DefaultIds.LATEST_LIST]!!.rows.size)
+        assertEquals(2, snapshot.sources[DefaultIds.SUBSCRIPTIONS_FEED]!!.rows.size)
         assertEquals<List<Action>>(listOf(Action.FeedRefresh), core.performed)
         scope.cancel()
     }
@@ -160,12 +160,13 @@ class ScreenControllerTest {
         core.localRows(Sources.FEED).value = listOf(video("f1"), video("s1", isShort = true))
         core.localRows(Sources.HISTORY).value = listOf(video("h1", isShort = true))
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
-        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        val subscriptions = ScreenController(core, flow, DefaultIds.SUBSCRIPTIONS, scope)
+        val home = ScreenController(core, flow, DefaultIds.HOME, scope)
         flow.value = (DefinitionPipeline.apply(base, DemoPatches.hideShorts) as PatchResult.Applied).experience
-        val sources = controller.snapshot.value.sources
-        assertEquals(listOf("f1"), sources[DefaultIds.LATEST_LIST]!!.rows.map { (it as Row.Video).id })
-        assertEquals(listOf("h1"), sources[DefaultIds.CONTINUE_LIST]!!.rows.map { (it as Row.Video).id })
+        assertEquals(listOf("f1"), subscriptions.snapshot.value.sources[DefaultIds.SUBSCRIPTIONS_FEED]!!.rows.map { (it as Row.Video).id })
+        assertEquals(listOf("h1"), home.snapshot.value.sources[DefaultIds.CONTINUE_LIST]!!.rows.map { (it as Row.Video).id })
         assertEquals(false, core.observed.last { it.source == Sources.FEED }.filters.isShort)
+        assertEquals(false, core.observed.last { it.source == Sources.RECOMMENDED }.filters.isShort)
         assertEquals(null, core.observed.last { it.source == Sources.HISTORY }.filters.isShort)
         scope.cancel()
     }
@@ -177,7 +178,7 @@ class ScreenControllerTest {
         ScreenController(core, flow, DefaultIds.HOME, scope)
         val before = core.observed.size
         var e = base
-        listOf(DemoPatches.compactList, DemoPatches.subscriptionsFirst, DemoPatches.theme).forEach {
+        listOf(DemoPatches.compactList, DemoPatches.forYouFirst, DemoPatches.theme).forEach {
             e = (DefinitionPipeline.apply(e, it) as PatchResult.Applied).experience
             flow.value = e
         }
@@ -204,7 +205,7 @@ class ScreenControllerTest {
         val base = defaultExperience().let { e ->
             e.copy(
                 dataSources = mapOf(
-                    DefaultIds.LATEST_SOURCE to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k")),
+                    DefaultIds.FOR_YOU_SOURCE to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k")),
                     DefaultIds.CONTINUE_SOURCE to e.dataSources[DefaultIds.CONTINUE_SOURCE]!!,
                 ),
             )
@@ -235,7 +236,7 @@ class ScreenControllerTest {
         val (core, flow, base) = setup()
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
         val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
-        controller.itemClick(DefaultIds.LATEST_LIST, video("abc"))
+        controller.itemClick(DefaultIds.FOR_YOU_LIST, video("abc"))
         assertEquals(Action.OpenVideo("abc", null), core.performed.last())
 
         val custom = ActionSpec("openChannel", buildJsonObject { put("url", buildJsonObject { put("ref", "item.channelUrl") }) })
@@ -252,7 +253,7 @@ class ScreenControllerTest {
         val (core, flow) = setup()
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
         val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
-        controller.emptyAction(DefaultIds.LATEST_LIST)
+        controller.emptyAction(DefaultIds.FOR_YOU_LIST)
         assertEquals(Action.Navigate(NativeScreens.SETTINGS), core.performed.last())
         controller.search("  kotlin ")
         assertEquals(Action.Navigate(NativeScreens.SEARCH, mapOf("query" to "kotlin")), core.performed.last())
@@ -266,6 +267,21 @@ class ScreenControllerTest {
         val controller = ScreenController(core, flow, "ghost", scope)
         assertTrue(controller.snapshot.value.loaded)
         assertEquals(null, controller.snapshot.value.screen)
+        scope.cancel()
+    }
+
+    @Test
+    fun `for you card actions resolve, leaving out an optional channel the row lacks`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        val row = video("abc").copy(channelId = null)
+        assertIs<ActionResult.Ok>(controller.itemAction(DefaultIds.FOR_YOU_LIST, 0, row))
+        assertEquals(Action.RecommendationsNotInterested("abc", channelId = null, title = row.title), core.performed.last())
+        // The channel id is required to hide a channel, so a row without one is rejected.
+        assertIs<ActionResult.Rejected>(controller.itemAction(DefaultIds.FOR_YOU_LIST, 1, row))
+        assertIs<ActionResult.Ok>(controller.itemAction(DefaultIds.FOR_YOU_LIST, 1, video("abc").copy(channelId = "UC1", channelName = "Chan")))
+        assertEquals(Action.RecommendationsHideChannel("UC1", "Chan"), core.performed.last())
         scope.cancel()
     }
 
@@ -346,7 +362,7 @@ class ScreenControllerTest {
         val flow = MutableStateFlow<Experience?>(defaultExperience())
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
         val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
-        val homeLists = setOf(DefaultIds.CONTINUE_LIST, DefaultIds.FOR_YOU_LIST, DefaultIds.TRENDING_LIST, DefaultIds.LATEST_LIST)
+        val homeLists = setOf(DefaultIds.CONTINUE_LIST, DefaultIds.FOR_YOU_LIST)
         assertEquals(homeLists, controller.snapshot.value.sources.keys)
         controller.selectTab("music_tab")
         assertEquals(setOf("music_list"), controller.snapshot.value.sources.keys)
@@ -357,7 +373,7 @@ class ScreenControllerTest {
     fun `content rules from patches are visible in plans`() {
         val rules = ContentRules(hideShorts = true)
         val plan = ScreenController.plan(defaultExperience().copy(contentRules = rules), DefaultIds.HOME)
-        assertEquals(false, plan.bindings[DefaultIds.LATEST_LIST]!!.filters.isShort)
+        assertEquals(false, plan.bindings[DefaultIds.FOR_YOU_LIST]!!.filters.isShort)
         assertEquals(null, plan.bindings[DefaultIds.CONTINUE_LIST]!!.filters.isShort)
     }
 }

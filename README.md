@@ -14,8 +14,8 @@ a bounded run log and viewer, and moves autoplay next into the default definitio
 Assistant: a chat sheet on every screen, an OpenAI-compatible model client with a Keystore-sealed
 key, agent tools that can only propose a validated patch or a checked list of collection actions, and an
 Apply/Discard change card. The
-home feed also supports a local **For you** (related to recent history, cached for ten minutes) and
-**Trending** (YouTube's kiosk) alongside the subscriptions Latest feed, and the video screen is an
+home feed is a local **For you** feed ranked on the device from watch history, subscriptions and
+channels watched often, with **Trending** (YouTube's kiosk) available as a source, and the video screen is an
 immersive YouTube-style player. See `docs/experience-schema.md`.
 
 Data comes from [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor); playback uses
@@ -62,10 +62,18 @@ endpoint and an encrypted key; with none set it uses the scripted demo model.
 
 ## Feeds, history and the player
 
-Home is a definition screen. The stock definition has Continue watching, **For you** (related
-videos of the last three watched, unwatched and de-duplicated, cached for ten minutes), **Trending**
-(YouTube's gaming, music, trailer and podcast charts mixed; `params.category` picks one) and the
-subscriptions Latest feed. History rows have a **Remove from history** action. Demo patches 1–10
+Home is a definition screen. The stock definition has Continue watching and **For you**, the
+endless main feed: related videos of the ~15 strongest watches (weighted by how much was watched and
+how recently, at most three per channel), subscription uploads and uploads of channels watched often,
+scored and mixed so no channel repeats within a few slots and no single seed fills more than 40% of
+any ten. Related lists, YouTube categories and tags are cached on the device for three days; the
+words in the tags boost matching titles, and trending videos join only when they match. When the
+Assistant has a model configured, it names each watched video's interest ("Rust Programming",
+"Cooking"); those names balance the feed and appear in **Settings → For you**, where interests
+can be removed and hidden channels shown again. Cards carry "Not interested" and "Don't recommend
+channel". The subscriptions feed alone is the
+Subscriptions screen, and **Trending** (YouTube's gaming, music, trailer and podcast charts mixed;
+`params.category` picks one) stays available as a source and as the Music, Live and Gaming tabs. History rows have a **Remove from history** action. Demo patches 1–10
 are in `DemoPatches` and in Settings → Experience debug on a debug build; patch 10 shows the schema
 v5 look-and-feel fields (font, colour style, true black, card surface, tab labels).
 
