@@ -345,6 +345,48 @@ class AgentTest {
         assertTrue(second.conversation.size > first.conversation.size)
     }
 
+    /** Rejects the first request as too large, as Groq's free tier does, then answers normally. */
+    private fun tooLargeOnce(model: ChatModel): ChatModel {
+        var rejected = false
+        return ChatModel { request ->
+            if (!rejected) {
+                rejected = true
+                throw ModelException(413, "Request too large for model: Limit 8000, Requested 9100")
+            }
+            model.complete(request)
+        }
+    }
+
+    @Test
+    fun `reads stay in full while the provider accepts the request size`() = runTest {
+        val requests = mutableListOf<ChatRequest>()
+        val model = ChatModel { request ->
+            requests += request
+            when (requests.size) {
+                1 -> ChatReply(null, listOf(ToolCall("a", "get_definition", buildJsonObject { put("scope", "outline") })))
+                2 -> ChatReply(null, listOf(ToolCall("b", "get_definition", buildJsonObject { put("scope", "theme") })))
+                3 -> ChatReply(null, listOf(ToolCall("c", "get_definition", buildJsonObject { put("scope", "navigation") })))
+                else -> ChatReply("done")
+            }
+        }
+        assertIs<AgentOutcome.Reply>(Agent(model, tools()).run("look around").outcome)
+        val sent = requests.last().messages.filterIsInstance<ChatMessage.Tool>()
+        assertEquals(3, sent.size)
+        assertTrue(sent.none { it.content.contains("omitted") }, sent.joinToString { it.content.take(60) })
+    }
+
+    @Test
+    fun `a too-large rejection retries the step with the tight budget`() = runTest {
+        var calls = 0
+        val model = ChatModel {
+            calls++
+            ChatReply("done")
+        }
+        val result = Agent(tooLargeOnce(model), tools()).run("hello")
+        assertEquals("done", assertIs<AgentOutcome.Reply>(result.outcome).text)
+        assertEquals(1, calls)
+    }
+
     @Test
     fun `older read results are trimmed from what is sent, but kept in the conversation`() = runTest {
         val requests = mutableListOf<ChatRequest>()
@@ -358,7 +400,7 @@ class AgentTest {
                 else -> error("too many")
             }
         }
-        val result = Agent(model, tools()).run("look around")
+        val result = Agent(tooLargeOnce(model), tools()).run("look around")
         assertIs<AgentOutcome.Reply>(result.outcome)
         val sent = requests[3].messages.filterIsInstance<ChatMessage.Tool>()
         assertTrue(sent.first().content.contains("omitted"), sent.first().content)
@@ -378,7 +420,7 @@ class AgentTest {
                 else -> ChatReply("done")
             }
         }
-        val result = Agent(model, tools()).run("read it all")
+        val result = Agent(tooLargeOnce(model), tools()).run("read it all")
         assertIs<AgentOutcome.Reply>(result.outcome)
 
         val sent = requests.last().messages.filterIsInstance<ChatMessage.Tool>()

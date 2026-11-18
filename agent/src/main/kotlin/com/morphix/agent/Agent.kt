@@ -16,6 +16,18 @@ sealed interface AgentOutcome {
     data class Failed(val reason: String) : AgentOutcome
 }
 
+/**
+ * How much of a tool loop is resent to the model: the newest [maxReads] read results in full, and
+ * older kept reads dropped while the conversation is over [maxChars].
+ */
+internal enum class ContextBudget(val maxReads: Int, val maxChars: Int) {
+    /** About 20k tokens of conversation: enough for a workflow's schema, events and actions. */
+    ROOMY(maxReads = 8, maxChars = 80_000),
+
+    /** About 3k tokens, for a provider that caps a request near 8k tokens. */
+    TIGHT(maxReads = 2, maxChars = 12_000),
+}
+
 /** One tool call, kept so the UI can show what the agent looked at. */
 data class AgentStep(val tool: String, val ok: Boolean)
 
@@ -37,6 +49,13 @@ class Agent(
     private val maxIterations: Int = 8,
     private val systemPrompt: String = SYSTEM_PROMPT,
 ) {
+    /**
+     * Starts roomy, so the model keeps the schemas it read for a multi-part change. A provider that
+     * rejects a request as too large (Groq's free tier: HTTP 413 above 8k tokens) switches this agent
+     * to [ContextBudget.TIGHT] for the rest of its life, and the same step is retried.
+     */
+    private var budget: ContextBudget = ContextBudget.ROOMY
+
     suspend fun run(request: String, history: List<ChatMessage> = emptyList()): AgentResult {
         val conversation = history.toMutableList()
         conversation += ChatMessage.User(request.trim())
@@ -44,7 +63,7 @@ class Agent(
 
         repeat(maxIterations) {
             val reply = try {
-                model.complete(ChatRequest(listOf(ChatMessage.System(systemPrompt)) + modelView(conversation), tools.specs))
+                completeWithin(conversation)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: InvalidToolCallException) {
@@ -99,12 +118,27 @@ class Agent(
      * reads when the request would exceed the provider's per-request limit (Groq's free tier
      * rejects a request over 8k tokens with HTTP 413). The UI still gets the full conversation.
      */
+    private suspend fun completeWithin(conversation: List<ChatMessage>): ChatReply {
+        fun request() = ChatRequest(listOf(ChatMessage.System(systemPrompt)) + modelView(conversation), tools.specs)
+        return try {
+            model.complete(request())
+        } catch (e: ModelException) {
+            if (budget == ContextBudget.TIGHT || !isTooLarge(e)) throw e
+            budget = ContextBudget.TIGHT
+            model.complete(request())
+        }
+    }
+
+    private fun isTooLarge(e: ModelException): Boolean =
+        e.status == 413 ||
+            (e.status == 400 && TOO_LARGE.containsMatchIn(e.message.orEmpty()))
+
     private fun modelView(conversation: List<ChatMessage>): List<ChatMessage> {
         val reads = conversation.indices.filter { i ->
             val message = conversation[i]
             message is ChatMessage.Tool && !message.content.startsWith("{\"ok\":false")
         }
-        val kept = reads.takeLast(MAX_READ_RESULTS)
+        val kept = reads.takeLast(budget.maxReads)
         var view = conversation.mapIndexed { index, message ->
             if (message is ChatMessage.Tool && index !in kept && !message.content.startsWith("{\"ok\":false")) {
                 message.copy(content = OMITTED_RESULT)
@@ -114,7 +148,7 @@ class Agent(
         }
         // Keep the newest read; omit the older kept ones while the payload is over budget.
         for (index in kept.dropLast(1)) {
-            if (view.chars() <= MAX_MODEL_CHARS) break
+            if (view.chars() <= budget.maxChars) break
             view = view.mapIndexed { i, message ->
                 if (i == index) (message as ChatMessage.Tool).copy(content = OMITTED_RESULT) else message
             }
@@ -133,10 +167,7 @@ class Agent(
     }
 
     companion object {
-        private const val MAX_READ_RESULTS = 2
-
-        /** About 3k tokens of conversation, leaving room for the prompt, tools and one read. */
-        private const val MAX_MODEL_CHARS = 12_000
+        private val TOO_LARGE = Regex("too large|context length|maximum context|context window|too many tokens", RegexOption.IGNORE_CASE)
         private const val OMITTED_RESULT =
             """{"ok":true,"omitted":"An earlier tool result was omitted to save context. Read it again only if needed."}"""
 

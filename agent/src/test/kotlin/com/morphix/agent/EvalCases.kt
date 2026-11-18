@@ -199,7 +199,13 @@ object EvalCases {
             changes { it.navigation.labels == NavLabels.Selected },
             scripted = false,
         ),
-        EvalCase("impossible: downloads", DemoFamily.Layout, "let me download videos for offline", Expectation.NoChange("cannot")),
+        EvalCase(
+            "impossible: download folder",
+            DemoFamily.Layout,
+            "save my downloads to the SD card",
+            Expectation.NoChange("download"),
+            scripted = false,
+        ),
         EvalCase(
             "impossible: app icon",
             DemoFamily.Layout,
@@ -278,6 +284,61 @@ object EvalCases {
         ),
         EvalCase("collection, ambiguous", DemoFamily.Create, "Make me a collection", Expectation.NoChange("collection")),
         EvalCase("impossible: import a streaming watchlist", DemoFamily.Create, "Import my Netflix watchlist", Expectation.NoChange("Netflix"), scripted = false),
+    )
+
+    /** Player, download and settings actions: data actions the user confirms, like collections. */
+    private val playerCases: List<EvalCase> = listOf(
+        EvalCase(
+            "sleep timer",
+            DemoFamily.Create,
+            "stop playing in 30 minutes",
+            Expectation.Actions { actions ->
+                val sleep = actions.singleOrNull() as? Action.PlayerSleep
+                sleep != null && sleep.minutes == 30 && sleep.mode == "pause"
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "sleep at the end of the video",
+            DemoFamily.Create,
+            "Stop playback when this video finishes",
+            Expectation.Actions { actions -> actions.singleOrNull() == Action.PlayerSleepEndOfItem },
+            scripted = false,
+        ),
+        EvalCase(
+            "audio only",
+            DemoFamily.Create,
+            "I'm putting my phone in my pocket, just play the sound",
+            Expectation.Actions { actions -> (actions.singleOrNull() as? Action.PlayerAudioOnly)?.enabled == true },
+            scripted = false,
+        ),
+        EvalCase(
+            "skip sponsors",
+            DemoFamily.Create,
+            "skip the sponsor segments in videos",
+            Expectation.Actions { actions ->
+                val set = actions.singleOrNull() as? Action.SettingsSet
+                set != null && set.key == "sponsorBlock" && set.enabled
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "pause watch history",
+            DemoFamily.Create,
+            "Stop saving what I watch for a while",
+            Expectation.Actions { actions ->
+                val set = actions.singleOrNull() as? Action.SettingsSet
+                set != null && set.key == "pauseHistory" && set.enabled
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "download the current video",
+            DemoFamily.Create,
+            "Save this video so I can watch it offline",
+            Expectation.Actions { actions -> (actions.singleOrNull() as? Action.DownloadSave)?.videoId == null && actions.size == 1 },
+            scripted = false,
+        ),
     )
 
     private val customScreens: List<EvalCase> = listOf(
@@ -617,7 +678,7 @@ object EvalCases {
         ),
     )
 
-    val all: List<EvalCase> = demo1 + collectionCases + customScreens + workflows
+    val all: List<EvalCase> = demo1 + collectionCases + playerCases + customScreens + workflows
 
     /** Cases only the scripted stand-in can answer, kept out of the live eval. */
     val scriptedOnly = listOf(
