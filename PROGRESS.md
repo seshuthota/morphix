@@ -1,7 +1,40 @@
 # Morphix — progress
 
-Last updated: 2026-11-18 (housekeeping, YouTube parity, phone check)
+Last updated: 2026-11-18 (P7: durability, memory, adaptation)
 Branch: `phase6-with-flow` (`phase6-finish` + `master` with the flow-inspired work; nothing pushed)
+
+## P7 — durability, memory, adaptation (2026-11-18, on `phase6-with-flow`)
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (565 tests, 0 failures, 1 skipped).
+
+- **Resumable Assistant** (`e9bea21`): the session (visible entries, the model's conversation,
+  pending patches as JSON, pending data actions) is saved to `filesDir/assistant_session.json`
+  after each change, through a temp file and a rename. On restart, pending cards can still be
+  applied (validated against the head at that moment). A request cut off mid-answer is reported,
+  not re-sent.
+- **Memory notes** (`8dc3bc8`): `remember`/`forget` tools, at most 30 notes of 200 characters,
+  kept in `assistant_memory.json` and put into the system prompt. Each saved note shows in the chat
+  with Forget; the sheet's Memory dialog lists and deletes them.
+- **noteField** (`b600147`): a VideoList prop on collection lists. Each card shows an editable note
+  saved through `item.setField`.
+- **Usage suggestions** (D9): Settings › Suggestions, **off by default**.
+  - While it is on, `FileUsageStore` keeps `usage_log.json` on the phone: the days each
+    data-bound section was shown (one entry per day), taps on its items, and search texts. Entries
+    older than 28 days are dropped. Turning it off deletes the file. Nothing is sent anywhere.
+  - Recording hooks: `ScreenController` records the selected tab's sections once per open or tab
+    switch, plus item taps and menu actions. `SearchViewModel` records submitted searches.
+  - `UsageSuggestions.compute` (runtime/definition) proposes at most 3 changes. Each is a patch
+    that must validate:
+    - a section shown on at least 5 of the last 14 days but never tapped → remove it;
+    - a search made 3 or more times on at least 2 days → add a Home shelf for it.
+  - Each card shows its reason with **Apply** (one undoable Manual version) and **Not now**, which
+    hides that card for 30 days.
+  - The exit test (`UsageSuggestionsTest`) simulates a week of use. It checks that exactly one
+    removal is suggested and that nothing changes until the patch is applied.
+- Not done: the "channels always skipped" signal. The app does not yet record which channels'
+  videos are scrolled past, so there is nothing to base it on.
+- A long-lived screen records its sections once per open. If Home stays open across midnight,
+  the new day is counted only after the next open or tab switch.
 
 ## Housekeeping and YouTube parity (2026-11-18, on `phase6-with-flow`)
 

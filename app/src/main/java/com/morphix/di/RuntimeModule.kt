@@ -8,6 +8,8 @@ import com.morphix.assistant.ModelInterestLabeler
 import com.morphix.assistant.ModelProfileStore
 import com.morphix.assistant.NetworkCapabilityProber
 import com.morphix.core.api.MorphixCore
+import com.morphix.core.api.UsageRecorder
+import com.morphix.core.api.UsageStore
 import com.morphix.core.kernel.InterestLabeler
 import com.morphix.data.local.SettingsRepository
 import com.morphix.media.QueueStore
@@ -19,11 +21,13 @@ import com.morphix.runtime.engine.DefinitionEngine
 import com.morphix.runtime.engine.ScreenStateRegistry
 import com.morphix.runtime.engine.WorkflowRuntime
 import com.morphix.runtime.engine.WorkflowSettings
+import com.morphix.usage.FileUsageStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,8 +45,21 @@ object RuntimeModule {
 
     @Provides
     @Singleton
-    fun provideScreenStateRegistry(core: MorphixCore, engine: DefinitionEngine): ScreenStateRegistry =
-        ScreenStateRegistry(core, engine.state.map { it.experience })
+    fun provideScreenStateRegistry(core: MorphixCore, engine: DefinitionEngine, usage: UsageStore): ScreenStateRegistry =
+        ScreenStateRegistry(core, engine.state.map { it.experience }, usage = usage)
+
+    /** The opt-in, on-device usage log behind layout suggestions (P7). Records nothing while off. */
+    @Provides
+    @Singleton
+    fun provideUsageStore(@ApplicationContext context: Context, settingsRepository: SettingsRepository): UsageStore =
+        FileUsageStore(
+            File(context.filesDir, FileUsageStore.FILE_NAME),
+            settingsRepository.settings.map { it.usageSuggestions },
+            CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        )
+
+    @Provides
+    fun provideUsageRecorder(store: UsageStore): UsageRecorder = store
 
     @Provides
     @Singleton

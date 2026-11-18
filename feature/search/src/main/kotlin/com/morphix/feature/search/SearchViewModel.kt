@@ -2,6 +2,7 @@ package com.morphix.feature.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.morphix.core.api.UsageRecorder
 import com.morphix.core.model.PagedResult
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
@@ -38,6 +39,7 @@ data class SearchUiState(
 class SearchViewModel @Inject constructor(
     private val videoSource: VideoSource,
     private val searchHistory: SearchHistoryRepository,
+    private val usage: UsageRecorder,
 ) : ViewModel() {
 
     private data class Session(
@@ -99,6 +101,7 @@ class SearchViewModel @Inject constructor(
         query.value = trimmed
         suggestions.value = emptyList()
         viewModelScope.launch { searchHistory.add(trimmed) }
+        usage.searched(trimmed)
         runSearch(trimmed, session.value.filter)
     }
 

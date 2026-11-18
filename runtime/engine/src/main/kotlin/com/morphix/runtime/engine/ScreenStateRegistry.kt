@@ -1,14 +1,15 @@
 package com.morphix.runtime.engine
 
 import com.morphix.core.api.MorphixCore
+import com.morphix.core.api.UsageRecorder
 import com.morphix.runtime.definition.Experience
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -23,6 +24,7 @@ class ScreenStateRegistry(
     private val core: MorphixCore,
     experience: Flow<Experience?>,
     private val parentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val usage: UsageRecorder = UsageRecorder.None,
 ) {
     private val experienceFlow = experience.map { it }.distinctUntilChanged()
     private val entries = LinkedHashMap<ScreenKey, Entry>()
@@ -39,7 +41,7 @@ class ScreenStateRegistry(
         val key = ScreenKey(screenId, params.toMap())
         entries[key]?.let { return it.controller }
         val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
-        val controller = ScreenController(core, experienceFlow, screenId, scope, key.params)
+        val controller = ScreenController(core, experienceFlow, screenId, scope, key.params, usage)
         entries[key] = Entry(controller, scope)
         _active.value = entries.keys.toSet()
         return controller

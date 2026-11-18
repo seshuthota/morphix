@@ -3,6 +3,7 @@ package com.morphix.feature.settings
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.morphix.core.api.UsageStore
 import com.morphix.core.model.AppSettings
 import com.morphix.core.model.ImportResult
 import com.morphix.core.model.ThemeMode
@@ -19,7 +20,9 @@ import com.morphix.data.local.SubscriptionRepository
 import com.morphix.runtime.definition.HomeUpgrades
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
+import com.morphix.runtime.definition.Suggestion
 import com.morphix.runtime.definition.ThemeSpec
+import com.morphix.runtime.definition.UsageSuggestions
 import com.morphix.runtime.definition.VersionSource
 import com.morphix.runtime.engine.ApplyResult
 import com.morphix.runtime.engine.DefinitionEngine
@@ -46,8 +49,40 @@ class SettingsViewModel @Inject constructor(
     private val definitionEngine: DefinitionEngine,
     private val feedback: RecommendationFeedbackRepository,
     private val interestProfile: InterestProfileStore,
-    private val relatedCache: RelatedCacheRepository
+    private val relatedCache: RelatedCacheRepository,
+    private val usage: UsageStore
 ) : ViewModel() {
+
+    /**
+     * Opt-in suggestions from on-device usage (P7). Computing them changes nothing; each one is
+     * applied only from its Apply button, as one undoable version.
+     */
+    val suggestions: StateFlow<UsageSettings> = combine(
+        settingsRepository.settings.map { it.usageSuggestions },
+        usage.log,
+        definitionEngine.state.map { it.experience }
+    ) { enabled, log, experience ->
+        UsageSettings(
+            enabled = enabled,
+            suggestions = if (enabled && experience != null) UsageSuggestions.compute(experience, log, usage.today()) else emptyList()
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UsageSettings())
+
+    fun setUsageSuggestions(enabled: Boolean) = update { it.copy(usageSuggestions = enabled) }
+
+    fun applySuggestion(id: String) {
+        val suggestion = suggestions.value.suggestions.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch {
+            val result = definitionEngine.apply(suggestion.patch, source = VersionSource.Manual, summary = suggestion.title)
+            _message.value = when (result) {
+                is ApplyResult.Rejected -> "Layout not changed: ${result.errors.first().message}"
+                else -> "Done: ${suggestion.title}. Undo from the menu or Version history."
+            }
+        }
+    }
+
+    /** "Not now": the suggestion is not offered again for [UsageSuggestions.SNOOZE_DAYS] days. */
+    fun dismissSuggestion(id: String) = usage.dismiss(id)
 
     /** The "For you" section: interests from the last feed build, plus what the user hid. */
     val forYou: StateFlow<ForYouSettings> = combine(
@@ -358,6 +393,8 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.update(transform) }
     }
 }
+
+data class UsageSettings(val enabled: Boolean = false, val suggestions: List<Suggestion> = emptyList())
 
 private data class LayoutOffers(val home: Boolean, val historyByDate: Boolean, val demoCleanup: Boolean)
 

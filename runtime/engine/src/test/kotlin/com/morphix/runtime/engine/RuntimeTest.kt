@@ -5,6 +5,7 @@ import com.morphix.core.api.ActionResult
 import com.morphix.core.api.Query
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
+import com.morphix.core.api.UsageRecorder
 import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
@@ -500,6 +501,33 @@ class ScreenControllerTest {
         assertEquals(homeLists, controller.snapshot.value.sources.keys)
         controller.selectTab("music_tab")
         assertEquals(setOf("music_list"), controller.snapshot.value.sources.keys)
+        scope.cancel()
+    }
+
+    @Test
+    fun `usage records the selected tab's sections once per switch, and taps`() = runTest {
+        val usage = object : UsageRecorder {
+            val shown = mutableListOf<Set<String>>()
+            val clicks = mutableListOf<String>()
+
+            override fun sectionsShown(nodeIds: Collection<String>) {
+                shown += nodeIds.toSet()
+            }
+
+            override fun itemClicked(nodeId: String) {
+                clicks += nodeId
+            }
+
+            override fun searched(query: String) = Unit
+        }
+        val flow = MutableStateFlow<Experience?>(defaultExperience())
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(FakeCore(), flow, DefaultIds.HOME, scope, usage = usage)
+        controller.selectTab("music_tab")
+        controller.selectTab("music_tab")
+        assertEquals(listOf(setOf(DefaultIds.CONTINUE_LIST, DefaultIds.FOR_YOU_LIST), setOf("music_list")), usage.shown)
+        controller.itemClick("music_list", video("abc"))
+        assertEquals(listOf("music_list"), usage.clicks)
         scope.cancel()
     }
 

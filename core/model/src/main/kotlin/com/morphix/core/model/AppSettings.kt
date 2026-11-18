@@ -37,5 +37,10 @@ data class AppSettings(
     /** Show DeArrow community titles and thumbnails on the video screen. */
     val deArrow: Boolean = false,
     /** Shrink a playing video into picture-in-picture when the app goes to the background. */
-    val pictureInPicture: Boolean = true
+    val pictureInPicture: Boolean = true,
+    /**
+     * Keep an on-device log of which sections are opened and what is searched, to suggest layout
+     * changes. Off by default; nothing is recorded or kept while it is off.
+     */
+    val usageSuggestions: Boolean = false
 )

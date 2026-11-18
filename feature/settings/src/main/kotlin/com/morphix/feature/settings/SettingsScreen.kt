@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -62,6 +63,7 @@ fun SettingsScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val forYou by viewModel.forYou.collectAsStateWithLifecycle()
+    val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var confirmResetForYou by remember { mutableStateOf(false) }
@@ -149,6 +151,12 @@ fun SettingsScreen(
                 onUpgradeHome = viewModel::upgradeHome,
                 onGroupHistoryByDate = viewModel::groupHistoryByDate,
                 onRemoveDemoScreens = viewModel::removeDemoScreens
+            )
+            SuggestionsSection(
+                state = suggestions,
+                onEnabled = viewModel::setUsageSuggestions,
+                onApply = viewModel::applySuggestion,
+                onDismiss = viewModel::dismissSuggestion
             )
         }
     )
@@ -563,6 +571,45 @@ internal fun ForYouSection(
         },
         trailingContent = { TextButton(onClick = onResetForYou) { Text("Reset") } }
     )
+}
+
+/** Opt-in layout suggestions from on-device usage (P7). Nothing changes until Apply. */
+@Composable
+internal fun SuggestionsSection(
+    state: UsageSettings,
+    onEnabled: (Boolean) -> Unit,
+    onApply: (String) -> Unit,
+    onDismiss: (String) -> Unit
+) {
+    SettingsSection("Suggestions")
+    SwitchRow(
+        title = "Suggest changes from how I use the app",
+        subtitle = "Keeps a small log on this phone of which sections you open and what you search, " +
+            "to suggest layout changes. Nothing is sent anywhere. Turning this off deletes the log.",
+        checked = state.enabled,
+        onCheckedChange = onEnabled
+    )
+    if (state.enabled && state.suggestions.isEmpty()) {
+        Text(
+            text = "No suggestions yet. They appear after a week or so of use.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+    }
+    state.suggestions.forEach { suggestion ->
+        ListItem(
+            headlineContent = { Text(suggestion.title) },
+            supportingContent = { Text(suggestion.reason) },
+            trailingContent = {
+                Row {
+                    TextButton(onClick = { onDismiss(suggestion.id) }) { Text("Not now") }
+                    TextButton(onClick = { onApply(suggestion.id) }) { Text("Apply") }
+                }
+            },
+            modifier = Modifier.testTag("suggestion-${suggestion.id}")
+        )
+    }
 }
 
 @Composable

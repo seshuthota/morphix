@@ -8,6 +8,7 @@ import com.morphix.core.api.QueryState
 import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
+import com.morphix.core.api.UsageRecorder
 import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.ButtonSpec
 import com.morphix.runtime.definition.ComponentNames
@@ -75,7 +76,8 @@ class ScreenController(
     experience: Flow<Experience?>,
     val screenId: String,
     private val scope: CoroutineScope,
-    val params: ScreenParams = emptyMap()
+    val params: ScreenParams = emptyMap(),
+    private val usage: UsageRecorder = UsageRecorder.None
 ) {
     private val runtime = QueryRuntime(core, scope)
     private val refresh = MutableStateFlow(RefreshState())
@@ -117,6 +119,14 @@ class ScreenController(
     }.stateIn(scope, SharingStarted.Eagerly, ScreenSnapshot())
 
     init {
+        // Usage (P7): the data-bound components the selected tab shows, once per open or switch.
+        scope.launch {
+            combine(plans.filterNotNull(), selectedTab) { plan, selected ->
+                activeBindings(plan, resolveSelectedTab(plan.screen, selected)).keys
+            }
+                .distinctUntilChanged()
+                .collect { if (it.isNotEmpty()) usage.sectionsShown(it) }
+        }
         // Renderer rule: a screen backed by the feed refreshes it when first shown, and again when
         // subscriptions go from none to some (an import while the screen is open).
         scope.launch {
@@ -213,6 +223,7 @@ class ScreenController(
         val spec = node.onItemClick
             ?: ComponentRegistry.component(node.component)?.defaultItemClick
             ?: return rejected("'${node.component}' items are not tappable")
+        usage.itemClicked(nodeId)
         return dispatch(spec, row, nodeId)
     }
 
@@ -220,6 +231,7 @@ class ScreenController(
     suspend fun itemAction(nodeId: String, index: Int, row: Row): ActionResult {
         val node = component(nodeId) ?: return rejected("Unknown component '$nodeId'")
         val spec = node.itemActionSpecs().getOrNull(index) ?: return rejected("No item action $index on '$nodeId'")
+        usage.itemClicked(nodeId)
         return dispatch(spec.action, row, nodeId)
     }
 

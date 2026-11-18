@@ -312,6 +312,8 @@ memory notes, `NoteField`. On-device usage summary (sections never opened, repea
 channels always skipped) feeding opt-in suggestions shown as preview cards (D9).
 **Exit:** kill the app mid-design and resume; the app proposes one sensible change after a week of
 simulated usage and applies it only on confirm.
+**Status (2026-11-18):** done on `phase6-with-flow`, except the "channels always skipped" signal;
+see PROGRESS.md.
 
 ### P8 — Hardening and remaining screens (~3 weeks)
 Baseline profiles, macrobenchmark, recovery tests (kill during commit, corrupt head, schema
