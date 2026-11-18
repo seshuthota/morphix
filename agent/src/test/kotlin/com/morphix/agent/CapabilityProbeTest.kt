@@ -1,14 +1,14 @@
 package com.morphix.agent
 
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.jupiter.api.Test
 
 class CapabilityProbeTest {
 
@@ -22,10 +22,12 @@ class CapabilityProbeTest {
 
         override suspend fun complete(request: ChatRequest): ChatReply = when {
             request.tools.isNotEmpty() -> onTool()
+
             request.messages.any { it is ChatMessage.System } -> {
                 contextChecks++
                 onContext(contextChecks)
             }
+
             else -> onJson()
         }
     }

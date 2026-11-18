@@ -1,9 +1,9 @@
 package com.morphix.agent
 
 import com.morphix.runtime.definition.ExperienceValidator
-import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.jupiter.api.Test
 
 /**
  * Guards the shape of the request suite: about twenty cases per demo family, unique names (the live

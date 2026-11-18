@@ -2,6 +2,9 @@ package com.morphix.assistant
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.morphix.agent.ModelProfile
+import com.morphix.agent.ProbeReport
+import com.morphix.agent.ScriptedChatModel
 import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
@@ -11,11 +14,8 @@ import com.morphix.core.api.PageFailureCodes
 import com.morphix.core.api.PageResult
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
-import com.morphix.agent.ModelProfile
-import com.morphix.agent.ProbeReport
-import com.morphix.agent.ScriptedChatModel
-import com.morphix.runtime.definition.DefinitionVersionStore
 import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.DefinitionVersionStore
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.StoredVersion

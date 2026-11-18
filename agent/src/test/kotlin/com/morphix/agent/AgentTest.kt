@@ -96,7 +96,9 @@ class AgentTest {
         assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:Nope")).content.contains("unknown_scope"))
         // The obvious wrong names get a hint that points at the right one.
         assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:DataSource")).content.contains("\"source\""))
-        assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:set_data_source")).content.contains("get_capabilities(patch)"))
+        assertTrue(
+            tools().execute(call("get_capabilities", "scope" to "schema:set_data_source")).content.contains("get_capabilities(patch)")
+        )
         assertTrue(tools().execute(call("get_capabilities", "scope" to "navigation")).content.contains("get_definition(navigation)"))
     }
 

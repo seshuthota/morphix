@@ -135,37 +135,71 @@ object AgentEval {
                 is ChatMessage.Assistant -> message.toolCalls.forEach {
                     add("-> ${it.name} ${it.arguments.toString().take(300)}")
                 }
+
                 is ChatMessage.Tool -> if (message.content.startsWith("{\"ok\":false")) {
                     add("<- ${message.name} ERROR ${message.content.take(400)}")
                 }
+
                 else -> Unit
             }
         }
         add("") // keeps a trailing line after the last entry
     }
 
-    private fun judge(case: EvalCase, outcome: AgentOutcome, checkWording: Boolean): Pair<Boolean, String> = when (val expect = case.expect) {
+    private fun judge(
+        case: EvalCase,
+        outcome: AgentOutcome,
+        checkWording: Boolean
+    ): Pair<Boolean, String> = when (val expect = case.expect) {
         is Expectation.Changes -> when (outcome) {
             is AgentOutcome.Proposed ->
-                if (expect.check(case.start, outcome.proposal.preview)) true to "ok" else false to "proposal does not do what was asked: ${outcome.proposal.summary}"
+                if (expect.check(case.start, outcome.proposal.preview)) {
+                    true to "ok"
+                } else {
+                    false to
+                        "proposal does not do what was asked: ${outcome.proposal.summary}"
+                }
+
             is AgentOutcome.ProposedActions -> false to "expected a definition change, got data actions: ${outcome.proposal.summary}"
+
             is AgentOutcome.Reply -> false to "expected a change, got a reply: ${outcome.text.take(80)}"
+
             is AgentOutcome.Failed -> false to outcome.reason
         }
+
         is Expectation.Actions -> when (outcome) {
             is AgentOutcome.ProposedActions ->
-                if (expect.check(outcome.proposal.actions)) true to "ok" else false to "actions do not do what was asked: ${outcome.proposal.lines.joinToString("; ").take(200)}"
+                if (expect.check(outcome.proposal.actions)) {
+                    true to "ok"
+                } else {
+                    false to
+                        "actions do not do what was asked: ${outcome.proposal.lines.joinToString("; ").take(200)}"
+                }
+
             is AgentOutcome.Proposed -> false to "expected data actions, got a definition change: ${outcome.proposal.summary}"
+
             is AgentOutcome.Reply -> false to "expected data actions, got a reply: ${outcome.text.take(80)}"
+
             is AgentOutcome.Failed -> false to outcome.reason
         }
+
         is Expectation.NoChange -> when (outcome) {
             is AgentOutcome.ProposedActions -> false to "expected no change, got: ${outcome.proposal.summary}"
+
             is AgentOutcome.Proposed -> false to "expected no change, got: ${outcome.proposal.summary}"
+
             is AgentOutcome.Reply -> {
                 val mentions = expect.mentions.takeIf { checkWording }
-                if (mentions == null || mentions.lowercase() in outcome.text.lowercase()) true to "ok: ${outcome.text.take(120)}" else false to "reply does not mention '$mentions'"
+                if (mentions == null ||
+                    mentions.lowercase() in outcome.text.lowercase()
+                ) {
+                    true to "ok: ${outcome.text.take(120)}"
+                } else {
+                    false to
+                        "reply does not mention '$mentions'"
+                }
             }
+
             is AgentOutcome.Failed -> false to outcome.reason
         }
     }

@@ -374,6 +374,7 @@ object PatchCodec {
                         return failure(target, "The node at \"$path\" has no \"type\".", NODE_HINT)
                     }
                 }
+
                 "add_screen" -> {
                     val screen = op["screen"] as? JsonObject
                         ?: return failure(target, "add_screen needs a \"screen\" object.", SCREEN_HINT)

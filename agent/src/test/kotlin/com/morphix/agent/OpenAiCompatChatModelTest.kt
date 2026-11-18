@@ -1,5 +1,9 @@
 package com.morphix.agent
 
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -8,10 +12,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class OpenAiCompatChatModelTest {
     private class FakeHttp(private val replies: MutableList<HttpReply>) : HttpPost {
@@ -60,7 +60,10 @@ class OpenAiCompatChatModelTest {
         val sent = messages[2]["tool_calls"]!!.jsonArray.single().jsonObject["function"]!!.jsonObject
         assertEquals("{\"scope\":\"theme\"}", (sent["arguments"] as JsonPrimitive).content)
         assertEquals("c1", (messages[3]["tool_call_id"] as JsonPrimitive).content)
-        assertEquals("get_definition", (json["tools"]!!.jsonArray.single().jsonObject["function"]!!.jsonObject["name"] as JsonPrimitive).content)
+        assertEquals(
+            "get_definition",
+            (json["tools"]!!.jsonArray.single().jsonObject["function"]!!.jsonObject["name"] as JsonPrimitive).content
+        )
     }
 
     @Test
@@ -105,7 +108,15 @@ class OpenAiCompatChatModelTest {
 
     @Test
     fun `a provider-side tool validation error is a recoverable exception`() = runTest {
-        val http = FakeHttp(mutableListOf(HttpReply(400, """{"error":{"message":"tool call validation failed: attempted to call tool 'x' which was not in request.tools"}}""")))
+        val http =
+            FakeHttp(
+                mutableListOf(
+                    HttpReply(
+                        400,
+                        """{"error":{"message":"tool call validation failed: attempted to call tool 'x' which was not in request.tools"}}"""
+                    )
+                )
+            )
         val error = assertFailsWith<InvalidToolCallException> {
             OpenAiCompatChatModel(profile, http).complete(ChatRequest(listOf(ChatMessage.User("x")), listOf(tool)))
         }

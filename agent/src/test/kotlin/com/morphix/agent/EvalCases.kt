@@ -102,30 +102,89 @@ object EvalCases {
             Row.Video("rust2", "https://youtube.com/watch?v=rust2", "Rust borrowing", channelId = "uc-rust", channelName = "Rusty"),
         ),
         Sources.SEARCH to (1..6).map {
-            Row.Video("chess$it", "https://youtube.com/watch?v=chess$it", "Chess opening $it", channelId = "uc-chess", channelName = "Chess Club")
+            Row.Video(
+                "chess$it",
+                "https://youtube.com/watch?v=chess$it",
+                "Chess opening $it",
+                channelId = "uc-chess",
+                channelName = "Chess Club"
+            )
         },
         Sources.HISTORY to listOf(
-            Row.Video("tut1", "https://youtube.com/watch?v=tut1", "Kotlin coroutines tutorial", channelId = "uc-kotlin", channelName = "Kotlin Daily", watchState = WatchState.InProgress),
-            Row.Video("tut2", "https://youtube.com/watch?v=tut2", "Rust ownership tutorial", channelId = "uc-rust", channelName = "Rusty", watchState = WatchState.InProgress),
-            Row.Video("cook1", "https://youtube.com/watch?v=cook1", "Cooking pasta in 10 minutes", channelId = "uc-cook", channelName = "Kitchen Lab", watchState = WatchState.Completed),
-            Row.Video("guitar1", "https://youtube.com/watch?v=guitar1", "Guitar basics for beginners", channelId = "uc-music", channelName = "Guitar School"),
+            Row.Video(
+                "tut1",
+                "https://youtube.com/watch?v=tut1",
+                "Kotlin coroutines tutorial",
+                channelId = "uc-kotlin",
+                channelName = "Kotlin Daily",
+                watchState = WatchState.InProgress
+            ),
+            Row.Video(
+                "tut2",
+                "https://youtube.com/watch?v=tut2",
+                "Rust ownership tutorial",
+                channelId = "uc-rust",
+                channelName = "Rusty",
+                watchState = WatchState.InProgress
+            ),
+            Row.Video(
+                "cook1",
+                "https://youtube.com/watch?v=cook1",
+                "Cooking pasta in 10 minutes",
+                channelId = "uc-cook",
+                channelName = "Kitchen Lab",
+                watchState = WatchState.Completed
+            ),
+            Row.Video(
+                "guitar1",
+                "https://youtube.com/watch?v=guitar1",
+                "Guitar basics for beginners",
+                channelId = "uc-music",
+                channelName = "Guitar School"
+            ),
         ),
         Sources.FEED to listOf(
-            Row.Video("feed1", "https://youtube.com/watch?v=feed1", "Weekly news", channelId = "uc-news", channelName = "News Now", uploadedAt = 1_700_000_000_000),
-            Row.Video("feed2", "https://youtube.com/watch?v=feed2", "New camera review", channelId = "uc-tech", channelName = "Tech Lab", uploadedAt = 1_700_100_000_000),
+            Row.Video(
+                "feed1",
+                "https://youtube.com/watch?v=feed1",
+                "Weekly news",
+                channelId = "uc-news",
+                channelName = "News Now",
+                uploadedAt = 1_700_000_000_000
+            ),
+            Row.Video(
+                "feed2",
+                "https://youtube.com/watch?v=feed2",
+                "New camera review",
+                channelId = "uc-tech",
+                channelName = "Tech Lab",
+                uploadedAt = 1_700_100_000_000
+            ),
         ),
         Sources.SUBSCRIPTIONS to listOf(
             Row.Channel("uc-kotlin", "https://youtube.com/@kotlin", "Kotlin Daily", subscribedAt = 1_700_000_000_000),
             Row.Channel("uc-tech", "https://youtube.com/@techlab", "Tech Lab", subscribedAt = 1_700_100_000_000),
         ),
         Sources.RECOMMENDED to (1..6).map {
-            Row.Video("rec$it", "https://youtube.com/watch?v=rec$it", "Recommended video $it", channelId = "uc-rec", channelName = "Discover")
+            Row.Video(
+                "rec$it",
+                "https://youtube.com/watch?v=rec$it",
+                "Recommended video $it",
+                channelId = "uc-rec",
+                channelName = "Discover"
+            )
         },
         Sources.TRENDING to (1..6).map {
             Row.Video("hot$it", "https://youtube.com/watch?v=hot$it", "Trending video $it", channelId = "uc-hot", channelName = "Charts")
         },
         Sources.CHANNEL_VIDEOS to (1..3).map {
-            Row.Video("chan$it", "https://youtube.com/watch?v=chan$it", "Channel video $it", channelId = "uc-tech", channelName = "Tech Lab")
+            Row.Video(
+                "chan$it",
+                "https://youtube.com/watch?v=chan$it",
+                "Channel video $it",
+                channelId = "uc-tech",
+                channelName = "Tech Lab"
+            )
         },
         Sources.RELATED to (1..3).map {
             Row.Video("rel$it", "https://youtube.com/watch?v=rel$it", "Related video $it", channelId = "uc-rel", channelName = "More")
@@ -174,7 +233,10 @@ object EvalCases {
             DemoFamily.Layout,
             "A dark teal theme with rounded corners",
             // Any teal will do: a seed colour is set and the wallpaper palette is off.
-            changes { it.theme.mode == ThemeMode.Dark && it.theme.seedColor != null && !it.theme.dynamicColor && it.theme.cornerRadius == CornerRadius.Large },
+            changes {
+                it.theme.mode == ThemeMode.Dark && it.theme.seedColor != null && !it.theme.dynamicColor &&
+                    it.theme.cornerRadius == CornerRadius.Large
+            },
         ),
         EvalCase("theme, ambiguous", DemoFamily.Layout, "change the theme", Expectation.NoChange("colour")),
         EvalCase("serif font", DemoFamily.Layout, "use a serif font everywhere", changes { it.theme.fontFamily == FontFamilySpec.Serif }),
@@ -184,14 +246,34 @@ object EvalCases {
             "make it true black for my amoled screen",
             changes { it.theme.pureBlack && it.theme.mode == ThemeMode.Dark },
         ),
-        EvalCase("outlined cards", DemoFamily.Layout, "give the video cards an outline", changes { it.theme.cardSurface == CardSurface.Outlined }),
+        EvalCase(
+            "outlined cards",
+            DemoFamily.Layout,
+            "give the video cards an outline",
+            changes {
+                it.theme.cardSurface ==
+                    CardSurface.Outlined
+            }
+        ),
         EvalCase("square corners", DemoFamily.Layout, "square corners please", changes { it.theme.cornerRadius == CornerRadius.None }),
         EvalCase("light mode", DemoFamily.Layout, "I prefer light mode", changes { it.theme.mode == ThemeMode.Light }),
         EvalCase("speed", DemoFamily.Layout, "start videos at 1.5x", changes { it.videoScreen.player.defaultSpeed == 1.5f }),
-        EvalCase("hide comments", DemoFamily.Layout, "hide the comments under videos", changes {
-            VideoSection.Comments !in it.videoScreen.sections && VideoSection.Related in it.videoScreen.sections
-        }),
-        EvalCase("remove a tab", DemoFamily.Layout, "remove the Library tab", changes { e -> e.navigation.tabs.none { it.id == "library" } }),
+        EvalCase(
+            "hide comments",
+            DemoFamily.Layout,
+            "hide the comments under videos",
+            changes {
+                VideoSection.Comments !in it.videoScreen.sections && VideoSection.Related in it.videoScreen.sections
+            }
+        ),
+        EvalCase(
+            "remove a tab",
+            DemoFamily.Layout,
+            "remove the Library tab",
+            changes { e ->
+                e.navigation.tabs.none { it.id == "library" }
+            }
+        ),
         EvalCase(
             "tab labels on the selected tab only",
             DemoFamily.Layout,
@@ -243,7 +325,8 @@ object EvalCases {
             DemoFamily.Create,
             "Add chess opening videos to my Weekend collection",
             Expectation.Actions { actions ->
-                actions.isNotEmpty() && actions.all { it is Action.CollectionAddItem && it.collectionId == "weekend" && it.videoId in searchIds }
+                actions.isNotEmpty() &&
+                    actions.all { it is Action.CollectionAddItem && it.collectionId == "weekend" && it.videoId in searchIds }
             },
         ),
         EvalCase(
@@ -284,7 +367,13 @@ object EvalCases {
             scripted = false,
         ),
         EvalCase("collection, ambiguous", DemoFamily.Create, "Make me a collection", Expectation.NoChange("collection")),
-        EvalCase("impossible: import a streaming watchlist", DemoFamily.Create, "Import my Netflix watchlist", Expectation.NoChange("Netflix"), scripted = false),
+        EvalCase(
+            "impossible: import a streaming watchlist",
+            DemoFamily.Create,
+            "Import my Netflix watchlist",
+            Expectation.NoChange("Netflix"),
+            scripted = false
+        ),
     )
 
     /** Player, download and settings actions: data actions the user confirms, like collections. */
@@ -364,7 +453,13 @@ object EvalCases {
             "Give me a screen with the videos I'm part-way through",
             changes { e ->
                 e.screens.filter { it.id != DefaultIds.HOME }.any { screen ->
-                    screen.root.components().any { node -> e.queryOf(node)?.let { it.source == Sources.HISTORY && it.filters.watchState == WatchState.InProgress } == true }
+                    screen.root.components().any { node ->
+                        e.queryOf(node)?.let {
+                            it.source == Sources.HISTORY &&
+                                it.filters.watchState == WatchState.InProgress
+                        } ==
+                            true
+                    }
                 }
             },
             scripted = false,

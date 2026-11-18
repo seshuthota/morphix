@@ -289,11 +289,15 @@ class AgentTools(
                     when {
                         scope in DEFINITION_SCOPES || scope in setOf("all", "outline", "screens") ->
                             "That is in the definition: get_definition($scope)."
+
                         isSchema && name in PATCH_OP_NAMES ->
                             "Patch operations have no separate schema; get_capabilities(patch) lists them with their fields. A data source query is schema:Query."
+
                         isSchema ->
                             "Schema names are in get_capabilities(patch): schema:Query (data sources), schema:Screen, schema:Node, schema:Container, schema:Component_<Name>, schema:Workflow."
+
                         scope in CAPABILITY_SCOPES -> "Use get_capabilities($scope)."
+
                         else -> "Use sources, actions, events, patch, components or schema:<Name>; names are in get_capabilities(patch)."
                     },
                 )

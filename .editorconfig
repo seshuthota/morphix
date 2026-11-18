@@ -16,6 +16,10 @@ ktlint_function_naming_ignore_when_annotated_with = Composable
 # them to every touched file. Disabling both leaves the code untouched either way.
 ktlint_standard_trailing-comma-on-call-site = disabled
 ktlint_standard_trailing-comma-on-declaration-site = disabled
+# Leave signature wrapping to the author: these rules join a wrapped signature onto one line
+# and, with trailing commas off, leave a stray ",)".
+ktlint_standard_function-signature = disabled
+ktlint_standard_class-signature = disabled
 
 [*.{md,yml,yaml,json}]
 indent_size = 2

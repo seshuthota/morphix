@@ -1,9 +1,9 @@
 package com.morphix.agent
 
 import java.util.Collections
+import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
 
 /**
  * The eval harness run against the scripted model. This proves the harness and the tool path; it

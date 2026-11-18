@@ -74,53 +74,75 @@ class OpenAiCompatChatModel(
     internal fun encode(request: ChatRequest): JsonObject = buildJsonObject {
         put("model", profile.model)
         put("temperature", temperature)
-        put("messages", buildJsonArray {
-            request.messages.forEach { message ->
-                add(
-                    when (message) {
-                        is ChatMessage.System -> text("system", message.text)
-                        is ChatMessage.User -> text("user", message.text)
-                        is ChatMessage.Tool -> buildJsonObject {
-                            put("role", "tool")
-                            put("tool_call_id", message.callId)
-                            put("content", message.content)
-                        }
-                        is ChatMessage.Assistant -> buildJsonObject {
-                            put("role", "assistant")
-                            put("content", message.text.orEmpty())
-                            if (message.toolCalls.isNotEmpty()) {
-                                put("tool_calls", buildJsonArray {
-                                    message.toolCalls.forEach { call ->
-                                        add(buildJsonObject {
-                                            put("id", call.id)
-                                            put("type", "function")
-                                            put("function", buildJsonObject {
-                                                put("name", call.name)
-                                                put("arguments", call.arguments.toString())
-                                            })
-                                        })
-                                    }
-                                })
+        put(
+            "messages",
+            buildJsonArray {
+                request.messages.forEach { message ->
+                    add(
+                        when (message) {
+                            is ChatMessage.System -> text("system", message.text)
+
+                            is ChatMessage.User -> text("user", message.text)
+
+                            is ChatMessage.Tool -> buildJsonObject {
+                                put("role", "tool")
+                                put("tool_call_id", message.callId)
+                                put("content", message.content)
                             }
-                        }
-                    },
-                )
+
+                            is ChatMessage.Assistant -> buildJsonObject {
+                                put("role", "assistant")
+                                put("content", message.text.orEmpty())
+                                if (message.toolCalls.isNotEmpty()) {
+                                    put(
+                                        "tool_calls",
+                                        buildJsonArray {
+                                            message.toolCalls.forEach { call ->
+                                                add(
+                                                    buildJsonObject {
+                                                        put("id", call.id)
+                                                        put("type", "function")
+                                                        put(
+                                                            "function",
+                                                            buildJsonObject {
+                                                                put("name", call.name)
+                                                                put("arguments", call.arguments.toString())
+                                                            }
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
             }
-        })
+        )
         if (request.tools.isNotEmpty()) {
             put("tool_choice", "auto")
-            put("tools", buildJsonArray {
-                request.tools.forEach { tool ->
-                    add(buildJsonObject {
-                        put("type", "function")
-                        put("function", buildJsonObject {
-                            put("name", tool.name)
-                            put("description", tool.description)
-                            put("parameters", tool.parameters)
-                        })
-                    })
+            put(
+                "tools",
+                buildJsonArray {
+                    request.tools.forEach { tool ->
+                        add(
+                            buildJsonObject {
+                                put("type", "function")
+                                put(
+                                    "function",
+                                    buildJsonObject {
+                                        put("name", tool.name)
+                                        put("description", tool.description)
+                                        put("parameters", tool.parameters)
+                                    }
+                                )
+                            }
+                        )
+                    }
                 }
-            })
+            )
         }
     }
 
@@ -164,10 +186,14 @@ class OpenAiCompatChatModel(
         val detail = errorDetail(reply)
         return when (reply.status) {
             401 -> "The model rejected the API key."
+
             // Say whether it is a per-minute or per-day limit; the provider puts that in the body.
             429 -> "The model is rate limited right now." + (detail?.let { " ${it.take(240)}" } ?: " Try again in a minute.")
-            413 -> "That request was too large for this model's limit. Try a smaller change, or a model with a higher limit." +
-                (detail?.let { " ${it.take(200)}" } ?: "")
+
+            413 ->
+                "That request was too large for this model's limit. Try a smaller change, or a model with a higher limit." +
+                    (detail?.let { " ${it.take(200)}" } ?: "")
+
             else -> "The model answered HTTP ${reply.status}" + (detail?.let { ": ${it.take(200)}" } ?: ".")
         }
     }
@@ -178,7 +204,8 @@ class OpenAiCompatChatModel(
     }
 
     companion object {
-        private val TOOL_ERROR = Regex("tool call|tool_use_failed|which was not in request.tools|did not match schema", RegexOption.IGNORE_CASE)
+        private val TOOL_ERROR =
+            Regex("tool call|tool_use_failed|which was not in request.tools|did not match schema", RegexOption.IGNORE_CASE)
         private val RETRY_IN = Regex("try again in ([0-9.]+)\\s*s", RegexOption.IGNORE_CASE)
         private val THINKING = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL)
 

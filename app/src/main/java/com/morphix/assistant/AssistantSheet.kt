@@ -298,7 +298,9 @@ private fun ModelDialog(
         AlertDialog(
             onDismissRequest = { confirmRemove = null },
             title = { Text("Delete $name?") },
-            text = { Text("Its endpoint and saved key are removed from this device. The scripted demo is used if it was the active model.") },
+            text = {
+                Text("Its endpoint and saved key are removed from this device. The scripted demo is used if it was the active model.")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -352,7 +354,15 @@ private fun ProfileRow(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onCheck, enabled = !checking) {
-                Text(if (checking) "Checking…" else if (profile.probe == null) "Check" else "Re-check")
+                Text(
+                    if (checking) {
+                        "Checking…"
+                    } else if (profile.probe == null) {
+                        "Check"
+                    } else {
+                        "Re-check"
+                    }
+                )
             }
             TextButton(onClick = onEdit) { Text("Edit") }
         }

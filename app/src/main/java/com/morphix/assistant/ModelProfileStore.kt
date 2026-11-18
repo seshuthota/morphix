@@ -237,6 +237,7 @@ class ModelProfileStore(context: Context, private val box: SecretBox = KeystoreS
     private companion object {
         const val FILE = "assistant_model"
         const val KEY_PROFILES = "profiles"
+
         // Pre-list keys, read once by load() and then removed.
         const val KEY_URL = "baseUrl"
         const val KEY_MODEL = "model"

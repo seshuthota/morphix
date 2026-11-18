@@ -91,9 +91,12 @@ class LiveEvalTest {
             request.messages.forEach { message ->
                 chars += when (message) {
                     is ChatMessage.System -> message.text.length
+
                     is ChatMessage.User -> message.text.length
+
                     is ChatMessage.Assistant ->
                         (message.text?.length ?: 0) + message.toolCalls.sumOf { it.name.length + it.arguments.toString().length + 40 }
+
                     is ChatMessage.Tool -> message.content.length + 20
                 }
             }

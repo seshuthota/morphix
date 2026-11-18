@@ -33,7 +33,7 @@ data class ProbeReport(
         append(" · ")
         append(if (jsonReliable) "JSON yes" else "JSON no")
         contextTokens?.let { append(" · context at least ${formatTokens(it)}") }
-        if (latencyMs > 0) append(" · ${latencyMs} ms")
+        if (latencyMs > 0) append(" · $latencyMs ms")
         note?.let { append(" · $it") }
     }
 
@@ -87,7 +87,9 @@ class CapabilityProbe(
     private suspend fun jsonReliable(): Boolean = try {
         val reply = model.complete(
             ChatRequest(
-                messages = listOf(ChatMessage.User("Reply with only this JSON object, no code fences and no other text: {\"ok\":true,\"n\":3}")),
+                messages = listOf(
+                    ChatMessage.User("Reply with only this JSON object, no code fences and no other text: {\"ok\":true,\"n\":3}")
+                ),
                 tools = emptyList(),
             ),
         )
@@ -123,15 +125,15 @@ class CapabilityProbe(
                 throw e
             } catch (e: ModelException) {
                 val note = when {
-                    e.status == 429 -> "The provider's rate limit stopped the context check at about ${estimated} tokens; try again later."
+                    e.status == 429 -> "The provider's rate limit stopped the context check at about $estimated tokens; try again later."
                     e.status == 413 || tooLarge(e.message) -> null
-                    else -> "The context check stopped at about ${estimated} tokens: ${e.message?.take(120)}"
+                    else -> "The context check stopped at about $estimated tokens: ${e.message?.take(120)}"
                 }
                 return report.copy(contextTokens = accepted, note = note)
             } catch (e: Exception) {
                 return report.copy(
                     contextTokens = accepted,
-                    note = "The context check stopped at about ${estimated} tokens: ${(e.message ?: e.javaClass.simpleName).take(120)}",
+                    note = "The context check stopped at about $estimated tokens: ${(e.message ?: e.javaClass.simpleName).take(120)}",
                 )
             }
         }
@@ -139,7 +141,8 @@ class CapabilityProbe(
     }
 
     private fun tooLarge(message: String?): Boolean =
-        message != null && Regex("too large|context length|maximum context|limit exceeded", RegexOption.IGNORE_CASE).containsMatchIn(message)
+        message != null &&
+            Regex("too large|context length|maximum context|limit exceeded", RegexOption.IGNORE_CASE).containsMatchIn(message)
 
     private companion object {
         const val FILLER = "The quick brown fox jumps over the lazy dog. "
@@ -149,9 +152,12 @@ class CapabilityProbe(
             description = "Report the value you were asked for.",
             parameters = buildJsonObject {
                 put("type", "object")
-                put("properties", buildJsonObject {
-                    put("value", buildJsonObject { put("type", "string") })
-                })
+                put(
+                    "properties",
+                    buildJsonObject {
+                        put("value", buildJsonObject { put("type", "string") })
+                    }
+                )
             },
         )
     }
