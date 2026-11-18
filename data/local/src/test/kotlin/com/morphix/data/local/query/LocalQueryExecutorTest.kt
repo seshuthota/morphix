@@ -81,12 +81,12 @@ class LocalQueryExecutorTest {
     @Test
     fun `feed filters titles case-insensitively`() = runTest {
         val any = data(
-            Query(Sources.FEED, filters = VideoFilters(titleContainsAny = listOf("KOTLIN", "rust"))),
+            Query(Sources.FEED, filters = VideoFilters(titleContainsAny = listOf("KOTLIN", "rust")))
         )
         assertEquals(setOf("v1", "v2"), any.rows.ids().toSet())
 
         val none = data(
-            Query(Sources.FEED, filters = VideoFilters(titleContainsNone = listOf("rust"))),
+            Query(Sources.FEED, filters = VideoFilters(titleContainsNone = listOf("rust")))
         )
         assertEquals(setOf("v1", "v3"), none.rows.ids().toSet())
     }
@@ -97,7 +97,7 @@ class LocalQueryExecutorTest {
         assertEquals(setOf("v1", "v2"), channelIn.rows.ids().toSet())
 
         val channelNotIn = data(
-            Query(Sources.FEED, filters = VideoFilters(channelNotIn = listOf("UC1"))),
+            Query(Sources.FEED, filters = VideoFilters(channelNotIn = listOf("UC1")))
         )
         assertEquals(listOf("v3"), channelNotIn.rows.ids())
 
@@ -117,17 +117,17 @@ class LocalQueryExecutorTest {
     @Test
     fun `feed filters by watch state`() = runTest {
         val inProgress = data(
-            Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.InProgress)),
+            Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.InProgress))
         )
         assertEquals(listOf("v1"), inProgress.rows.ids())
 
         val completed = data(
-            Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.Completed)),
+            Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.Completed))
         )
         assertEquals(listOf("v2"), completed.rows.ids())
 
         val unwatched = data(
-            Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.Unwatched)),
+            Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.Unwatched))
         )
         assertEquals(listOf("v3"), unwatched.rows.ids())
     }
@@ -135,7 +135,7 @@ class LocalQueryExecutorTest {
     @Test
     fun `feed filters membership of a collection`() = runTest {
         val rows = data(
-            Query(Sources.FEED, filters = VideoFilters(inCollection = "c1")),
+            Query(Sources.FEED, filters = VideoFilters(inCollection = "c1"))
         )
         assertEquals(setOf("v1", "v2"), rows.rows.ids().toSet())
     }
@@ -146,17 +146,17 @@ class LocalQueryExecutorTest {
         assertEquals(listOf("v2", "v1"), all.rows.ids())
 
         val completed = data(
-            Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.Completed)),
+            Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.Completed))
         )
         assertEquals(listOf("v2"), completed.rows.ids())
 
         val inProgress = data(
-            Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.InProgress)),
+            Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.InProgress))
         )
         assertEquals(listOf("v1"), inProgress.rows.ids())
 
         val title = data(
-            Query(Sources.HISTORY, filters = VideoFilters(titleContainsAny = listOf("kotlin"))),
+            Query(Sources.HISTORY, filters = VideoFilters(titleContainsAny = listOf("kotlin")))
         )
         assertEquals(listOf("v1"), title.rows.ids())
     }
@@ -190,8 +190,8 @@ class LocalQueryExecutorTest {
                 thumbnailUrl = null,
                 durationMs = 100_000,
                 positionMs = 20_000,
-                lastWatchedAt = now,
-            ),
+                lastWatchedAt = now
+            )
         )
         val rows = data(Query(Sources.HISTORY, filters = VideoFilters(uploadedWithinDays = 3650)))
         assertTrue("orphan" !in rows.rows.ids())
@@ -202,7 +202,7 @@ class LocalQueryExecutorTest {
         val query = Query(
             source = Sources.COLLECTION,
             params = mapOf("collectionId" to "c1"),
-            limit = 50,
+            limit = 50
         )
         val rows = data(query)
         assertEquals(listOf("v1", "v2"), rows.rows.ids())
@@ -266,8 +266,7 @@ class LocalQueryExecutorTest {
         assertTrue(state is QueryState.Failed)
     }
 
-    private suspend fun data(query: Query): QueryState.Data =
-        executor.observe(query).first { it !is QueryState.Loading } as QueryState.Data
+    private suspend fun data(query: Query): QueryState.Data = executor.observe(query).first { it !is QueryState.Loading } as QueryState.Data
 
     private fun List<Row>.ids(): List<String> = map { row ->
         when (row) {
@@ -279,27 +278,27 @@ class LocalQueryExecutorTest {
 
     private suspend fun seed() {
         database.subscriptionDao().insert(
-            SubscriptionEntity("UC1", "https://youtube.com/@one", "One", null, 100),
+            SubscriptionEntity("UC1", "https://youtube.com/@one", "One", null, 100)
         )
         database.subscriptionDao().insert(
-            SubscriptionEntity("UC2", "https://youtube.com/@two", "Two", null, 200),
+            SubscriptionEntity("UC2", "https://youtube.com/@two", "Two", null, 200)
         )
 
         database.feedDao().upsertAll(
             listOf(
                 feed("v1", "UC1", "Kotlin coroutines", duration = 900, uploadedAt = now - 2 * DAY, fetchedAt = 10),
                 feed("v2", "UC1", "Rust live", duration = 300, uploadedAt = now - DAY, fetchedAt = 20, isLive = true),
-                feed("v3", "UC2", "Shorts clip", duration = null, uploadedAt = now - 100 * DAY, fetchedAt = 30, isShort = true),
-            ),
+                feed("v3", "UC2", "Shorts clip", duration = null, uploadedAt = now - 100 * DAY, fetchedAt = 30, isShort = true)
+            )
         )
 
         database.videoDao().upsert(video("v1", "UC1", "Kotlin coroutines", duration = 900))
         database.videoDao().upsert(video("v2", "UC1", "Rust live"))
         database.historyDao().upsert(
-            WatchHistoryEntity("v1", "Kotlin coroutines", "One", null, null, 900_000, 120_000, now - 1000),
+            WatchHistoryEntity("v1", "Kotlin coroutines", "One", null, null, 900_000, 120_000, now - 1000)
         )
         database.historyDao().upsert(
-            WatchHistoryEntity("v2", "Rust live", "One", null, null, 300_000, 300_000, now, completedAt = now),
+            WatchHistoryEntity("v2", "Rust live", "One", null, null, 300_000, 300_000, now, completedAt = now)
         )
 
         database.collectionDao().insert(CollectionEntity("c1", "Learning", "track", null, 0, 1))
@@ -322,7 +321,7 @@ class LocalQueryExecutorTest {
         uploadedAt: Long?,
         fetchedAt: Long,
         isShort: Boolean = false,
-        isLive: Boolean = false,
+        isLive: Boolean = false
     ) = FeedItemEntity(
         videoId = id,
         channelId = channelId,
@@ -336,7 +335,7 @@ class LocalQueryExecutorTest {
         viewCount = 1,
         isShort = isShort,
         isLive = isLive,
-        fetchedAt = fetchedAt,
+        fetchedAt = fetchedAt
     )
 
     private fun video(id: String, channelId: String, title: String, duration: Long = 100) = VideoEntity(
@@ -353,7 +352,7 @@ class LocalQueryExecutorTest {
         viewCount = 1,
         isShort = false,
         isLive = false,
-        updatedAt = now,
+        updatedAt = now
     )
 
     private companion object {
