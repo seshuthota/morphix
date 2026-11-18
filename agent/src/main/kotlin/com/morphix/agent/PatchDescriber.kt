@@ -20,20 +20,38 @@ object PatchDescriber {
 
     fun describe(op: PatchOp): String = when (op) {
         is PatchOp.SetProps -> "Change ${op.id}: ${pairs(op.props)}"
+
         is PatchOp.Insert -> "Add ${nodeName(op.node)} to ${op.parentId}"
+
         is PatchOp.Move -> "Move ${op.id} to ${op.parentId}" + (op.index?.let { ", position ${it + 1}" } ?: "")
+
         is PatchOp.Remove -> "Remove ${op.id} from its screen"
+
         is PatchOp.AddScreen -> "Add the screen \"${op.screen.title}\""
+
         is PatchOp.RemoveScreen -> "Remove the screen ${op.id}"
+
+        is PatchOp.SetScreenParams ->
+            "Screen ${op.screen} params: " + op.params.joinToString { it.name + if (it.default != null) " (default)" else "" }
+
         is PatchOp.SetDataSource -> "Set the data source ${op.name} (from ${op.query.source})"
+
         is PatchOp.RemoveDataSource -> "Remove the data source ${op.name}"
+
         is PatchOp.SetTheme -> "Theme: ${pairs(op.theme)}"
+
         is PatchOp.SetNavigation -> navigation(op.navigation)
+
         is PatchOp.SetContentRules -> "Content rules: ${pairs(op.rules)}"
+
         is PatchOp.SetVideoScreen -> "Video screen: ${pairs(op.videoScreen)}"
+
         is PatchOp.UpsertCollectionType -> "Add or update the collection type \"${op.collectionType.name}\""
+
         is PatchOp.RemoveCollectionType -> "Remove the collection type ${op.id} (collections are kept)"
+
         is PatchOp.UpsertWorkflow -> workflow(op.workflow)
+
         is PatchOp.RemoveWorkflow -> "Remove the automation ${op.id}"
     }
 
@@ -62,7 +80,7 @@ object PatchDescriber {
         val start = (navigation["startScreen"] as? JsonPrimitive)?.content
         return listOfNotNull(
             tabs?.let { "Tabs become: ${it.joinToString()}" },
-            start?.let { "The app opens on $it" },
+            start?.let { "The app opens on $it" }
         ).joinToString(". ").ifEmpty { "Change navigation" }
     }
 

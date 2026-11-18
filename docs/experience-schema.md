@@ -284,6 +284,7 @@ a parent; Undo moves the head back to the parent.
 | `remove` | `id` | Remove a node (not a screen root) |
 | `add_screen` | `screen`, `index?` | Add a screen |
 | `remove_screen` | `id` | Remove a screen |
+| `set_screen_params` | `screen`, `params` | Replace a screen's param list |
 | `set_data_source` | `name`, `query` | Add or replace a data source |
 | `remove_data_source` | `name` | Remove a data source |
 | `set_theme` | `theme` | Merge into the theme (`null` resets a field) |

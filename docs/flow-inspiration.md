@@ -303,9 +303,9 @@ ranks this above new surfaces, and the cache must exist before downloads.
 **Slice 3 — listening modes (done):** end-of-video sleep mode, audio-only as a mode with a Playback
 sub-page, and network wake mode. The close-app timer, background/PiP policy and PiP actions remain.
 
-**Slice 4 — personalization and history (P7, in progress):** "Why this" origins, feed invalidation bus,
-pause-learning/history gate, a definition-driven "Your taste" screen, history keyset paging/search,
-per-channel subscription refresh TTL.
+**Slice 4 — personalization and history (P7, in progress):** "Why this" origins, immediate removal of
+dismissed rows, pause-learning/history gate, a definition-driven "Your taste" tab, history search,
+per-channel subscription refresh TTL. Keyset paging and date grouping are deferred with reasons.
 
 **Slice 5 — offline and breadth:** Media3 `DownloadManager` downloads on the shared cache (Flow's
 queue/validation/resume *behaviour* only), read-only SponsorBlock/DeArrow, local media, baseline
@@ -388,7 +388,35 @@ feed tests (the recommended rows carry the reason) but was not seen on the emula
 the test history the feed is empty, and seeding it needs a watched video. The card path is a single
 `ReasonText` in every card style.
 
-Still open in Slice 4: the feed invalidation bus, the definition-driven "Your taste" screen and
-hidden-content list, history paging/search, and per-channel subscription refresh TTL. Then Slice 5
-(offline).
+4. **Immediate feed invalidation.** Dismissing a video or a channel rebuilds the For you state from
+   the feedback flow at once; cached related lists are kept, the rejected rows are re-filtered. A
+   kernel test watches the card disappear without a refresh (`73e8c62`).
+5. **Per-channel subscription refresh TTLs.** A non-forced refresh skips a channel that succeeded
+   within 30 minutes and retries a failed one; pull to refresh still forces every channel. The
+   process keeps the feed warm on a 30-minute pass (`7e3adcb`).
+6. **History search.** `history` takes an optional `q` (escaped `LIKE` over the displayed title and
+   channel name, at most 100 characters). The Library History tab has a `SearchBar` that writes the
+   `q` screen param, debounced at 250 ms (`51fc381`, `d6ce5fa`).
+7. **A reversible hidden-content list.** Settings -> For you lists every hidden video with Show
+   again, shows all, and offers a confirmed Reset For you that keeps history, collections and
+   subscriptions (`189e077`, `dbf09e7`).
+8. **A definition-driven "Your taste" tab.** Two local sources (`hiddenVideos`, `hiddenChannels`)
+   feed a Library tab built only from Stats, a VideoList with Show in For you, and a ChannelList
+   with Recommend again. Existing definitions get it through `HomeUpgrades.yourTaste`, offered in
+   Settings and undoable from version history (`7fcf9eb`).
+
+Verified: `spotlessCheck test assembleDebug` passes. History search, the ScreenParam default and
+defaulted-param validation have unit tests; the taste sources and the upgrade are tested. Not yet
+seen on a device: typing in History search, and the Your taste tab after the Settings upgrade.
+
+Deferred, with reasons:
+
+- **History keyset paging**: the history source reads at most 500 rows from an indexed table, and
+  the UI already grows pages by 50. The cap is the real limit, and `q` now reaches older rows.
+- **Date grouping**: `Row.Video` has no last-watched field, so it needs a row field plus a renderer
+  prop; do it when someone asks.
+- **Interests on the taste screen**: interests are not rows, so they stay in native Settings until an
+  interest row type is justified.
+
+Then Slice 5 (offline).
 

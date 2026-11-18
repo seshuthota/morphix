@@ -137,6 +137,7 @@ fun SettingsScreen(
                 onRestoreInterest = viewModel::restoreInterest,
                 onShowChannel = viewModel::showChannelAgain,
                 onShowVideo = viewModel::showVideoAgain,
+                onAddHistorySearch = viewModel::addHistorySearch,
                 onAddYourTaste = viewModel::addYourTaste,
                 onResetForYou = { confirmResetForYou = true },
                 onClearNotInterested = viewModel::clearNotInterested,
@@ -391,6 +392,7 @@ internal fun ForYouSection(
     onRestoreInterest: (String) -> Unit,
     onShowChannel: (String) -> Unit,
     onShowVideo: (String) -> Unit,
+    onAddHistorySearch: () -> Unit,
     onAddYourTaste: () -> Unit,
     onResetForYou: () -> Unit,
     onClearNotInterested: () -> Unit,
@@ -487,6 +489,11 @@ internal fun ForYouSection(
             trailingContent = { TextButton(onClick = onClearNotInterested) { Text("Clear") } }
         )
     }
+    ListItem(
+        headlineContent = { Text("Search your history") },
+        supportingContent = { Text("Adds a search field above the Library History list.") },
+        trailingContent = { TextButton(onClick = onAddHistorySearch) { Text("Add") } }
+    )
     ListItem(
         headlineContent = { Text("Show hidden videos and channels") },
         supportingContent = { Text("Adds a Your taste tab to Library with Show again actions.") },

@@ -130,6 +130,43 @@ class HomeUpgradesTest {
     }
 
     @Test
+    fun `an old Library gets the history search field and its param`() {
+        val stock = defaultExperience()
+        val removed = (
+            DefinitionPipeline.apply(stock, Patch(listOf(PatchOp.Remove(DefaultIds.LIBRARY_HISTORY_SEARCH)))) as PatchResult.Applied
+            ).experience
+        val old = removed.copy(
+            screens = removed.screens.map {
+                if (it.id == DefaultIds.LIBRARY) it.copy(params = emptyList()) else it
+            },
+            dataSources = removed.dataSources.mapValues { (name, spec) ->
+                if (name == DefaultIds.LIBRARY_HISTORY_SOURCE) spec.copy(params = emptyMap()) else spec
+            }
+        )
+
+        val patch = HomeUpgrades.historySearch(old)!!
+        val upgraded = assertIs<PatchResult.Applied>(DefinitionPipeline.apply(old, patch)).experience
+        assertEquals(
+            stock.findNode(DefaultIds.LIBRARY_HISTORY_SEARCH)!!.second,
+            upgraded.findNode(DefaultIds.LIBRARY_HISTORY_SEARCH)!!.second
+        )
+        assertEquals(
+            ScreenParam(DefaultIds.HISTORY_QUERY_PARAM, default = ""),
+            upgraded.screen(DefaultIds.LIBRARY)!!.param(DefaultIds.HISTORY_QUERY_PARAM)
+        )
+        assertEquals(
+            "${ScreenParamRefs.PREFIX}${DefaultIds.HISTORY_QUERY_PARAM}",
+            upgraded.dataSources[DefaultIds.LIBRARY_HISTORY_SOURCE]!!.refs()[DefaultIds.HISTORY_QUERY_PARAM]
+        )
+        assertNull(HomeUpgrades.historySearch(upgraded), "nothing left to do")
+    }
+
+    @Test
+    fun `the stock Library already searches history`() {
+        assertNull(HomeUpgrades.historySearch(defaultExperience()))
+    }
+
+    @Test
     fun `the stock Library already has Your taste`() {
         assertNull(HomeUpgrades.yourTaste(defaultExperience()))
     }

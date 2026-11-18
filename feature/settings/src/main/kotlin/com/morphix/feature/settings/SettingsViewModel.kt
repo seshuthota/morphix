@@ -98,6 +98,22 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** Adds the search field above Library History; undoable from version history. */
+    fun addHistorySearch() {
+        viewModelScope.launch {
+            val patch = definitionEngine.current?.let(HomeUpgrades::historySearch)
+            if (patch == null) {
+                _message.value = "History search is already available"
+                return@launch
+            }
+            val result = definitionEngine.apply(patch, source = VersionSource.Manual, summary = HomeUpgrades.HISTORY_SEARCH_SUMMARY)
+            _message.value = when (result) {
+                is ApplyResult.Rejected -> "Library not changed: ${result.errors.first().message}"
+                else -> "History now has a search field. Undo from the menu or Version history."
+            }
+        }
+    }
+
     fun setAiInterestLabels(enabled: Boolean) = update { it.copy(aiInterestLabels = enabled) }
 
     fun removeInterest(label: String) {

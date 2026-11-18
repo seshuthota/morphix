@@ -544,6 +544,13 @@ object JsonSchemaGenerator {
         op("remove", "Remove a node and its children.", "id" to ref("Id")),
         op("add_screen", "Add a screen.", "screen" to ref("Screen"), "index" to type("integer"), required = listOf("screen")),
         op("remove_screen", "Remove a screen.", "id" to ref("Id")),
+        op(
+            "set_screen_params",
+            "Replace a screen's params.",
+            "screen" to ref("Id"),
+            "params" to array(ref("ScreenParam"), max = Limits.MAX_SCREEN_PARAMS),
+            required = listOf("screen", "params")
+        ),
         op("set_data_source", "Add or replace a data source.", "name" to ref("Id"), "query" to ref("Query")),
         op("remove_data_source", "Remove a data source.", "name" to ref("Id")),
         op("set_theme", "Merge theme fields.", "theme" to ref("Theme")),
