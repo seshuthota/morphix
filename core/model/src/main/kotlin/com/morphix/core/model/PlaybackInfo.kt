@@ -29,7 +29,9 @@ data class PlaybackInfo(
     val isEnded: Boolean = false,
     val errorMessage: String? = null,
     /** The structured reason behind [errorMessage]; null while playback is healthy. */
-    val failure: PlaybackFailure? = null
+    val failure: PlaybackFailure? = null,
+    /** True while only the audio track is played (no video surface). */
+    val audioOnly: Boolean = false
 ) {
     val hasVideo: Boolean get() = videoId != null
 }

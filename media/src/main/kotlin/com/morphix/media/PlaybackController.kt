@@ -25,7 +25,7 @@ interface PlaybackController {
         videoId: String,
         startPositionMs: Long = 0L,
         audioOnly: Boolean = false,
-        details: com.morphix.core.model.StreamDetails? = null,
+        details: com.morphix.core.model.StreamDetails? = null
     )
 
     fun togglePlayPause()
@@ -50,6 +50,9 @@ interface PlaybackController {
 
     /** Repeat the current video when it ends. */
     fun setLooping(looping: Boolean) {}
+
+    /** Plays only the audio track (or restores video) without losing the position. */
+    suspend fun setAudioOnly(enabled: Boolean) {}
 
     fun stop()
 }

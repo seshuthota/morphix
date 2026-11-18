@@ -100,7 +100,8 @@ class PlaybackControllerImpl @Inject constructor(
 
     override suspend fun play(videoId: String, startPositionMs: Long, audioOnly: Boolean, details: com.morphix.core.model.StreamDetails?) {
         playMutex.withLock {
-            this.audioOnly = audioOnly
+            // Audio-only is a mode: a new video keeps it until the user turns video back on.
+            this.audioOnly = audioOnly || this.audioOnly
             qualityHeightOverride = null
             recoveryJob?.cancel()
             recovery.reset(videoId)
@@ -217,6 +218,15 @@ class PlaybackControllerImpl @Inject constructor(
         it.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
+    override suspend fun setAudioOnly(enabled: Boolean) {
+        playMutex.withLock {
+            if (audioOnly == enabled) return@withLock
+            audioOnly = enabled
+            val id = _playback.value.videoId ?: return@withLock
+            start(id, _playback.value.positionMs)
+        }
+    }
+
     override fun stop() {
         val last = _playback.value
         onController {
@@ -226,6 +236,7 @@ class PlaybackControllerImpl @Inject constructor(
         }
         recoveryJob?.cancel()
         recovery.reset()
+        audioOnly = false
         lastDetails = null
         lastSelection = null
         lastError = null
@@ -354,7 +365,8 @@ class PlaybackControllerImpl @Inject constructor(
             isLooping = player.repeatMode == Player.REPEAT_MODE_ONE,
             isEnded = player.playbackState == Player.STATE_ENDED,
             errorMessage = lastError,
-            failure = lastFailure
+            failure = lastFailure,
+            audioOnly = audioOnly
         )
     }
 

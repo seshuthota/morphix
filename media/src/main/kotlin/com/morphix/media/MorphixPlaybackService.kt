@@ -38,6 +38,8 @@ class MorphixPlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+            // Streaming keeps the network awake with the screen off (WAKE_LOCK is declared).
+            .also { it.setWakeMode(C.WAKE_MODE_NETWORK) }
         // Says which request failed (host, path and track type; never the signed query).
         player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onLoadError(
