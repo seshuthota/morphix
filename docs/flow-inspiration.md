@@ -382,6 +382,12 @@ Slice 4, in progress:
 3. **Ranker replay floor.** A synthetic two-week history replays deterministically, with no
    duplicates, a three-slot channel gap and no seed over four of any ten.
 
+Verified: `spotlessCheck test assembleDebug` passes (477 tests, 0 failures); the pause switches are
+visible in Settings -> For you on the API 35 emulator. The "Why this" line is covered by kernel and
+feed tests (the recommended rows carry the reason) but was not seen on the emulator: after clearing
+the test history the feed is empty, and seeding it needs a watched video. The card path is a single
+`ReasonText` in every card style.
+
 Still open in Slice 4: the feed invalidation bus, the definition-driven "Your taste" screen and
 hidden-content list, history paging/search, and per-channel subscription refresh TTL. Then Slice 5
 (offline).
