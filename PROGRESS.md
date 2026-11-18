@@ -1,7 +1,92 @@
 # Morphix — progress
 
-Last updated: 2026-11-17 (For you main feed)
-Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
+Last updated: 2026-11-18 (P6 finish — eval suite, profiles, probe)
+Branch: `phase6-finish` (from `master`; nothing pushed)
+
+## P6 finish (2026-11-18, on `phase6-finish`)
+
+Build state: `./gradlew test assembleDebug` **passes**. `lint` reports six `@UnstableApi` errors in
+`feature/video/FloatingMiniPlayer.kt` (lines 178–180); that file is untouched here and no lint
+finding is in `agent`, `app/assistant` or the new files.
+
+- **Request suite: 63 cases**, split by demo family: 22 layout/theme, 20 custom screens/data/
+  collections, 21 workflows. Eleven are ambiguous or impossible requests. `EvalSuiteTest` guards
+  the shape: at least 60 cases, 18–26 per family, unique names, every start definition valid, and no
+  change case that already passes on its start definition.
+- **The scripted stand-in no longer pretends.** `EvalCase.scripted` is false for the 38 cases the
+  keyword model has no rule for (screens, data sources, workflows); `ScriptedEvalTest` runs the 25
+  it can answer plus one scripted-only case, and a real model runs all 63.
+- **Prompt and tool hints.** The system prompt now carries the workflow shape (events, conditions,
+  action refs), the core action catalog (`queue.*`, `recommendations.*`, …), screen-vs-node shapes
+  (`add_screen` vs `insert`, every node needs `"type"`), the item-action node shape and the
+  compact-list convention. `PatchCodec` names a missing node `"type"`, a child's path, `insert`
+  under `"screens"` and a screen without a root instead of the serialiser's class-discriminator
+  text. `get_definition` has a `screens` scope, `schema:DataSource` resolves to `Query`, and the
+  scope errors point at `get_definition(navigation)` / `get_capabilities(patch)`.
+- **Provider profiles.** `ModelProfileStore` keeps a JSON list (id, name, endpoint, model, a sealed
+  key per profile, last probe result) and an active id; null means the scripted model. Adding a
+  profile makes it active; selecting or adding one starts a new conversation. The single pre-list
+  profile is migrated once. The Model dialog lists profiles, allows add/edit/delete with an explicit
+  key removal, and shows the probe result.
+- **Capability probe.** `CapabilityProbe` sends a tool call that must carry a valid argument, asks
+  for strict JSON, then a 1k/3k/6k prompt ladder; the context figure is a lower bound and a rate
+  limit stops the ladder with a note. It runs on add and on re-check, and is injected through
+  `CapabilityProber` so tests never touch the network.
+- **Plain HTTP for a local endpoint.** The manifest allows cleartext because Ollama/LM Studio on the
+  LAN normally use `http://`; the form warns that a key sent that way is readable on the network.
+  No other endpoint is affected, and nothing is sent until the user asks the Assistant.
+- **Eval runner.** Two keys run as two workers (one budget each, default 6,000 tokens/min), results
+  keep case order, and `runParallel` is covered by the scripted test. `MORPHIX_EVAL_TPM` is now the
+  budget of each worker, not the whole run.
+
+Live eval (main model `openai/gpt-oss-120b`, 2026-11-18):
+
+| Run | Result | Notes |
+|---|---|---|
+| Full suite, first run (two workers, 6,000 tokens/min each) | **41/63 (65 %)** | Demo 1 22/22, Demo 2 10/20, Demo 3 9/21. **8 genuine model failures** (6 screen/node shapes, 2 questions), 13 provider 429s and 1 request-too-large 413. |
+| Fixed suite, clean reruns | **not completed** | Both Groq keys hit the free tier's **200,000 tokens/day** (the 429 body names TPD; one key was at 199,631/200,000). Every later request 429s. |
+| Targeted recheck of the 12 affected cases | **1/12** | `show shorts again` passed after the prompt fix; the other 11 never ran because the daily budget was spent. |
+
+The 8 genuine failures were: six Demo 2 screen/data-source requests where the model built nodes
+without `"type"` (it read schemas until the 8-step cap) and two questions it should not have asked
+(now the requests name the value). A later run also produced one reply that described a patch in
+prose instead of calling `propose_changes`; the prompt now forbids that. All of them are addressed in the prompt/tool hints, `PatchCodec` error text and case
+wording (see the section above). The fixes are covered by unit tests and the scripted suite; they
+have **not** been measured on the real model.
+
+P6's exit criterion (**≥90 % on the main model**) is therefore **not demonstrated**. It needs a
+rerun when the daily budget frees (a key's oldest usage ages out) or a paid tier; a local profile
+would avoid the quota but the user deferred it. The per-case report is `docs/p6-live-eval.txt`.
+
+Two related fixes came out of the run: a change must be a `propose_changes` call, not patch JSON in
+a reply; and the agent drops older kept reads when a request would exceed the provider's
+8,000-tokens/minute ceiling (which returns HTTP 413), while the full conversation stays for the UI.
+429/413 errors now quote the provider's TPM/TPD wording.
+
+
+Device verification (headless `medium_phone_api35`):
+- Installed the build over the previous install; the Assistant sheet shows the migrated profile
+  (`openai/gpt-oss-120b via api.groq.com`), and the Model dialog lists it with Check/Edit, Add a
+  model, the scripted option and the privacy text. Adding a second profile and saving it works.
+- **The probe failed on the emulator because cleartext was blocked** (147 ms, "did not call the
+  check tool") before `usesCleartextTraffic` was added; the fix is in this branch but the probe has
+  not been re-run on a device yet.
+- The emulator process died under load before the delete/select checks were finished. The vivo phone
+  was offline on Tailscale (last seen 4 h earlier), so nothing here is verified on the phone.
+
+Known limits:
+- **No local model profile.** The user deferred it. P6's exit criterion (one cloud and one local
+  profile) is therefore **not met**; the profile list, keystore handling, probe and the documented
+  local-endpoint path are in place for when a model/machine is chosen.
+- The full live score and the recheck are in the table above. Rate-limited cases are runner
+  failures, not model failures, and are marked as such.
+- `lint` was already failing on the player's `@UnstableApi` use before this work; the brief's gate
+  is `test assembleDebug`, which passes.
+- The phone was not reachable, so none of the profile UI or the local HTTP path has been seen on the
+  real device.
+- Conversations are still in memory (P7); one `propose_changes`/`perform_actions` call ends a turn;
+  confirmed data actions are not covered by Undo.
+
 
 ## For you as the main feed (2026-11-17, on `phase6-agent`)
 

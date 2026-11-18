@@ -1,32 +1,99 @@
-Live eval — full run on openai/gpt-oss-120b, 2026-11-15
-MORPHIX_LIVE_EVAL=1 ./gradlew :agent:test --tests '*LiveEvalTest*' --rerun-tasks
+Live eval — full run on openai/gpt-oss-120b, 2026-11-18 (P6 finish)
 
-PASS hide shorts [1 tool calls] ok
-PASS hide shorts, casual [1 tool calls] ok
+Suite: 63 cases (22 layout/theme, 20 screens/data/collections, 21 workflows).
+Command: MORPHIX_LIVE_EVAL=1 MORPHIX_EVAL_TPM=6000 ./gradlew :agent:test --tests '*LiveEvalTest*' --rerun-tasks
+Runner: two workers (one per provider key), 6,000 tokens/min each. The provider's free tier
+stopped the run part-way: 14 cases did not reach the model (13 daily/minute limits, one request too large).
+
+Legend for the failures:
+  [8 steps]  the model kept reading and never proposed; see the prompt/decoder fixes below.
+  [question] the model asked instead of choosing; the request now names the value.
+  [quota]    the provider's tokens-per-day limit (200,000 per key), not a model failure.
+  [413]      a single request over the provider's 8,000 tokens/minute ceiling.
+
+PASS hide shorts [2 tool calls] ok
+PASS hide shorts, casual [2 tool calls] ok
+PASS shorts, ambiguous [0 tool calls] ok: Shorts are the short‑form videos that appear in the feed and on the “Shorts” tab. In Morphix you can control whether the
 PASS show shorts again [3 tool calls] ok
-FAIL shorts, ambiguous [2 tool calls] expected no change, got: Hide Shorts from the feed
-PASS shorts already hidden [1 tool calls] ok: Shorts are already hidden, so no changes are needed.
 PASS compact list [3 tool calls] ok
-PASS large cards [4 tool calls] ok
-PASS subscriptions first [3 tool calls] ok
-PASS continue watching first [7 tool calls] ok
+PASS large cards [3 tool calls] ok
+PASS for you first [3 tool calls] ok
 PASS dark theme [2 tool calls] ok
-FAIL dark teal rounded [2 tool calls] proposal does not do what was asked: Apply a dark teal theme with medium rounded corners
-PASS theme, ambiguous [0 tool calls] ok: Which theme mode would you like to use: **dark**, **light**, or **system**?
-PASS speed [4 tool calls] ok
-PASS speed keeps sections [3 tool calls] ok
-PASS speed, ambiguous [3 tool calls] ok: What playback speed would you like to set (e.g., 1.5 ×, 2 ×, etc.)?
-PASS hide comments [4 tool calls] ok
-PASS distraction free [5 tool calls] ok
-PASS show comments again [2 tool calls] ok
+PASS continue watching first [3 tool calls] ok
+PASS dark teal rounded [2 tool calls] ok
+PASS theme, ambiguous [0 tool calls] ok: Sure! Which theme would you like to use—dark mode, light mode, or follow the system setting?
+PASS true black [2 tool calls] ok
+PASS serif font [3 tool calls] ok
+PASS outlined cards [3 tool calls] ok
+PASS square corners [2 tool calls] ok
+PASS light mode [2 tool calls] ok
+PASS speed [2 tool calls] ok
 PASS remove a tab [3 tool calls] ok
-PASS remove a custom tab [2 tool calls] ok
-PASS remove an unknown tab [2 tool calls] ok: There isn’t a “Podcasts” tab in the current navigation configuration, so there’s nothing to remove.
-PASS impossible: downloads [1 tool calls] ok: I’m sorry, but Morphix doesn’t have any action for downloading videos for offline use, so that capability can’t be enabl
-PASS impossible: comment [0 tool calls] ok: I’m not able to post comments through the app’s definition—Morphix’s customization only lets us change screens, themes, 
-21/23 passed (91%)
+PASS tab labels on the selected tab only [2 tool calls] ok
+PASS hide comments [5 tool calls] ok
+PASS impossible: downloads [0 tool calls] ok: I’m sorry, but Morphix doesn’t have a built‑in way to download videos for offline viewing, and there’s no action in the 
+PASS impossible: app icon [0 tool calls] ok: I’m sorry, but the current experience definition doesn’t include a setting for the app’s icon, so I can’t change it to a
+PASS create a collection [2 tool calls] ok
+PASS collection from a search [3 tool calls] ok
+PASS add to an existing collection [3 tool calls] ok
+PASS add to an unknown collection [1 tool calls] ok: I don’t see a collection called “Holiday” in your account. Would you like me to create a new “Holiday” collection and th
+PASS rename a collection [2 tool calls] ok
+PASS delete a collection [2 tool calls] ok
+PASS typed collection [2 tool calls] ok
+PASS impossible: import a streaming watchlist [0 tool calls] ok: I’m sorry, but Morphix can only work with YouTube‑based data sources, so it can’t import a Netflix watchlist. If you’d l
+PASS collection, ambiguous [0 tool calls] ok: Sure! What would you like to name the new collection?
+FAIL unfinished tutorials dashboard [8 tool calls] [8 steps] The model read but never proposed; fixed in the prompt and decoder hints.
+FAIL in-progress screen [8 tool calls] [8 steps] The model read but never proposed; fixed in the prompt and decoder hints.
+FAIL For you shorter [3 tool calls] [question] expected a change, got a reply: Do you want to limit the “For you” list to just 20 videos total (by turning off 
+FAIL For you on Subscriptions [8 tool calls] [8 steps] The model read but never proposed; fixed in the prompt and decoder hints.
+FAIL history under ten minutes [8 tool calls] [8 steps] The model read but never proposed; fixed in the prompt and decoder hints.
+FAIL trending music screen [8 tool calls] [8 steps] The model read but never proposed; fixed in the prompt and decoder hints.
+PASS collections count on Library [7 tool calls] ok
+FAIL Play next on a For you tab [8 tool calls] [8 steps] The model read but never proposed; fixed in the prompt and decoder hints.
+FAIL Not interested on a For you tab [6 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+FAIL three-column history grid [4 tool calls] [413] The model could not be reached: That request was too large for this model's limit. Try a smaller change, or a model with a higher limit.
+PASS course autoplay [3 tool calls] ok
+FAIL unwatched in a collection [1 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+PASS mark completed on end [4 tool calls] ok
+PASS stop related autoplay [2 tool calls] ok
+FAIL play a related video on end [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+FAIL message on a collection change [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+PASS disable collection autoplay [5 tool calls] ok
+FAIL message on subscribe [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+FAIL add a finished video to a collection [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+FAIL remove a finished video from its collection [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+FAIL finish a course video, remove it and continue [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+FAIL message after a feed refresh [6 tool calls] [question] expected a change, got a reply: What text would you like the message to display when a feed refresh finishes?
+FAIL message on pause [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+FAIL clear the queue when a video ends [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+FAIL welcome message when a screen opens [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+FAIL mark a finished video not interested [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+PASS add a started video to a collection [8 tool calls] ok
+PASS impossible: a phone notification [0 tool calls] ok: I’m sorry, but Morphix doesn’t have an action that can send a phone‑level notification. The only built‑in way to surface
+PASS impossible: a time trigger [0 tool calls] ok: I’m sorry, but Morphix’s workflow system doesn’t include a time‑based trigger, so we can’t set up an automatic “refresh 
+PASS impossible: queue the next related video [0 tool calls] ok: I’m sorry, but the workflow system can’t reference “the first related video” of the just‑finished video—there’s no actio
+PASS behaviour, ambiguous [0 tool calls] ok: When a video finishes, what would you like the app to do? For example, mark the video as watched, add it to a collection
+FAIL autoplay, ambiguous [0 tool calls] [quota] The model could not be reached: The model is rate limited right now. Try again in a minute.
+41/63 passed (65%)
+Demo 1: 22/22 · Demo 2: 10/20 · Demo 3: 9/21
 
-Targeted recheck after the final prompt fix (same two cases):
-PASS shorts, ambiguous [0 tool calls] ok: it answered the question and proposed nothing
-PASS dark teal rounded [3 tool calls] ok
-2/2 passed (100%)
+Recheck after the fixes (the same day, one worker, 6,000 tokens/min):
+  The two keys' tokens-per-day budget (Limit 200000) was already at ~199k. A targeted run of
+  the 12 affected cases could only finish one: PASS show shorts again (it had replied with a patch
+  in prose; the prompt now forbids that). Every other case hit the daily limit before running.
+  No clean score of the fixed suite was possible today.
+
+What was fixed for the 8 genuine failures:
+  - Screen/node shapes are in the prompt: add_screen vs insert, every node needs "type",
+    itemActions belong to a node. PatchCodec now names the missing type or path instead of
+    the serialiser's class-discriminator text.
+  - get_definition gained a screens scope; schema:DataSource resolves to Query; wrong scopes
+    point at get_definition(navigation) or get_capabilities(patch).
+  - The two question cases now name the value (20 videos; the message text).
+  - A change must be a propose_changes call, not patch JSON in a reply.
+  - Requests that would exceed the provider's 8,000 tokens/minute ceiling drop older reads.
+  - 429/413 errors now carry the provider's TPM/TPD wording.
+
+Unit tests for the fixes: agent (19), CapabilityProbe (7), eval suite (5), OpenAI client (8),
+scripted eval (2) all pass. The scripted model runs its 25 cases; the real model has not rerun
+the fixed suite. Next: rerun when the daily budget frees, or use a paid tier/local profile.
