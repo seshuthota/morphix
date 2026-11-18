@@ -1,7 +1,60 @@
 # Morphix — progress
 
-Last updated: 2026-11-17 (For you main feed)
-Branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
+Last updated: 2026-11-18 (flow-inspired review fixes)
+Phase 6 branch: `phase6-agent` (from `master`, which now holds P1–P5 and the P5 review fixes; nothing pushed)
+
+## Flow-inspired branch (2026-11-18, on `flow-inspired`)
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes**: 516 tests, 0 failures, 1
+skipped. Checked on the API 35 emulator only; the vivo was not connected.
+
+What the branch adds, in slices:
+
+- **Playback reliability**: named `PlaybackFailure`, capped recovery (3 × 1.5 s), a 256 MB shared
+  stream cache keyed by video id + itag, an in-flight extraction coalescer, and a 40-entry failure log
+  with Copy log.
+- **Player**: persisted queue, chapter label and previous-chapter long-press, countdown/end-of-video/
+  close-app sleep, audio-only mode, a Playback settings page, picture-in-picture switch plus back-10 s
+  and play/pause window actions.
+- **For you and privacy**: "Why this" reasons, pause history/learning, hidden videos and channels with
+  Show again, confirmed Reset For you, history search as a definition-driven `SearchBar`, a definition
+  "Your taste" tab, per-channel refresh TTLs, and undoable layout upgrades for existing definitions.
+- **Downloads and integrations**: Media3 downloads with a foreground service, a permanent
+  non-evicting cache, offline playback, a Downloads screen, read-only SponsorBlock skipping, opt-in
+  DeArrow titles, and `scripts/device-test.sh`.
+- **Engineering**: Spotless/ktlint with a ratchet and a CI workflow.
+
+Review fixes (2026-11-18, all on `flow-inspired`, not merged):
+
+- Downloads now live in `noBackupFilesDir/downloads` (permanent, not backed up), with a one-time move
+  from the old cache folder.
+- Progress is polled from the download index every 500 ms while a transfer runs; Media3's callback is
+  not a byte stream. The screen moved from "Downloading 0%" to "Downloading 84%" on the emulator.
+- Each attempt resolves a fresh stream URL for the saved itag, so an interrupted download does not
+  resume against an expired YouTube signature. A unit test covers the resolver and its shared cache.
+- Saved quality is capped at 1080p and checked against `MediaCodecList`; a split video+audio pair
+  wins over a lower-resolution muxed file. The emulator picked AVC 1080p (itag 137) + Opus (251).
+- Fixed a real API 35 crash: the progress notification was given the notification id where Media3
+  expects the small-icon resource, so Android killed the download service. It uses a framework
+  download icon now.
+- Trailing commas are left alone: the ktlint trailing-comma rules are disabled in `.editorconfig`
+  and in the Spotless override (Spotless does not apply the per-rule disable from `.editorconfig`).
+- Assistant `perform_actions` now proposes sleep, audio-only, download, and allowlisted setting
+  actions alongside collection changes; they run through the same confirmation path.
+- Comments load in parallel with stream extraction; DeArrow uses the anonymised id prefix and is a
+  display overlay, so history keeps the real title; the 30-minute feed pass waits one interval before
+  its first run. PiP stays on by default because `master` already auto-entered it.
+
+Emulator check: a 1080p download completed (81 MB), survived a force-stop and an APK reinstall,
+moved the progress bar, and played with airplane mode on while comments failed separately. The
+notification channel and icon were checked. Not replayed on the phone.
+
+Known limits: no WorkManager scheduler, no storage cap/SAF management, progressive streams only, the
+saved quality is the best playable up to 1080p rather than the selected adaptive one, and a queued
+download whose itag disappears fails. Local media and a baseline profile are deferred.
+
+The design notes, evidence and per-item limits are in `docs/flow-inspiration.md` and
+`docs/flow-claude-review.md`.
 
 ## For you as the main feed (2026-11-17, on `phase6-agent`)
 

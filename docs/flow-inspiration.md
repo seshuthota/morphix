@@ -307,9 +307,10 @@ sub-page, and network wake mode. The close-app timer, background/PiP policy and 
 dismissed rows, pause-learning/history gate, a definition-driven "Your taste" tab, history search,
 per-channel subscription refresh TTL. Keyset paging and date grouping are deferred with reasons.
 
-**Slice 5 — offline and breadth (in progress):** Media3 `DownloadManager` downloads with a dedicated
-cache (queue/validation/resume *behaviour* from Flow, not its transfer code), read-only
-SponsorBlock/DeArrow, local media, baseline profile + startup benchmark.
+**Slice 5 — offline and breadth:** Media3 `DownloadManager` downloads on a dedicated permanent cache
+with resolve-at-attempt URLs (queue/validation/resume *behaviour* from Flow, not its transfer code),
+read-only SponsorBlock/DeArrow, Assistant actions for the player features, and a device-state script.
+Local media and the baseline profile are deferred with reasons.
 
 **Later / only with a requirement:** sync/export, casting, Shorts pool, lyrics, ambient mode.
 **Never:** a second InnerTube extraction stack, the sync2 protocol, or tuned Neuro constants.
@@ -430,5 +431,73 @@ Deferred, with reasons:
 - **Interests on the taste screen**: interests are not rows, so they stay in native Settings until an
   interest row type is justified.
 
-Then Slice 5 (offline).
+Slice 5, downloads and integrations (done; local media and baseline profile deferred):
+
+1. **Downloads with Media3.** A download is one or two requests (a muxed progressive stream, or
+   separate video and audio tracks) with its metadata in the request data. A foreground
+   `MorphixDownloadService` runs the transfers, and the persisted index restores the list after
+   process death. Saved bytes live in `noBackupFilesDir/downloads` with no evictor, so neither the
+   OS clearing the cache nor playback filling its 256 MB cache can delete them; playback reads the
+   download cache first (read-only), then the stream cache, then the network.
+2. **A fresh URL at every attempt.** `ResolvingDownloaderFactory` re-extracts the video when a
+   transfer starts and finds the same `itag`; a ten-minute cache lets the two halves of a split
+   download share one extraction. The persisted request's URL is only a placeholder.
+3. **A playable, bounded selection.** `DownloadSelection` (pure, tested) caps the height at 1080p,
+   requires a progressive track and asks `MediaCodecList` whether this device decodes the codec.
+   A muxed stream is used when it is at least as tall as the best split pair, so a 360p muxed file
+   never replaces a 1080p video+audio pair.
+4. **Live progress.** `onDownloadChanged` reports state changes, not bytes; while a transfer is
+   active the store polls the index every 500 ms and stops when nothing is queued. The Downloads
+   screen and the notification both move.
+5. **Offline playback.** Each track MediaItem carries `videoId:itag` as its cache key. A saved
+   video skips extraction: `VideoViewModel` falls back to the download's `StreamDetails`, and
+   comments fail on their own.
+6. **Read-only SponsorBlock and DeArrow.** SponsorBlock skips a segment once, ignores segments the
+   user seeks back into, and parses mute segments without acting on them. DeArrow uses the hashed
+   video-id prefix, caches negative answers for an hour, and is a display overlay applied after
+   playback starts, so history keeps the real title.
+7. **Assistant actions.** `perform_actions` now proposes `player.sleep` (pause or close-app),
+   `player.sleepEndOfItem`, `player.cancelSleep`, `player.audioOnly`, `download.save`,
+   `download.remove` and `settings.set` for an allowlist
+   (sponsorBlock, deArrow, pictureInPicture, autoplayNext, pauseHistory, pauseLearning). They run
+   through the same kernel action and confirmation path as collection changes.
+8. **Device-state script.** `scripts/device-test.sh start|stop|status|shot|dump` keeps the test
+   phone awake without changing the user's screen timeout.
+
+Review fixes (2026-11-18):
+
+- Downloads moved from the cache folder to permanent storage, with a one-time move of an existing
+  `cacheDir/downloads` folder.
+- Progress polling added; the old listener-only refresh left the percentage at 0% while the database
+  already showed 84%.
+- Fresh resolution at every attempt, with a unit test for the resolver and for its shared cache.
+- The selection policy and codec check replaced "highest resolution, then 360p muxed".
+- The download notification passed the notification id where Media3 expects the small-icon resource;
+  Android killed the download service with `BadForegroundServiceNotificationException`. It now uses a
+  framework download icon, and the service survives a restart.
+- `.editorconfig` and the Spotless override both disable the trailing-comma rules. Spotless does not
+  apply per-rule `disabled` from `.editorconfig` alone, so the two extra `build.gradle.kts` lines are
+  required; with both, a touched file keeps the commas the author wrote instead of being rewritten.
+- Comments load in parallel with stream extraction again; DeArrow's request uses the anonymised
+  prefix and its title is a display overlay, so watch history stores the real title; the 30-minute
+  feed pass waits one interval before its first run instead of fetching at app start. Picture in
+  picture stays on by default because `master` already auto-entered it; the branch only adds the
+  switch and the window actions.
+
+Verified: `spotlessCheck test assembleDebug` passes (516 tests, 0 failures, 1 skipped). On the API 35
+emulator, a 1080p AVC video plus Opus audio was selected (itags 137 and 251), the Downloads screen
+moved from 0% to 84% and completed, the download survived a force-stop and an APK reinstall (81 MB in
+`no_backup/downloads`), and it played with airplane mode on while comments failed separately. The
+notification's channel and icon were checked, and no download-service crash appeared after the fix.
+Not replayed on the vivo; the phone was not connected.
+
+Known limits: no WorkManager scheduler (a transfer stops when the OS kills the service and resumes on
+the next app start); no storage cap or SAF management; only progressive tracks can be saved, so a
+video with only a generated DASH manifest cannot; a queued download whose itag disappears from
+extraction fails instead of switching quality; the saved quality is the best playable up to 1080p,
+not the adaptive stream currently selected.
+
+Still deferred in this slice: local media via MediaStore (needs a permission flow, a source and a
+content-URI playback path) and a baseline profile plus startup benchmark (needs a macrobenchmark
+module and a managed device).
 
