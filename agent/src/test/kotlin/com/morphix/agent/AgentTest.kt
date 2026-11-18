@@ -304,6 +304,28 @@ class AgentTest {
     }
 
     @Test
+    fun `a request over the character budget drops the older kept read`() = runTest {
+        val requests = mutableListOf<ChatRequest>()
+        val model = ChatModel { request ->
+            requests += request
+            when (requests.size) {
+                1 -> ChatReply(null, listOf(ToolCall("a", "get_definition", buildJsonObject { put("scope", "all") })))
+                2 -> ChatReply(null, listOf(ToolCall("b", "get_definition", buildJsonObject { put("scope", "all") })))
+                else -> ChatReply("done")
+            }
+        }
+        val result = Agent(model, tools()).run("read it all")
+        assertIs<AgentOutcome.Reply>(result.outcome)
+
+        val sent = requests.last().messages.filterIsInstance<ChatMessage.Tool>()
+        assertEquals(2, sent.size)
+        assertTrue(sent.first().content.contains("omitted"), "the older full read should be omitted")
+        assertTrue(sent.last().content.contains("\"navigation\""), "the newest read stays in full")
+        // The UI keeps both full results regardless of what the model was sent.
+        assertEquals(2, result.conversation.filterIsInstance<ChatMessage.Tool>().count { it.content.length > 1_000 })
+    }
+
+    @Test
     fun `set_navigation keeps existing tab icons when the model omits them`() = runTest {
         val model = ChatModel {
             ChatReply(

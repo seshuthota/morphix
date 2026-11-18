@@ -91,24 +91,48 @@ class Agent(
     /**
      * Keeps the last few successful read results in full and replaces older ones, so a long tool
      * loop does not resend the same large JSON every turn. Errors are always kept: the model needs
-     * them to correct a rejected proposal. The UI still gets the full conversation.
+     * them to correct a rejected proposal. A further character budget drops even the older kept
+     * reads when the request would exceed the provider's per-request limit (Groq's free tier
+     * rejects a request over 8k tokens with HTTP 413). The UI still gets the full conversation.
      */
     private fun modelView(conversation: List<ChatMessage>): List<ChatMessage> {
-        val keep = conversation.indices.filter { i ->
+        val reads = conversation.indices.filter { i ->
             val message = conversation[i]
             message is ChatMessage.Tool && !message.content.startsWith("{\"ok\":false")
-        }.takeLast(MAX_READ_RESULTS).toSet()
-        return conversation.mapIndexed { index, message ->
-            if (message is ChatMessage.Tool && index !in keep && !message.content.startsWith("{\"ok\":false")) {
+        }
+        val kept = reads.takeLast(MAX_READ_RESULTS)
+        var view = conversation.mapIndexed { index, message ->
+            if (message is ChatMessage.Tool && index !in kept && !message.content.startsWith("{\"ok\":false")) {
                 message.copy(content = OMITTED_RESULT)
             } else {
                 message
             }
         }
+        // Keep the newest read; omit the older kept ones while the payload is over budget.
+        for (index in kept.dropLast(1)) {
+            if (view.chars() <= MAX_MODEL_CHARS) break
+            view = view.mapIndexed { i, message ->
+                if (i == index) (message as ChatMessage.Tool).copy(content = OMITTED_RESULT) else message
+            }
+        }
+        return view
+    }
+
+    private fun List<ChatMessage>.chars(): Int = sumOf { message ->
+        when (message) {
+            is ChatMessage.System -> message.text.length
+            is ChatMessage.User -> message.text.length
+            is ChatMessage.Assistant ->
+                (message.text?.length ?: 0) + message.toolCalls.sumOf { it.name.length + it.arguments.toString().length + 20 }
+            is ChatMessage.Tool -> message.content.length + 20
+        }
     }
 
     companion object {
         private const val MAX_READ_RESULTS = 2
+
+        /** About 3k tokens of conversation, leaving room for the prompt, tools and one read. */
+        private const val MAX_MODEL_CHARS = 12_000
         private const val OMITTED_RESULT =
             """{"ok":true,"omitted":"An earlier tool result was omitted to save context. Read it again only if needed."}"""
 
@@ -126,7 +150,8 @@ class Agent(
             3. For a new data source, call preview_query first and tell the user if it is empty.
             4. Propose the smallest patch that does what was asked, with a one-sentence summary in the
                user's words. If propose_changes returns errors, change the op as each hint says; do not
-               send the same op again.
+               send the same op again. A change exists only as a propose_changes call: do not write
+               patch JSON or say "here is a patch" in a plain reply, because a reply changes nothing.
             5. If the user names a setting but not the value ("change the theme", "change the playback
                speed"), ask one short question instead of choosing a value for them. If a request is
                ambiguous in a way that changes the result, ask instead of guessing. A question about

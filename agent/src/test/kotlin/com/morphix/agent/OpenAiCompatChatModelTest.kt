@@ -14,7 +14,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OpenAiCompatChatModelTest {
-
     private class FakeHttp(private val replies: MutableList<HttpReply>) : HttpPost {
         val calls = mutableListOf<Triple<String, String?, String>>()
         override suspend fun post(url: String, bearer: String?, json: String): HttpReply {
@@ -150,5 +149,30 @@ class OpenAiCompatChatModelTest {
             .complete(ChatRequest(listOf(ChatMessage.User("x")), emptyList()))
         assertNull(http.calls.single().second)
         assertNull(reply.text)
+    }
+
+    @Test
+    fun `a rate limit says which limit it is`() = runTest {
+        val body = """{"error":{"message":"Rate limit reached on tokens per day (TPD): Limit 200000, Used 199631."}}"""
+        val http = FakeHttp(mutableListOf(HttpReply(429, body), HttpReply(429, body)))
+        val error = assertFailsWith<ModelException> {
+            OpenAiCompatChatModel(profile, http).complete(ChatRequest(listOf(ChatMessage.User("x")), emptyList()))
+        }
+        val message = error.message.orEmpty()
+        assertTrue(message.contains("tokens per day"), message)
+        assertTrue(message.contains("199631"), message)
+
+        val tooLarge = FakeHttp(
+            mutableListOf(
+                HttpReply(
+                    413,
+                    """{"error":{"message":"Request too large on tokens per minute (TPM): Limit 8000, Requested 9000."}}""",
+                ),
+            ),
+        )
+        val large = assertFailsWith<ModelException> {
+            OpenAiCompatChatModel(profile, tooLarge).complete(ChatRequest(listOf(ChatMessage.User("x")), emptyList()))
+        }
+        assertTrue(large.message.orEmpty().contains("tokens per minute"), large.message)
     }
 }

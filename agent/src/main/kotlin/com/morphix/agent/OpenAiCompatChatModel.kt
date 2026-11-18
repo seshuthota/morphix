@@ -164,8 +164,10 @@ class OpenAiCompatChatModel(
         val detail = errorDetail(reply)
         return when (reply.status) {
             401 -> "The model rejected the API key."
-            429 -> "The model is rate limited right now. Try again in a minute."
-            413 -> "That request was too large for this model's limit. Try a smaller change, or a model with a higher limit."
+            // Say whether it is a per-minute or per-day limit; the provider puts that in the body.
+            429 -> "The model is rate limited right now." + (detail?.let { " ${it.take(240)}" } ?: " Try again in a minute.")
+            413 -> "That request was too large for this model's limit. Try a smaller change, or a model with a higher limit." +
+                (detail?.let { " ${it.take(200)}" } ?: "")
             else -> "The model answered HTTP ${reply.status}" + (detail?.let { ": ${it.take(200)}" } ?: ".")
         }
     }
