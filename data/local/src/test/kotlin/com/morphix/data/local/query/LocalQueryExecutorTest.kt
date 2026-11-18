@@ -15,6 +15,7 @@ import com.morphix.data.local.db.CollectionItemEntity
 import com.morphix.data.local.db.FeedItemEntity
 import com.morphix.data.local.db.ItemFieldEntity
 import com.morphix.data.local.db.MorphixDatabase
+import com.morphix.data.local.db.RecommendationFeedbackEntity
 import com.morphix.data.local.db.SubscriptionEntity
 import com.morphix.data.local.db.VideoEntity
 import com.morphix.data.local.db.WatchHistoryEntity
@@ -177,6 +178,31 @@ class LocalQueryExecutorTest {
         // A literal % is escaped, so it does not match everything.
         val wildcard = data(Query(Sources.HISTORY, params = mapOf("q" to "%")))
         assertTrue(wildcard.rows.isEmpty())
+    }
+
+    @Test
+    fun `hidden videos and channels list what was dismissed, newest first`() = runTest {
+        database.recommendationFeedbackDao().upsert(
+            RecommendationFeedbackEntity("video", "v1", "UC1", "Kotlin coroutines", 100)
+        )
+        database.recommendationFeedbackDao().upsert(
+            RecommendationFeedbackEntity("video", "gone", null, "A video that left the feed", 200)
+        )
+        database.recommendationFeedbackDao().upsert(
+            RecommendationFeedbackEntity("channel", "UC2", "UC2", "Two", 150)
+        )
+
+        val videos = data(Query(Sources.HIDDEN_VIDEOS, limit = 50))
+        assertEquals(listOf("gone", "v1"), videos.rows.ids())
+        val gone = videos.rows.first() as Row.Video
+        assertEquals("A video that left the feed", gone.title)
+        assertEquals("metadata joins the saved video", "UC1", (videos.rows[1] as Row.Video).channelId)
+
+        val channels = data(Query(Sources.HIDDEN_CHANNELS, limit = 50))
+        assertEquals(listOf("UC2"), channels.rows.ids())
+        val channel = channels.rows.single() as Row.Channel
+        assertEquals("Two", channel.name)
+        assertEquals("https://www.youtube.com/channel/UC2", channel.url)
     }
 
     @Test

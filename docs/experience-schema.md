@@ -477,6 +477,14 @@ collection.
       },
       "limit": 100
     },
+    "libraryHiddenVideos": {
+      "source": "hiddenVideos",
+      "limit": 100
+    },
+    "libraryHiddenChannels": {
+      "source": "hiddenChannels",
+      "limit": 100
+    },
     "libraryCollections": {
       "source": "collections",
       "sort": {
@@ -798,6 +806,98 @@ collection.
                     }
                   }
                 }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "library_taste_section",
+            "kind": "section",
+            "title": "Your taste",
+            "children": [
+              {
+                "type": "component",
+                "id": "library_taste_text",
+                "component": "Text",
+                "props": {
+                  "text": "What For you learned. Dismissing a video or channel here never deletes your history or subscriptions.",
+                  "style": "caption"
+                }
+              },
+              {
+                "type": "container",
+                "id": "library_taste_section_stats",
+                "kind": "row",
+                "children": [
+                  {
+                    "type": "component",
+                    "id": "library_hidden_video_stat",
+                    "component": "Stat",
+                    "props": {
+                      "label": "Hidden videos",
+                      "icon": "list"
+                    },
+                    "data": "libraryHiddenVideos"
+                  },
+                  {
+                    "type": "component",
+                    "id": "library_hidden_channel_stat",
+                    "component": "Stat",
+                    "props": {
+                      "label": "Hidden channels",
+                      "icon": "channel"
+                    },
+                    "data": "libraryHiddenChannels"
+                  }
+                ]
+              },
+              {
+                "type": "component",
+                "id": "library_hidden_videos",
+                "component": "VideoList",
+                "props": {
+                  "layout": "list",
+                  "cardStyle": "compact",
+                  "showUploadDate": false,
+                  "whenEmpty": "hide"
+                },
+                "data": "libraryHiddenVideos",
+                "itemActions": [
+                  {
+                    "label": "Show in For you",
+                    "action": {
+                      "action": "recommendations.undoNotInterested",
+                      "args": {
+                        "videoId": {
+                          "ref": "item.id"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "component",
+                "id": "library_hidden_channels",
+                "component": "ChannelList",
+                "props": {
+                  "maxItems": 50,
+                  "whenEmpty": "hide"
+                },
+                "data": "libraryHiddenChannels",
+                "itemActions": [
+                  {
+                    "label": "Recommend again",
+                    "action": {
+                      "action": "recommendations.showChannel",
+                      "args": {
+                        "channelId": {
+                          "ref": "item.id"
+                        }
+                      }
+                    }
+                  }
+                ]
               }
             ]
           }

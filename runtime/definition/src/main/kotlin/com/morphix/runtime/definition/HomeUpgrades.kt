@@ -68,5 +68,32 @@ object HomeUpgrades {
         return Patch(ops)
     }
 
+    /**
+     * Adds Library's "Your taste" tab: the hidden videos and channels, with the actions that bring
+     * them back. The two data sources are added alongside it. Screens the user removed or renamed
+     * are left alone unless the tab or a source is missing.
+     */
+    fun yourTaste(experience: Experience): Patch? {
+        val library = experience.screen(DefaultIds.LIBRARY) ?: return null
+        val root = library.root as? Node.Container ?: return null
+        if (root.kind != ContainerKind.Tabs) return null
+        val stock = defaultExperience()
+        val stockSection = stock.findNode(DefaultIds.LIBRARY_TASTE_SECTION)?.second ?: return null
+        val sources = listOf(DefaultIds.LIBRARY_HIDDEN_VIDEOS_SOURCE, DefaultIds.LIBRARY_HIDDEN_CHANNELS_SOURCE)
+        val current = root.children.firstOrNull { it.id == DefaultIds.LIBRARY_TASTE_SECTION }
+        val sourcesPresent = sources.all { it in experience.dataSources }
+        if (current == stockSection && sourcesPresent) return null
+
+        val index = root.children.indexOfFirst { it.id == DefaultIds.LIBRARY_TASTE_SECTION }
+        val ops = buildList {
+            sources.forEach { name -> stock.dataSources[name]?.let { add(PatchOp.SetDataSource(name, it)) } }
+            if (current != null) add(PatchOp.Remove(current.id))
+            add(PatchOp.Insert(root.id, stockSection, if (index >= 0) index else root.children.size))
+        }
+        return Patch(ops)
+    }
+
+    const val YOUR_TASTE_SUMMARY = "Library: a Your taste tab lists hidden videos and channels"
+
     const val FOR_YOU_SUMMARY = "Home: For you is the main feed"
 }

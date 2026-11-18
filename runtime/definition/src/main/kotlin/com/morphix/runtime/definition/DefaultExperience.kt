@@ -36,9 +36,17 @@ object DefaultIds {
     const val LIBRARY_CHANNELS = "library_channels"
     const val LIBRARY_COLLECTIONS_SECTION = "library_collections_section"
     const val LIBRARY_COLLECTIONS = "library_collections"
+    const val LIBRARY_TASTE_SECTION = "library_taste_section"
+    const val LIBRARY_TASTE_TEXT = "library_taste_text"
+    const val LIBRARY_HIDDEN_VIDEO_STAT = "library_hidden_video_stat"
+    const val LIBRARY_HIDDEN_CHANNEL_STAT = "library_hidden_channel_stat"
+    const val LIBRARY_HIDDEN_VIDEOS = "library_hidden_videos"
+    const val LIBRARY_HIDDEN_CHANNELS = "library_hidden_channels"
     const val LIBRARY_HISTORY_SOURCE = "libraryHistory"
     const val LIBRARY_SUBSCRIPTIONS_SOURCE = "librarySubscriptions"
     const val LIBRARY_COLLECTIONS_SOURCE = "libraryCollections"
+    const val LIBRARY_HIDDEN_VIDEOS_SOURCE = "libraryHiddenVideos"
+    const val LIBRARY_HIDDEN_CHANNELS_SOURCE = "libraryHiddenChannels"
 
     const val COLLECTION_SCREEN = "collection"
     const val COLLECTION_PARAM = "collectionId"
@@ -125,6 +133,8 @@ fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenS
             sort = SortSpec("name"),
             limit = 100
         ),
+        DefaultIds.LIBRARY_HIDDEN_VIDEOS_SOURCE to QuerySpec.of(Sources.HIDDEN_VIDEOS, limit = 100),
+        DefaultIds.LIBRARY_HIDDEN_CHANNELS_SOURCE to QuerySpec.of(Sources.HIDDEN_CHANNELS, limit = 100),
         DefaultIds.LIBRARY_COLLECTIONS_SOURCE to QuerySpec.of(
             Sources.COLLECTIONS,
             sort = SortSpec("position"),
@@ -353,6 +363,87 @@ fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenS
                                             putJsonObject("collectionId") { put("ref", "item.id") }
                                         }
                                     }
+                                )
+                            )
+                        )
+                    ),
+                    Node.Container(
+                        id = DefaultIds.LIBRARY_TASTE_SECTION,
+                        kind = ContainerKind.Section,
+                        title = "Your taste",
+                        children = listOf(
+                            Node.Component(
+                                id = DefaultIds.LIBRARY_TASTE_TEXT,
+                                component = ComponentNames.TEXT,
+                                props = buildJsonObject {
+                                    put(
+                                        "text",
+                                        "What For you learned. Dismissing a video or channel here never " +
+                                            "deletes your history or subscriptions."
+                                    )
+                                    put("style", "caption")
+                                }
+                            ),
+                            Node.Container(
+                                id = DefaultIds.LIBRARY_TASTE_SECTION + "_stats",
+                                kind = ContainerKind.Row,
+                                children = listOf(
+                                    Node.Component(
+                                        id = DefaultIds.LIBRARY_HIDDEN_VIDEO_STAT,
+                                        component = ComponentNames.STAT,
+                                        props = buildJsonObject {
+                                            put("label", "Hidden videos")
+                                            put("icon", "list")
+                                        },
+                                        data = DefaultIds.LIBRARY_HIDDEN_VIDEOS_SOURCE
+                                    ),
+                                    Node.Component(
+                                        id = DefaultIds.LIBRARY_HIDDEN_CHANNEL_STAT,
+                                        component = ComponentNames.STAT,
+                                        props = buildJsonObject {
+                                            put("label", "Hidden channels")
+                                            put("icon", "channel")
+                                        },
+                                        data = DefaultIds.LIBRARY_HIDDEN_CHANNELS_SOURCE
+                                    )
+                                )
+                            ),
+                            Node.Component(
+                                id = DefaultIds.LIBRARY_HIDDEN_VIDEOS,
+                                component = ComponentNames.VIDEO_LIST,
+                                props = buildJsonObject {
+                                    put("layout", "list")
+                                    put("cardStyle", "compact")
+                                    put("showUploadDate", false)
+                                    put("whenEmpty", "hide")
+                                },
+                                data = DefaultIds.LIBRARY_HIDDEN_VIDEOS_SOURCE,
+                                itemActions = listOf(
+                                    ItemAction(
+                                        label = "Show in For you",
+                                        action = ActionSpec(
+                                            action = "recommendations.undoNotInterested",
+                                            args = buildJsonObject { put("videoId", buildJsonObject { put("ref", "item.id") }) }
+                                        )
+                                    )
+                                )
+                            ),
+                            Node.Component(
+                                id = DefaultIds.LIBRARY_HIDDEN_CHANNELS,
+                                component = ComponentNames.CHANNEL_LIST,
+                                props = buildJsonObject {
+                                    put("maxItems", 50)
+                                    put("whenEmpty", "hide")
+                                },
+                                data = DefaultIds.LIBRARY_HIDDEN_CHANNELS_SOURCE,
+                                itemActions = listOf(
+                                    ItemAction(
+                                        label = "Recommend again",
+                                        action = ActionSpec(
+                                            action = "recommendations.showChannel",
+                                            args = buildJsonObject { put("channelId", buildJsonObject { put("ref", "item.id") }) }
+                                        )
+                                    )
                                 )
                             )
                         )

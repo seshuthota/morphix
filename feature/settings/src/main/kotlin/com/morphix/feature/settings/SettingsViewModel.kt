@@ -82,6 +82,22 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** Adds Library's definition-driven "Your taste" tab; undoable from version history. */
+    fun addYourTaste() {
+        viewModelScope.launch {
+            val patch = definitionEngine.current?.let(HomeUpgrades::yourTaste)
+            if (patch == null) {
+                _message.value = "Your taste is already in Library"
+                return@launch
+            }
+            val result = definitionEngine.apply(patch, source = VersionSource.Manual, summary = HomeUpgrades.YOUR_TASTE_SUMMARY)
+            _message.value = when (result) {
+                is ApplyResult.Rejected -> "Library not changed: ${result.errors.first().message}"
+                else -> "Your taste is now a Library tab. Undo from the menu or Version history."
+            }
+        }
+    }
+
     fun setAiInterestLabels(enabled: Boolean) = update { it.copy(aiInterestLabels = enabled) }
 
     fun removeInterest(label: String) {

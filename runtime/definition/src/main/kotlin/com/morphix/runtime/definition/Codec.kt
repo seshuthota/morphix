@@ -51,16 +51,28 @@ fun interface MigrationStep {
 class ExperienceMigrations(
     private val steps: Map<Int, MigrationStep> = emptyMap(),
     val current: Int = SCHEMA_VERSION,
-    val oldestSupported: Int = 1,
+    val oldestSupported: Int = 1
 ) {
     fun migrate(json: JsonObject): DecodeResult<JsonObject> {
         val version = (json["schemaVersion"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-            ?: return failed(Codes.DECODE_FAILED, "schemaVersion is missing or not an integer.", "Every definition starts with schemaVersion.")
+            ?: return failed(
+                Codes.DECODE_FAILED,
+                "schemaVersion is missing or not an integer.",
+                "Every definition starts with schemaVersion."
+            )
         if (version > current) {
-            return failed(Codes.SCHEMA_TOO_NEW, "schemaVersion $version is newer than this app ($current).", "Update the app or restore an older version.")
+            return failed(
+                Codes.SCHEMA_TOO_NEW,
+                "schemaVersion $version is newer than this app ($current).",
+                "Update the app or restore an older version."
+            )
         }
         if (version < oldestSupported) {
-            return failed(Codes.SCHEMA_UNSUPPORTED, "schemaVersion $version is older than $oldestSupported.", "Reset to the default experience.")
+            return failed(
+                Codes.SCHEMA_UNSUPPORTED,
+                "schemaVersion $version is older than $oldestSupported.",
+                "Reset to the default experience."
+            )
         }
         var result = json
         for (v in version until current) {
@@ -81,8 +93,8 @@ class ExperienceMigrations(
                 1 to MigrationStep(::upgradeV1ToV2),
                 2 to MigrationStep(::upgradeV2ToV3),
                 3 to MigrationStep(::upgradeV3ToV4),
-                4 to MigrationStep(::upgradeV4ToV5),
-            ),
+                4 to MigrationStep(::upgradeV4ToV5)
+            )
         )
     }
 }
@@ -102,17 +114,21 @@ private fun upgradeV1ToV2(json: JsonObject): JsonObject {
     val existingNodes = v1.allNodes().map { it.id }.toSet()
     val existingSources = v1.dataSources.keys
     val newScreens = template.screens.filter { it.id == DefaultIds.LIBRARY || it.id == DefaultIds.COLLECTION_SCREEN }
-    val newSources = template.dataSources.filterKeys { it in setOf(
-        DefaultIds.LIBRARY_HISTORY_SOURCE,
-        DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE,
-        DefaultIds.LIBRARY_COLLECTIONS_SOURCE,
-        DefaultIds.COLLECTION_ITEMS_SOURCE,
-    ) }
+    val newSources = template.dataSources.filterKeys {
+        it in setOf(
+            DefaultIds.LIBRARY_HISTORY_SOURCE,
+            DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE,
+            DefaultIds.LIBRARY_COLLECTIONS_SOURCE,
+            DefaultIds.LIBRARY_HIDDEN_VIDEOS_SOURCE,
+            DefaultIds.LIBRARY_HIDDEN_CHANNELS_SOURCE,
+            DefaultIds.COLLECTION_ITEMS_SOURCE
+        )
+    }
 
     val suffix = uniqueSuffix(
         ids = newScreens.flatMap { screen -> screen.root.allNodes().map { it.id } + screen.id },
         names = newSources.keys,
-        taken = existingScreens + existingNodes + existingSources,
+        taken = existingScreens + existingNodes + existingSources
     )
     fun renamed(id: String) = if (suffix.isEmpty()) id else "$id$suffix"
 
@@ -120,7 +136,7 @@ private fun upgradeV1ToV2(json: JsonObject): JsonObject {
         val id = renamed(screen.id)
         screen.copy(
             id = id,
-            root = screen.root.renameTree(::renamed),
+            root = screen.root.renameTree(::renamed)
         ).withActionTargets { target -> if (template.screen(target) != null) renamed(target) else target }
     }
     val libraryId = renamed(DefaultIds.LIBRARY)
@@ -129,7 +145,7 @@ private fun upgradeV1ToV2(json: JsonObject): JsonObject {
         tabs = v1.navigation.tabs.map { tab ->
             if (tab.screen == NativeScreens.LEGACY_LIBRARY) tab.copy(screen = libraryId) else tab
         },
-        startScreen = if (v1.navigation.startScreen == NativeScreens.LEGACY_LIBRARY) libraryId else v1.navigation.startScreen,
+        startScreen = if (v1.navigation.startScreen == NativeScreens.LEGACY_LIBRARY) libraryId else v1.navigation.startScreen
     )
 
     val migrated = v1.copy(
@@ -137,7 +153,7 @@ private fun upgradeV1ToV2(json: JsonObject): JsonObject {
         navigation = navigation,
         dataSources = v1.dataSources + addedSources,
         screens = v1.screens + addedScreens,
-        videoScreen = VideoScreenSpec(),
+        videoScreen = VideoScreenSpec()
     )
     val encoded = DefinitionJson.encodeToJsonElement(Experience.serializer(), migrated)
     return rewriteLegacyNavigate(encoded).jsonObject
@@ -153,7 +169,7 @@ private fun upgradeV2ToV3(json: JsonObject): JsonObject {
     val workflow = defaultAutoplayWorkflow()
     val migrated = v2.copy(
         schemaVersion = 3,
-        workflows = if (v2.workflows.any { it.id == workflow.id }) v2.workflows else v2.workflows + workflow,
+        workflows = if (v2.workflows.any { it.id == workflow.id }) v2.workflows else v2.workflows + workflow
     )
     return DefinitionJson.encodeToJsonElement(Experience.serializer(), migrated).jsonObject
 }
@@ -170,7 +186,7 @@ private fun upgradeV3ToV4(json: JsonObject): JsonObject {
     val skip = v3.workflows.any { it.id == workflow.id } || v3.workflows.size >= Limits.MAX_WORKFLOWS
     val migrated = v3.copy(
         schemaVersion = 4,
-        workflows = if (skip) v3.workflows else v3.workflows + workflow,
+        workflows = if (skip) v3.workflows else v3.workflows + workflow
     )
     return DefinitionJson.encodeToJsonElement(Experience.serializer(), migrated).jsonObject
 }
@@ -217,13 +233,19 @@ private fun Screen.withActionTargets(rename: (String) -> String): Screen {
                     val target = (args["screen"] as? JsonPrimitive)?.content
                     if (target != null) {
                         props["emptyAction"] = JsonObject(
-                            empty + ("action" to JsonObject(action + ("args" to JsonObject(args + ("screen" to JsonPrimitive(rename(target))))))),
+                            empty +
+                                (
+                                    "action" to JsonObject(
+                                        action + ("args" to JsonObject(args + ("screen" to JsonPrimitive(rename(target)))))
+                                    )
+                                    )
                         )
                     }
                 }
             }
             copy(props = JsonObject(props), onItemClick = onItemClick?.rewrite(), itemActions = itemActions)
         }
+
         is Node.Container -> copy(children = children.map { it.rewrite() })
     }
     return copy(root = root.rewrite())
@@ -242,7 +264,9 @@ private fun rewriteLegacyNavigate(element: JsonElement): JsonElement = when (ele
             rewritten
         }
     }
+
     is JsonArray -> JsonArray(element.map(::rewriteLegacyNavigate))
+
     else -> element
 }
 
@@ -257,17 +281,12 @@ object ExperienceCodec {
             ?.intOrNull
     }.getOrNull()
 
-    fun encode(experience: Experience): String =
-        DefinitionJson.encodeToString(Experience.serializer(), experience)
+    fun encode(experience: Experience): String = DefinitionJson.encodeToString(Experience.serializer(), experience)
 
-    fun encodePretty(experience: Experience): String =
-        DefinitionJsonPretty.encodeToString(Experience.serializer(), experience)
+    fun encodePretty(experience: Experience): String = DefinitionJsonPretty.encodeToString(Experience.serializer(), experience)
 
     /** Parse → migrate → decode. Never throws. */
-    fun decode(
-        json: String,
-        migrations: ExperienceMigrations = ExperienceMigrations.Default,
-    ): DecodeResult<Experience> {
+    fun decode(json: String, migrations: ExperienceMigrations = ExperienceMigrations.Default): DecodeResult<Experience> {
         val element = runCatching { DefinitionJson.parseToJsonElement(json).jsonObject }
             .getOrElse { return decodeFailed("Not a JSON object: ${it.firstLine()}") }
         val migrated = when (val result = migrations.migrate(element)) {
@@ -277,7 +296,7 @@ object ExperienceCodec {
         return runCatching { DefinitionJson.decodeFromJsonElement(Experience.serializer(), migrated) }
             .fold(
                 onSuccess = { DecodeResult.Ok(it) },
-                onFailure = { decodeFailed(it.firstLine()) },
+                onFailure = { decodeFailed(it.firstLine()) }
             )
     }
 
@@ -285,9 +304,10 @@ object ExperienceCodec {
     fun decodeValid(
         json: String,
         catalog: CapabilityCatalog = CapabilityCatalog.Default,
-        migrations: ExperienceMigrations = ExperienceMigrations.Default,
+        migrations: ExperienceMigrations = ExperienceMigrations.Default
     ): DecodeResult<Experience> = when (val decoded = decode(json, migrations)) {
         is DecodeResult.Failed -> decoded
+
         is DecodeResult.Ok -> {
             val errors = ExperienceValidator.validate(decoded.value, catalog)
             if (errors.isEmpty()) decoded else DecodeResult.Failed(errors)
@@ -300,30 +320,29 @@ object ExperienceCodec {
                 Codes.DECODE_FAILED,
                 "definition",
                 message,
-                "Check the JSON against the schema; unknown keys are rejected.",
-            ),
-        ),
+                "Check the JSON against the schema; unknown keys are rejected."
+            )
+        )
     )
 }
 
 object PatchCodec {
-    fun decode(json: String): DecodeResult<Patch> =
-        runCatching { DefinitionJson.decodeFromString(Patch.serializer(), json) }
-            .fold(
-                onSuccess = { DecodeResult.Ok(it) },
-                onFailure = {
-                    DecodeResult.Failed(
-                        listOf(
-                            DefinitionError(
-                                Codes.DECODE_FAILED,
-                                "patch",
-                                it.firstLine(),
-                                "A patch is {\"ops\": [{\"op\": \"set_props\", ...}]}.",
-                            ),
-                        ),
+    fun decode(json: String): DecodeResult<Patch> = runCatching { DefinitionJson.decodeFromString(Patch.serializer(), json) }
+        .fold(
+            onSuccess = { DecodeResult.Ok(it) },
+            onFailure = {
+                DecodeResult.Failed(
+                    listOf(
+                        DefinitionError(
+                            Codes.DECODE_FAILED,
+                            "patch",
+                            it.firstLine(),
+                            "A patch is {\"ops\": [{\"op\": \"set_props\", ...}]}."
+                        )
                     )
-                },
-            )
+                )
+            }
+        )
 
     fun encode(patch: Patch): String = DefinitionJson.encodeToString(Patch.serializer(), patch)
 
@@ -332,22 +351,19 @@ object PatchCodec {
 
 /** Apply + validate: the only way a patch becomes a new definition. */
 object DefinitionPipeline {
-    fun apply(
-        experience: Experience,
-        patch: Patch,
-        catalog: CapabilityCatalog = CapabilityCatalog.Default,
-    ): PatchResult = when (val applied = PatchApplier.apply(experience, patch)) {
-        is PatchResult.Rejected -> applied
-        is PatchResult.Applied -> {
-            val report = ExperienceValidator.check(applied.experience, catalog)
-            if (report.isValid) {
-                PatchResult.Applied(applied.experience, report.warnings)
-            } else {
-                PatchResult.Rejected(report.errors)
+    fun apply(experience: Experience, patch: Patch, catalog: CapabilityCatalog = CapabilityCatalog.Default): PatchResult =
+        when (val applied = PatchApplier.apply(experience, patch)) {
+            is PatchResult.Rejected -> applied
+
+            is PatchResult.Applied -> {
+                val report = ExperienceValidator.check(applied.experience, catalog)
+                if (report.isValid) {
+                    PatchResult.Applied(applied.experience, report.warnings)
+                } else {
+                    PatchResult.Rejected(report.errors)
+                }
             }
         }
-    }
 }
 
-private fun Throwable.firstLine(): String =
-    (message ?: javaClass.simpleName).lineSequence().first().take(300)
+private fun Throwable.firstLine(): String = (message ?: javaClass.simpleName).lineSequence().first().take(300)

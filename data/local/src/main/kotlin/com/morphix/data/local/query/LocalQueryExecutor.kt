@@ -88,6 +88,10 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
 
         Sources.SUBSCRIPTIONS -> arrayOf("subscriptions")
 
+        Sources.HIDDEN_VIDEOS -> arrayOf("recommendation_feedback", "videos", "feed_items")
+
+        Sources.HIDDEN_CHANNELS -> arrayOf("recommendation_feedback")
+
         else -> arrayOf("settings")
     }
 
@@ -99,6 +103,8 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             Sources.COLLECTION -> collectionSql(query, limit)
             Sources.COLLECTIONS -> collectionsSql(query, limit)
             Sources.SUBSCRIPTIONS -> subscriptionsSql(query, limit)
+            Sources.HIDDEN_VIDEOS -> hiddenVideosSql(limit)
+            Sources.HIDDEN_CHANNELS -> hiddenChannelsSql(limit)
             else -> return QueryState.Failed(SourceError.Unknown("Unknown local source"))
         }
         return try {
@@ -136,6 +142,16 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                     subscriberCount = longOrNull("subscriberCount"),
                     description = null,
                     subscribedAt = longOrNull("subscribedAt")
+                )
+
+                Sources.HIDDEN_CHANNELS -> Row.Channel(
+                    id = string("id"),
+                    url = string("url"),
+                    name = string("name"),
+                    avatarUrl = null,
+                    subscriberCount = null,
+                    description = null,
+                    subscribedAt = null
                 )
 
                 Sources.COLLECTIONS -> Row.Collection(
@@ -410,6 +426,53 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         }
         args += limit
         return Sql(sql, args)
+    }
+
+    /**
+     * The saved "Not interested" videos. Metadata comes from the video or feed row while it lasts;
+     * after that the saved title keeps the row useful, and the id alone still allows undo.
+     */
+    private fun hiddenVideosSql(limit: Int): Sql {
+        val sql =
+            """
+            SELECT r.`key` AS id,
+                   COALESCE(v.url, f.url, 'https://www.youtube.com/watch?v=' || r.`key`) AS url,
+                   COALESCE(v.title, f.title, r.label, r.`key`) AS title,
+                   COALESCE(v.channelId, f.channelId, r.channelKey) AS channelId,
+                   COALESCE(v.channelName, f.channelName) AS channelName,
+                   COALESCE(v.channelUrl, f.channelUrl) AS channelUrl,
+                   COALESCE(v.channelAvatarUrl, f.channelAvatarUrl) AS channelAvatarUrl,
+                   COALESCE(v.thumbnailUrl, f.thumbnailUrl) AS thumbnailUrl,
+                   COALESCE(v.durationSec, f.durationSec) AS durationSec,
+                   COALESCE(v.uploadedAt, f.uploadedAt) AS uploadedAt,
+                   COALESCE(v.viewCount, f.viewCount) AS viewCount,
+                   COALESCE(v.isShort, f.isShort) AS isShort,
+                   COALESCE(v.isLive, f.isLive) AS isLive,
+                   NULL AS positionMs,
+                   NULL AS durationMs,
+                   NULL AS completedAt
+            FROM recommendation_feedback r
+            LEFT JOIN videos v ON v.id = r.`key`
+            LEFT JOIN feed_items f ON f.videoId = r.`key`
+            WHERE r.kind = 'video'
+            ORDER BY r.createdAt DESC
+            LIMIT ?
+            """.trimIndent()
+        return Sql(sql, listOf(limit))
+    }
+
+    private fun hiddenChannelsSql(limit: Int): Sql {
+        val sql =
+            """
+            SELECT r.`key` AS id,
+                   'https://www.youtube.com/channel/' || r.`key` AS url,
+                   COALESCE(r.label, r.`key`) AS name
+            FROM recommendation_feedback r
+            WHERE r.kind = 'channel'
+            ORDER BY r.createdAt DESC
+            LIMIT ?
+            """.trimIndent()
+        return Sql(sql, listOf(limit))
     }
 
     private fun subscriptionsSql(query: Query, limit: Int): Sql {

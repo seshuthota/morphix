@@ -137,6 +137,7 @@ fun SettingsScreen(
                 onRestoreInterest = viewModel::restoreInterest,
                 onShowChannel = viewModel::showChannelAgain,
                 onShowVideo = viewModel::showVideoAgain,
+                onAddYourTaste = viewModel::addYourTaste,
                 onResetForYou = { confirmResetForYou = true },
                 onClearNotInterested = viewModel::clearNotInterested,
                 onUpgradeHome = viewModel::upgradeHome
@@ -390,6 +391,7 @@ internal fun ForYouSection(
     onRestoreInterest: (String) -> Unit,
     onShowChannel: (String) -> Unit,
     onShowVideo: (String) -> Unit,
+    onAddYourTaste: () -> Unit,
     onResetForYou: () -> Unit,
     onClearNotInterested: () -> Unit,
     onUpgradeHome: () -> Unit = {}
@@ -485,6 +487,11 @@ internal fun ForYouSection(
             trailingContent = { TextButton(onClick = onClearNotInterested) { Text("Clear") } }
         )
     }
+    ListItem(
+        headlineContent = { Text("Show hidden videos and channels") },
+        supportingContent = { Text("Adds a Your taste tab to Library with Show again actions.") },
+        trailingContent = { TextButton(onClick = onAddYourTaste) { Text("Add") } }
+    )
     ListItem(
         headlineContent = { Text("Reset For you") },
         supportingContent = {

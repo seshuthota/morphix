@@ -140,6 +140,23 @@ private fun defaultSources(): List<SourceCapability> = listOf(
             "request up to 500 rows per observation, no cursor."
     ),
     SourceCapability(
+        name = Sources.HIDDEN_VIDEOS,
+        kind = SourceKind.Local,
+        rowTypes = listOf(RowType.Video),
+        maxLimit = 500,
+        description = "Videos the user marked Not interested, newest first. Metadata comes from " +
+            "the video or feed row when it still exists, else from the saved title. Live from " +
+            "Room; no cursor."
+    ),
+    SourceCapability(
+        name = Sources.HIDDEN_CHANNELS,
+        kind = SourceKind.Local,
+        rowTypes = listOf(RowType.Channel),
+        maxLimit = 500,
+        description = "Channels the user asked For you not to recommend, newest first, with the " +
+            "saved name. Live from Room; no cursor."
+    ),
+    SourceCapability(
         name = Sources.COLLECTION,
         kind = SourceKind.Local,
         rowTypes = listOf(RowType.Video),
