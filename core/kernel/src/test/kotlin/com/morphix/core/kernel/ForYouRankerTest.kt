@@ -93,7 +93,7 @@ class ForYouRankerTest {
             listOf(
                 watched("$channel-old", channel, daysAgo = 4.0 + index),
                 watched("$channel-new", channel, daysAgo = 0.2 + index * 0.1),
-                watched("$channel-mid", channel, daysAgo = 2.0 + index * 0.5),
+                watched("$channel-mid", channel, daysAgo = 2.0 + index * 0.5)
             )
         }
         val seeds = ForYouRanker.seeds(history, now)
@@ -105,7 +105,13 @@ class ForYouRankerTest {
         }.toMap()
 
         fun run() = ForYouRanker.rankScored(
-            seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now,
+            seeds,
+            related,
+            emptyList(),
+            emptyList(),
+            emptySet(),
+            emptySet(),
+            now
         )
         val first = run()
         val second = run()
