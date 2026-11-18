@@ -1,11 +1,9 @@
 package com.morphix.runtime.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -30,22 +29,23 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -73,22 +73,22 @@ import com.morphix.runtime.definition.ChannelListSpec
 import com.morphix.runtime.definition.CollectionListLayout
 import com.morphix.runtime.definition.CollectionListSpec
 import com.morphix.runtime.definition.CollectionProgressSpec
-import com.morphix.runtime.definition.EmptyHintSpec
-import com.morphix.runtime.definition.LabelledActionSpec
-import com.morphix.runtime.definition.ProgressStyle
-import com.morphix.runtime.definition.StatSpec
-import com.morphix.runtime.definition.itemActionSpecs
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
+import com.morphix.runtime.definition.EmptyHintSpec
+import com.morphix.runtime.definition.LabelledActionSpec
 import com.morphix.runtime.definition.ListLayout
 import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.ProgressStyle
 import com.morphix.runtime.definition.SearchBarSpec
 import com.morphix.runtime.definition.SpacerSize
 import com.morphix.runtime.definition.SpacerSpec
+import com.morphix.runtime.definition.StatSpec
 import com.morphix.runtime.definition.TextAlignSpec
 import com.morphix.runtime.definition.TextSpec
 import com.morphix.runtime.definition.TextStyleSpec
 import com.morphix.runtime.definition.VideoListSpec
+import com.morphix.runtime.definition.itemActionSpecs
 import com.morphix.runtime.engine.SourceState
 
 /** Callbacks from rendered components back to the screen runtime. */
@@ -107,7 +107,7 @@ class RenderActions(
     /** The playback queue: "Play next" ([next] true) or "Add to queue"; null hides both menu rows. */
     val onQueue: ((row: DataRow.Video, next: Boolean) -> Unit)? = null,
     /** The native rename and delete dialogs for a collection row; null hides both menu rows. */
-    val onManageCollection: ((row: DataRow.Collection, change: CollectionChangeKind) -> Unit)? = null,
+    val onManageCollection: ((row: DataRow.Collection, change: CollectionChangeKind) -> Unit)? = null
 )
 
 /** What the user picked in a collection row's overflow menu. */
@@ -132,7 +132,7 @@ internal fun VideoListSpec.cardProps(cornerRadius: androidx.compose.ui.unit.Dp):
     showChannelName = showChannelName,
     showChannelAvatar = showChannelAvatar,
     titleMaxLines = titleMaxLines,
-    cornerRadius = cornerRadius,
+    cornerRadius = cornerRadius
 )
 
 internal fun DataRow.Video.toVideoItem() = VideoItem(
@@ -148,7 +148,7 @@ internal fun DataRow.Video.toVideoItem() = VideoItem(
     uploadedAt = uploadedAt,
     viewCount = viewCount,
     isShort = isShort,
-    isLive = isLive,
+    isLive = isLive
 )
 
 internal fun DataRow.Video.progress(): Float? {
@@ -166,14 +166,14 @@ internal fun RenderedVideo(
     modifier: Modifier = Modifier,
     itemActions: List<LabelledActionSpec> = emptyList(),
     /** A feed card in one of several columns; see [com.morphix.core.designsystem.component.VideoCardProps.inset]. */
-    inset: Boolean = false,
+    inset: Boolean = false
 ) {
     val tokens = LocalThemeTokens.current
     val addToCollection = actions.onAddToCollection
     val queue = actions.onQueue
     val hasMenu = spec.showMenu && (itemActions.isNotEmpty() || addToCollection != null || queue != null)
     VideoCard(
-        props = spec.cardProps(tokens.cornerRadius).let { if (inset) it.copy(inset = true) else it },
+        props = spec.cardProps(tokens.cornerRadius).copy(reason = row.reason).let { if (inset) it.copy(inset = true) else it },
         video = row.toVideoItem(),
         onClick = { actions.onItemClick(nodeId, row) },
         progress = if (spec.showProgress) row.progress() else null,
@@ -186,12 +186,12 @@ internal fun RenderedVideo(
                     onAddToCollection = addToCollection?.let { add -> { add(row) } },
                     leading = queue?.let { enqueue ->
                         listOf("Play next" to { enqueue(row, true) }, "Add to queue" to { enqueue(row, false) })
-                    }.orEmpty(),
+                    }.orEmpty()
                 )
             }
         } else {
             null
-        },
+        }
     )
 }
 
@@ -201,12 +201,12 @@ internal fun RenderedCarousel(
     rows: List<DataRow.Video>,
     spec: VideoListSpec,
     actions: RenderActions,
-    itemActions: List<LabelledActionSpec> = emptyList(),
+    itemActions: List<LabelledActionSpec> = emptyList()
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = Gutter),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.testTag("carousel:$nodeId"),
+        modifier = Modifier.testTag("carousel:$nodeId")
     ) {
         items(rows, key = { it.id }, contentType = { "carousel-card" }) { row ->
             val width = if (spec.cardStyle == CardStyleSpec.Tile) CarouselTileWidth else CarouselCardWidth
@@ -226,7 +226,7 @@ internal fun ItemOverflowMenu(
     /** Native rows after the definition's own, as label to handler. */
     extra: List<Pair<String, () -> Unit>> = emptyList(),
     /** Native rows before the definition's own (the queue), as label to handler. */
-    leading: List<Pair<String, () -> Unit>> = emptyList(),
+    leading: List<Pair<String, () -> Unit>> = emptyList()
 ) {
     if (actions.isEmpty() && onAddToCollection == null && extra.isEmpty() && leading.isEmpty()) return
     var open by remember { mutableStateOf(false) }
@@ -238,13 +238,13 @@ internal fun ItemOverflowMenu(
                 .clip(CircleShape)
                 .clickable { open = true }
                 .testTag(testTag),
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Filled.MoreVert,
                 contentDescription = "More",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(20.dp)
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -254,7 +254,7 @@ internal fun ItemOverflowMenu(
                     onClick = {
                         open = false
                         handler()
-                    },
+                    }
                 )
             }
             actions.forEachIndexed { index, action ->
@@ -263,7 +263,7 @@ internal fun ItemOverflowMenu(
                     onClick = {
                         open = false
                         onAction(index)
-                    },
+                    }
                 )
             }
             if (onAddToCollection != null) {
@@ -272,7 +272,7 @@ internal fun ItemOverflowMenu(
                     onClick = {
                         open = false
                         onAddToCollection()
-                    },
+                    }
                 )
             }
             extra.forEach { (label, handler) ->
@@ -281,7 +281,7 @@ internal fun ItemOverflowMenu(
                     onClick = {
                         open = false
                         handler()
-                    },
+                    }
                 )
             }
         }
@@ -289,10 +289,16 @@ internal fun ItemOverflowMenu(
 }
 
 @Composable
-internal fun RenderedChannel(nodeId: String, row: DataRow.Channel, spec: ChannelListSpec, actions: RenderActions, itemActions: List<LabelledActionSpec>) {
+internal fun RenderedChannel(
+    nodeId: String,
+    row: DataRow.Channel,
+    spec: ChannelListSpec,
+    actions: RenderActions,
+    itemActions: List<LabelledActionSpec>
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp).testTag("channel:$nodeId:${row.id}"),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         ChannelRow(
             props = ChannelRowProps(showSubscriberCount = spec.showSubscriberCount),
@@ -301,15 +307,15 @@ internal fun RenderedChannel(nodeId: String, row: DataRow.Channel, spec: Channel
                 url = row.url,
                 name = row.name,
                 avatarUrl = row.avatarUrl,
-                subscriberCount = row.subscriberCount,
+                subscriberCount = row.subscriberCount
             ),
             onClick = { actions.onItemClick(nodeId, row) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
         ItemOverflowMenu(
             actions = itemActions,
             onAction = { index -> actions.onItemAction(nodeId, index, row) },
-            testTag = "item-menu:$nodeId:${row.id}",
+            testTag = "item-menu:$nodeId:${row.id}"
         )
     }
 }
@@ -320,12 +326,12 @@ internal fun RenderedChannelCarousel(
     rows: List<DataRow.Channel>,
     spec: ChannelListSpec,
     actions: RenderActions,
-    itemActions: List<LabelledActionSpec>,
+    itemActions: List<LabelledActionSpec>
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = Gutter),
         horizontalArrangement = Arrangement.spacedBy(if (itemActions.isEmpty()) 8.dp else 12.dp),
-        modifier = Modifier.testTag("channel-carousel:$nodeId"),
+        modifier = Modifier.testTag("channel-carousel:$nodeId")
     ) {
         items(rows, key = { it.id }) { row ->
             if (itemActions.isEmpty()) {
@@ -335,7 +341,7 @@ internal fun RenderedChannelCarousel(
                         .clickable { actions.onItemClick(nodeId, row) }
                         .padding(vertical = 8.dp)
                         .testTag("channel:$nodeId:${row.id}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     ChannelAvatar(url = row.avatarUrl, name = row.name, size = 56.dp)
                     Text(
@@ -344,11 +350,13 @@ internal fun RenderedChannelCarousel(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 6.dp),
+                        modifier = Modifier.padding(top = 6.dp)
                     )
                 }
-            } else Box(Modifier.width(CarouselCardWidth)) {
-                RenderedChannel(nodeId, row, spec, actions, itemActions)
+            } else {
+                Box(Modifier.width(CarouselCardWidth)) {
+                    RenderedChannel(nodeId, row, spec, actions, itemActions)
+                }
             }
         }
     }
@@ -361,13 +369,13 @@ internal fun RenderedCollection(
     spec: CollectionListSpec,
     actions: RenderActions,
     itemActions: List<LabelledActionSpec>,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val click = Modifier.clickable { actions.onItemClick(nodeId, row) }
     val manage = actions.onManageCollection?.let { change ->
         listOf(
             "Rename" to { change(row, CollectionChangeKind.Rename) },
-            "Delete" to { change(row, CollectionChangeKind.Delete) },
+            "Delete" to { change(row, CollectionChangeKind.Delete) }
         )
     }.orEmpty()
     if (spec.layout == CollectionListLayout.Grid) {
@@ -375,7 +383,7 @@ internal fun RenderedCollection(
             modifier = modifier.padding(4.dp).fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium)
                 .then(click).padding(12.dp)
-                .testTag("collection:$nodeId:${row.id}"),
+                .testTag("collection:$nodeId:${row.id}")
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -384,13 +392,13 @@ internal fun RenderedCollection(
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
                 ItemOverflowMenu(
                     actions = itemActions,
                     onAction = { index -> actions.onItemAction(nodeId, index, row) },
                     testTag = "item-menu:$nodeId:${row.id}",
-                    extra = manage,
+                    extra = manage
                 )
             }
             if (spec.showCount) {
@@ -398,13 +406,13 @@ internal fun RenderedCollection(
                     text = "${row.itemCount} items",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
             if (spec.showProgress) {
                 LinearProgressIndicator(
                     progress = { row.progress.toFloat() },
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 )
             }
         }
@@ -412,7 +420,7 @@ internal fun RenderedCollection(
         Row(
             modifier = modifier.fillMaxWidth().then(click).padding(horizontal = Gutter, vertical = 6.dp)
                 .testTag("collection:$nodeId:${row.id}"),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -421,7 +429,7 @@ internal fun RenderedCollection(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val detail = buildList {
                     if (spec.showCount) add("${row.itemCount} items")
@@ -431,7 +439,7 @@ internal fun RenderedCollection(
                     Text(
                         text = detail,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -439,7 +447,7 @@ internal fun RenderedCollection(
                 actions = itemActions,
                 onAction = { index -> actions.onItemAction(nodeId, index, row) },
                 testTag = "item-menu:$nodeId:${row.id}",
-                extra = manage,
+                extra = manage
             )
         }
     }
@@ -448,29 +456,30 @@ internal fun RenderedCollection(
 @Composable
 internal fun RenderedProgress(nodeId: String, watched: Int, total: Int, spec: CollectionProgressSpec) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("progress:$nodeId"),
+        Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("progress:$nodeId")
     ) {
         Text(
             text = if (spec.label.isBlank()) "$watched of $total watched" else "${spec.label}: $watched of $total",
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurface
         )
         val fraction = if (total <= 0) 0f else watched.toFloat() / total
         when (spec.style) {
             ProgressStyle.Ring -> Row(
                 modifier = Modifier.padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(48.dp))
                 Text(
                     text = "$watched / $total",
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(start = 12.dp),
+                    modifier = Modifier.padding(start = 12.dp)
                 )
             }
+
             ProgressStyle.Bar -> LinearProgressIndicator(
                 progress = { fraction },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             )
         }
     }
@@ -480,20 +489,20 @@ internal fun RenderedProgress(nodeId: String, watched: Int, total: Int, spec: Co
 internal fun RenderedStat(nodeId: String, count: Int, spec: StatSpec) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("stat:$nodeId"),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(statIcon(spec.icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Text(
             text = count.toString(),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 12.dp),
+            modifier = Modifier.padding(start = 12.dp)
         )
         Text(
             text = spec.label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(start = 8.dp)
         )
     }
 }
@@ -524,7 +533,7 @@ internal fun RenderedHint(nodeId: String, title: String, message: String, action
         message = message,
         actionLabel = actionLabel,
         onAction = actionLabel?.let { { actions.onEmptyAction(nodeId) } },
-        modifier = Modifier.testTag("hint:$nodeId"),
+        modifier = Modifier.testTag("hint:$nodeId")
     )
 }
 
@@ -540,25 +549,34 @@ internal fun RenderedLeaf(node: Node.Component, actions: RenderActions, modifier
                     TextStyleSpec.Body -> MaterialTheme.typography.bodyMedium
                     TextStyleSpec.Caption -> MaterialTheme.typography.bodySmall
                 },
-                color = if (spec.style == TextStyleSpec.Caption) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                color = if (spec.style ==
+                    TextStyleSpec.Caption
+                ) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
                 textAlign = when (spec.align) {
                     TextAlignSpec.Start -> TextAlign.Start
                     TextAlignSpec.Center -> TextAlign.Center
                     TextAlignSpec.End -> TextAlign.End
                 },
-                modifier = modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp).testTag("text:${node.id}"),
+                modifier = modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp).testTag("text:${node.id}")
             )
         }
+
         ComponentNames.SPACER -> Spacer(
             modifier.height(
                 when (SpacerSpec.of(node).size) {
                     SpacerSize.S -> 8.dp
                     SpacerSize.M -> 16.dp
                     SpacerSize.L -> 32.dp
-                },
-            ).testTag("spacer:${node.id}"),
+                }
+            ).testTag("spacer:${node.id}")
         )
+
         ComponentNames.SEARCH_BAR -> SearchBarField(node, SearchBarSpec.of(node), actions, modifier)
+
         else -> Unit // Unknown components render nothing; the validator keeps them out.
     }
 }
@@ -577,11 +595,11 @@ private fun SearchBarField(node: Node.Component, spec: SearchBarSpec, actions: R
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent
         ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { actions.onSearch(text) }),
-        modifier = modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("search:${node.id}"),
+        modifier = modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("search:${node.id}")
     )
 }
 
@@ -590,6 +608,7 @@ internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
     val spacing = LocalThemeTokens.current.itemSpacing
     when (item) {
         is GridItem.Header -> SectionHeader(title = item.title, modifier = Modifier.padding(top = 8.dp).testTag("section:${item.nodeId}"))
+
         is GridItem.Video -> {
             // The feed card runs edge to edge and carries its own insets and bottom gap; in a
             // multi-column feed (landscape) it becomes a rounded card in a padded cell.
@@ -602,25 +621,39 @@ internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
             }
             RenderedVideo(item.nodeId, item.row, item.spec, actions, padding, item.actions, inset = feedColumn)
         }
+
         is GridItem.Carousel -> RenderedCarousel(item.nodeId, item.rows, item.spec, actions, item.actions)
+
         is GridItem.Channel -> RenderedChannel(item.nodeId, item.row, item.spec, actions, item.actions)
+
         is GridItem.ChannelCarousel -> RenderedChannelCarousel(item.nodeId, item.rows, item.spec, actions, item.actions)
+
         is GridItem.CollectionCard -> RenderedCollection(item.nodeId, item.row, item.spec, actions, item.actions)
+
         is GridItem.Progress -> RenderedProgress(item.nodeId, item.watched, item.total, item.spec)
+
         is GridItem.StatItem -> RenderedStat(item.nodeId, item.count, item.spec)
+
         is GridItem.ButtonItem -> RenderedButton(item.nodeId, item.spec, actions)
+
         is GridItem.Hint -> RenderedHint(item.nodeId, item.title, item.message, item.actionLabel, actions)
+
         is GridItem.Inline -> RenderedInline(item.node, actions)
+
         is GridItem.Leaf -> RenderedLeaf(item.node, actions)
+
         is GridItem.Empty -> EmptyState(
             title = "Nothing here",
             message = item.message,
             actionLabel = item.actionLabel,
             onAction = item.actionLabel?.let { { actions.onEmptyAction(item.nodeId) } },
-            modifier = Modifier.testTag("empty:${item.nodeId}"),
+            modifier = Modifier.testTag("empty:${item.nodeId}")
         )
+
         is GridItem.Loading -> LoadingState(Modifier.testTag("loading:${item.nodeId}"))
+
         is GridItem.Failure -> ErrorState(item.error, onRetry = actions.onRetry, modifier = Modifier.testTag("error:${item.nodeId}"))
+
         is GridItem.LoadingMore -> LoadingState(Modifier.testTag("more:${item.nodeId}"))
     }
 }
@@ -643,6 +676,7 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
                     Column(Modifier.weight(1f)) { RenderedInline(child, actions) }
                 }
             }
+
             ContainerKind.Grid -> Column(modifier.fillMaxWidth().testTag("grid:${node.id}")) {
                 val columns = (node.columns ?: 2).coerceIn(1, 4)
                 node.children.chunked(columns).forEach { chunk ->
@@ -652,17 +686,22 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
                     }
                 }
             }
+
             ContainerKind.Column -> Column(modifier.fillMaxWidth()) {
                 node.children.forEach { RenderedInline(it, actions) }
             }
+
             ContainerKind.Section -> Column(modifier.fillMaxWidth()) {
                 SectionHeader(title = node.title.orEmpty(), modifier = Modifier.testTag("section:${node.id}"))
                 node.children.forEach { RenderedInline(it, actions) }
             }
+
             ContainerKind.Tabs -> Unit
         }
+
         is Node.Component -> when (node.component) {
             ComponentNames.VIDEO_LIST -> InlineVideoList(node, sources[node.id] ?: SourceState(), actions, modifier)
+
             ComponentNames.CHANNEL_LIST -> {
                 val spec = ChannelListSpec.of(node)
                 val state = sources[node.id] ?: SourceState()
@@ -671,6 +710,7 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
                     rows.forEach { RenderedChannel(node.id, it, spec, actions, node.itemActionSpecs()) }
                 }
             }
+
             ComponentNames.COLLECTION_LIST -> {
                 val spec = CollectionListSpec.of(node)
                 val state = sources[node.id] ?: SourceState()
@@ -679,14 +719,18 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
                     rows.forEach { RenderedCollection(node.id, it, spec, actions, node.itemActionSpecs()) }
                 }
             }
+
             ComponentNames.COLLECTION_PROGRESS -> {
                 val rows = (sources[node.id] ?: SourceState()).rows.filterIsInstance<DataRow.Video>()
                 RenderedProgress(node.id, rows.count { it.watchState == WatchState.Completed }, rows.size, CollectionProgressSpec.of(node))
             }
+
             ComponentNames.STAT ->
                 RenderedStat(node.id, (sources[node.id] ?: SourceState()).rows.size, StatSpec.of(node))
+
             ComponentNames.BUTTON ->
                 RenderedButton(node.id, ButtonSpec.of(node), actions)
+
             ComponentNames.EMPTY_HINT -> {
                 val state = sources[node.id] ?: SourceState()
                 val show = node.data == null || (state.hasLoaded && state.rows.isEmpty())
@@ -695,6 +739,7 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
                     RenderedHint(node.id, spec.title, spec.message, spec.action?.label, actions)
                 }
             }
+
             else -> RenderedLeaf(node, actions, modifier)
         }
     }
@@ -713,9 +758,11 @@ private fun InlineVideoList(node: Node.Component, state: SourceState, actions: R
     val itemActions = node.itemActionSpecs()
     when (spec.layout) {
         ListLayout.Carousel -> RenderedCarousel(node.id, rows, spec, actions, itemActions)
+
         ListLayout.List -> Column(modifier.fillMaxWidth()) {
             rows.forEach { RenderedVideo(node.id, it, spec, actions, Modifier.padding(horizontal = 8.dp, vertical = spacing), itemActions) }
         }
+
         ListLayout.Grid -> Column(modifier.fillMaxWidth()) {
             val columns = spec.columns.coerceIn(1, 4)
             rows.chunked(columns).forEach { chunk ->

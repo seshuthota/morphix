@@ -35,6 +35,8 @@ sealed interface Row {
         val positionMs: Long = 0L,
         /** Collection item fields, empty outside the `collection` source. */
         val fields: Map<String, String> = emptyMap(),
+        /** Optional "Why this" line, set by the For you source. */
+        val reason: String? = null
     ) : Row
 
     @Serializable
@@ -47,7 +49,7 @@ sealed interface Row {
         val subscriberCount: Long? = null,
         val description: String? = null,
         /** Epoch millis when the user subscribed, null when the channel is not followed. */
-        val subscribedAt: Long? = null,
+        val subscribedAt: Long? = null
     ) : Row
 
     @Serializable
@@ -62,7 +64,7 @@ sealed interface Row {
         val position: Int = 0,
         val itemCount: Int = 0,
         val completedCount: Int = 0,
-        val createdAt: Long = 0L,
+        val createdAt: Long = 0L
     ) : Row {
         /** Completed share in `[0, 1]`; zero for an empty collection. */
         val progress: Double

@@ -19,7 +19,7 @@ class ForYouFeedTest {
         durationMs = 600_000,
         positionMs = 600_000,
         lastWatchedAt = now - minutesAgo * 60_000,
-        completedAt = 1,
+        completedAt = 1
     )
 
     @Test
@@ -33,8 +33,13 @@ class ForYouFeedTest {
             videos.associate { it.videoId to if (it.videoId.startsWith("rust")) "Rust" else "Cooking" }
         }
         val feed = ForYouFeed(
-            source, cache, FakeFeedRepository(), FakeSubscriptionRepository(),
-            labeler = labeler, interestProfile = profile, clock = { now },
+            source,
+            cache,
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            labeler = labeler,
+            interestProfile = profile,
+            clock = { now }
         )
         val history = listOf(watched("rust1", 1), watched("cook1", 2), watched("rust2", 3))
 
@@ -50,12 +55,33 @@ class ForYouFeedTest {
     }
 
     @Test
+    fun `a related card carries the seed title as its reason`() = runTest {
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        val feed = ForYouFeed(
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            clock = { now }
+        )
+        val result = feed.build(listOf(watched("rust1", 1)))
+        assertEquals(
+            "Because you watched Title rust1",
+            result.first { it.item.id == "r1" }.reason
+        )
+    }
+
+    @Test
     fun `a failing labeller leaves the feed working`() = runTest {
         val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
         val feed = ForYouFeed(
-            source, FakeRelatedCacheRepository(), FakeFeedRepository(), FakeSubscriptionRepository(),
-            labeler = { _, _ -> error("offline") }, clock = { now },
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            labeler = { _, _ -> error("offline") },
+            clock = { now }
         )
-        assertTrue(feed.build(listOf(watched("a", 1))).any { it.id == "r1" })
+        assertTrue(feed.build(listOf(watched("a", 1))).any { it.item.id == "r1" })
     }
 }

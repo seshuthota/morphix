@@ -20,7 +20,7 @@ class ForYouRankerTest {
             durationMs = 600_000,
             positionMs = positionMs,
             lastWatchedAt = now - (daysAgo * DAY).toLong(),
-            completedAt = if (completed) 1L else null,
+            completedAt = if (completed) 1L else null
         )
 
     private fun video(id: String, channel: String, views: Long? = 10_000, uploadedDaysAgo: Double? = 30.0) = VideoItem(
@@ -30,7 +30,7 @@ class ForYouRankerTest {
         channelId = "UC${channel.padEnd(22, 'x')}",
         channelName = channel,
         viewCount = views,
-        uploadedAt = uploadedDaysAgo?.let { now - (it * DAY).toLong() },
+        uploadedAt = uploadedDaysAgo?.let { now - (it * DAY).toLong() }
     )
 
     @Test
@@ -62,11 +62,29 @@ class ForYouRankerTest {
         val seeds = ForYouRanker.seeds(listOf(watched("s1", "a"), watched("s2", "b")), now)
         val related = mapOf(
             "s1" to listOf(video("only1", "x"), video("both", "y"), video("s2", "b")),
-            "s2" to listOf(video("only2", "z"), video("both", "y")),
+            "s2" to listOf(video("only2", "z"), video("both", "y"))
         )
         val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), setOf("s1", "s2"), now)
         assertEquals("both", ranked.first().id)
         assertFalse(ranked.any { it.id == "s2" })
+    }
+
+    @Test
+    fun `the scored result keeps the origin and the seed that found the video`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s1", "a")), now)
+        val related = mapOf("s1" to listOf(video("r1", "x")))
+        val scored = ForYouRanker.rankScored(
+            seeds,
+            related,
+            emptyList(),
+            emptyList(),
+            emptySet(),
+            emptySet(),
+            now
+        )
+        val first = scored.first { it.item.id == "r1" }
+        assertEquals(ForYouRanker.Origin.Related, first.origin)
+        assertEquals("seed:s1", first.group)
     }
 
     @Test
@@ -110,7 +128,7 @@ class ForYouRankerTest {
         val topics = mapOf(
             "a" to ForYouRanker.SeedTopics("Science & Technology", listOf("rust axum", "Rust web development", "tutorial")),
             "b" to ForYouRanker.SeedTopics("Science & Technology", listOf("rust lang", "learn rust", "Tokio")),
-            "old" to ForYouRanker.SeedTopics("Howto & Style", listOf("pizza dough")),
+            "old" to ForYouRanker.SeedTopics("Howto & Style", listOf("pizza dough"))
         )
         val interests = ForYouRanker.interestTags(seeds, topics)
         assertEquals(1.0, interests.getValue("rust"), 0.001)
@@ -123,7 +141,8 @@ class ForYouRankerTest {
     @Test
     fun `deep related entries need a tie to the seed or the user`() {
         val seeds = ForYouRanker.seeds(listOf(watched("s", "techchan")), now)
-        val topics = mapOf("s" to ForYouRanker.SeedTopics("Science & Technology", listOf("ipad mini", "oled"), title = "iPad mini OLED review"))
+        val topics =
+            mapOf("s" to ForYouRanker.SeedTopics("Science & Technology", listOf("ipad mini", "oled"), title = "iPad mini OLED review"))
         val related = mapOf(
             "s" to listOf(
                 video("head1", "x1"),
@@ -131,8 +150,8 @@ class ForYouRankerTest {
                 video("cartoon", "kids").copy(title = "Cartoon compilation episode 12"),
                 video("news", "newsdesk").copy(title = "Leaders meet at the summit"),
                 video("match", "reviewer").copy(title = "iPad mini 8 long-term review"),
-                video("samechannel", "techchan").copy(title = "Studio tour"),
-            ),
+                video("samechannel", "techchan").copy(title = "Studio tour")
+            )
         )
         val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now, topics = topics)
             .map { it.id }.toSet()
@@ -142,18 +161,21 @@ class ForYouRankerTest {
     @Test
     fun `a one-off watch counts less than a topic watched several times`() {
         val history = listOf(
-            watched("t1", "tech1"), watched("t2", "tech2"), watched("t3", "tech3"), watched("odd", "vlogs"),
+            watched("t1", "tech1"),
+            watched("t2", "tech2"),
+            watched("t3", "tech3"),
+            watched("odd", "vlogs")
         )
         val seeds = ForYouRanker.seeds(history, now)
         val topics = mapOf(
             "t1" to ForYouRanker.SeedTopics("Science & Technology", emptyList(), "Tech Reviews"),
             "t2" to ForYouRanker.SeedTopics("Science & Technology", emptyList(), "Tech Reviews"),
             "t3" to ForYouRanker.SeedTopics("Science & Technology", emptyList(), "Tech Reviews"),
-            "odd" to ForYouRanker.SeedTopics("Entertainment", emptyList(), "Vlogging"),
+            "odd" to ForYouRanker.SeedTopics("Entertainment", emptyList(), "Vlogging")
         )
         val related = mapOf(
             "t1" to listOf(video("techpick", "other1")),
-            "odd" to listOf(video("vlogpick", "other2")),
+            "odd" to listOf(video("vlogpick", "other2"))
         )
         val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now, topics = topics)
         assertEquals(listOf("techpick", "vlogpick"), ranked.map { it.id })
@@ -165,7 +187,7 @@ class ForYouRankerTest {
         val topics = mapOf("s" to ForYouRanker.SeedTopics("Science & Technology", listOf("rust")))
         val uploads = listOf(
             ForYouRanker.Candidate(video("cats", "sub1").copy(title = "Funny cats compilation"), ForYouRanker.Origin.Subscription),
-            ForYouRanker.Candidate(video("rusty", "sub2").copy(title = "Rust async in 10 minutes"), ForYouRanker.Origin.Subscription),
+            ForYouRanker.Candidate(video("rusty", "sub2").copy(title = "Rust async in 10 minutes"), ForYouRanker.Origin.Subscription)
         )
         val ranked = ForYouRanker.rank(seeds, emptyMap(), uploads, emptyList(), emptySet(), emptySet(), now, topics = topics)
         assertEquals(listOf("rusty", "cats"), ranked.map { it.id })
@@ -176,7 +198,8 @@ class ForYouRankerTest {
         val history = (1..3).map { watched("tech$it", "tech$it") } + (1..2).map { watched("cook$it", "cook$it", daysAgo = 5.0) }
         val seeds = ForYouRanker.seeds(history, now)
         val topics = seeds.associate { seed ->
-            seed.videoId to ForYouRanker.SeedTopics(if (seed.videoId.startsWith("tech")) "Science & Technology" else "Howto & Style", emptyList())
+            seed.videoId to
+                ForYouRanker.SeedTopics(if (seed.videoId.startsWith("tech")) "Science & Technology" else "Howto & Style", emptyList())
         }
         val related = seeds.associate { seed ->
             seed.videoId to (1..10).map { video("${seed.videoId}-r$it", "${seed.videoId}-ch$it") }
@@ -194,7 +217,7 @@ class ForYouRankerTest {
         val ranked = ForYouRanker.rank(
             seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now,
             hiddenChannels = setOf(video("x", "hidden").channelId!!),
-            dislikedChannels = setOf(video("x", "disliked").channelId!!),
+            dislikedChannels = setOf(video("x", "disliked").channelId!!)
         )
         assertEquals(listOf("ok", "d"), ranked.map { it.id })
     }
@@ -206,7 +229,7 @@ class ForYouRankerTest {
         val trending = listOf(
             video("t1", "pop").copy(title = "Celebrity gossip roundup"),
             video("t2", "dev").copy(title = "Rust 2.0 announced"),
-            video("t3", "a").copy(title = "Unrelated title from a channel you watch"),
+            video("t3", "a").copy(title = "Unrelated title from a channel you watch")
         ).map { ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
         val affinity = ForYouRanker.channelAffinity(listOf(watched("s", "a")), now)
         val ranked = ForYouRanker.rank(seeds, emptyMap(), trending, affinity, emptySet(), emptySet(), now, topics = topics)
@@ -219,7 +242,7 @@ class ForYouRankerTest {
         val related = mapOf("s" to (1..12).map { video("r$it", "ch$it") })
         val uploads = listOf(
             ForYouRanker.Candidate(video("fresh", "sub", uploadedDaysAgo = 0.5), ForYouRanker.Origin.Subscription),
-            ForYouRanker.Candidate(video("short", "sub2").copy(isShort = true), ForYouRanker.Origin.Subscription),
+            ForYouRanker.Candidate(video("short", "sub2").copy(isShort = true), ForYouRanker.Origin.Subscription)
         )
         val ranked = ForYouRanker.rank(seeds, related, uploads, emptyList(), setOf("UC" + "sub".padEnd(22, 'x')), emptySet(), now)
         assertTrue(ranked.take(5).any { it.id == "fresh" })

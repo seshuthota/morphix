@@ -3,10 +3,6 @@ package com.morphix.core.designsystem.component
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import com.morphix.core.designsystem.CardSurfaceStyle
-import com.morphix.core.designsystem.LocalThemeTokens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -14,18 +10,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.morphix.core.designsystem.CardSurfaceStyle
+import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.text.VideoUiText
 import com.morphix.core.model.VideoItem
 
@@ -45,6 +45,8 @@ data class VideoCardProps(
     val showChannelName: Boolean = true,
     val showChannelAvatar: Boolean = true,
     val titleMaxLines: Int = 2,
+    /** A short "Why this" line under the metadata, set by the For you source. */
+    val reason: String? = null,
     val cornerRadius: Dp = 12.dp,
     val maxWidth: Dp? = null,
     /**
@@ -52,7 +54,7 @@ data class VideoCardProps(
      * rounded and the text lines up with its edge, as YouTube does there, instead of running edge
      * to edge.
      */
-    val inset: Boolean = false,
+    val inset: Boolean = false
 )
 
 /** [Feed] is the full-bleed card: a square-cornered thumbnail edge to edge, text inset below. */
@@ -80,30 +82,38 @@ fun VideoCard(
     modifier: Modifier = Modifier,
     /** Watched share in `[0, 1]`; drawn as a bar on the thumbnail when non-null and positive. */
     progress: Float? = null,
-    menu: (@Composable () -> Unit)? = null,
+    menu: (@Composable () -> Unit)? = null
 ) {
     val sized = props.maxWidth?.let { modifier.widthIn(max = it) } ?: modifier
     val shape = RoundedCornerShape(props.cornerRadius + SurfacePadding)
     // The theme's card surface: a tinted panel or an outline behind the whole card.
     val surfaced = when (LocalThemeTokens.current.cardSurface) {
         CardSurfaceStyle.Flat -> sized.clickable(onClick = onClick)
-        CardSurfaceStyle.Tonal -> sized
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick)
-            .padding(SurfacePadding)
-        CardSurfaceStyle.Outlined -> sized
-            .clip(shape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .clickable(onClick = onClick)
-            .padding(SurfacePadding)
+
+        CardSurfaceStyle.Tonal ->
+            sized
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable(onClick = onClick)
+                .padding(SurfacePadding)
+
+        CardSurfaceStyle.Outlined ->
+            sized
+                .clip(shape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                .clickable(onClick = onClick)
+                .padding(SurfacePadding)
     }
     CompositionLocalProvider(LocalCardProgress provides progress) {
         when (props.style) {
             CardStyle.Standard -> StandardVideoCard(props, video, onChannelClick, surfaced, menu)
+
             CardStyle.Compact -> CompactVideoCard(props, video, onChannelClick, surfaced, menu)
+
             CardStyle.Large -> LargeVideoCard(props, video, onChannelClick, surfaced, menu)
+
             CardStyle.Grid -> GridVideoCard(props, video, onChannelClick, surfaced, menu)
+
             // Full-bleed: the theme's card surface would inset the thumbnail, so it does not apply.
             CardStyle.Feed -> FeedVideoCard(props, video, onChannelClick, sized.clickable(onClick = onClick), menu)
         }
@@ -118,13 +128,13 @@ private fun StandardVideoCard(
     video: VideoItem,
     onChannelClick: (() -> Unit)?,
     modifier: Modifier,
-    menu: (@Composable () -> Unit)?,
+    menu: (@Composable () -> Unit)?
 ) {
     Column(modifier = modifier) {
         VideoThumbnail(
             video = video,
             props = props,
-            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
+            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio)
         )
         Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
             if (props.showChannelAvatar) {
@@ -133,7 +143,7 @@ private fun StandardVideoCard(
                     name = video.channelName,
                     size = StandardAvatarSize,
                     modifier = Modifier.padding(end = 12.dp),
-                    onClick = onChannelClick,
+                    onClick = onChannelClick
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -142,6 +152,7 @@ private fun StandardVideoCard(
                     ChannelNameText(video, onChannelClick, Modifier.padding(top = 2.dp))
                 }
                 MetadataText(props, video, Modifier.padding(top = 2.dp))
+                ReasonText(props.reason)
             }
             menu?.invoke()
         }
@@ -154,16 +165,16 @@ private fun CompactVideoCard(
     video: VideoItem,
     onChannelClick: (() -> Unit)?,
     modifier: Modifier,
-    menu: (@Composable () -> Unit)?,
+    menu: (@Composable () -> Unit)?
 ) {
     Row(
         modifier = modifier,
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.Top
     ) {
         VideoThumbnail(
             video = video,
             props = props,
-            modifier = Modifier.width(CompactThumbnailWidth).aspectRatio(props.thumbnailRatio),
+            modifier = Modifier.width(CompactThumbnailWidth).aspectRatio(props.thumbnailRatio)
         )
         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
             VideoTitle(video.title, props.titleMaxLines, MaterialTheme.typography.titleSmall)
@@ -171,6 +182,7 @@ private fun CompactVideoCard(
                 ChannelNameText(video, onChannelClick, Modifier.padding(top = 2.dp))
             }
             MetadataText(props, video, Modifier.padding(top = 2.dp))
+            ReasonText(props.reason)
         }
         menu?.invoke()
     }
@@ -182,13 +194,13 @@ private fun LargeVideoCard(
     video: VideoItem,
     onChannelClick: (() -> Unit)?,
     modifier: Modifier,
-    menu: (@Composable () -> Unit)?,
+    menu: (@Composable () -> Unit)?
 ) {
     Column(modifier = modifier) {
         VideoThumbnail(
             video = video,
             props = props,
-            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
+            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio)
         )
         Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -196,13 +208,13 @@ private fun LargeVideoCard(
                     video.title,
                     props.titleMaxLines,
                     MaterialTheme.typography.titleMedium,
-                    Modifier.weight(1f),
+                    Modifier.weight(1f)
                 )
                 menu?.invoke()
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.Top
             ) {
                 if (props.showChannelAvatar) {
                     ChannelAvatar(
@@ -210,7 +222,7 @@ private fun LargeVideoCard(
                         name = video.channelName,
                         size = LargeAvatarSize,
                         modifier = Modifier.padding(end = 12.dp),
-                        onClick = onChannelClick,
+                        onClick = onChannelClick
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -218,6 +230,7 @@ private fun LargeVideoCard(
                         ChannelNameText(video, onChannelClick)
                     }
                     MetadataText(props, video, Modifier.padding(top = 2.dp))
+                    ReasonText(props.reason)
                 }
             }
         }
@@ -230,17 +243,17 @@ private fun FeedVideoCard(
     video: VideoItem,
     onChannelClick: (() -> Unit)?,
     modifier: Modifier,
-    menu: (@Composable () -> Unit)?,
+    menu: (@Composable () -> Unit)?
 ) {
     Column(modifier = modifier) {
         VideoThumbnail(
             video = video,
             props = props,
-            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
+            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio)
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = if (props.inset) 0.dp else 12.dp, top = 12.dp, end = 4.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.Top
         ) {
             if (props.showChannelAvatar) {
                 FeedAvatar(video, onChannelClick, Modifier.padding(end = 12.dp))
@@ -250,7 +263,7 @@ private fun FeedVideoCard(
                 // One grey line, as in the YouTube feed: "Channel  ▷ 1.1K  17h ago".
                 val line = listOfNotNull(
                     video.channelName?.takeIf { props.showChannelName },
-                    VideoUiText.feedSubtitle(video, props.showViews, props.showUploadDate),
+                    VideoUiText.feedSubtitle(video, props.showViews, props.showUploadDate)
                 ).joinToString("  ")
                 if (line.isNotEmpty()) {
                     Text(
@@ -259,9 +272,10 @@ private fun FeedVideoCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 4.dp)
                     )
                 }
+                ReasonText(props.reason, Modifier.padding(top = 2.dp))
             }
             menu?.invoke() ?: androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
         }
@@ -279,13 +293,13 @@ private fun GridVideoCard(
     video: VideoItem,
     onChannelClick: (() -> Unit)?,
     modifier: Modifier,
-    menu: (@Composable () -> Unit)?,
+    menu: (@Composable () -> Unit)?
 ) {
     Column(modifier = modifier) {
         VideoThumbnail(
             video = video,
             props = props,
-            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio),
+            modifier = Modifier.fillMaxWidth().aspectRatio(props.thumbnailRatio)
         )
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
@@ -294,6 +308,7 @@ private fun GridVideoCard(
                     ChannelNameText(video, onChannelClick, Modifier.padding(top = 2.dp))
                 }
                 MetadataText(props, video, Modifier.padding(top = 2.dp))
+                ReasonText(props.reason)
             }
             menu?.invoke()
         }
@@ -301,28 +316,32 @@ private fun GridVideoCard(
 }
 
 @Composable
-private fun VideoTitle(
-    title: String,
-    maxLines: Int,
-    style: TextStyle,
-    modifier: Modifier = Modifier,
-) {
+private fun ReasonText(reason: String?, modifier: Modifier = Modifier) {
+    if (reason.isNullOrBlank()) return
+    Text(
+        text = reason,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun VideoTitle(title: String, maxLines: Int, style: TextStyle, modifier: Modifier = Modifier) {
     Text(
         text = title,
         style = style,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
+        modifier = modifier
     )
 }
 
 @Composable
-private fun ChannelNameText(
-    video: VideoItem,
-    onChannelClick: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
+private fun ChannelNameText(video: VideoItem, onChannelClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val name = video.channelName ?: return
     val clickModifier = if (onChannelClick != null) modifier.clickable(onClick = onChannelClick) else modifier
     Text(
@@ -331,16 +350,12 @@ private fun ChannelNameText(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = clickModifier,
+        modifier = clickModifier
     )
 }
 
 @Composable
-private fun MetadataText(
-    props: VideoCardProps,
-    video: VideoItem,
-    modifier: Modifier = Modifier,
-) {
+private fun MetadataText(props: VideoCardProps, video: VideoItem, modifier: Modifier = Modifier) {
     val subtitle = VideoUiText.subtitle(video, props.showViews, props.showUploadDate) ?: return
     Text(
         text = subtitle,
@@ -348,7 +363,7 @@ private fun MetadataText(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
+        modifier = modifier
     )
 }
 
@@ -364,7 +379,7 @@ private fun FeedAvatar(video: VideoItem, onChannelClick: (() -> Unit)?, modifier
             name = video.channelName,
             size = StandardAvatarSize,
             modifier = modifier,
-            onClick = onChannelClick,
+            onClick = onChannelClick
         )
         return
     }
@@ -374,13 +389,13 @@ private fun FeedAvatar(video: VideoItem, onChannelClick: (() -> Unit)?, modifier
             modifier = Modifier
                 .padding(bottom = 6.dp)
                 .border(2.dp, accent, androidx.compose.foundation.shape.CircleShape)
-                .padding(3.dp),
+                .padding(3.dp)
         ) {
             ChannelAvatar(
                 url = video.channelAvatarUrl,
                 name = video.channelName,
                 size = StandardAvatarSize - 6.dp,
-                onClick = onChannelClick,
+                onClick = onChannelClick
             )
         }
         Text(
@@ -391,7 +406,7 @@ private fun FeedAvatar(video: VideoItem, onChannelClick: (() -> Unit)?, modifier
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
                 .background(accent)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 4.dp)
         )
     }
 }

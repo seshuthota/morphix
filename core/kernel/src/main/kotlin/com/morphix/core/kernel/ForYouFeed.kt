@@ -18,6 +18,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** One ranked card and the short "Why this" line that belongs with it. */
+internal data class RankedVideo(val item: VideoItem, val reason: String?)
+
 /**
  * Gathers the "For you" candidates and hands them to [ForYouRanker]. Related lists are kept on the
  * device ([RelatedCacheRepository]), so after the first run only newly watched videos cost a
@@ -33,12 +36,12 @@ internal class ForYouFeed(
     private val labeler: InterestLabeler = InterestLabeler.None,
     private val interestProfile: InterestProfileStore? = null,
     private val labelsEnabled: suspend () -> Boolean = { true },
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val channelUploads = mutableMapOf<String, Pair<Long, List<VideoItem>>>()
     private var trendingCache: Pair<Long, List<VideoItem>>? = null
 
-    suspend fun build(history: List<HistoryEntry>, feedback: RecommendationFeedback = RecommendationFeedback()): List<VideoItem> {
+    suspend fun build(history: List<HistoryEntry>, feedback: RecommendationFeedback = RecommendationFeedback()): List<RankedVideo> {
         val now = clock()
         val candidates = ForYouRanker.seeds(history, now, count = ForYouRanker.SEED_COUNT * 2)
         val affinity = ForYouRanker.channelAffinity(history, now)
@@ -59,7 +62,7 @@ internal class ForYouFeed(
         val titles = history.associate { it.videoId to it.title }
         val topics = signals.mapValues { (id, s) -> ForYouRanker.SeedTopics(s.category, s.tags, s.topic, titles[id].orEmpty()) }
         interestProfile?.publish(
-            ForYouRanker.interests(seeds, topics).map { (label, share) -> Interest(label, share) },
+            ForYouRanker.interests(seeds, topics).map { (label, share) -> Interest(label, share) }
         )
 
         val uploads = mutableListOf<ForYouRanker.Candidate>()
@@ -70,7 +73,7 @@ internal class ForYouFeed(
             .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.FrequentChannel) }
         trending(now).forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
 
-        val ranked = ForYouRanker.rank(
+        val ranked = ForYouRanker.rankScored(
             seeds = seeds,
             related = signals.mapValues { it.value.related },
             uploads = uploads,
@@ -80,10 +83,29 @@ internal class ForYouFeed(
             now = now,
             topics = topics,
             hiddenChannels = feedback.hiddenChannels,
-            dislikedChannels = feedback.notInterestedChannels,
+            dislikedChannels = feedback.notInterestedChannels
         )
-        runCatching { relatedCache.saveLastFeed(ranked) }
-        return ranked
+        val result = ranked.map { scored -> RankedVideo(scored.item, reasonFor(scored, titles)) }
+        runCatching { relatedCache.saveLastFeed(result.map { it.item }) }
+        return result
+    }
+
+    private fun reasonFor(scored: ForYouRanker.Scored, titles: Map<String, String>): String? = when (scored.origin) {
+        ForYouRanker.Origin.Subscription -> "From your subscriptions"
+
+        ForYouRanker.Origin.FrequentChannel -> "From a channel you watch"
+
+        ForYouRanker.Origin.Trending -> "Trending"
+
+        ForYouRanker.Origin.Related -> {
+            val seed = scored.group.removePrefix("seed:").takeIf { scored.group.startsWith("seed:") }
+            val title = seed?.let { titles[it] }?.takeIf { it.isNotBlank() }
+            when {
+                title == null -> "Because you watched a related video"
+                title.length > 60 -> "Because you watched ${title.take(57)}…"
+                else -> "Because you watched $title"
+            }
+        }
     }
 
     /**
@@ -131,7 +153,7 @@ internal class ForYouFeed(
     private suspend fun frequentChannelUploads(
         affinity: List<ForYouRanker.ChannelAffinity>,
         subscribed: Set<String>,
-        now: Long,
+        now: Long
     ): List<VideoItem> {
         val channels = affinity
             .filter { it.channelId != null && it.channelId !in subscribed && it.score >= MIN_CHANNEL_AFFINITY }
