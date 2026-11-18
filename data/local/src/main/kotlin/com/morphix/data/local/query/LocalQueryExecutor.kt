@@ -41,10 +41,8 @@ interface LocalQueryExecutor {
  * without polling.
  */
 @Singleton
-class RoomLocalQueryExecutor @Inject constructor(
-    private val database: MorphixDatabase,
-    private val collectionDao: CollectionDao,
-) : LocalQueryExecutor {
+class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDatabase, private val collectionDao: CollectionDao) :
+    LocalQueryExecutor {
 
     override fun observe(query: Query): Flow<QueryState> {
         val problem = validate(query)
@@ -56,7 +54,7 @@ class RoomLocalQueryExecutor @Inject constructor(
             emit(QueryState.Loading)
             emitAll(
                 database.invalidationTracker.createFlow(*tables)
-                    .map { execute(query) },
+                    .map { execute(query) }
             )
         }
             .flowOn(Dispatchers.IO)
@@ -74,17 +72,26 @@ class RoomLocalQueryExecutor @Inject constructor(
 
     private fun tablesFor(source: String): Array<String> = when (source) {
         Sources.FEED -> arrayOf("feed_items", "videos", "watch_history", "collection_items")
+
         Sources.HISTORY -> arrayOf("watch_history", "videos", "feed_items", "collection_items")
+
         Sources.COLLECTION -> arrayOf(
             "collection_items",
             "collections",
             "videos",
             "feed_items",
             "watch_history",
-            "item_fields",
+            "item_fields"
         )
+
         Sources.COLLECTIONS -> arrayOf("collections", "collection_items", "watch_history")
+
         Sources.SUBSCRIPTIONS -> arrayOf("subscriptions")
+
+        Sources.HIDDEN_VIDEOS -> arrayOf("recommendation_feedback", "videos", "feed_items")
+
+        Sources.HIDDEN_CHANNELS -> arrayOf("recommendation_feedback")
+
         else -> arrayOf("settings")
     }
 
@@ -96,6 +103,8 @@ class RoomLocalQueryExecutor @Inject constructor(
             Sources.COLLECTION -> collectionSql(query, limit)
             Sources.COLLECTIONS -> collectionsSql(query, limit)
             Sources.SUBSCRIPTIONS -> subscriptionsSql(query, limit)
+            Sources.HIDDEN_VIDEOS -> hiddenVideosSql(limit)
+            Sources.HIDDEN_CHANNELS -> hiddenChannelsSql(limit)
             else -> return QueryState.Failed(SourceError.Unknown("Unknown local source"))
         }
         return try {
@@ -132,8 +141,19 @@ class RoomLocalQueryExecutor @Inject constructor(
                     avatarUrl = stringOrNull("avatarUrl"),
                     subscriberCount = longOrNull("subscriberCount"),
                     description = null,
-                    subscribedAt = longOrNull("subscribedAt"),
+                    subscribedAt = longOrNull("subscribedAt")
                 )
+
+                Sources.HIDDEN_CHANNELS -> Row.Channel(
+                    id = string("id"),
+                    url = string("url"),
+                    name = string("name"),
+                    avatarUrl = null,
+                    subscriberCount = null,
+                    description = null,
+                    subscribedAt = null
+                )
+
                 Sources.COLLECTIONS -> Row.Collection(
                     id = string("id"),
                     name = string("name"),
@@ -142,8 +162,9 @@ class RoomLocalQueryExecutor @Inject constructor(
                     position = int("position"),
                     itemCount = int("itemCount"),
                     completedCount = int("completedCount"),
-                    createdAt = long("createdAt"),
+                    createdAt = long("createdAt")
                 )
+
                 else -> Row.Video(
                     id = string("id"),
                     url = string("url"),
@@ -160,9 +181,9 @@ class RoomLocalQueryExecutor @Inject constructor(
                     isLive = intOrNull("isLive") == 1,
                     watchState = watchState(
                         completedAt = longOrNull("completedAt"),
-                        positionMs = longOrNull("positionMs"),
+                        positionMs = longOrNull("positionMs")
                     ),
-                    positionMs = longOrNull("positionMs") ?: 0L,
+                    positionMs = longOrNull("positionMs") ?: 0L
                 )
             }
         }
@@ -182,7 +203,7 @@ class RoomLocalQueryExecutor @Inject constructor(
             videoId = "f.videoId",
             positionMs = "h.positionMs",
             durationMs = "h.durationMs",
-            completedAt = "h.completedAt",
+            completedAt = "h.completedAt"
         )
         appendVideoFilters(where, args, query.filters, columns)
         val sort = sortClause(
@@ -190,7 +211,7 @@ class RoomLocalQueryExecutor @Inject constructor(
             defaultClause = "COALESCE(f.uploadedAt, v.uploadedAt) DESC, f.fetchedAt DESC",
             ascending = mapOf("uploadedAt" to "COALESCE(f.uploadedAt, v.uploadedAt)"),
             descending = mapOf("fetchedAt" to "f.fetchedAt"),
-            defaultDescending = mapOf("uploadedAt" to true, "fetchedAt" to true),
+            defaultDescending = mapOf("uploadedAt" to true, "fetchedAt" to true)
         )
         val sql = buildString {
             append(
@@ -214,7 +235,7 @@ class RoomLocalQueryExecutor @Inject constructor(
                 FROM feed_items f
                 LEFT JOIN videos v ON v.id = f.videoId
                 LEFT JOIN watch_history h ON h.videoId = f.videoId
-                """.trimIndent(),
+                """.trimIndent()
             )
             if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
             append("\nORDER BY ").append(sort)
@@ -238,15 +259,22 @@ class RoomLocalQueryExecutor @Inject constructor(
             videoId = "h.videoId",
             positionMs = "h.positionMs",
             durationMs = "h.durationMs",
-            completedAt = "h.completedAt",
+            completedAt = "h.completedAt"
         )
+        val q = query.params["q"]?.trim().orEmpty()
+        if (q.isNotEmpty()) {
+            where += "(LOWER(COALESCE(v.title, f.title, h.title)) LIKE ? ESCAPE '\\' OR " +
+                "LOWER(COALESCE(v.channelName, f.channelName, h.channelName)) LIKE ? ESCAPE '\\')"
+            args += likePattern(q)
+            args += likePattern(q)
+        }
         appendVideoFilters(where, args, query.filters, columns)
         val sort = sortClause(
             query.sort,
             defaultClause = "h.lastWatchedAt DESC",
             ascending = mapOf("lastWatchedAt" to "h.lastWatchedAt"),
             descending = emptyMap(),
-            defaultDescending = mapOf("lastWatchedAt" to true),
+            defaultDescending = mapOf("lastWatchedAt" to true)
         )
         val sql = buildString {
             append(
@@ -271,7 +299,7 @@ class RoomLocalQueryExecutor @Inject constructor(
                 FROM watch_history h
                 LEFT JOIN videos v ON v.id = h.videoId
                 LEFT JOIN feed_items f ON f.videoId = h.videoId
-                """.trimIndent(),
+                """.trimIndent()
             )
             if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
             append("\nORDER BY ").append(sort)
@@ -296,7 +324,7 @@ class RoomLocalQueryExecutor @Inject constructor(
             positionMs = "h.positionMs",
             durationMs = "h.durationMs",
             completedAt = "h.completedAt",
-            collectionId = "ci.collectionId",
+            collectionId = "ci.collectionId"
         )
         appendVideoFilters(where, args, query.filters, columns)
         val sort = collectionSort(query.sort, args)
@@ -327,7 +355,7 @@ class RoomLocalQueryExecutor @Inject constructor(
                 LEFT JOIN videos v ON v.id = ci.videoId
                 LEFT JOIN feed_items f ON f.videoId = ci.videoId
                 LEFT JOIN watch_history h ON h.videoId = ci.videoId
-                """.trimIndent(),
+                """.trimIndent()
             )
             if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
             append("\nORDER BY ").append(sort)
@@ -343,7 +371,9 @@ class RoomLocalQueryExecutor @Inject constructor(
         val direction = if (descending) "DESC" else "ASC"
         return when (sort.field) {
             "position" -> "ci.position $direction"
+
             "addedAt" -> "ci.addedAt $direction"
+
             else -> {
                 // A declared item field. Values are stored as text; typed sorting is the definition
                 // runtime's job in P3.
@@ -388,7 +418,7 @@ class RoomLocalQueryExecutor @Inject constructor(
                          JOIN watch_history h ON h.videoId = ci.videoId
                          WHERE ci.collectionId = c.id AND h.completedAt IS NOT NULL) AS completedCount
                 FROM collections c
-                """.trimIndent(),
+                """.trimIndent()
             )
             if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
             append("\nORDER BY ").append(sort)
@@ -396,6 +426,53 @@ class RoomLocalQueryExecutor @Inject constructor(
         }
         args += limit
         return Sql(sql, args)
+    }
+
+    /**
+     * The saved "Not interested" videos. Metadata comes from the video or feed row while it lasts;
+     * after that the saved title keeps the row useful, and the id alone still allows undo.
+     */
+    private fun hiddenVideosSql(limit: Int): Sql {
+        val sql =
+            """
+            SELECT r.`key` AS id,
+                   COALESCE(v.url, f.url, 'https://www.youtube.com/watch?v=' || r.`key`) AS url,
+                   COALESCE(v.title, f.title, r.label, r.`key`) AS title,
+                   COALESCE(v.channelId, f.channelId, r.channelKey) AS channelId,
+                   COALESCE(v.channelName, f.channelName) AS channelName,
+                   COALESCE(v.channelUrl, f.channelUrl) AS channelUrl,
+                   COALESCE(v.channelAvatarUrl, f.channelAvatarUrl) AS channelAvatarUrl,
+                   COALESCE(v.thumbnailUrl, f.thumbnailUrl) AS thumbnailUrl,
+                   COALESCE(v.durationSec, f.durationSec) AS durationSec,
+                   COALESCE(v.uploadedAt, f.uploadedAt) AS uploadedAt,
+                   COALESCE(v.viewCount, f.viewCount) AS viewCount,
+                   COALESCE(v.isShort, f.isShort) AS isShort,
+                   COALESCE(v.isLive, f.isLive) AS isLive,
+                   NULL AS positionMs,
+                   NULL AS durationMs,
+                   NULL AS completedAt
+            FROM recommendation_feedback r
+            LEFT JOIN videos v ON v.id = r.`key`
+            LEFT JOIN feed_items f ON f.videoId = r.`key`
+            WHERE r.kind = 'video'
+            ORDER BY r.createdAt DESC
+            LIMIT ?
+            """.trimIndent()
+        return Sql(sql, listOf(limit))
+    }
+
+    private fun hiddenChannelsSql(limit: Int): Sql {
+        val sql =
+            """
+            SELECT r.`key` AS id,
+                   'https://www.youtube.com/channel/' || r.`key` AS url,
+                   COALESCE(r.label, r.`key`) AS name
+            FROM recommendation_feedback r
+            WHERE r.kind = 'channel'
+            ORDER BY r.createdAt DESC
+            LIMIT ?
+            """.trimIndent()
+        return Sql(sql, listOf(limit))
     }
 
     private fun subscriptionsSql(query: Query, limit: Int): Sql {
@@ -411,7 +488,7 @@ class RoomLocalQueryExecutor @Inject constructor(
                 SELECT channelId AS id, url, name, avatarUrl, subscribedAt,
                        NULL AS subscriberCount
                 FROM subscriptions
-                """.trimIndent(),
+                """.trimIndent()
             )
             append("\nORDER BY ").append(sort)
             append("\nLIMIT ?")
@@ -419,21 +496,15 @@ class RoomLocalQueryExecutor @Inject constructor(
         return Sql(sql, listOf(limit))
     }
 
-    private fun progressExpression(): String =
-        "(CAST((SELECT COUNT(*) FROM collection_items ci " +
-            "JOIN watch_history h ON h.videoId = ci.videoId " +
-            "WHERE ci.collectionId = c.id AND h.completedAt IS NOT NULL) AS REAL) / " +
-            "NULLIF((SELECT COUNT(*) FROM collection_items ci WHERE ci.collectionId = c.id), 0))"
+    private fun progressExpression(): String = "(CAST((SELECT COUNT(*) FROM collection_items ci " +
+        "JOIN watch_history h ON h.videoId = ci.videoId " +
+        "WHERE ci.collectionId = c.id AND h.completedAt IS NOT NULL) AS REAL) / " +
+        "NULLIF((SELECT COUNT(*) FROM collection_items ci WHERE ci.collectionId = c.id), 0))"
 
     private fun direction(sort: SortSpec?, defaultDescending: Boolean = false): String =
         if (sort?.descending ?: defaultDescending) "DESC" else "ASC"
 
-    private fun appendVideoFilters(
-        where: MutableList<String>,
-        args: MutableList<Any?>,
-        filters: VideoFilters,
-        columns: VideoColumns,
-    ) {
+    private fun appendVideoFilters(where: MutableList<String>, args: MutableList<Any?>, filters: VideoFilters, columns: VideoColumns) {
         filters.durationMinSec?.let {
             where += "${columns.duration} >= ?"
             args += it
@@ -478,10 +549,14 @@ class RoomLocalQueryExecutor @Inject constructor(
         filters.watchState?.let { state ->
             when (state) {
                 WatchState.Completed -> where += "${columns.completedAt} IS NOT NULL"
-                WatchState.InProgress -> where += "${columns.completedAt} IS NULL AND " +
-                    "${columns.positionMs} IS NOT NULL AND ${columns.positionMs} > 5000"
-                WatchState.Unwatched -> where += "${columns.completedAt} IS NULL AND " +
-                    "(${columns.positionMs} IS NULL OR ${columns.positionMs} <= 5000)"
+
+                WatchState.InProgress ->
+                    where += "${columns.completedAt} IS NULL AND " +
+                        "${columns.positionMs} IS NOT NULL AND ${columns.positionMs} > 5000"
+
+                WatchState.Unwatched ->
+                    where += "${columns.completedAt} IS NULL AND " +
+                        "(${columns.positionMs} IS NULL OR ${columns.positionMs} <= 5000)"
             }
         }
         filters.inCollection?.let { collectionId ->
@@ -506,7 +581,7 @@ class RoomLocalQueryExecutor @Inject constructor(
         defaultClause: String,
         ascending: Map<String, String>,
         descending: Map<String, String>,
-        defaultDescending: Map<String, Boolean>,
+        defaultDescending: Map<String, Boolean>
     ): String {
         if (sort == null) return defaultClause
         val expression = ascending[sort.field] ?: descending[sort.field] ?: return defaultClause
@@ -568,6 +643,6 @@ class RoomLocalQueryExecutor @Inject constructor(
         val positionMs: String,
         val durationMs: String,
         val completedAt: String,
-        val collectionId: String? = null,
+        val collectionId: String? = null
     )
 }

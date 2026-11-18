@@ -53,15 +53,11 @@ data class ScreenSnapshot(
     val isRefreshing: Boolean = false,
     val refreshError: String? = null,
     /** The section id selected in a tabs root, null when the screen has no tabs. */
-    val selectedTabId: String? = null,
+    val selectedTabId: String? = null
 )
 
 /** The component → effective query bindings of one screen. Equal plans mean "nothing to re-bind". */
-internal data class ScreenPlan(
-    val screen: Screen?,
-    val params: ScreenParams,
-    val bindings: Map<String, Query>,
-) {
+internal data class ScreenPlan(val screen: Screen?, val params: ScreenParams, val bindings: Map<String, Query>) {
     /** "For you" is built partly from subscription uploads, so it counts as using the feed. */
     val usesFeed: Boolean get() = bindings.values.any { it.source == Sources.FEED || it.source == Sources.RECOMMENDED }
 }
@@ -79,15 +75,18 @@ class ScreenController(
     experience: Flow<Experience?>,
     val screenId: String,
     private val scope: CoroutineScope,
-    val params: ScreenParams = emptyMap(),
+    val params: ScreenParams = emptyMap()
 ) {
     private val runtime = QueryRuntime(core, scope)
     private val refresh = MutableStateFlow(RefreshState())
     private val selectedTab = MutableStateFlow<String?>(null)
 
-    private val plans: StateFlow<ScreenPlan?> = experience
-        .filterNotNull()
-        .map { plan(it) }
+    /** Values a SearchBar wrote on this screen instance; they override the open-time params. */
+    private val overrides = MutableStateFlow<ScreenParams>(emptyMap())
+
+    private val plans: StateFlow<ScreenPlan?> = combine(experience.filterNotNull(), overrides) { e, written ->
+        plan(e, screenId, params + written)
+    }
         .distinctUntilChanged()
         .map { plan ->
             runtime.retain(plan.bindings.values.toSet())
@@ -104,7 +103,7 @@ class ScreenController(
         combine(plans.filterNotNull(), selectedTab) { plan, selected -> plan to resolveSelectedTab(plan.screen, selected) }
             .distinctUntilChanged()
             .flatMapLatest { (plan, tab) -> sourceStates(activeBindings(plan, tab)).map { Triple(plan, tab, it) } },
-        refresh,
+        refresh
     ) { (plan, tab, sources), refreshState ->
         ScreenSnapshot(
             loaded = true,
@@ -113,7 +112,7 @@ class ScreenController(
             usesFeed = plan.usesFeed,
             isRefreshing = refreshState.isRefreshing,
             refreshError = refreshState.error,
-            selectedTabId = tab,
+            selectedTabId = tab
         )
     }.stateIn(scope, SharingStarted.Eagerly, ScreenSnapshot())
 
@@ -153,6 +152,16 @@ class ScreenController(
         return combine(flows) { states ->
             entries.indices.associate { entries[it].key to states[it] }
         }
+    }
+
+    /**
+     * Writes a value to an optional, defaulted screen param (a SearchBar's `writes`). Clearing the
+     * text removes the override, so the screen falls back to the param's default.
+     */
+    fun setParam(name: String, value: String) {
+        val param = plans.value?.screen?.param(name) ?: return
+        if (param.required) return
+        overrides.update { current -> if (value.isBlank()) current - name else current + (name to value) }
     }
 
     /** Selects a section of a tabs root. The selection is screen state, keyed by section id. */
@@ -238,7 +247,7 @@ class ScreenController(
     }
 
     suspend fun dispatch(spec: ActionSpec, row: Row?, nodeId: String? = null): ActionResult =
-        when (val resolution = ActionResolver.resolve(spec, row, params, itemRefs(nodeId))) {
+        when (val resolution = ActionResolver.resolve(spec, row, plans.value?.params ?: params, itemRefs(nodeId))) {
             is Resolution.Resolved -> core.perform(resolution.action)
             is Resolution.Unresolved -> rejected(resolution.reason)
         }
@@ -252,22 +261,23 @@ class ScreenController(
         return mapOf(Refs.ITEM_COLLECTION_ID to id)
     }
 
-    private fun component(nodeId: String): Node.Component? =
-        plans.value?.screen?.root?.components()?.firstOrNull { it.id == nodeId }
+    private fun component(nodeId: String): Node.Component? = plans.value?.screen?.root?.components()?.firstOrNull { it.id == nodeId }
 
     private fun rejected(message: String) = ActionResult.Rejected(RejectCodes.INVALID_ARGUMENT, message)
-
-    private fun plan(experience: Experience): ScreenPlan = plan(experience, screenId, params)
 
     internal companion object {
         fun plan(experience: Experience, screenId: String, params: ScreenParams = emptyMap()): ScreenPlan {
             val screen = experience.screen(screenId)
+            // An optional param's default fills a gap, so a screen opened without it still binds.
+            val effective = params + screen?.params.orEmpty()
+                .filter { it.default != null && it.name !in params }
+                .associate { it.name to it.default.orEmpty() }
             val bindings = linkedMapOf<String, Query>()
             screen?.root?.components()?.forEach { node ->
                 val name = node.data ?: return@forEach
-                experience.query(name, params)?.let { bindings[node.id] = it }
+                experience.query(name, effective)?.let { bindings[node.id] = it }
             }
-            return ScreenPlan(screen, params, bindings)
+            return ScreenPlan(screen, effective, bindings)
         }
 
         /** The bindings of the selected tab on a tabs screen; every binding otherwise. */

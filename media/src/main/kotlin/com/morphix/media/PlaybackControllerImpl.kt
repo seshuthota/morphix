@@ -9,18 +9,23 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.morphix.core.model.DownloadSelection
+import com.morphix.core.model.PlaybackFailure
 import com.morphix.core.model.PlaybackInfo
-import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
+import com.morphix.core.model.SponsorSegment
+import com.morphix.core.model.SponsorSegments
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoQuality
 import com.morphix.data.local.SettingsRepository
+import com.morphix.data.youtube.SponsorBlockClient
 import com.morphix.data.youtube.VideoSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +47,9 @@ class PlaybackControllerImpl @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val videoRepository: com.morphix.data.local.VideoRepository,
     private val networkMonitor: NetworkMonitor,
+    private val diagnostics: PlaybackDiagnostics,
+    private val downloads: VideoDownloads,
+    private val sponsorBlock: SponsorBlockClient,
 ) : PlaybackController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -60,11 +68,21 @@ class PlaybackControllerImpl @Inject constructor(
     private var qualityHeightOverride: Int? = null
     private var audioOnly = false
     private var captionsEnabled = false
+
     /** The caption track the user picked; null follows the device language. */
     private var preferredCaption: CaptionChoice? = null
-    /** The video already given its one automatic retry after a refused stream. */
-    private var retriedVideoId: String? = null
+
+    /** Caps and debounces automatic retries for the current video. */
+    private val recovery = PlaybackRecoveryPolicy()
+    private var recoveryJob: Job? = null
+
+    /** Community segments for the current video and the ones already skipped in this run. */
+    private var sponsorSegments: List<SponsorSegment> = emptyList()
+    private val skippedSponsors = mutableSetOf<String>()
+    private var sponsorJob: Job? = null
+    private val sponsorCache = mutableMapOf<String, List<SponsorSegment>>()
     private var lastError: String? = null
+    private var lastFailure: PlaybackFailure? = null
 
     private val _departures = kotlinx.coroutines.flow.MutableSharedFlow<PlaybackInfo>(extraBufferCapacity = 16)
     override val departures: kotlinx.coroutines.flow.Flow<PlaybackInfo> = _departures
@@ -86,43 +104,53 @@ class PlaybackControllerImpl @Inject constructor(
     init {
         scope.launch {
             while (isActive) {
-                controller?.let { updateState(it) }
+                controller?.let {
+                    maybeSkipSponsor(it)
+                    updateState(it)
+                }
                 delay(500)
+            }
+        }
+        scope.launch {
+            downloads.videos.collect { items ->
+                val id = _playback.value.videoId ?: return@collect
+                val saved = items.any { it.metadata.videoId == id && it.state == DownloadState.Completed }
+                _playback.update { it.copy(isDownloaded = saved) }
             }
         }
     }
 
-    override suspend fun play(
-        videoId: String,
-        startPositionMs: Long,
-        audioOnly: Boolean,
-        details: com.morphix.core.model.StreamDetails?,
-    ) {
+    override suspend fun play(videoId: String, startPositionMs: Long, audioOnly: Boolean, details: com.morphix.core.model.StreamDetails?) {
         playMutex.withLock {
-            this.audioOnly = audioOnly
+            // Audio-only is a mode: a new video keeps it until the user turns video back on.
+            this.audioOnly = audioOnly || this.audioOnly
             qualityHeightOverride = null
-            retriedVideoId = null
+            recoveryJob?.cancel()
+            recovery.reset(videoId)
             start(videoId, startPositionMs, details)
         }
     }
 
-    private suspend fun start(
-        videoId: String,
-        positionMs: Long,
-        preloadedDetails: com.morphix.core.model.StreamDetails? = null,
-    ) {
+    private suspend fun start(videoId: String, positionMs: Long, preloadedDetails: com.morphix.core.model.StreamDetails? = null) {
         lastError = null
-        _playback.update { it.copy(isBuffering = true, errorMessage = null) }
+        lastFailure = null
+        _playback.update { it.copy(isBuffering = true, errorMessage = null, failure = null) }
 
         val settings = settingsRepository.settings.first()
+        val offline = downloads.offlineDetails(videoId)
         val details = try {
             preloadedDetails?.takeIf { it.video.id == videoId }
+                ?: offline
                 ?: videoSource.streamDetails(videoId)
         } catch (e: SourceException) {
-            fail(describe(e.error))
+            val failure = PlaybackFailure.from(e.error)
+            diagnostics.record(videoId, failure)
+            fail(failure)
             return
         } catch (e: Exception) {
-            fail("Could not load this video.")
+            val failure = PlaybackFailure(PlaybackFailure.Kind.Extraction, e.message)
+            diagnostics.record(videoId, failure)
+            fail(failure)
             return
         }
         // Stream details carry the authoritative duration; feed rows read it from `videos`.
@@ -137,12 +165,31 @@ class PlaybackControllerImpl @Inject constructor(
             maxHeightOverride = qualityHeightOverride,
         )
         if (selection.isEmpty) {
-            fail("No playable streams for this video.")
+            val failure = PlaybackFailure(PlaybackFailure.Kind.NoStreams)
+            diagnostics.record(videoId, failure)
+            fail(failure)
             return
         }
 
         lastDetails = details
         lastSelection = selection
+        sponsorJob?.cancel()
+        sponsorSegments = sponsorCache[videoId].orEmpty()
+        skippedSponsors.clear()
+        if (settings.sponsorBlock && videoId !in sponsorCache) {
+            sponsorJob = scope.launch {
+                val fetched = sponsorBlock.segments(videoId)
+                if (sponsorCache.size >= MAX_SPONSOR_CACHE) sponsorCache.clear()
+                sponsorCache[videoId] = fetched
+                if (_playback.value.videoId == videoId) sponsorSegments = fetched
+            }
+        }
+        _playback.update {
+            it.copy(
+                canDownload = DownloadSelection.pick(details, canPlay = DeviceCodecs::canPlay) != null,
+                isDownloaded = offline != null,
+            )
+        }
         val item = MediaItemFactory.create(details, selection, captionsEnabled, preferredCaption)
         val c = awaitController()
         withContext(Dispatchers.Main.immediate) {
@@ -156,9 +203,16 @@ class PlaybackControllerImpl @Inject constructor(
         }
     }
 
-    private fun fail(message: String) {
-        lastError = message
-        _playback.update { it.copy(isBuffering = false, errorMessage = message) }
+    private fun maybeSkipSponsor(player: Player) {
+        val segment = SponsorSegments.skipAt(sponsorSegments, player.currentPosition, skippedSponsors) ?: return
+        skippedSponsors += segment.uuid
+        player.seekTo(SponsorSegments.targetFor(segment))
+    }
+
+    private fun fail(failure: PlaybackFailure) {
+        lastFailure = failure
+        lastError = failure.userMessage
+        _playback.update { it.copy(isBuffering = false, errorMessage = failure.userMessage, failure = failure) }
     }
 
     override fun togglePlayPause() = onController { if (it.isPlaying) it.pause() else it.play() }
@@ -180,7 +234,7 @@ class PlaybackControllerImpl @Inject constructor(
     override suspend fun setQuality(height: Int?) {
         playMutex.withLock {
             qualityHeightOverride = height
-            retriedVideoId = null
+            recovery.reset()
             val id = _playback.value.videoId ?: return@withLock
             start(id, _playback.value.positionMs)
         }
@@ -189,7 +243,7 @@ class PlaybackControllerImpl @Inject constructor(
     override suspend fun setCaptionsEnabled(enabled: Boolean) {
         playMutex.withLock {
             captionsEnabled = enabled
-            retriedVideoId = null
+            recovery.reset()
             val id = _playback.value.videoId ?: return@withLock
             start(id, _playback.value.positionMs)
         }
@@ -198,7 +252,7 @@ class PlaybackControllerImpl @Inject constructor(
     override suspend fun selectCaption(url: String?) {
         playMutex.withLock {
             captionsEnabled = url != null
-            retriedVideoId = null
+            recovery.reset()
             lastDetails?.captions?.firstOrNull { it.url == url }?.let {
                 preferredCaption = CaptionChoice(it.languageCode, it.isAutoGenerated)
             }
@@ -211,6 +265,23 @@ class PlaybackControllerImpl @Inject constructor(
         it.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
+    override suspend fun setAudioOnly(enabled: Boolean) {
+        playMutex.withLock {
+            if (audioOnly == enabled) return@withLock
+            audioOnly = enabled
+            val id = _playback.value.videoId ?: return@withLock
+            start(id, _playback.value.positionMs)
+        }
+    }
+
+    override fun toggleDownload() {
+        val id = _playback.value.videoId ?: return
+        val details = lastDetails
+        scope.launch {
+            if (downloads.isSaved(id)) downloads.remove(id) else downloads.save(id, details)
+        }
+    }
+
     override fun stop() {
         val last = _playback.value
         onController {
@@ -218,9 +289,16 @@ class PlaybackControllerImpl @Inject constructor(
             it.stop()
             it.clearMediaItems()
         }
+        recoveryJob?.cancel()
+        sponsorJob?.cancel()
+        sponsorSegments = emptyList()
+        skippedSponsors.clear()
+        recovery.reset()
+        audioOnly = false
         lastDetails = null
         lastSelection = null
         lastError = null
+        lastFailure = null
         _playback.value = PlaybackInfo()
     }
 
@@ -241,7 +319,8 @@ class PlaybackControllerImpl @Inject constructor(
             }
             attach(c)
             controller = c
-            c        }
+            c
+        }
     }
 
     private fun sessionToken(): SessionToken = SessionToken(
@@ -257,17 +336,40 @@ class PlaybackControllerImpl @Inject constructor(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                // YouTube now and then refuses a freshly signed stream (HTTP 403). Fetch new links
-                // and carry on from the same spot once before showing the error.
+                // A refused or dropped stream is often transient: re-resolve it a few times with a
+                // short pause. Format and decoder failures stop at once; retrying cannot help.
+                val failure = failureFor(error)
                 val id = _playback.value.videoId
-                if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && id != null && retriedVideoId != id) {
-                    retriedVideoId = id
-                    val position = _playback.value.positionMs
-                    scope.launch { playMutex.withLock { start(id, position) } }
+                if (id == null) {
+                    diagnostics.record(null, failure)
+                    fail(failure)
                     return
                 }
-                lastError = describePlaybackError(error)
-                updateState(c)
+                diagnostics.record(id, failure)
+                when (val decision = recovery.onFailure(id, failure)) {
+                    is PlaybackRecoveryPolicy.Decision.Stop -> fail(decision.failure)
+
+                    is PlaybackRecoveryPolicy.Decision.Retry -> {
+                        lastError = null
+                        lastFailure = null
+                        _playback.update {
+                            it.copy(isBuffering = true, errorMessage = "Reconnecting…", failure = null)
+                        }
+                        recoveryJob?.cancel()
+                        recoveryJob = scope.launch {
+                            delay(decision.waitMs)
+                            playMutex.withLock { start(id, _playback.value.positionMs) }
+                        }
+                    }
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && c.playerError == null) {
+                    lastError = null
+                    lastFailure = null
+                    recovery.reset(c.currentMediaItem?.mediaId)
+                }
             }
         })
         updateState(c)
@@ -321,6 +423,12 @@ class PlaybackControllerImpl @Inject constructor(
             isLooping = player.repeatMode == Player.REPEAT_MODE_ONE,
             isEnded = player.playbackState == Player.STATE_ENDED,
             errorMessage = lastError,
+            failure = lastFailure,
+            audioOnly = audioOnly,
+            canDownload = lastDetails?.let {
+                DownloadSelection.pick(it, canPlay = DeviceCodecs::canPlay) != null
+            } == true,
+            isDownloaded = lastDetails?.video?.id?.let { downloads.isSaved(it) } == true,
         )
     }
 
@@ -330,30 +438,31 @@ class PlaybackControllerImpl @Inject constructor(
         return minOf(metrics.widthPixels, metrics.heightPixels).coerceIn(240, 2160)
     }
 
-    private fun describe(error: SourceError): String = when (error) {
-        SourceError.Network -> "You're offline. Check your connection and try again."
-        SourceError.ContentUnavailable -> "This video is unavailable."
-        SourceError.AgeRestricted -> "This video is age restricted."
-        SourceError.GeoBlocked -> "This video is not available in your country."
-        SourceError.Captcha -> "YouTube is asking for verification. Try again later."
-        is SourceError.ParsingFailed -> "YouTube changed something. An extractor update is needed."
-        is SourceError.Unknown -> "Could not load this video."
+    private fun failureFor(error: PlaybackException): PlaybackFailure {
+        val kind = when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            -> PlaybackFailure.Kind.Network
+
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> PlaybackFailure.Kind.RefusedStream
+
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            -> PlaybackFailure.Kind.Decoder
+
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+            -> PlaybackFailure.Kind.UnsupportedFormat
+
+            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> PlaybackFailure.Kind.Network
+
+            else -> PlaybackFailure.Kind.Unknown
+        }
+        return PlaybackFailure(kind, "code ${error.errorCode}: ${error.message}")
     }
 
-    private fun describePlaybackError(error: PlaybackException): String = when (error.errorCode) {
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-        -> "Network error while loading the video."
-
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "YouTube refused this stream (HTTP error)."
-        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-        -> "This video format can't be decoded on this device."
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
-        -> "Unsupported stream format."
-        PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> "The live stream fell behind."
-        else -> "Playback failed (code ${error.errorCode})."
+    private companion object {
+        const val MAX_SPONSOR_CACHE = 50
     }
 }

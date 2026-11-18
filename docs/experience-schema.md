@@ -94,10 +94,12 @@ type never deletes collections or their fields (D6).
 
 ### Screen params
 
-A screen may declare `params: [{name, required}]` (≤10, unique, id syntax). Values are passed by
-`navigate.params`. A data source param and an action arg accept `{"ref": "screen.param.<name>"}`.
-A screen's data source that uses a param must be bound only on screens that declare it. `Text.text`
-is literal, never a ref.
+A screen may declare `params: [{name, required, default?}]` (≤10, unique, id syntax). Values are
+passed by `navigate.params`. A data source param and an action arg accept
+`{"ref": "screen.param.<name>"}`. A screen's data source that uses a param must be bound only on
+screens that declare it. Only an optional param may have a `default` (≤200 characters); it fills the
+param when the screen opens without a value, so the source binds from the start. A `SearchBar` with
+`writes` may only name a defaulted optional param on its screen. `Text.text` is literal, never a ref.
 
 ### Screens and nodes
 
@@ -181,7 +183,10 @@ query's limit. Props: `label` (≤60), `icon` star \| play \| channel \| collect
 **EmptyHint** — optional `data`. With data it shows only while that source is empty; without data
 it always shows. Props: `title` (≤80), `message` (≤200), `action` (`{label ≤40, action}`, optional).
 
-**SearchBar** — `placeholder` (≤60). Submitting opens `native.search` with the text.
+**SearchBar** — `placeholder` (≤60). By default submitting opens `native.search` with the text.
+`writes` names a defaulted optional screen param: typing writes the text there after a short pause
+(and submitting writes at once), the screen's data sources rebind, and clearing the text restores
+the default. The history source's `q` param is the first use.
 
 **Text** — `text` (≤200, literal), `style` title \| body \| caption, `align` start \| center \| end.
 
@@ -279,6 +284,7 @@ a parent; Undo moves the head back to the parent.
 | `remove` | `id` | Remove a node (not a screen root) |
 | `add_screen` | `screen`, `index?` | Add a screen |
 | `remove_screen` | `id` | Remove a screen |
+| `set_screen_params` | `screen`, `params` | Replace a screen's param list |
 | `set_data_source` | `name`, `query` | Add or replace a data source |
 | `remove_data_source` | `name` | Remove a data source |
 | `set_theme` | `theme` | Merge into the theme (`null` resets a field) |
@@ -455,6 +461,11 @@ collection.
     },
     "libraryHistory": {
       "source": "history",
+      "params": {
+        "q": {
+          "ref": "screen.param.q"
+        }
+      },
       "sort": {
         "field": "lastWatchedAt"
       },
@@ -465,6 +476,14 @@ collection.
       "sort": {
         "field": "name"
       },
+      "limit": 100
+    },
+    "libraryHiddenVideos": {
+      "source": "hiddenVideos",
+      "limit": 100
+    },
+    "libraryHiddenChannels": {
+      "source": "hiddenChannels",
       "limit": 100
     },
     "libraryCollections": {
@@ -706,6 +725,15 @@ collection.
             "children": [
               {
                 "type": "component",
+                "id": "library_history_search",
+                "component": "SearchBar",
+                "props": {
+                  "placeholder": "Search your history",
+                  "writes": "q"
+                }
+              },
+              {
+                "type": "component",
                 "id": "library_history_list",
                 "component": "VideoList",
                 "props": {
@@ -781,9 +809,107 @@ collection.
                 }
               }
             ]
+          },
+          {
+            "type": "container",
+            "id": "library_taste_section",
+            "kind": "section",
+            "title": "Your taste",
+            "children": [
+              {
+                "type": "component",
+                "id": "library_taste_text",
+                "component": "Text",
+                "props": {
+                  "text": "What For you learned. Dismissing a video or channel here never deletes your history or subscriptions.",
+                  "style": "caption"
+                }
+              },
+              {
+                "type": "container",
+                "id": "library_taste_section_stats",
+                "kind": "row",
+                "children": [
+                  {
+                    "type": "component",
+                    "id": "library_hidden_video_stat",
+                    "component": "Stat",
+                    "props": {
+                      "label": "Hidden videos",
+                      "icon": "list"
+                    },
+                    "data": "libraryHiddenVideos"
+                  },
+                  {
+                    "type": "component",
+                    "id": "library_hidden_channel_stat",
+                    "component": "Stat",
+                    "props": {
+                      "label": "Hidden channels",
+                      "icon": "channel"
+                    },
+                    "data": "libraryHiddenChannels"
+                  }
+                ]
+              },
+              {
+                "type": "component",
+                "id": "library_hidden_videos",
+                "component": "VideoList",
+                "props": {
+                  "layout": "list",
+                  "cardStyle": "compact",
+                  "showUploadDate": false,
+                  "whenEmpty": "hide"
+                },
+                "data": "libraryHiddenVideos",
+                "itemActions": [
+                  {
+                    "label": "Show in For you",
+                    "action": {
+                      "action": "recommendations.undoNotInterested",
+                      "args": {
+                        "videoId": {
+                          "ref": "item.id"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "component",
+                "id": "library_hidden_channels",
+                "component": "ChannelList",
+                "props": {
+                  "maxItems": 50,
+                  "whenEmpty": "hide"
+                },
+                "data": "libraryHiddenChannels",
+                "itemActions": [
+                  {
+                    "label": "Recommend again",
+                    "action": {
+                      "action": "recommendations.showChannel",
+                      "args": {
+                        "channelId": {
+                          "ref": "item.id"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ]
-      }
+      },
+      "params": [
+        {
+          "name": "q",
+          "default": ""
+        }
+      ]
     },
     {
       "id": "collection",

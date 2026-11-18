@@ -38,42 +38,44 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
  * SABR support.
  */
 @Singleton
-class YoutubeVideoSource @Inject constructor(
-    private val initializer: NewPipeInitializer,
-) : VideoSource {
+class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeInitializer) : VideoSource {
 
     private val service: StreamingService get() = ServiceList.YouTube
 
     /** Comment reply cursors from the last comments page, keyed by comment id. */
     private val replyCursors = ConcurrentHashMap<String, Page>()
 
+    /** One extraction per video while it is running; related videos reuse it through [VideoSource.related]. */
+    private val detailsInFlight = InFlightCoalescer<String, StreamDetails>()
+
     private val rssUnavailable = java.util.concurrent.atomic.AtomicInteger(0)
 
-    override suspend fun search(query: String, filter: SearchFilter): PagedResult<SearchResultItem> =
-        guarded {
-            val contentFilter = when (filter) {
-                SearchFilter.All -> "all"
-                SearchFilter.Videos -> "videos"
-                SearchFilter.Channels -> "channels"
-            }
-            val extractor = service.getSearchExtractor(query, listOf(contentFilter), "")
-            extractor.fetchPage()
-            searchSlice(extractor, extractor.initialPage)
+    override suspend fun search(query: String, filter: SearchFilter): PagedResult<SearchResultItem> = guarded {
+        val contentFilter = when (filter) {
+            SearchFilter.All -> "all"
+            SearchFilter.Videos -> "videos"
+            SearchFilter.Channels -> "channels"
         }
+        val extractor = service.getSearchExtractor(query, listOf(contentFilter), "")
+        extractor.fetchPage()
+        searchSlice(extractor, extractor.initialPage)
+    }
 
     private fun searchSlice(
         extractor: org.schabi.newpipe.extractor.search.SearchExtractor,
-        page: org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<org.schabi.newpipe.extractor.InfoItem>,
+        page: org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<org.schabi.newpipe.extractor.InfoItem>
     ): PagedResult<SearchResultItem> = Slice(
         items = page.items.mapNotNull { item ->
             when (item) {
                 is StreamInfoItem -> item.toVideoItem()?.let(SearchResultItem::Video)
+
                 is org.schabi.newpipe.extractor.channel.ChannelInfoItem ->
                     item.toChannelSummary()?.let(SearchResultItem::Channel)
+
                 else -> null
             }
         },
-        next = page.nextPage,
+        next = page.nextPage
     ) { next ->
         guarded { searchSlice(extractor, extractor.getPage(next)) }
     }
@@ -115,23 +117,26 @@ class YoutubeVideoSource @Inject constructor(
 
     private fun trendingSlice(
         extractor: org.schabi.newpipe.extractor.kiosk.KioskExtractor<org.schabi.newpipe.extractor.InfoItem>,
-        page: org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<org.schabi.newpipe.extractor.InfoItem>,
+        page: org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<org.schabi.newpipe.extractor.InfoItem>
     ): PagedResult<VideoItem> = Slice(
         items = page.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() },
-        next = page.nextPage,
+        next = page.nextPage
     ) { next ->
         guarded { trendingSlice(extractor, extractor.getPage(next)) }
     }
 
-    override suspend fun streamDetails(videoId: String, startPositionMs: Long): StreamDetails =
-        guarded {
-            val extractor = service.getStreamExtractor(YoutubeUrls.watchUrl(videoId))
-            val info = StreamInfo.getInfo(extractor)
-            val details = info.toStreamDetails()
-            details.copy(
-                startPositionMs = if (startPositionMs > 0) startPositionMs else details.startPositionMs,
-            )
-        }
+    override suspend fun streamDetails(videoId: String, startPositionMs: Long): StreamDetails {
+        val details = detailsInFlight.run(videoId) { loadStreamDetails(videoId) }
+        return details.copy(
+            startPositionMs = if (startPositionMs > 0) startPositionMs else details.startPositionMs
+        )
+    }
+
+    private suspend fun loadStreamDetails(videoId: String): StreamDetails = guarded {
+        val extractor = service.getStreamExtractor(YoutubeUrls.watchUrl(videoId))
+        val info = StreamInfo.getInfo(extractor)
+        info.toStreamDetails()
+    }
 
     override suspend fun channel(url: String): ChannelSummary = guarded {
         val info = ChannelInfo.getInfo(service, url)
@@ -143,7 +148,7 @@ class YoutubeVideoSource @Inject constructor(
             bannerUrl = info.banners.bestUrl(720),
             subscriberCount = info.subscriberCount.takeIf { it >= 0 },
             description = info.description?.takeIf { it.isNotBlank() },
-            isVerified = info.isVerified,
+            isVerified = info.isVerified
         )
     }
 
@@ -152,7 +157,7 @@ class YoutubeVideoSource @Inject constructor(
         val tab = service.getChannelTabExtractorFromIdAndBaseUrl(
             info.id,
             ChannelTabs.VIDEOS,
-            info.url,
+            info.url
         )
         tab.fetchPage()
         channelVideosSlice(tab, tab.initialPage)
@@ -160,10 +165,10 @@ class YoutubeVideoSource @Inject constructor(
 
     private fun channelVideosSlice(
         tab: org.schabi.newpipe.extractor.channel.tabs.ChannelTabExtractor,
-        page: org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<org.schabi.newpipe.extractor.InfoItem>,
+        page: org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<org.schabi.newpipe.extractor.InfoItem>
     ): PagedResult<VideoItem> = Slice(
         items = page.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() },
-        next = page.nextPage,
+        next = page.nextPage
     ) { next ->
         guarded { channelVideosSlice(tab, tab.getPage(next)) }
     }
@@ -172,10 +177,7 @@ class YoutubeVideoSource @Inject constructor(
         commentsSlice(videoId, null)
     }
 
-    private suspend fun commentsSlice(
-        videoId: String,
-        cursor: Page?,
-    ): PagedResult<CommentItem> {
+    private suspend fun commentsSlice(videoId: String, cursor: Page?): PagedResult<CommentItem> {
         val extractor = service.getCommentsExtractor(YoutubeUrls.watchUrl(videoId))
         val page = if (cursor == null) {
             extractor.fetchPage()
@@ -186,18 +188,17 @@ class YoutubeVideoSource @Inject constructor(
         page.items.forEach { rememberReplies(it) }
         return Slice(
             items = page.items.map { it.toCommentItem() },
-            next = page.nextPage,
+            next = page.nextPage
         ) { next ->
             guarded { commentsSlice(videoId, next) }
         }
     }
 
-    override suspend fun replies(videoId: String, commentId: String): PagedResult<CommentItem> =
-        guarded {
-            val cursor = replyCursors[commentId] ?: lookupReplyCursor(videoId, commentId)
+    override suspend fun replies(videoId: String, commentId: String): PagedResult<CommentItem> = guarded {
+        val cursor = replyCursors[commentId] ?: lookupReplyCursor(videoId, commentId)
             ?: return@guarded Slice(emptyList(), null) { error("no more replies") }
-            repliesSlice(videoId, cursor)
-        }
+        repliesSlice(videoId, cursor)
+    }
 
     private suspend fun repliesSlice(videoId: String, cursor: Page): PagedResult<CommentItem> {
         val extractor = service.getCommentsExtractor(YoutubeUrls.watchUrl(videoId))
@@ -205,7 +206,7 @@ class YoutubeVideoSource @Inject constructor(
         page.items.forEach { rememberReplies(it) }
         return Slice(
             items = page.items.map { it.toCommentItem() },
-            next = page.nextPage,
+            next = page.nextPage
         ) { next ->
             guarded { repliesSlice(videoId, next) }
         }
@@ -222,43 +223,42 @@ class YoutubeVideoSource @Inject constructor(
         item.replies?.let { page -> replyCursors[item.commentId] = page }
     }
 
-    override suspend fun channelFeed(channelId: String, channelName: String): List<FeedEntry> =
-        guarded {
-            // YouTube removed the public RSS endpoint in 2026; it answers 404 for every channel.
-            // Three consecutive failures disable it for the rest of the process so a 50-channel
-            // feed refresh does not spend 50 pointless requests before using the videos tab.
-            if (rssUnavailable.get() >= RSS_FAILURE_THRESHOLD) {
-                throw SourceException(SourceError.ContentUnavailable)
-            }
-            try {
-                val extractor = requireNotNull(
-                    service.getFeedExtractor(YoutubeUrls.channelUrl(channelId)),
-                ) { "No feed extractor for YouTube" }
-                extractor.fetchPage()
-                val now = System.currentTimeMillis()
-                val entries = extractor.initialPage.items.mapNotNull { item ->
-                    val video = item.toVideoItem(forcedChannelName = channelName)
-                        ?: return@mapNotNull null
-                    FeedEntry(
-                        video = video.copy(channelId = channelId),
-                        channelId = channelId,
-                        channelName = channelName,
-                        fetchedAt = now,
-                    )
-                }
-                rssUnavailable.set(0)
-                entries
-            } catch (e: SourceException) {
-                if (e.error == SourceError.ContentUnavailable) rssUnavailable.incrementAndGet()
-                throw e
-            }
+    override suspend fun channelFeed(channelId: String, channelName: String): List<FeedEntry> = guarded {
+        // YouTube removed the public RSS endpoint in 2026; it answers 404 for every channel.
+        // Three consecutive failures disable it for the rest of the process so a 50-channel
+        // feed refresh does not spend 50 pointless requests before using the videos tab.
+        if (rssUnavailable.get() >= RSS_FAILURE_THRESHOLD) {
+            throw SourceException(SourceError.ContentUnavailable)
         }
+        try {
+            val extractor = requireNotNull(
+                service.getFeedExtractor(YoutubeUrls.channelUrl(channelId))
+            ) { "No feed extractor for YouTube" }
+            extractor.fetchPage()
+            val now = System.currentTimeMillis()
+            val entries = extractor.initialPage.items.mapNotNull { item ->
+                val video = item.toVideoItem(forcedChannelName = channelName)
+                    ?: return@mapNotNull null
+                FeedEntry(
+                    video = video.copy(channelId = channelId),
+                    channelId = channelId,
+                    channelName = channelName,
+                    fetchedAt = now
+                )
+            }
+            rssUnavailable.set(0)
+            entries
+        } catch (e: SourceException) {
+            if (e.error == SourceError.ContentUnavailable) rssUnavailable.incrementAndGet()
+            throw e
+        }
+    }
 
     override suspend fun channelVideoDurations(channelId: String): Map<String, Long> = guarded {
         val tab = service.getChannelTabExtractorFromIdAndBaseUrl(
             channelId,
             ChannelTabs.VIDEOS,
-            YoutubeUrls.channelUrl(channelId),
+            YoutubeUrls.channelUrl(channelId)
         )
         tab.fetchPage()
         tab.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { item ->
@@ -280,7 +280,7 @@ class YoutubeVideoSource @Inject constructor(
         replyCount = replyCount.takeIf { it > 0 } ?: 0,
         isHearted = isHeartedByUploader,
         isPinned = isPinned,
-        timestampSeconds = streamPosition.takeIf { it > 0 },
+        timestampSeconds = streamPosition.takeIf { it > 0 }
     )
 
     private suspend fun <T> guarded(block: suspend () -> T): T = withContext(Dispatchers.IO) {
@@ -295,11 +295,8 @@ class YoutubeVideoSource @Inject constructor(
         }
     }
 
-    private class Slice<T>(
-        override val items: List<T>,
-        private val next: Page?,
-        private val fetch: suspend (Page) -> PagedResult<T>,
-    ) : PagedResult<T> {
+    private class Slice<T>(override val items: List<T>, private val next: Page?, private val fetch: suspend (Page) -> PagedResult<T>) :
+        PagedResult<T> {
         override val hasMore: Boolean get() = next != null
 
         override suspend fun nextPage(): PagedResult<T> {
@@ -314,7 +311,7 @@ class YoutubeVideoSource @Inject constructor(
             TrendingCategories.MUSIC to "trending_music",
             TrendingCategories.MOVIES to "trending_movies_and_shows",
             TrendingCategories.PODCASTS to "trending_podcasts_episodes",
-            TrendingCategories.LIVE to "live",
+            TrendingCategories.LIVE to "live"
         )
         val MIXED_KIOSKS = listOf("trending_gaming", "trending_music", "trending_movies_and_shows", "trending_podcasts_episodes")
         const val TAG = "YoutubeVideoSource"

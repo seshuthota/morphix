@@ -36,7 +36,7 @@ data class Experience(
     /** Data source name → query template. Components bind by name only. */
     val dataSources: Map<String, QuerySpec> = emptyMap(),
     val screens: List<Screen> = emptyList(),
-    val videoScreen: VideoScreenSpec = VideoScreenSpec(),
+    val videoScreen: VideoScreenSpec = VideoScreenSpec()
 ) {
     fun screen(id: String): Screen? = screens.firstOrNull { it.id == id }
 
@@ -55,7 +55,7 @@ enum class ThemeMode {
     Light,
 
     @SerialName("dark")
-    Dark,
+    Dark
 }
 
 @Serializable
@@ -64,7 +64,7 @@ enum class Density {
     Compact,
 
     @SerialName("comfortable")
-    Comfortable,
+    Comfortable
 }
 
 @Serializable
@@ -79,7 +79,7 @@ enum class CornerRadius {
     Medium,
 
     @SerialName("large")
-    Large,
+    Large
 }
 
 @Serializable
@@ -91,7 +91,7 @@ enum class TypeScale {
     Default,
 
     @SerialName("large")
-    Large,
+    Large
 }
 
 /** The typeface family for every text in the app. All three ship with Android. */
@@ -99,10 +99,12 @@ enum class TypeScale {
 enum class FontFamilySpec {
     @SerialName("sans")
     Sans,
+
     @SerialName("serif")
     Serif,
+
     @SerialName("mono")
-    Mono,
+    Mono
 }
 
 /**
@@ -116,16 +118,21 @@ enum class FontFamilySpec {
 enum class ColorStyle {
     @SerialName("tonal")
     Tonal,
+
     @SerialName("vibrant")
     Vibrant,
+
     @SerialName("expressive")
     Expressive,
+
     @SerialName("neutral")
     Neutral,
+
     @SerialName("monochrome")
     Monochrome,
+
     @SerialName("contrast")
-    Contrast,
+    Contrast
 }
 
 /** What sits behind a video card: nothing, a tinted panel, or a thin outline. */
@@ -133,10 +140,12 @@ enum class ColorStyle {
 enum class CardSurface {
     @SerialName("flat")
     Flat,
+
     @SerialName("tonal")
     Tonal,
+
     @SerialName("outlined")
-    Outlined,
+    Outlined
 }
 
 /**
@@ -155,7 +164,7 @@ data class ThemeSpec(
     val colorStyle: ColorStyle = ColorStyle.Tonal,
     /** True black backgrounds while the theme is dark. */
     val pureBlack: Boolean = false,
-    val cardSurface: CardSurface = CardSurface.Flat,
+    val cardSurface: CardSurface = CardSurface.Flat
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -186,54 +195,57 @@ enum class TabIcon {
 
     @SerialName("settings")
     Settings,
+
     @SerialName("trending")
     Trending,
+
     @SerialName("subscriptions")
     Subscriptions,
+
     @SerialName("history")
     History,
+
     @SerialName("explore")
     Explore,
+
     @SerialName("bookmark")
     Bookmark,
+
     @SerialName("school")
     School,
+
     @SerialName("music")
     Music,
+
     @SerialName("game")
     Game,
+
     @SerialName("playlist")
     Playlist,
+
     @SerialName("clock")
-    Clock,
+    Clock
 }
 
 /** One bottom-navigation tab. [screen] is a definition screen id or a reserved native id. */
 @Serializable
-data class NavTab(
-    val id: String,
-    val screen: String,
-    val label: String,
-    val icon: TabIcon = TabIcon.Home,
-)
+data class NavTab(val id: String, val screen: String, val label: String, val icon: TabIcon = TabIcon.Home)
 
 /** When the bottom bar shows a tab's text label. */
 @Serializable
 enum class NavLabels {
     @SerialName("always")
     Always,
+
     @SerialName("selected")
     Selected,
+
     @SerialName("never")
-    Never,
+    Never
 }
 
 @Serializable
-data class Navigation(
-    val tabs: List<NavTab>,
-    val startScreen: String,
-    val labels: NavLabels = NavLabels.Always,
-)
+data class Navigation(val tabs: List<NavTab>, val startScreen: String, val labels: NavLabels = NavLabels.Always)
 
 /** Screens the shell owns. Definitions may point at them but cannot define or replace them. */
 object NativeScreens {
@@ -267,24 +279,16 @@ enum class CollectionFieldType {
     Enum,
 
     @SerialName("timestamp")
-    Timestamp,
+    Timestamp
 }
 
 /** One typed field of a collection type. `values` is required on, and only legal on, an enum. */
 @Serializable
-data class CollectionField(
-    val key: String,
-    val type: CollectionFieldType,
-    val values: List<String> = emptyList(),
-)
+data class CollectionField(val key: String, val type: CollectionFieldType, val values: List<String> = emptyList())
 
 /** A user-visible collection type such as "Course" or "Reading list" (plan §4.1). */
 @Serializable
-data class CollectionType(
-    val id: String,
-    val name: String,
-    val fields: List<CollectionField> = emptyList(),
-)
+data class CollectionType(val id: String, val name: String, val fields: List<CollectionField> = emptyList())
 
 // ---------------------------------------------------------------------------------------------
 // Video screen
@@ -304,7 +308,7 @@ enum class VideoSection {
     Comments,
 
     @SerialName("related")
-    Related,
+    Related
 }
 
 @Serializable
@@ -312,7 +316,7 @@ data class PlayerSpec(
     /** Playback speed applied when a video opens, 0.25–3. */
     val defaultSpeed: Float = 1f,
     /** Seconds skipped by a double tap, 5–60. */
-    val doubleTapSeekSec: Int = 10,
+    val doubleTapSeekSec: Int = 10
 )
 
 /** Native video screen order/visibility and player defaults. Patched, never hard-coded. */
@@ -324,9 +328,9 @@ data class VideoScreenSpec(
         VideoSection.Info,
         VideoSection.Description,
         VideoSection.Comments,
-        VideoSection.Related,
+        VideoSection.Related
     ),
-    val player: PlayerSpec = PlayerSpec(),
+    val player: PlayerSpec = PlayerSpec()
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -342,7 +346,7 @@ data class ContentRules(
     val blockedKeywords: List<String> = emptyList(),
     /** Channel ids. */
     val blockedChannels: List<String> = emptyList(),
-    val minDurationSec: Long? = null,
+    val minDurationSec: Long? = null
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -353,15 +357,15 @@ data class ContentRules(
 data class ScreenParam(
     val name: String,
     val required: Boolean = false,
+    /**
+     * The value used when the screen is opened without this param (and before a SearchBar with
+     * `writes` changes it). Only an optional param may have one.
+     */
+    val default: String? = null
 )
 
 @Serializable
-data class Screen(
-    val id: String,
-    val title: String,
-    val root: Node,
-    val params: List<ScreenParam> = emptyList(),
-) {
+data class Screen(val id: String, val title: String, val root: Node, val params: List<ScreenParam> = emptyList()) {
     fun param(name: String): ScreenParam? = params.firstOrNull { it.name == name }
 }
 
@@ -385,7 +389,7 @@ enum class ContainerKind {
 
     /** Tabbed sections; only legal as a screen root, children are 2–5 sections. */
     @SerialName("tabs")
-    Tabs,
+    Tabs
 }
 
 @Serializable
@@ -402,7 +406,7 @@ sealed interface Node {
         val title: String? = null,
         /** Column count 1–4; only legal on [ContainerKind.Grid]. */
         val columns: Int? = null,
-        val children: List<Node> = emptyList(),
+        val children: List<Node> = emptyList()
     ) : Node
 
     @Serializable
@@ -416,26 +420,20 @@ sealed interface Node {
         val data: String? = null,
         val onItemClick: ActionSpec? = null,
         /** Up to three actions in the card's overflow menu. */
-        val itemActions: List<ItemAction> = emptyList(),
+        val itemActions: List<ItemAction> = emptyList()
     ) : Node
 }
 
 /** A labelled action shown in an item's overflow menu; refs are `item.*`. */
 @Serializable
-data class ItemAction(
-    val label: String,
-    val action: ActionSpec,
-)
+data class ItemAction(val label: String, val action: ActionSpec)
 
 /**
  * An action from the core catalog with literal or reference arguments. A reference is the object
  * `{"ref": "item.id"}`; anything else is a literal. There is no expression language.
  */
 @Serializable
-data class ActionSpec(
-    val action: String,
-    val args: JsonObject = JsonObject(emptyMap()),
-)
+data class ActionSpec(val action: String, val args: JsonObject = JsonObject(emptyMap()))
 
 // ---------------------------------------------------------------------------------------------
 // Tree helpers
@@ -444,7 +442,7 @@ data class ActionSpec(
 fun Node.walk(
     depth: Int = 1,
     ancestors: List<Node.Container> = emptyList(),
-    visit: (node: Node, depth: Int, ancestors: List<Node.Container>) -> Unit,
+    visit: (node: Node, depth: Int, ancestors: List<Node.Container>) -> Unit
 ) {
     visit(this, depth, ancestors)
     if (this is Node.Container) {

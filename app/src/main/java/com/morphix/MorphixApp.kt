@@ -9,35 +9,55 @@ import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -49,44 +69,25 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
-import com.morphix.core.designsystem.MorphixTheme
-import com.morphix.core.designsystem.ThemeProps
+import com.morphix.assistant.AssistantSheet
 import com.morphix.core.api.Action
 import com.morphix.core.api.AppEvent
+import com.morphix.core.api.Row
 import com.morphix.core.api.UiCommand
+import com.morphix.core.designsystem.LocalThemeTokens
+import com.morphix.core.designsystem.MorphixTheme
+import com.morphix.core.designsystem.ThemeProps
 import com.morphix.core.model.ParsedLink
 import com.morphix.debug.DebugScreen
 import com.morphix.debug.ExperienceDebugScreen
-import com.morphix.assistant.AssistantSheet
-import com.morphix.history.VersionHistoryScreen
-import com.morphix.workflows.WorkflowRunsScreen
-import com.morphix.core.designsystem.LocalThemeTokens
-import com.morphix.runtime.definition.Experience
-import com.morphix.runtime.definition.NativeScreens
-import com.morphix.runtime.definition.NavTab
-import com.morphix.runtime.definition.TabIcon
-import com.morphix.runtime.engine.ScreenKey
-import com.morphix.runtime.engine.VersionInfo
-import com.morphix.core.api.Row
-import com.morphix.runtime.ui.CollectionChangeKind
-import com.morphix.runtime.ui.DynamicScreen
-import com.morphix.runtime.ui.toThemeProps
-import androidx.compose.foundation.background
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.runtime.key
+import com.morphix.downloads.DownloadsScreen
 import com.morphix.feature.channel.ChannelScreen
 import com.morphix.feature.search.SearchScreen
 import com.morphix.feature.settings.SettingsScreen
@@ -94,27 +95,28 @@ import com.morphix.feature.video.FloatingMiniPlayer
 import com.morphix.feature.video.PictureInPictureVideo
 import com.morphix.feature.video.VideoScreen
 import com.morphix.feature.video.rememberInPictureInPicture
+import com.morphix.history.VersionHistoryScreen
 import com.morphix.navigation.ChannelDestination
 import com.morphix.navigation.DebugDestination
+import com.morphix.navigation.DownloadsDestination
 import com.morphix.navigation.DynamicDestination
 import com.morphix.navigation.ExperienceDebugDestination
 import com.morphix.navigation.SearchDestination
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.Subscriptions
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.Whatshot
-import com.morphix.runtime.definition.NavLabels
 import com.morphix.navigation.SettingsDestination
 import com.morphix.navigation.VersionHistoryDestination
-import com.morphix.navigation.WorkflowRunsDestination
 import com.morphix.navigation.VideoDestination
+import com.morphix.navigation.WorkflowRunsDestination
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.NativeScreens
+import com.morphix.runtime.definition.NavLabels
+import com.morphix.runtime.definition.NavTab
+import com.morphix.runtime.definition.TabIcon
+import com.morphix.runtime.engine.ScreenKey
+import com.morphix.runtime.engine.VersionInfo
+import com.morphix.runtime.ui.CollectionChangeKind
+import com.morphix.runtime.ui.DynamicScreen
+import com.morphix.runtime.ui.toThemeProps
+import com.morphix.workflows.WorkflowRunsScreen
 import kotlinx.coroutines.launch
 
 /** The shell's back stack root for a tab or navigate target. */
@@ -172,12 +174,7 @@ fun MorphixApp(viewModel: AppViewModel) {
 }
 
 @Composable
-private fun Shell(
-    viewModel: AppViewModel,
-    experience: Experience,
-    head: VersionInfo?,
-    activity: Activity?,
-) {
+private fun Shell(viewModel: AppViewModel, experience: Experience, head: VersionInfo?, activity: Activity?) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val player by viewModel.player.collectAsStateWithLifecycle()
     val inPip = rememberInPictureInPicture()
@@ -231,7 +228,7 @@ private fun Shell(
                 onVersionHistory = { stack.add(VersionHistoryDestination) },
                 onReset = {
                     viewModel.resetDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
-                },
+                }
             )
         }
         val shellMenu: @Composable () -> Unit = { shellMenuFor(true) }
@@ -272,7 +269,7 @@ private fun Shell(
                 val result = snackbar.showSnackbar(
                     message = head.summary,
                     actionLabel = "Undo",
-                    duration = SnackbarDuration.Long,
+                    duration = SnackbarDuration.Long
                 )
                 if (result == SnackbarResult.ActionPerformed) viewModel.undoDefinition()
             }
@@ -282,8 +279,9 @@ private fun Shell(
             val link = pendingLink ?: return@LaunchedEffect
             when (link) {
                 is ParsedLink.Video -> stack.add(
-                    VideoDestination(link.videoId, link.startMs),
+                    VideoDestination(link.videoId, link.startMs)
                 )
+
                 is ParsedLink.Channel -> stack.add(ChannelDestination(link.url))
             }
             viewModel.consumePendingLink()
@@ -299,15 +297,17 @@ private fun Shell(
                             val target = tabs.firstOrNull { it.screen == command.screen }
                             when {
                                 target != null -> selectTab(target)
+
                                 NativeScreens.isNative(command.screen) ||
                                     experience.screen(command.screen) != null -> stack.add(rootFor(command.screen, command.params))
+
                                 else -> scope.launch { snackbar.showSnackbar("Unknown screen '${command.screen}'") }
                             }
                             if (command.screen == NativeScreens.SEARCH && query != null) pendingSearch = query
                         }
 
                         is UiCommand.OpenVideo -> stack.add(
-                            VideoDestination(command.videoId, command.startMs ?: 0L),
+                            VideoDestination(command.videoId, command.startMs ?: 0L)
                         )
 
                         is UiCommand.OpenChannel -> stack.add(ChannelDestination(command.url))
@@ -325,7 +325,7 @@ private fun Shell(
                             val result = snackbar.showSnackbar(
                                 command.text,
                                 actionLabel = actionLabel,
-                                duration = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                                duration = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short
                             )
                             val action = command.action
                             if (result == SnackbarResult.ActionPerformed && action != null) viewModel.perform(action)
@@ -368,11 +368,11 @@ private fun Shell(
                                 } else {
                                     selectTab(item)
                                 }
-                            },
+                            }
                         )
                     }
                 }
-            },
+            }
         ) { padding ->
             val contentPadding = if (fullscreen) PaddingValues(0.dp) else padding
             Box(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
@@ -387,7 +387,7 @@ private fun Shell(
                     },
                     entryDecorators = listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),
-                        rememberViewModelStoreNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator()
                     ),
                     entryProvider = entryProvider {
                         entry<DynamicDestination> { destination ->
@@ -408,7 +408,7 @@ private fun Shell(
                                 onManageCollection = { row, change -> managedCollection = row to change },
                                 onQueue = { row, next ->
                                     viewModel.perform(if (next) Action.QueuePlayNext(row.id) else Action.QueueAdd(row.id))
-                                },
+                                }
                             )
                         }
                         entry<SearchDestination> {
@@ -423,7 +423,7 @@ private fun Shell(
                                     { stack.removeAt(stack.lastIndex) }
                                 } else {
                                     null
-                                },
+                                }
                             )
                         }
                         entry<SettingsDestination> {
@@ -441,18 +441,26 @@ private fun Shell(
                                 },
                                 menu = shellMenu,
                                 onOpenWorkflowRuns = { stack.add(WorkflowRunsDestination) },
+                                onOpenDownloads = { stack.add(DownloadsDestination) }
                             )
                         }
                         entry<WorkflowRunsDestination> {
                             WorkflowRunsScreen(
                                 onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                menu = shellMenu,
+                                menu = shellMenu
                             )
                         }
                         entry<VersionHistoryDestination> {
                             VersionHistoryScreen(
                                 onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                menu = shellMenu,
+                                menu = shellMenu
+                            )
+                        }
+                        entry<DownloadsDestination> {
+                            DownloadsScreen(
+                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                onPlay = { videoId -> stack.add(VideoDestination(videoId)) },
+                                menu = shellMenu
                             )
                         }
                         entry<ExperienceDebugDestination> {
@@ -473,17 +481,17 @@ private fun Shell(
                                 onAddToCollection = { videoId -> addToCollectionVideo = videoId },
                                 onQueue = { videoId, next ->
                                     viewModel.perform(if (next) Action.QueuePlayNext(videoId) else Action.QueueAdd(videoId))
-                                },
+                                }
                             )
                         }
                         entry<ChannelDestination> { destination ->
                             ChannelScreen(
                                 channelUrl = destination.url,
                                 onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
+                                onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) }
                             )
                         }
-                    },
+                    }
                 )
                 // YouTube-style mini player: the video itself, floating above the bottom bar.
                 if (playback.hasVideo && !onVideoScreen && !fullscreen && !inPip) {
@@ -497,7 +505,7 @@ private fun Shell(
                             .align(Alignment.BottomEnd)
                             .padding(end = 12.dp, bottom = 12.dp)
                             .fillMaxWidth(0.5f)
-                            .widthIn(max = 280.dp),
+                            .widthIn(max = 280.dp)
                     )
                 }
             }
@@ -528,12 +536,12 @@ private fun NotificationPermissionRequest() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
+        ActivityResultContracts.RequestPermission()
     ) { }
     LaunchedEffect(Unit) {
         val granted = ContextCompat.checkSelfPermission(
             context,
-            Manifest.permission.POST_NOTIFICATIONS,
+            Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
         if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
@@ -545,6 +553,7 @@ private fun NavKey.screenId(): String = when (this) {
     SearchDestination -> "search"
     SettingsDestination -> "settings"
     VersionHistoryDestination -> "versions"
+    DownloadsDestination -> "downloads"
     WorkflowRunsDestination -> "workflows"
     DebugDestination -> "debug"
     is VideoDestination -> "video"

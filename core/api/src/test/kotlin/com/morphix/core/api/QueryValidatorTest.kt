@@ -8,7 +8,7 @@ class QueryValidatorTest {
     @Test
     fun `a valid feed query passes`() {
         val errors = QueryValidator.validate(
-            Query(source = Sources.FEED, limit = 50, sort = SortSpec("uploadedAt")),
+            Query(source = Sources.FEED, limit = 50, sort = SortSpec("uploadedAt"))
         )
         assertTrue(errors.isEmpty(), errors.toString())
     }
@@ -32,7 +32,7 @@ class QueryValidatorTest {
     @Test
     fun `unknown parameters are errors`() {
         val errors = QueryValidator.validate(
-            Query(source = Sources.FEED, params = mapOf("sort" to "newest")),
+            Query(source = Sources.FEED, params = mapOf("sort" to "newest"))
         )
         assertEquals(QueryErrorCodes.UNKNOWN_PARAM, errors.single().code)
     }
@@ -41,13 +41,13 @@ class QueryValidatorTest {
     fun `limits are per source`() {
         // Remote sources page in 50-row chunks.
         val remoteTooBig = QueryValidator.validate(
-            Query(source = Sources.SEARCH, params = mapOf("text" to "x"), limit = 51),
+            Query(source = Sources.SEARCH, params = mapOf("text" to "x"), limit = 51)
         )
         assertEquals(QueryErrorCodes.INVALID_LIMIT, remoteTooBig.single().code)
         assertTrue(
             QueryValidator.validate(
-                Query(source = Sources.SEARCH, params = mapOf("text" to "x"), limit = 50),
-            ).isEmpty(),
+                Query(source = Sources.SEARCH, params = mapOf("text" to "x"), limit = 50)
+            ).isEmpty()
         )
 
         // Local sources are live and expose a 500-row window.
@@ -65,8 +65,8 @@ class QueryValidatorTest {
             Query(
                 source = Sources.SEARCH,
                 params = mapOf("text" to "kotlin"),
-                sort = SortSpec("uploadedAt"),
-            ),
+                sort = SortSpec("uploadedAt")
+            )
         )
         assertEquals(QueryErrorCodes.SORT_REMOTE, errors.single().code)
     }
@@ -74,7 +74,7 @@ class QueryValidatorTest {
     @Test
     fun `an unknown local sort is an error`() {
         val errors = QueryValidator.validate(
-            Query(source = Sources.HISTORY, sort = SortSpec("durationMinSec")),
+            Query(source = Sources.HISTORY, sort = SortSpec("durationMinSec"))
         )
         assertEquals(QueryErrorCodes.UNKNOWN_SORT, errors.single().code)
     }
@@ -85,8 +85,8 @@ class QueryValidatorTest {
             Query(
                 source = Sources.COLLECTION,
                 params = mapOf("collectionId" to "c1"),
-                sort = SortSpec("finished"),
-            ),
+                sort = SortSpec("finished")
+            )
         )
         assertTrue(errors.isEmpty(), errors.toString())
     }
@@ -97,8 +97,8 @@ class QueryValidatorTest {
             Query(
                 source = Sources.SEARCH,
                 params = mapOf("text" to "kotlin"),
-                filters = VideoFilters(uploadedWithinDays = 7),
-            ),
+                filters = VideoFilters(uploadedWithinDays = 7)
+            )
         )
         assertEquals(QueryErrorCodes.FILTER_NOT_ALLOWED, errors.single().code)
         assertEquals("filters.uploadedWithinDays", errors.single().field)
@@ -107,7 +107,7 @@ class QueryValidatorTest {
     @Test
     fun `a video filter on a non-video source is unknown`() {
         val errors = QueryValidator.validate(
-            Query(source = Sources.SUBSCRIPTIONS, filters = VideoFilters(watchState = WatchState.InProgress)),
+            Query(source = Sources.SUBSCRIPTIONS, filters = VideoFilters(watchState = WatchState.InProgress))
         )
         assertEquals(QueryErrorCodes.UNKNOWN_FILTER, errors.single().code)
     }
@@ -115,7 +115,7 @@ class QueryValidatorTest {
     @Test
     fun `field equality is only allowed on the collection source`() {
         val errors = QueryValidator.validate(
-            Query(source = Sources.FEED, filters = VideoFilters(fieldEquals = mapOf("finished" to "true"))),
+            Query(source = Sources.FEED, filters = VideoFilters(fieldEquals = mapOf("finished" to "true")))
         )
         assertEquals(QueryErrorCodes.FILTER_NOT_ALLOWED, errors.single().code)
     }
@@ -124,11 +124,11 @@ class QueryValidatorTest {
     fun `trending takes a known category only`() {
         assertEquals(
             emptyList(),
-            QueryValidator.validate(Query(source = Sources.TRENDING, params = mapOf("category" to "music"))),
+            QueryValidator.validate(Query(source = Sources.TRENDING, params = mapOf("category" to "music")))
         )
         assertEquals(emptyList(), QueryValidator.validate(Query(source = Sources.TRENDING)))
         val errors = QueryValidator.validate(
-            Query(source = Sources.TRENDING, params = mapOf("category" to "news")),
+            Query(source = Sources.TRENDING, params = mapOf("category" to "news"))
         )
         assertEquals(QueryErrorCodes.INVALID_PARAM, errors.single().code)
     }
@@ -136,7 +136,7 @@ class QueryValidatorTest {
     @Test
     fun `invalid search kinds are rejected`() {
         val errors = QueryValidator.validate(
-            Query(source = Sources.SEARCH, params = mapOf("text" to "x", "kind" to "shorts")),
+            Query(source = Sources.SEARCH, params = mapOf("text" to "x", "kind" to "shorts"))
         )
         assertEquals(QueryErrorCodes.INVALID_PARAM, errors.single().code)
     }
@@ -144,20 +144,20 @@ class QueryValidatorTest {
     @Test
     fun `invalid filter values are rejected`() {
         val negative = QueryValidator.validate(
-            Query(source = Sources.FEED, filters = VideoFilters(durationMinSec = -1)),
+            Query(source = Sources.FEED, filters = VideoFilters(durationMinSec = -1))
         )
         assertEquals(QueryErrorCodes.INVALID_FILTER, negative.single().code)
 
         val inverted = QueryValidator.validate(
             Query(
                 source = Sources.FEED,
-                filters = VideoFilters(durationMinSec = 600, durationMaxSec = 60),
-            ),
+                filters = VideoFilters(durationMinSec = 600, durationMaxSec = 60)
+            )
         )
         assertEquals(QueryErrorCodes.INVALID_FILTER, inverted.single().code)
 
         val days = QueryValidator.validate(
-            Query(source = Sources.FEED, filters = VideoFilters(uploadedWithinDays = 0)),
+            Query(source = Sources.FEED, filters = VideoFilters(uploadedWithinDays = 0))
         )
         assertEquals(QueryErrorCodes.INVALID_FILTER, days.single().code)
     }
@@ -172,12 +172,12 @@ class QueryValidatorTest {
                 } else {
                     it
                 }
-            },
+            }
         )
 
         val errors = QueryValidator.validate(
             Query(source = Sources.FEED, filters = VideoFilters(isShort = false)),
-            trimmed,
+            trimmed
         )
         assertEquals(QueryErrorCodes.FILTER_NOT_ALLOWED, errors.single().code)
     }
@@ -190,13 +190,30 @@ class QueryValidatorTest {
                 limit = 100,
                 params = mapOf("text" to "x", "kind" to "nope", "bogus" to "1"),
                 sort = SortSpec("uploadedAt"),
-                filters = VideoFilters(uploadedWithinDays = 3, durationMinSec = 10, durationMaxSec = 5),
-            ),
+                filters = VideoFilters(uploadedWithinDays = 3, durationMinSec = 10, durationMaxSec = 5)
+            )
         )
         assertTrue(errors.size >= 6)
         errors.forEach {
             assertTrue(it.hint.isNotBlank(), it.toString())
             assertTrue(it.message.isNotBlank(), it.toString())
         }
+    }
+
+    @Test
+    fun `history accepts a search string with a length cap`() {
+        assertTrue(
+            QueryValidator.validate(Query(source = Sources.HISTORY, params = mapOf("q" to "kotlin"))).isEmpty()
+        )
+
+        val tooLong = QueryValidator.validate(
+            Query(source = Sources.HISTORY, params = mapOf("q" to "x".repeat(101)))
+        )
+        assertEquals(QueryErrorCodes.INVALID_PARAM, tooLong.single().code)
+
+        val elsewhere = QueryValidator.validate(
+            Query(source = Sources.COLLECTIONS, params = mapOf("q" to "kotlin"))
+        )
+        assertEquals(QueryErrorCodes.UNKNOWN_PARAM, elsewhere.single().code)
     }
 }

@@ -1,27 +1,30 @@
 package com.morphix
 
 import android.app.Application
+import android.util.Log
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import com.morphix.core.kernel.MorphixKernel
-import com.morphix.data.youtube.NewPipeInitializer
-import dagger.hilt.android.HiltAndroidApp
-import javax.inject.Inject
-import android.util.Log
 import com.morphix.core.model.ThemeMode as ModelThemeMode
+import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.SettingsRepository
+import com.morphix.data.youtube.NewPipeInitializer
+import com.morphix.runtime.definition.PlayerSpec
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.ThemeSpec
-import com.morphix.runtime.definition.PlayerSpec
 import com.morphix.runtime.definition.VideoScreenSpec
 import com.morphix.runtime.definition.defaultExperience
 import com.morphix.runtime.definition.stockTheme
 import com.morphix.runtime.engine.DefinitionEngine
 import com.morphix.runtime.engine.WorkflowRuntime
+import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
@@ -44,6 +47,9 @@ class MorphixApplication : Application() {
     @Inject
     lateinit var workflowRuntime: WorkflowRuntime
 
+    @Inject
+    lateinit var feedRepository: FeedRepository
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
@@ -54,6 +60,17 @@ class MorphixApplication : Application() {
         // History recording, progress events and workflows are application-scoped.
         kernel.start()
         workflowRuntime.start()
+        // Keep the subscriptions feed warm while the process lives. The repository's global and
+        // per-channel TTLs decide what actually gets fetched; an explicit pull-to-refresh forces
+        // everything. The first pass waits for one interval, so opening the app does not start a
+        // network refresh behind the user's back (Subscriptions already refreshes when opened).
+        // A WorkManager job for when the app is closed is a later step.
+        appScope.launch {
+            while (isActive) {
+                delay(FEED_REFRESH_INTERVAL_MS)
+                runCatching { feedRepository.refresh(force = false) }
+            }
+        }
         // Load (or seed) the Experience Definition. The seed copies the user's theme settings once
         // (review R3); afterwards the definition is the only source of theme.
         appScope.launch {
@@ -64,7 +81,7 @@ class MorphixApplication : Application() {
                     ModelThemeMode.System -> ThemeMode.System
                     ModelThemeMode.Light -> ThemeMode.Light
                     ModelThemeMode.Dark -> ThemeMode.Dark
-                },
+                }
             )
             val report = definitionEngine.start(
                 upgrade = { experience, from ->
@@ -72,20 +89,24 @@ class MorphixApplication : Application() {
                     if (from < 2) {
                         experience.copy(
                             videoScreen = experience.videoScreen.copy(
-                                player = experience.videoScreen.player.copy(defaultSpeed = settings.defaultSpeed),
-                            ),
+                                player = experience.videoScreen.player.copy(defaultSpeed = settings.defaultSpeed)
+                            )
                         )
                     } else {
                         experience
                     }
-                },
+                }
             ) {
                 defaultExperience(
                     theme = theme,
-                    videoScreen = VideoScreenSpec(player = PlayerSpec(defaultSpeed = settings.defaultSpeed)),
+                    videoScreen = VideoScreenSpec(player = PlayerSpec(defaultSpeed = settings.defaultSpeed))
                 )
             }
             Log.i("Morphix", "Experience definition loaded: $report")
         }
+    }
+
+    private companion object {
+        const val FEED_REFRESH_INTERVAL_MS = 30 * 60 * 1000L
     }
 }

@@ -3,8 +3,8 @@ package com.morphix.data.local
 import android.net.Uri
 import com.morphix.core.model.AppSettings
 import com.morphix.core.model.ChannelSummary
-import com.morphix.core.model.FeedRefreshResult
 import com.morphix.core.model.CollectionRef
+import com.morphix.core.model.FeedRefreshResult
 import com.morphix.core.model.HistoryEntry
 import com.morphix.core.model.ImportResult
 import com.morphix.core.model.Subscription
@@ -46,11 +46,7 @@ interface FeedRepository {
 }
 
 /** A compact history projection used to enrich remote rows. */
-data class WatchSnapshot(
-    val positionMs: Long,
-    val durationMs: Long,
-    val completedAt: Long?,
-)
+data class WatchSnapshot(val positionMs: Long, val durationMs: Long, val completedAt: Long?)
 
 /** What the recommender keeps about one watched video. */
 data class VideoSignals(
@@ -58,7 +54,7 @@ data class VideoSignals(
     val category: String? = null,
     val tags: List<String> = emptyList(),
     /** The language model's topic name, when the video was labelled. */
-    val topic: String? = null,
+    val topic: String? = null
 )
 
 /** Related lists, categories and tags of watched videos, kept on the device for the recommender. */
@@ -97,8 +93,10 @@ data class RecommendationFeedback(
     val hiddenChannels: Set<String> = emptySet(),
     /** Channel id → name, for listing hidden channels. */
     val hiddenChannelNames: Map<String, String?> = emptyMap(),
+    /** Video id → title, for listing videos marked Not interested. */
+    val notInterestedTitles: Map<String, String?> = emptyMap(),
     /** Interests the user removed; videos on these topics no longer feed "For you". */
-    val mutedTopics: Set<String> = emptySet(),
+    val mutedTopics: Set<String> = emptySet()
 )
 
 interface RecommendationFeedbackRepository {
@@ -139,12 +137,7 @@ interface HistoryRepository {
      * Saves progress. [completed] forces completion (playback ended); a position at or beyond 90 %
      * of a known duration completes it too. Completion is never cleared by a later progress save.
      */
-    suspend fun record(
-        video: VideoItem,
-        positionMs: Long,
-        durationMs: Long,
-        completed: Boolean = false,
-    )
+    suspend fun record(video: VideoItem, positionMs: Long, durationMs: Long, completed: Boolean = false)
 
     /** Marks an existing history row completed. Returns false when the video was never watched. */
     suspend fun markCompleted(videoId: String): Boolean
@@ -174,13 +167,7 @@ interface VideoRepository {
  * fields, never the `videos` metadata or watch history (plan D6).
  */
 interface CollectionRepository {
-    suspend fun create(
-        name: String,
-        type: String? = null,
-        parentId: String? = null,
-        id: String? = null,
-        position: Int? = null,
-    ): String
+    suspend fun create(name: String, type: String? = null, parentId: String? = null, id: String? = null, position: Int? = null): String
 
     suspend fun exists(collectionId: String): Boolean
 

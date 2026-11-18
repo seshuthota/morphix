@@ -4,18 +4,11 @@ import kotlinx.serialization.Serializable
 
 /** One filter a source accepts, with the one-line description the agent will read. */
 @Serializable
-data class FilterCapability(
-    val name: String,
-    val description: String,
-)
+data class FilterCapability(val name: String, val description: String)
 
 /** One sort field a source accepts. A null direction means ascending. */
 @Serializable
-data class SortCapability(
-    val field: String,
-    val defaultDescending: Boolean = false,
-    val description: String = "",
-)
+data class SortCapability(val field: String, val defaultDescending: Boolean = false, val description: String = "")
 
 /** A source and everything a caller may ask of it. */
 @Serializable
@@ -37,8 +30,7 @@ data class SourceCapability(
 ) {
     fun allowsFilter(name: String): Boolean = filters.any { it.name == name }
 
-    fun defaultDescending(field: String): Boolean =
-        sorts.firstOrNull { it.field == field }?.defaultDescending ?: false
+    fun defaultDescending(field: String): Boolean = sorts.firstOrNull { it.field == field }?.defaultDescending ?: false
 }
 
 /** A parameter of an action. `type` is a human/agent-readable JSON-ish type name. */
@@ -52,29 +44,17 @@ data class ParamCapability(
 )
 
 @Serializable
-data class ActionCapability(
-    val name: String,
-    val params: List<ParamCapability> = emptyList(),
-    val description: String,
-)
+data class ActionCapability(val name: String, val params: List<ParamCapability> = emptyList(), val description: String)
 
 @Serializable
-data class EventCapability(
-    val name: String,
-    val payload: List<ParamCapability> = emptyList(),
-    val description: String,
-)
+data class EventCapability(val name: String, val payload: List<ParamCapability> = emptyList(), val description: String)
 
 /**
  * The machine-readable capability set (plan §3, Contract 1). It is a value, not a hard-coded
  * switch: validators, the debug screen and later the agent all read the same catalog.
  */
 @Serializable
-data class CapabilityCatalog(
-    val sources: List<SourceCapability>,
-    val actions: List<ActionCapability>,
-    val events: List<EventCapability>,
-) {
+data class CapabilityCatalog(val sources: List<SourceCapability>, val actions: List<ActionCapability>, val events: List<EventCapability>) {
     fun source(name: String): SourceCapability? = sources.firstOrNull { it.name == name }
 
     fun action(name: String): ActionCapability? = actions.firstOrNull { it.name == name }
@@ -129,10 +109,13 @@ private val subscriptionSorts = listOf(
     SortCapability("subscribedAt", defaultDescending = true, description = "Most recently followed first."),
 )
 
-private fun remoteVideoFilters(includeUploadedWithinDays: Boolean) =
-    if (includeUploadedWithinDays) videoFilters else videoFilters.filterNot {
+private fun remoteVideoFilters(includeUploadedWithinDays: Boolean) = if (includeUploadedWithinDays) {
+    videoFilters
+} else {
+    videoFilters.filterNot {
         it.name == "uploadedWithinDays"
     }
+}
 
 private fun defaultSources(): List<SourceCapability> = listOf(
     SourceCapability(
@@ -148,10 +131,30 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         name = Sources.HISTORY,
         kind = SourceKind.Local,
         rowTypes = listOf(RowType.Video),
+        optionalParams = listOf("q"),
         filters = videoFilters,
         sorts = historySorts,
         maxLimit = 500,
-        description = "Watch history with position and completion. Live from Room; request up to 500 rows per observation, no cursor.",
+        description = "Watch history with position and completion. Optional params.q searches the " +
+            "titles and channel names (case-insensitive, at most 100 characters). Live from Room; " +
+            "request up to 500 rows per observation, no cursor.",
+    ),
+    SourceCapability(
+        name = Sources.HIDDEN_VIDEOS,
+        kind = SourceKind.Local,
+        rowTypes = listOf(RowType.Video),
+        maxLimit = 500,
+        description = "Videos the user marked Not interested, newest first. Metadata comes from " +
+            "the video or feed row when it still exists, else from the saved title. Live from " +
+            "Room; no cursor.",
+    ),
+    SourceCapability(
+        name = Sources.HIDDEN_CHANNELS,
+        kind = SourceKind.Local,
+        rowTypes = listOf(RowType.Channel),
+        maxLimit = 500,
+        description = "Channels the user asked For you not to recommend, newest first, with the " +
+            "saved name. Live from Room; no cursor.",
     ),
     SourceCapability(
         name = Sources.COLLECTION,
@@ -216,7 +219,9 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         optionalParams = listOf("category"),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
         maxLimit = 50,
-        description = "YouTube's trending charts. Optional params.category: all (default; gaming, music, trailers and podcasts mixed), gaming, music, movies, podcasts or live. Post-filtered; up to 50 rows per page; no sort.",
+        description = "YouTube's trending charts. Optional params.category: all (default; gaming, " +
+            "music, trailers and podcasts mixed), gaming, music, movies, podcasts or live. " +
+            "Post-filtered; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
         name = Sources.RECOMMENDED,
@@ -224,7 +229,11 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         rowTypes = listOf(RowType.Video),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
         maxLimit = 50,
-        description = "The For you feed: related videos of what you watched (weighted by how much and how recently), uploads from subscriptions and from channels you watch often, ranked and mixed so no topic or channel takes over. Shorts and anything already watched are left out. Up to 200 rows, paged 50 at a time; rebuilt when you watch something or subscriptions upload.",
+        description = "The For you feed: related videos of what you watched (weighted by how much " +
+            "and how recently), uploads from subscriptions and from channels you watch often, ranked " +
+            "and mixed so no topic or channel takes over. Shorts and anything already watched are " +
+            "left out. Up to 200 rows, paged 50 at a time; rebuilt when you watch something or " +
+            "subscriptions upload.",
     ),
 )
 
@@ -252,6 +261,50 @@ private fun defaultActions(): List<ActionCapability> = listOf(
     ),
     ActionCapability("back", emptyList(), "Pop the active back stack. Dropped when not in the foreground."),
     ActionCapability("play", listOf(ParamCapability("videoId", "string")), "Start playback."),
+    ActionCapability(
+        "player.sleep",
+        listOf(
+            ParamCapability("minutes", "int", description = "1 to 600."),
+            ParamCapability("mode", "string", required = false, values = listOf("pause", "closeApp")),
+        ),
+        "Start a sleep timer. mode=pause pauses playback at zero; mode=closeApp stops playback " +
+            "and closes the app, like a bedtime timer.",
+    ),
+    ActionCapability(
+        "player.sleepEndOfItem",
+        emptyList(),
+        "Stop after the current video ends; the queue and autoplay do not start another one.",
+    ),
+    ActionCapability("player.cancelSleep", emptyList(), "Cancel a running sleep timer."),
+    ActionCapability(
+        "player.audioOnly",
+        listOf(ParamCapability("enabled", "boolean")),
+        "Play only the audio track, or restore video, without losing the position.",
+    ),
+    ActionCapability(
+        "download.save",
+        listOf(ParamCapability("videoId", "string", required = false)),
+        "Save a video for offline playback at up to 1080p in a format this device can decode. " +
+            "Without videoId, saves the video playing now.",
+    ),
+    ActionCapability(
+        "download.remove",
+        listOf(ParamCapability("videoId", "string")),
+        "Delete a saved video from this device.",
+    ),
+    ActionCapability(
+        "settings.set",
+        listOf(
+            ParamCapability(
+                "key",
+                "string",
+                values = listOf("sponsorBlock", "deArrow", "pictureInPicture", "autoplayNext", "pauseHistory", "pauseLearning"),
+            ),
+            ParamCapability("enabled", "boolean"),
+        ),
+        "Turn one player setting on or off. sponsorBlock and deArrow are the community " +
+            "integrations; pauseHistory stops new resume points from being saved.",
+    ),
     ActionCapability(
         "playNextInCollection",
         listOf(ParamCapability("collectionId", "string")),
@@ -395,9 +448,20 @@ private fun defaultActions(): List<ActionCapability> = listOf(
 )
 
 private fun defaultEvents(): List<EventCapability> = listOf(
-    EventCapability("playback.started", listOf(ParamCapability("videoId", "string"), ParamCapability("title", "string", required = false)), "A new video began playing."),
+    EventCapability(
+        "playback.started",
+        listOf(ParamCapability("videoId", "string"), ParamCapability("title", "string", required = false)),
+        "A new video began playing.",
+    ),
     EventCapability("playback.paused", listOf(ParamCapability("videoId", "string")), "Playback paused."),
-    EventCapability("playback.progress", listOf(ParamCapability("videoId", "string"), ParamCapability("percent", "int", values = listOf("25", "50", "75", "90"))), "A progress threshold was crossed."),
+    EventCapability(
+        "playback.progress",
+        listOf(
+            ParamCapability("videoId", "string"),
+            ParamCapability("percent", "int", values = listOf("25", "50", "75", "90")),
+        ),
+        "A progress threshold was crossed.",
+    ),
     EventCapability(
         "playback.completed",
         listOf(
@@ -407,9 +471,33 @@ private fun defaultEvents(): List<EventCapability> = listOf(
         ),
         "Playback ended.",
     ),
-    EventCapability("collection.changed", listOf(ParamCapability("collectionId", "string"), ParamCapability("change", "enum", values = listOf("created", "renamed", "deleted", "itemAdded", "itemRemoved", "itemMoved"))), "A collection or its items changed."),
-    EventCapability("item.fieldChanged", listOf(ParamCapability("collectionId", "string"), ParamCapability("videoId", "string"), ParamCapability("key", "string"), ParamCapability("value", "string")), "A collection item field was set."),
-    EventCapability("subscription.changed", listOf(ParamCapability("channelId", "string"), ParamCapability("subscribed", "bool")), "A subscription was added or removed."),
+    EventCapability(
+        "collection.changed",
+        listOf(
+            ParamCapability("collectionId", "string"),
+            ParamCapability(
+                "change",
+                "enum",
+                values = listOf("created", "renamed", "deleted", "itemAdded", "itemRemoved", "itemMoved"),
+            ),
+        ),
+        "A collection or its items changed.",
+    ),
+    EventCapability(
+        "item.fieldChanged",
+        listOf(
+            ParamCapability("collectionId", "string"),
+            ParamCapability("videoId", "string"),
+            ParamCapability("key", "string"),
+            ParamCapability("value", "string"),
+        ),
+        "A collection item field was set.",
+    ),
+    EventCapability(
+        "subscription.changed",
+        listOf(ParamCapability("channelId", "string"), ParamCapability("subscribed", "bool")),
+        "A subscription was added or removed.",
+    ),
     EventCapability("feed.refreshed", listOf(ParamCapability("itemCount", "int")), "The feed refresh finished."),
     EventCapability("screen.opened", listOf(ParamCapability("screenId", "string")), "A screen became visible."),
 )

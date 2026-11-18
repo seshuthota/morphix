@@ -1,24 +1,24 @@
 package com.morphix.media
 
-import androidx.core.net.toUri
 import android.os.Bundle
+import androidx.core.net.toUri
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.dash.manifest.DashManifestParser
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.common.Format
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleExtractor
-import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
-import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.ByteArrayInputStream
 
 /**
@@ -29,9 +29,7 @@ import java.io.ByteArrayInputStream
  * - HLS/DASH for live streams.
  */
 @UnstableApi
-class StreamMediaSourceFactory(
-    private val dataSourceFactory: DataSource.Factory,
-) : MediaSource.Factory {
+class StreamMediaSourceFactory(private val dataSourceFactory: DataSource.Factory) : MediaSource.Factory {
 
     private val progressiveFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
     private val dashFactory = DashMediaSource.Factory(dataSourceFactory)
@@ -39,19 +37,15 @@ class StreamMediaSourceFactory(
     private val subtitleParserFactory = DefaultSubtitleParserFactory()
     private val manifestParser = DashManifestParser()
 
-    override fun setDrmSessionManagerProvider(
-        drmSessionManagerProvider: DrmSessionManagerProvider,
-    ): MediaSource.Factory = this
+    override fun setDrmSessionManagerProvider(drmSessionManagerProvider: DrmSessionManagerProvider): MediaSource.Factory = this
 
-    override fun setLoadErrorHandlingPolicy(
-        loadErrorHandlingPolicy: LoadErrorHandlingPolicy,
-    ): MediaSource.Factory = this
+    override fun setLoadErrorHandlingPolicy(loadErrorHandlingPolicy: LoadErrorHandlingPolicy): MediaSource.Factory = this
 
     override fun getSupportedTypes(): IntArray = intArrayOf(
         C.CONTENT_TYPE_OTHER,
         C.CONTENT_TYPE_DASH,
         C.CONTENT_TYPE_HLS,
-        C.CONTENT_TYPE_SS,
+        C.CONTENT_TYPE_SS
     )
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
@@ -79,6 +73,7 @@ class StreamMediaSourceFactory(
                 manifest = tag.getString(MediaItemFactory.KEY_VIDEO_MANIFEST),
                 delivery = tag.getString(MediaItemFactory.KEY_VIDEO_DELIVERY),
                 mime = tag.getString(MediaItemFactory.KEY_VIDEO_MIME),
+                cacheKey = tag.getString(MediaItemFactory.KEY_VIDEO_CACHE_KEY)
             )
         }
 
@@ -89,6 +84,7 @@ class StreamMediaSourceFactory(
                 manifest = tag.getString(MediaItemFactory.KEY_AUDIO_MANIFEST),
                 delivery = tag.getString(MediaItemFactory.KEY_AUDIO_DELIVERY),
                 mime = tag.getString(MediaItemFactory.KEY_AUDIO_MIME),
+                cacheKey = tag.getString(MediaItemFactory.KEY_AUDIO_CACHE_KEY)
             )
         }
 
@@ -116,15 +112,13 @@ class StreamMediaSourceFactory(
         return if (sources.size == 1) sources.first() else MergingMediaSource(true, *sources.toTypedArray())
     }
 
-    private fun buildTrack(
-        url: String,
-        manifest: String?,
-        delivery: String?,
-        mime: String?,
-    ): MediaSource {
+    private fun buildTrack(url: String, manifest: String?, delivery: String?, mime: String?, cacheKey: String?): MediaSource {
         val item = MediaItem.Builder()
             .setUri(url.toUri())
-            .apply { mime?.let { setMimeType(it) } }
+            .apply {
+                mime?.let { setMimeType(it) }
+                cacheKey?.let { setCustomCacheKey(it) }
+            }
             .build()
 
         if (!manifest.isNullOrBlank()) {

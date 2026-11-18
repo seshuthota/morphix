@@ -19,9 +19,9 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.VideoItem
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
+import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.RecommendationFeedback
 import com.morphix.data.local.RecommendationFeedbackRepository
-import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.WatchSnapshot
 import com.morphix.data.youtube.VideoSource
 import java.util.UUID
@@ -29,10 +29,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.encodeToString
@@ -49,12 +49,11 @@ internal class RemoteQueryRunner(
     private val forYou: ForYouFeed? = null,
     private val feedRepository: FeedRepository? = null,
     private val feedbackRepository: RecommendationFeedbackRepository? = null,
-    capacity: Int = CURSOR_CAPACITY,
+    capacity: Int = CURSOR_CAPACITY
 ) {
     private val cursors = CursorCache(capacity)
     private val seen = object : LinkedHashMap<String, VideoItem>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VideoItem>?): Boolean =
-            size > SEEN_CAPACITY
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VideoItem>?): Boolean = size > SEEN_CAPACITY
     }
 
     /**
@@ -86,7 +85,7 @@ internal class RemoteQueryRunner(
         return combine(
             historyRepository.history.map(::seedSignature).distinctUntilChanged(),
             feedIds.distinctUntilChanged(),
-            feedback.distinctUntilChanged(),
+            feedback.distinctUntilChanged()
         ) { seeds, feed, fb -> Triple(seeds, feed, fb) }
             .distinctUntilChanged()
             .transformLatest { (_, _, fb) ->
@@ -118,13 +117,12 @@ internal class RemoteQueryRunner(
             }
     }
 
-    private fun seedSignature(history: List<com.morphix.core.model.HistoryEntry>): List<String> =
-        if (forYou == null) {
-            history.take(RECOMMENDED_SEEDS).map { it.videoId }
-        } else {
-            // Sorted: progress while a video plays reorders weights but should not trigger a rebuild.
-            ForYouRanker.seeds(history, System.currentTimeMillis()).map { it.videoId }.sorted()
-        }
+    private fun seedSignature(history: List<com.morphix.core.model.HistoryEntry>): List<String> = if (forYou == null) {
+        history.take(RECOMMENDED_SEEDS).map { it.videoId }
+    } else {
+        // Sorted: progress while a video plays reorders weights but should not trigger a rebuild.
+        ForYouRanker.seeds(history, System.currentTimeMillis()).map { it.videoId }.sorted()
+    }
 
     private fun QueryState.held(): QueryState = if (this is QueryState.Data) copy(held = true) else this
 
@@ -165,12 +163,12 @@ internal class RemoteQueryRunner(
         val state = cursors.get(cursor)
             ?: return PageResult.Failed(
                 PageFailureCodes.EXPIRED,
-                "This cursor is no longer cached",
+                "This cursor is no longer cached"
             )
         if (state.queryKey != queryKey(query)) {
             return PageResult.Failed(
                 PageFailureCodes.EXPIRED,
-                "This cursor belongs to another query",
+                "This cursor belongs to another query"
             )
         }
         val data = fill(state, query, includeCurrent = false)
@@ -232,7 +230,7 @@ internal class RemoteQueryRunner(
 
         Sources.TRENDING -> PagedRemotePager(videoSource.trending(query.params["category"])) { RemoteItem.Video(it) }
 
-        Sources.RECOMMENDED -> SingleRemotePager(recommended().map { RemoteItem.Video(it) })
+        Sources.RECOMMENDED -> SingleRemotePager(recommended().map { RemoteItem.Video(it.item, it.reason) })
 
         else -> error("Source '${query.source}' is not remote")
     }
@@ -245,7 +243,7 @@ internal class RemoteQueryRunner(
      * feed caches its network inputs (related lists on the device, channels and trending for an
      * hour); rebuilds for unchanged inputs are already filtered out by [recommendedFlow].
      */
-    private suspend fun recommended(): List<VideoItem> {
+    private suspend fun recommended(): List<RankedVideo> {
         val history = historyRepository.history.first()
         val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
         return forYou?.build(history, feedback) ?: run {
@@ -256,6 +254,7 @@ internal class RemoteQueryRunner(
                     runCatching { videoSource.related(videoId).items }.getOrDefault(emptyList())
                 }
                 .filter { it.id !in watched && seen.add(it.id) }
+                .map { RankedVideo(it, null) }
         }
     }
 
@@ -277,18 +276,18 @@ internal class RemoteQueryRunner(
                     avatarUrl = item.item.avatarUrl,
                     subscriberCount = item.item.subscriberCount,
                     description = item.item.description,
-                    subscribedAt = null,
+                    subscribedAt = null
                 )
 
                 is RemoteItem.Video -> {
-                    val row = item.item.toRow(snapshots[item.item.id])
+                    val row = item.item.toRow(snapshots[item.item.id], item.reason)
                     if (row.passes(query.filters, contained)) row else null
                 }
             }
         }
     }
 
-    private fun VideoItem.toRow(snapshot: WatchSnapshot?): Row.Video = Row.Video(
+    private fun VideoItem.toRow(snapshot: WatchSnapshot?, reason: String? = null): Row.Video = Row.Video(
         id = id,
         url = url,
         title = title,
@@ -308,6 +307,7 @@ internal class RemoteQueryRunner(
             else -> WatchState.Unwatched
         },
         positionMs = snapshot?.positionMs ?: 0L,
+        reason = reason
     )
 
     /** Unknown values fail an active filter; this mirrors the local SQL exactly. */
@@ -359,16 +359,12 @@ internal class RemoteQueryRunner(
      * Wraps one stateful [PagedResult]. [current] is idempotent; [advance] is the only method that
      * touches the network, and it is called only when another provider page is needed.
      */
-    private class PagedRemotePager<T>(
-        private var page: PagedResult<T>,
-        private val map: (T) -> RemoteItem?,
-    ) : RemotePager {
+    private class PagedRemotePager<T>(private var page: PagedResult<T>, private val map: (T) -> RemoteItem?) : RemotePager {
         private var cached: List<RemoteItem>? = null
 
         override val hasMore: Boolean get() = page.hasMore
 
-        override fun current(): List<RemoteItem> =
-            cached ?: page.items.mapNotNull(map).also { cached = it }
+        override fun current(): List<RemoteItem> = cached ?: page.items.mapNotNull(map).also { cached = it }
 
         override suspend fun advance(): List<RemoteItem>? {
             if (!page.hasMore) return null
@@ -395,21 +391,16 @@ internal class RemoteQueryRunner(
     }
 
     private sealed interface RemoteItem {
-        data class Video(val item: VideoItem) : RemoteItem
+        data class Video(val item: VideoItem, val reason: String? = null) : RemoteItem
 
         data class Channel(val item: ChannelSummary) : RemoteItem
     }
 
-    private class CursorState(
-        val queryKey: String,
-        val pager: RemotePager,
-        val pending: MutableList<Row> = mutableListOf(),
-    )
+    private class CursorState(val queryKey: String, val pager: RemotePager, val pending: MutableList<Row> = mutableListOf())
 
     private class CursorCache(private val capacity: Int) {
         private val entries = object : LinkedHashMap<String, CursorState>(capacity, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CursorState>?): Boolean =
-                size > capacity
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CursorState>?): Boolean = size > capacity
         }
 
         @Synchronized
@@ -423,9 +414,8 @@ internal class RemoteQueryRunner(
         fun get(token: String): CursorState? = entries[token]
     }
 
-    private fun Exception.toSourceError(): SourceError =
-        (this as? com.morphix.core.model.SourceException)?.error
-            ?: SourceError.Unknown(message ?: javaClass.simpleName)
+    private fun Exception.toSourceError(): SourceError = (this as? com.morphix.core.model.SourceException)?.error
+        ?: SourceError.Unknown(message ?: javaClass.simpleName)
 
     private companion object {
         const val CURSOR_CAPACITY = 32

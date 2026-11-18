@@ -47,7 +47,7 @@ internal object ForYouRanker {
         val tags: List<String>,
         val label: String? = null,
         /** The seed's own title; with [tags] it decides what in its related list is on topic. */
-        val title: String = "",
+        val title: String = ""
     ) {
         /** The topic used for balancing: the model's name when there is one, else the category. */
         val topic: String? get() = label ?: category
@@ -126,11 +126,10 @@ internal object ForYouRanker {
 
     fun weight(entry: HistoryEntry, now: Long): Double = engagement(entry) * recency(entry.lastWatchedAt, now)
 
-    fun channelKey(name: String?, url: String?, id: String? = null): String? =
-        id?.takeIf { it.isNotBlank() }
-            ?: url?.let(::channelIdFromUrl)
-            ?: url?.takeIf { it.isNotBlank() }?.trimEnd('/')?.lowercase()
-            ?: name?.takeIf { it.isNotBlank() }?.lowercase()
+    fun channelKey(name: String?, url: String?, id: String? = null): String? = id?.takeIf { it.isNotBlank() }
+        ?: url?.let(::channelIdFromUrl)
+        ?: url?.takeIf { it.isNotBlank() }?.trimEnd('/')?.lowercase()
+        ?: name?.takeIf { it.isNotBlank() }?.lowercase()
 
     /** `UC…` from a /channel/ URL, null for handles and anything else. */
     fun channelIdFromUrl(url: String): String? = CHANNEL_ID.find(url)?.groupValues?.get(1)
@@ -181,8 +180,25 @@ internal object ForYouRanker {
         size: Int = POOL_SIZE,
         topics: Map<String, SeedTopics> = emptyMap(),
         hiddenChannels: Set<String> = emptySet(),
-        dislikedChannels: Set<String> = emptySet(),
-    ): List<VideoItem> {
+        dislikedChannels: Set<String> = emptySet()
+    ): List<VideoItem> = rankScored(
+        seeds, related, uploads, affinity, subscribed, excluded, now, size, topics, hiddenChannels, dislikedChannels
+    ).map { it.item }
+
+    /** [rank] keeping the origin and seed, for the card's "Why this" line. */
+    internal fun rankScored(
+        seeds: List<Seed>,
+        related: Map<String, List<VideoItem>>,
+        uploads: List<Candidate>,
+        affinity: List<ChannelAffinity>,
+        subscribed: Set<String>,
+        excluded: Set<String>,
+        now: Long,
+        size: Int = POOL_SIZE,
+        topics: Map<String, SeedTopics> = emptyMap(),
+        hiddenChannels: Set<String> = emptySet(),
+        dislikedChannels: Set<String> = emptySet()
+    ): List<Scored> {
         val interests = interestTags(seeds, topics)
         val topSeed = seeds.maxOfOrNull { it.weight }?.takeIf { it > 0 } ?: 1.0
         val affinityByKey = affinity.associate { it.key to it.score }
@@ -246,7 +262,7 @@ internal object ForYouRanker {
             }
             .sortedByDescending { it.score }
 
-        return mix(scored, size).map { it.item }
+        return mix(scored, size)
     }
 
     /**
@@ -264,7 +280,7 @@ internal object ForYouRanker {
         listedBy: Map<String, Int>,
         interests: Map<String, Double>,
         affinity: Map<String, Double>,
-        subscribed: Set<String>,
+        subscribed: Set<String>
     ): Boolean {
         if (position < RELATED_HEAD || seedWords.isEmpty()) return true
         if ((listedBy[item.id] ?: 0) > 1) return true
@@ -289,10 +305,9 @@ internal object ForYouRanker {
         while (out.size < size && remaining.isNotEmpty()) {
             val recentChannels = out.takeLast(CHANNEL_GAP).map { channelOf(it) }.toSet()
             val window = out.takeLast(GROUP_WINDOW - 1)
-            fun allowed(s: Scored): Boolean =
-                channelOf(s) !in recentChannels &&
-                    window.count { it.group == s.group } < groupLimit &&
-                    window.count { it.topic == s.topic } < topicLimit
+            fun allowed(s: Scored): Boolean = channelOf(s) !in recentChannels &&
+                window.count { it.group == s.group } < groupLimit &&
+                window.count { it.topic == s.topic } < topicLimit
             val wantUpload = (out.size + 1) % UPLOAD_EVERY == 0 && out.takeLast(UPLOAD_EVERY - 1).none { it.origin != Origin.Related }
             val pick = (if (wantUpload) remaining.firstOrNull { it.origin != Origin.Related && allowed(it) } else null)
                 ?: remaining.firstOrNull(::allowed)
@@ -304,8 +319,7 @@ internal object ForYouRanker {
         return out
     }
 
-    private fun channelOf(s: Scored): String =
-        channelKey(s.item.channelName, s.item.channelUrl, s.item.channelId) ?: s.item.id
+    private fun channelOf(s: Scored): String = channelKey(s.item.channelName, s.item.channelUrl, s.item.channelId) ?: s.item.id
 
     /** 1 for today, halving every week; 0.3 when the date is unknown. */
     fun freshness(uploadedAt: Long?, now: Long): Double {
@@ -341,8 +355,10 @@ internal object ForYouRanker {
     private const val TRENDING_MIN_MATCH = 0.3
     private const val DISLIKED_CHANNEL_PENALTY = 0.4
     private const val TOPIC_SHARE = 0.5
+
     /** Entries of a related list that count without a tie to the user (see [onTopic]). */
     private const val RELATED_HEAD = 2
+
     /** Vote factor of a seed whose topic no other seed shares. */
     private const val ONE_OFF_FACTOR = 0.5
     private const val INTEREST_TAGS = 40
@@ -352,7 +368,7 @@ internal object ForYouRanker {
         "video", "videos", "youtube", "new", "best", "easy", "learn", "tutorial", "tutorials", "guide",
         "beginner", "beginners", "full", "course", "explained", "shorts", "short", "viral", "trending",
         "tips", "tricks", "official", "vlog", "channel", "subscribe", "like", "make", "made", "way", "top",
-        "about", "not", "just", "all", "can", "are", "was", "will", "one", "out", "now", "here", "who", "its",
+        "about", "not", "just", "all", "can", "are", "was", "will", "one", "out", "now", "here", "who", "its"
     )
     private val NON_WORD = Regex("[^\\p{L}\\p{N}+#]+")
     private const val CHANNEL_GAP = 3

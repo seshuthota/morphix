@@ -6,26 +6,27 @@ import com.morphix.runtime.definition.CardStyleSpec
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.ExperienceValidator
-import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.TabIcon
+import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.components
 import com.morphix.runtime.definition.defaultExperience
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class AgentTest {
 
@@ -55,8 +56,12 @@ class AgentTest {
 
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
-    private fun latestStyle(e: Experience) =
-        VideoListSpec.of(e.screen(DefaultIds.HOME)!!.root.components().first { it.id == DefaultIds.FOR_YOU_LIST }).cardStyle
+    private fun latestStyle(e: Experience) = VideoListSpec.of(
+        e.screen(DefaultIds.HOME)!!.root.components().first {
+            it.id ==
+                DefaultIds.FOR_YOU_LIST
+        }
+    ).cardStyle
 
     // Tools ---------------------------------------------------------------------------------------
 
@@ -106,18 +111,27 @@ class AgentTest {
 
     private fun actions(vararg list: JsonObject) = buildJsonArray { list.forEach { add(it) } }
 
-    private fun action(type: String, vararg fields: Pair<String, String>) =
-        buildJsonObject {
-            put("type", type)
-            fields.forEach { (key, value) -> put(key, value) }
+    private fun action(type: String, vararg fields: Pair<String, Any>) = buildJsonObject {
+        put("type", type)
+        fields.forEach { (key, value) ->
+            when (value) {
+                is Int -> put(key, value)
+                is Boolean -> put(key, value)
+                else -> put(key, value.toString())
+            }
         }
+    }
 
     @Test
     fun `perform_actions checks ids, describes the actions and performs nothing`() = runTest {
         val tools = tools()
         // Video ids are unknown until a query has shown them.
         val early = tools.execute(
-            call("perform_actions", "summary" to "Add", "actions" to actions(action("collection.addItem", "collectionId" to "c1", "videoId" to "v1"))),
+            call(
+                "perform_actions",
+                "summary" to "Add",
+                "actions" to actions(action("collection.addItem", "collectionId" to "c1", "videoId" to "v1")),
+            ),
         )
         assertTrue("unknown_video" in early.content)
         assertNull(early.actions)
@@ -138,7 +152,12 @@ class AgentTest {
         val proposal = outcome.actions!!
         assertEquals(4, proposal.actions.size)
         assertEquals(
-            listOf("Create the collection \"Kotlin\"", "Add \"Video 1\" to \"Kotlin\"", "Add \"Video 8\" to \"Rust\"", "Rename \"Rust\" to \"Rust 2\""),
+            listOf(
+                "Create the collection \"Kotlin\"",
+                "Add \"Video 1\" to \"Kotlin\"",
+                "Add \"Video 8\" to \"Rust\"",
+                "Rename \"Rust\" to \"Rust 2\"",
+            ),
             proposal.lines,
         )
         assertTrue(core.performed.isEmpty())
@@ -162,6 +181,40 @@ class AgentTest {
 
         val delete = run(action("collection.delete", "collectionId" to "c1")).actions!!
         assertTrue("4 item(s)" in delete.warnings.single())
+        assertTrue(core.performed.isEmpty())
+    }
+
+    @Test
+    fun `perform_actions can propose player controls, downloads and settings`() = runTest {
+        val tools = tools()
+        val outcome = tools.execute(
+            call(
+                "perform_actions",
+                "summary" to "Set the player up for bed",
+                "actions" to actions(
+                    action("player.sleep", "minutes" to 30, "mode" to "closeApp"),
+                    action("player.audioOnly", "enabled" to true),
+                    action("download.save"),
+                    action("settings.set", "key" to "sponsorBlock", "enabled" to true),
+                ),
+            ),
+        )
+        val proposal = assertNotNull(outcome.actions)
+        assertEquals(4, proposal.actions.size)
+        assertEquals("Close the app after 30 minutes", proposal.lines[0])
+        assertEquals("Play audio only", proposal.lines[1])
+        assertEquals("Save the video playing now for offline playback", proposal.lines[2])
+        assertEquals("Turn on Skip sponsors", proposal.lines[3])
+
+        val badMinutes = tools.execute(
+            call("perform_actions", "summary" to "x", "actions" to actions(action("player.sleep", "minutes" to 0))),
+        )
+        assertTrue("invalid_action" in badMinutes.content)
+
+        val badSetting = tools.execute(
+            call("perform_actions", "summary" to "x", "actions" to actions(action("settings.set", "key" to "theme", "enabled" to true))),
+        )
+        assertTrue("invalid_action" in badSetting.content)
         assertTrue(core.performed.isEmpty())
     }
 
@@ -254,9 +307,20 @@ class AgentTest {
         val scripted = ScriptedChatModel()
         val flaky = ChatModel { request ->
             if (calls++ == 0) throw InvalidToolCallException("attempted to call tool 'proposeChanges'")
-            assertTrue(request.messages.any { it is ChatMessage.User && it.text.contains("propose_changes") && it.text.contains("rejected") })
+            assertTrue(
+                request.messages.any {
+                    it is ChatMessage.User && it.text.contains("propose_changes") && it.text.contains("rejected")
+                },
+            )
             // The scripted model answers the real request, which is still the first user message.
-            scripted.complete(request.copy(messages = request.messages.filterNot { it is ChatMessage.User && it.text.startsWith("(Automatic") }))
+            scripted.complete(
+                request.copy(
+                    messages = request.messages.filterNot {
+                        it is ChatMessage.User &&
+                            it.text.startsWith("(Automatic")
+                    },
+                ),
+            )
         }
         val result = Agent(flaky, tools()).run("hide shorts")
         assertIs<AgentOutcome.Proposed>(result.outcome)
@@ -367,7 +431,7 @@ class AgentTest {
                             )
                         },
                     ),
-                )
+                ),
             )
         }
         val result = Agent(model, tools()).run("keep the tabs")

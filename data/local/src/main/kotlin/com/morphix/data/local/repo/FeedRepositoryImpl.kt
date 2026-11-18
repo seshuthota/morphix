@@ -32,8 +32,20 @@ class FeedRepositoryImpl @Inject constructor(
     private val database: MorphixDatabase,
     private val feedDao: FeedDao,
     private val subscriptionDao: SubscriptionDao,
-    private val videoSource: VideoSource,
+    private val videoSource: VideoSource
 ) : FeedRepository {
+    private var clock: () -> Long = System::currentTimeMillis
+
+    /** Test seam: a controllable clock for the global and per-channel freshness windows. */
+    internal constructor(
+        database: MorphixDatabase,
+        feedDao: FeedDao,
+        subscriptionDao: SubscriptionDao,
+        videoSource: VideoSource,
+        clock: () -> Long
+    ) : this(database, feedDao, subscriptionDao, videoSource) {
+        this.clock = clock
+    }
 
     private val refreshMutex = Mutex()
 
@@ -55,7 +67,7 @@ class FeedRepositoryImpl @Inject constructor(
     }
 
     private suspend fun doRefresh(force: Boolean): FeedRefreshResult {
-        val startedAt = System.currentTimeMillis()
+        val startedAt = clock()
         if (!force && isFresh(startedAt)) return cachedResult(startedAt)
 
         val subscriptions = subscriptionDao.getAll()
@@ -64,11 +76,17 @@ class FeedRepositoryImpl @Inject constructor(
                 feedDao.deleteAll()
                 feedDao.deleteAllMeta()
             }
-            return FeedRefreshResult(0, 0, 0, System.currentTimeMillis() - startedAt)
+            return FeedRefreshResult(0, 0, 0, clock() - startedAt)
         }
 
-        val outcomes = subscriptions.mapBounded(MAX_CONCURRENCY) { fetchChannel(it) }
-        val fetchedAt = System.currentTimeMillis()
+        // A full refresh (pull to refresh / the feed.refresh action) refetches every channel. An
+        // automatic one skips channels that succeeded within CHANNEL_TTL_MS, so a large subscription
+        // list costs proportional requests, and a failed channel is retried on the next pass.
+        val meta = feedDao.allMeta().associateBy { it.channelId }
+        val due = subscriptions.filter { force || channelIsDue(meta[it.channelId], startedAt) }
+        if (due.isEmpty()) return cachedResult(startedAt)
+        val outcomes = due.mapBounded(MAX_CONCURRENCY) { fetchChannel(it) }
+        val fetchedAt = clock()
         database.withTransaction {
             val rows = outcomes
                 .flatMap { outcome ->
@@ -85,7 +103,7 @@ class FeedRepositoryImpl @Inject constructor(
                         channelId = outcome.subscription.channelId,
                         url = outcome.subscription.url,
                         name = outcome.subscription.name,
-                        avatarUrl = avatar,
+                        avatarUrl = avatar
                     )
                 }
             }
@@ -98,7 +116,7 @@ class FeedRepositoryImpl @Inject constructor(
             fetchedChannels = outcomes.size - failed,
             failedChannels = failed,
             itemCount = feedDao.count(),
-            durationMs = System.currentTimeMillis() - startedAt,
+            durationMs = clock() - startedAt
         )
     }
 
@@ -108,11 +126,14 @@ class FeedRepositoryImpl @Inject constructor(
         return elapsed in 0 until MIN_REFRESH_INTERVAL_MS
     }
 
+    private fun channelIsDue(meta: FeedMetaEntity?, now: Long): Boolean =
+        meta == null || meta.lastError != null || now - meta.lastFetchedAt >= CHANNEL_TTL_MS
+
     private suspend fun cachedResult(startedAt: Long): FeedRefreshResult = FeedRefreshResult(
         fetchedChannels = feedDao.countHealthyMeta(),
         failedChannels = feedDao.allMeta().count { it.lastError != null },
         itemCount = feedDao.count(),
-        durationMs = System.currentTimeMillis() - startedAt,
+        durationMs = clock() - startedAt
     )
 
     private suspend fun fetchChannel(subscription: SubscriptionEntity): ChannelOutcome {
@@ -125,7 +146,7 @@ class FeedRepositoryImpl @Inject constructor(
                 subscription,
                 items,
                 null,
-                avatarFor(subscription, items),
+                avatarFor(subscription, items)
             )
         }
 
@@ -137,7 +158,7 @@ class FeedRepositoryImpl @Inject constructor(
                 subscription,
                 fromVideos.value,
                 null,
-                avatarFor(subscription, fromVideos.value),
+                avatarFor(subscription, fromVideos.value)
             )
         }
 
@@ -148,7 +169,7 @@ class FeedRepositoryImpl @Inject constructor(
         return ChannelOutcome(
             subscription = subscription,
             items = emptyList(),
-            error = reasons.ifEmpty { listOf("no videos returned") }.joinToString("; "),
+            error = reasons.ifEmpty { listOf("no videos returned") }.joinToString("; ")
         )
     }
 
@@ -157,10 +178,7 @@ class FeedRepositoryImpl @Inject constructor(
      * a failure keeps the RSS rows as they are. Shorts are not on the Videos tab and stay unknown
      * until their stream details load (see `VideoRepository.recordDuration`).
      */
-    private suspend fun withTabDurations(
-        subscription: SubscriptionEntity,
-        items: List<VideoItem>,
-    ): List<VideoItem> {
+    private suspend fun withTabDurations(subscription: SubscriptionEntity, items: List<VideoItem>): List<VideoItem> {
         if (items.all { it.durationSec != null }) return items
         val durations = attempt(CHANNEL_TIMEOUT_MS) {
             videoSource.channelVideoDurations(subscription.channelId)
@@ -174,10 +192,7 @@ class FeedRepositoryImpl @Inject constructor(
      * Channel feeds usually omit the uploader avatar. Resolve it once and persist it on the
      * subscription so later refreshes (and every feed card) are instant.
      */
-    private suspend fun avatarFor(
-        subscription: SubscriptionEntity,
-        items: List<VideoItem>,
-    ): String? {
+    private suspend fun avatarFor(subscription: SubscriptionEntity, items: List<VideoItem>): String? {
         subscription.avatarUrl?.let { return it }
         items.firstNotNullOfOrNull { it.channelAvatarUrl }?.let { return it }
         return attempt(AVATAR_TIMEOUT_MS) {
@@ -205,11 +220,7 @@ class FeedRepositoryImpl @Inject constructor(
             .forEach { ids -> feedDao.deleteByIds(ids) }
     }
 
-    private fun VideoItem.toEntity(
-        subscription: SubscriptionEntity,
-        fetchedAt: Long,
-        avatarUrl: String?,
-    ): FeedItemEntity = FeedItemEntity(
+    private fun VideoItem.toEntity(subscription: SubscriptionEntity, fetchedAt: Long, avatarUrl: String?): FeedItemEntity = FeedItemEntity(
         videoId = id,
         channelId = subscription.channelId,
         channelName = channelName ?: subscription.name,
@@ -223,7 +234,7 @@ class FeedRepositoryImpl @Inject constructor(
         viewCount = viewCount,
         isShort = isShort,
         isLive = isLive,
-        fetchedAt = fetchedAt,
+        fetchedAt = fetchedAt
     )
 
     private suspend fun <T> attempt(timeoutMs: Long, block: suspend () -> T): Attempt<T> = try {
@@ -239,7 +250,7 @@ class FeedRepositoryImpl @Inject constructor(
         val subscription: SubscriptionEntity,
         val items: List<VideoItem>,
         val error: String?,
-        val avatarUrl: String? = null,
+        val avatarUrl: String? = null
     )
 
     private sealed interface Attempt<out T> {
@@ -250,6 +261,7 @@ class FeedRepositoryImpl @Inject constructor(
 
     private companion object {
         const val MIN_REFRESH_INTERVAL_MS = 15 * 60 * 1000L
+        const val CHANNEL_TTL_MS = 30 * 60 * 1000L
         const val MAX_CONCURRENCY = 8
         const val CHANNEL_TIMEOUT_MS = 20_000L
         const val AVATAR_TIMEOUT_MS = 10_000L

@@ -6,53 +6,56 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 /**
  * The videos the user asked to watch after the current one ("Play next" / "Add to queue"). It
- * lives in memory for the app's lifetime, like YouTube's queue, and holds each video at most once.
+ * holds each video at most once and survives process death through [QueueStore] (a single stale
+ * item is not kept, so the queue does not resurrect itself after a one-off "Play next").
+ *
  * Items may arrive with only an id and get their title and thumbnail later through [update].
  */
 @Singleton
-class PlaybackQueue @Inject constructor() {
-    private val _items = MutableStateFlow<List<VideoItem>>(emptyList())
+class PlaybackQueue @Inject constructor(private val store: QueueStore) {
+    /** For tests and previews; nothing is persisted. */
+    constructor() : this(QueueStore.None)
+
+    private val _items = MutableStateFlow(store.load().distinctBy { it.id })
     val items: StateFlow<List<VideoItem>> = _items.asStateFlow()
 
     /** Puts [item] first; a video already queued moves to the front. */
-    fun playNext(item: VideoItem) = _items.update { list -> listOf(item) + list.filterNot { it.id == item.id } }
+    @Synchronized
+    fun playNext(item: VideoItem) = set(listOf(item) + _items.value.filterNot { it.id == item.id })
 
     /** Appends [item]. Returns false, and changes nothing, when it is already queued. */
+    @Synchronized
     fun add(item: VideoItem): Boolean {
-        var added = false
-        _items.update { list ->
-            if (list.any { it.id == item.id }) {
-                list
-            } else {
-                added = true
-                list + item
-            }
-        }
-        return added
+        if (_items.value.any { it.id == item.id }) return false
+        set(_items.value + item)
+        return true
     }
 
-    fun remove(videoId: String) = _items.update { list -> list.filterNot { it.id == videoId } }
+    @Synchronized
+    fun remove(videoId: String) = set(_items.value.filterNot { it.id == videoId })
 
-    fun clear() {
-        _items.value = emptyList()
-    }
+    @Synchronized
+    fun clear() = set(emptyList())
 
     /** Removes and returns the first queued video. */
+    @Synchronized
     fun poll(): VideoItem? {
-        var head: VideoItem? = null
-        _items.update { list ->
-            head = list.firstOrNull()
-            list.drop(1)
-        }
+        val head = _items.value.firstOrNull() ?: return null
+        set(_items.value.drop(1))
         return head
     }
 
     /** Replaces the queued copy of [item] (same id), for metadata that arrived after queueing. */
-    fun update(item: VideoItem) = _items.update { list -> list.map { if (it.id == item.id) item else it } }
+    @Synchronized
+    fun update(item: VideoItem) = set(_items.value.map { if (it.id == item.id) item else it })
 
     fun contains(videoId: String): Boolean = _items.value.any { it.id == videoId }
+
+    private fun set(items: List<VideoItem>) {
+        _items.value = items
+        store.save(items)
+    }
 }

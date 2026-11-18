@@ -9,9 +9,13 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.youtube.DeArrowBranding
+import com.morphix.data.youtube.DeArrowClient
 import com.morphix.data.youtube.VideoSource
 import com.morphix.media.PlaybackController
+import com.morphix.media.VideoDownloads
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -19,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,7 +75,32 @@ class VideoViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
     private val playbackController: PlaybackController,
     private val playbackQueue: com.morphix.media.PlaybackQueue,
+    private val sleepTimer: com.morphix.media.SleepTimer,
+    private val diagnostics: com.morphix.media.PlaybackDiagnostics,
+    private val downloads: VideoDownloads,
+    private val deArrow: DeArrowClient,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
+
+    /** The recent playback failures, for the error card's Copy log. */
+    fun playbackLog(): String = diagnostics.asText()
+
+    /** The app-wide sleep timer, so it keeps running after this screen is closed. */
+    val sleep: kotlinx.coroutines.flow.StateFlow<com.morphix.media.SleepTimer.State> = sleepTimer.state
+
+    fun startSleep(minutes: Int) = sleepTimer.start(minutes)
+
+    fun startCloseAppSleep(minutes: Int) = sleepTimer.startCloseApp(minutes)
+
+    fun startSleepAtEndOfVideo() = sleepTimer.startEndOfItem()
+
+    fun cancelSleep() = sleepTimer.cancel()
+
+    fun setAudioOnly(enabled: Boolean) {
+        viewModelScope.launch { playbackController.setAudioOnly(enabled) }
+    }
+
+    fun toggleDownload() = playbackController.toggleDownload()
 
     /** "Play next" / "Add to queue" picks; they play before autoplay when the video ends. */
     val queue: StateFlow<List<com.morphix.core.model.VideoItem>> = playbackQueue.items
@@ -81,6 +111,8 @@ class VideoViewModel @Inject constructor(
 
     private data class DetailsState(
         val details: StreamDetails? = null,
+        /** Community branding is a display overlay; [details] keeps the real title for history. */
+        val branding: DeArrowBranding? = null,
         val isLoading: Boolean = true,
         val error: SourceError? = null,
     )
@@ -116,7 +148,7 @@ class VideoViewModel @Inject constructor(
         val (expanded, expandedComments, replies) = extra
         VideoUiState(
             videoId = videoId,
-            details = details.details,
+            details = details.details?.withBranding(details.branding),
             isLoading = details.isLoading,
             error = details.error,
             isSubscribed = isSubscribed,
@@ -154,6 +186,8 @@ class VideoViewModel @Inject constructor(
         expandedComments.value = emptySet()
         replies.value = emptyMap()
         subscriptionJob?.cancel()
+        // Comments are independent of stream extraction, so they start at once.
+        loadComments(newVideoId)
 
         viewModelScope.launch {
             // A link's own start time wins; otherwise the exact spot where it was left.
@@ -161,6 +195,8 @@ class VideoViewModel @Inject constructor(
                 ?: runCatching { historyRepository.getPosition(newVideoId) }.getOrNull()
                 ?: 0L
             runCatching { videoSource.streamDetails(newVideoId) }
+                // A saved video plays without extraction: its metadata and tracks are on disk.
+                .recoverCatching { error -> downloads.offlineDetails(newVideoId) ?: throw error }
                 .onSuccess { details ->
                     detailsState.value = DetailsState(details = details, isLoading = false)
                     details.video.channelId?.let { channelId ->
@@ -177,6 +213,13 @@ class VideoViewModel @Inject constructor(
                             details = details,
                         )
                     }
+                    if (settingsRepository.settings.first().deArrow) {
+                        viewModelScope.launch {
+                            val branding = deArrow.branding(newVideoId) ?: return@launch
+                            if (videoId != newVideoId) return@launch
+                            detailsState.update { it.copy(branding = branding) }
+                        }
+                    }
                 }
                 .onFailure { error ->
                     detailsState.value = DetailsState(
@@ -186,7 +229,6 @@ class VideoViewModel @Inject constructor(
                     )
                 }
         }
-        loadComments(newVideoId)
     }
 
     private fun loadComments(forVideoId: String) {
@@ -273,8 +315,11 @@ class VideoViewModel @Inject constructor(
         replies.update { it + (commentId to current.copy(isLoading = true, error = null)) }
         viewModelScope.launch {
             val result = runCatching {
-                if (reset) videoSource.replies(videoId, commentId)
-                else repliesPage(commentId)?.nextPage()
+                if (reset) {
+                    videoSource.replies(videoId, commentId)
+                } else {
+                    repliesPage(commentId)?.nextPage()
+                }
             }
             result.fold(
                 onSuccess = { page ->
@@ -373,4 +418,15 @@ class VideoViewModel @Inject constructor(
         detailsState.value = DetailsState(isLoading = true)
         load(videoId)
     }
+}
+
+/** The community title and artwork shown on screen; the real metadata still reaches history. */
+private fun StreamDetails.withBranding(branding: DeArrowBranding?): StreamDetails {
+    if (branding == null) return this
+    return copy(
+        video = video.copy(
+            title = branding.title ?: video.title,
+            thumbnailUrl = branding.thumbnailUrl ?: video.thumbnailUrl,
+        ),
+    )
 }

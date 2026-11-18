@@ -25,15 +25,15 @@ import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.local.WatchSnapshot
 import com.morphix.data.local.query.LocalQueryExecutor
 import com.morphix.data.youtube.VideoSource
+import com.morphix.media.DownloadItem
 import com.morphix.media.PlaybackController
+import com.morphix.media.VideoDownloads
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 
-internal class FakeVideoSource(
-    private val searchPages: List<List<SearchResultItem>> = listOf(emptyList()),
-) : VideoSource {
+internal class FakeVideoSource(private val searchPages: List<List<SearchResultItem>> = listOf(emptyList())) : VideoSource {
     var searchCalls = 0
     var pagesFetched = 0
     var detailCalls = 0
@@ -62,31 +62,23 @@ internal class FakeVideoSource(
         )
     }
 
-    override suspend fun channel(url: String): ChannelSummary =
-        ChannelSummary("channel", url, "Channel")
+    override suspend fun channel(url: String): ChannelSummary = ChannelSummary("channel", url, "Channel")
 
     override suspend fun channelVideos(url: String): PagedResult<VideoItem> =
         FakePaged(searchPages.map { page -> page.mapNotNull { (it as? SearchResultItem.Video)?.item } }) {
             pagesFetched++
         }
 
-    override suspend fun comments(videoId: String): PagedResult<com.morphix.core.model.CommentItem> =
+    override suspend fun comments(videoId: String): PagedResult<com.morphix.core.model.CommentItem> = FakePaged(listOf(emptyList()))
+
+    override suspend fun replies(videoId: String, commentId: String): PagedResult<com.morphix.core.model.CommentItem> =
         FakePaged(listOf(emptyList()))
 
-    override suspend fun replies(
-        videoId: String,
-        commentId: String,
-    ): PagedResult<com.morphix.core.model.CommentItem> = FakePaged(listOf(emptyList()))
-
-    override suspend fun channelFeed(channelId: String, channelName: String): List<com.morphix.core.model.FeedEntry> =
-        emptyList()
+    override suspend fun channelFeed(channelId: String, channelName: String): List<com.morphix.core.model.FeedEntry> = emptyList()
 
     override fun parseLink(url: String): com.morphix.core.model.ParsedLink? = null
 
-    private class FakePaged<T>(
-        private val pages: List<List<T>>,
-        private val onAdvance: () -> Unit = {},
-    ) : PagedResult<T> {
+    private class FakePaged<T>(private val pages: List<List<T>>, private val onAdvance: () -> Unit = {}) : PagedResult<T> {
         private var index = 0
         override val items: List<T> get() = pages.getOrElse(index) { emptyList() }
         override val hasMore: Boolean get() = index < pages.lastIndex
@@ -112,12 +104,7 @@ internal class FakePlaybackController : PlaybackController {
         _playback.value = info
     }
 
-    override suspend fun play(
-        videoId: String,
-        startPositionMs: Long,
-        audioOnly: Boolean,
-        details: StreamDetails?,
-    ) {
+    override suspend fun play(videoId: String, startPositionMs: Long, audioOnly: Boolean, details: StreamDetails?) {
         played += videoId
     }
 
@@ -129,8 +116,32 @@ internal class FakePlaybackController : PlaybackController {
     override fun setSpeed(speed: Float) = Unit
     override suspend fun setQuality(height: Int?) = Unit
     override suspend fun setCaptionsEnabled(enabled: Boolean) = Unit
+    var audioOnly = false
+    override suspend fun setAudioOnly(enabled: Boolean) {
+        audioOnly = enabled
+    }
+
     override fun stop() {
         stopped = true
+    }
+}
+
+internal class FakeVideoDownloads : VideoDownloads {
+    override val videos = MutableStateFlow<List<DownloadItem>>(emptyList())
+    val saved = mutableSetOf<String>()
+    var saveResult = true
+
+    override fun isSaved(videoId: String): Boolean = videoId in saved
+
+    override fun offlineDetails(videoId: String): StreamDetails? = null
+
+    override suspend fun save(videoId: String, details: StreamDetails?): Boolean {
+        if (saveResult) saved += videoId
+        return saveResult
+    }
+
+    override fun remove(videoId: String) {
+        saved -= videoId
     }
 }
 
@@ -142,21 +153,11 @@ internal class FakeHistoryRepository : HistoryRepository {
     val states = mutableMapOf<String, WatchSnapshot>()
     val completed = mutableSetOf<String>()
 
-    data class Record(
-        val video: VideoItem,
-        val positionMs: Long,
-        val durationMs: Long,
-        val completed: Boolean,
-    )
+    data class Record(val video: VideoItem, val positionMs: Long, val durationMs: Long, val completed: Boolean)
 
     override suspend fun getPosition(videoId: String): Long? = states[videoId]?.positionMs
 
-    override suspend fun record(
-        video: VideoItem,
-        positionMs: Long,
-        durationMs: Long,
-        completed: Boolean,
-    ) {
+    override suspend fun record(video: VideoItem, positionMs: Long, durationMs: Long, completed: Boolean) {
         records += Record(video, positionMs, durationMs, completed)
     }
 
@@ -174,26 +175,14 @@ internal class FakeHistoryRepository : HistoryRepository {
 }
 
 internal class FakeCollectionRepository : CollectionRepository {
-    data class Collection(
-        val id: String,
-        val name: String,
-        val type: String?,
-        val parentId: String?,
-        var position: Int,
-    )
+    data class Collection(val id: String, val name: String, val type: String?, val parentId: String?, var position: Int)
 
     val collections = linkedMapOf<String, Collection>()
     val items = mutableMapOf<String, MutableList<String>>()
     val fields = mutableMapOf<Triple<String, String, String>, String>()
     private var nextId = 1
 
-    override suspend fun create(
-        name: String,
-        type: String?,
-        parentId: String?,
-        id: String?,
-        position: Int?,
-    ): String {
+    override suspend fun create(name: String, type: String?, parentId: String?, id: String?, position: Int?): String {
         val newId = id ?: "col${nextId++}"
         collections[newId] = Collection(newId, name, type, parentId, position ?: collections.size)
         items[newId] = mutableListOf()
@@ -207,8 +196,7 @@ internal class FakeCollectionRepository : CollectionRepository {
         return com.morphix.core.model.CollectionRef(id, collections[id]?.type)
     }
 
-    override suspend fun containsItem(collectionId: String, videoId: String): Boolean =
-        items[collectionId]?.contains(videoId) == true
+    override suspend fun containsItem(collectionId: String, videoId: String): Boolean = items[collectionId]?.contains(videoId) == true
 
     override suspend fun rename(collectionId: String, name: String): Boolean {
         val collection = collections[collectionId] ?: return false
@@ -230,8 +218,7 @@ internal class FakeCollectionRepository : CollectionRepository {
         return true
     }
 
-    override suspend fun removeItem(collectionId: String, videoId: String): Boolean =
-        items[collectionId]?.remove(videoId) == true
+    override suspend fun removeItem(collectionId: String, videoId: String): Boolean = items[collectionId]?.remove(videoId) == true
 
     override suspend fun moveItem(collectionId: String, videoId: String, position: Int): Boolean {
         val list = items[collectionId] ?: return false
@@ -244,10 +231,9 @@ internal class FakeCollectionRepository : CollectionRepository {
         fields[Triple(collectionId, videoId, key)] = value
     }
 
-    override suspend fun fields(collectionId: String, videoId: String): Map<String, String> =
-        fields.entries
-            .filter { it.key.first == collectionId && it.key.second == videoId }
-            .associate { it.key.third to it.value }
+    override suspend fun fields(collectionId: String, videoId: String): Map<String, String> = fields.entries
+        .filter { it.key.first == collectionId && it.key.second == videoId }
+        .associate { it.key.third to it.value }
 
     override suspend fun containedVideoIds(collectionId: String, videoIds: List<String>): Set<String> =
         videoIds.filter { items[collectionId]?.contains(it) == true }.toSet()
@@ -341,6 +327,8 @@ internal fun testKernel(
     labeler: InterestLabeler = InterestLabeler.None,
     interests: com.morphix.data.local.InterestProfileStore = com.morphix.data.local.repo.InterestProfileStoreImpl(),
     queue: com.morphix.media.PlaybackQueue = com.morphix.media.PlaybackQueue(),
+    sleepTimer: com.morphix.media.SleepTimer = com.morphix.media.SleepTimer(playback),
+    downloads: FakeVideoDownloads = FakeVideoDownloads(),
 ): MorphixKernel = MorphixKernel(
     localQuery = local,
     videoSource = videoSource,
@@ -356,20 +344,21 @@ internal fun testKernel(
     interestLabeler = labeler,
     interestProfile = interests,
     queue = queue,
+    sleepTimer = sleepTimer,
+    downloads = downloads,
 )
 
-internal fun testVideo(id: String, durationSec: Long? = 100, uploadedAt: Long? = 1_000L): SearchResultItem.Video =
-    SearchResultItem.Video(
-        VideoItem(
-            id = id,
-            url = "https://youtube.com/watch?v=$id",
-            title = id,
-            channelId = "UC$id",
-            channelName = "Channel $id",
-            durationSec = durationSec,
-            uploadedAt = uploadedAt,
-        ),
-    )
+internal fun testVideo(id: String, durationSec: Long? = 100, uploadedAt: Long? = 1_000L): SearchResultItem.Video = SearchResultItem.Video(
+    VideoItem(
+        id = id,
+        url = "https://youtube.com/watch?v=$id",
+        title = id,
+        channelId = "UC$id",
+        channelName = "Channel $id",
+        durationSec = durationSec,
+        uploadedAt = uploadedAt,
+    ),
+)
 
 internal fun QueryState.rowsOrEmpty(): List<Row> = (this as? QueryState.Data)?.rows.orEmpty()
 

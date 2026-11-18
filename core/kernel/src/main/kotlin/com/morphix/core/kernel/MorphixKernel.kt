@@ -31,6 +31,7 @@ import com.morphix.data.local.VideoRepository
 import com.morphix.data.youtube.VideoSource
 import com.morphix.media.PlaybackController
 import com.morphix.media.PlaybackQueue
+import com.morphix.media.VideoDownloads
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -68,7 +69,10 @@ class MorphixKernel @Inject constructor(
     private val interestLabeler: InterestLabeler,
     private val interestProfile: InterestProfileStore,
     private val queue: PlaybackQueue,
-) : MorphixCore, UiCommandBus {
+    private val sleepTimer: com.morphix.media.SleepTimer,
+    private val downloads: VideoDownloads,
+) : MorphixCore,
+    UiCommandBus {
 
     override val catalog: CapabilityCatalog = CapabilityCatalog.Default
 
@@ -83,7 +87,11 @@ class MorphixKernel @Inject constructor(
             subscriptionRepository,
             labeler = interestLabeler,
             interestProfile = interestProfile,
-            labelsEnabled = { settingsRepository.settings.first().aiInterestLabels },
+            labelsEnabled = {
+                val settings = settingsRepository.settings.first()
+                settings.aiInterestLabels && !settings.pauseLearning
+            },
+            learningEnabled = { !settingsRepository.settings.first().pauseLearning },
         ),
         feedRepository = feedRepository,
         feedbackRepository = feedbackRepository,
@@ -118,6 +126,7 @@ class MorphixKernel @Inject constructor(
             playbackController.departures.collect { info ->
                 val videoId = info.videoId?.takeIf { it.isNotBlank() } ?: return@collect
                 if (info.positionMs < 1_000) return@collect
+                if (settingsRepository.settings.first().pauseHistory) return@collect
                 runCatching {
                     historyRepository.record(info.toVideoItem(), info.positionMs, info.durationMs, completed = false)
                 }
@@ -202,6 +211,80 @@ class MorphixKernel @Inject constructor(
                     reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
                 } else {
                     playbackController.play(action.videoId)
+                    ActionResult.Ok()
+                }
+            }
+
+            is Action.PlayerSleep -> {
+                when {
+                    action.minutes !in 1..600 -> reject(RejectCodes.INVALID_ARGUMENT, "minutes must be between 1 and 600")
+
+                    action.mode == "pause" -> {
+                        sleepTimer.start(action.minutes)
+                        ActionResult.Ok()
+                    }
+
+                    action.mode == "closeApp" -> {
+                        sleepTimer.startCloseApp(action.minutes)
+                        ActionResult.Ok()
+                    }
+
+                    else -> reject(RejectCodes.INVALID_ARGUMENT, "mode must be pause or closeApp")
+                }
+            }
+
+            Action.PlayerSleepEndOfItem -> {
+                sleepTimer.startEndOfItem()
+                ActionResult.Ok()
+            }
+
+            Action.PlayerCancelSleep -> {
+                sleepTimer.cancel()
+                ActionResult.Ok()
+            }
+
+            is Action.PlayerAudioOnly -> {
+                playbackController.setAudioOnly(action.enabled)
+                ActionResult.Ok()
+            }
+
+            is Action.DownloadSave -> {
+                val requested: String? = action.videoId
+                val id = if (requested == null) {
+                    playbackController.playback.value.videoId
+                } else {
+                    requested.trim().takeIf { it.isNotEmpty() }
+                }
+                when {
+                    id.isNullOrBlank() -> reject(RejectCodes.INVALID_ARGUMENT, "no video is playing; pass videoId")
+                    downloads.save(id) -> ActionResult.Ok()
+                    else -> reject(RejectCodes.FAILED, "This video has no downloadable stream this device can play")
+                }
+            }
+
+            is Action.DownloadRemove -> {
+                if (action.videoId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+                } else {
+                    downloads.remove(action.videoId)
+                    ActionResult.Ok()
+                }
+            }
+
+            is Action.SettingsSet -> {
+                val update: ((com.morphix.core.model.AppSettings) -> com.morphix.core.model.AppSettings)? = when (action.key) {
+                    "sponsorBlock" -> { settings -> settings.copy(sponsorBlock = action.enabled) }
+                    "deArrow" -> { settings -> settings.copy(deArrow = action.enabled) }
+                    "pictureInPicture" -> { settings -> settings.copy(pictureInPicture = action.enabled) }
+                    "autoplayNext" -> { settings -> settings.copy(autoplayNext = action.enabled) }
+                    "pauseHistory" -> { settings -> settings.copy(pauseHistory = action.enabled) }
+                    "pauseLearning" -> { settings -> settings.copy(pauseLearning = action.enabled) }
+                    else -> null
+                }
+                if (update == null) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "unknown setting '${action.key}'")
+                } else {
+                    settingsRepository.update(update)
                     ActionResult.Ok()
                 }
             }
@@ -558,8 +641,7 @@ class MorphixKernel @Inject constructor(
         }
     }
 
-    private fun reject(code: String, message: String) =
-        ActionResult.Rejected(code, message)
+    private fun reject(code: String, message: String) = ActionResult.Rejected(code, message)
 
     private fun emit(event: AppEvent) {
         _events.tryEmit(event)
@@ -570,9 +652,8 @@ class MorphixKernel @Inject constructor(
         if (screenId.isNotBlank()) emit(AppEvent.ScreenOpened(screenId))
     }
 
-    private fun validationProblem(query: Query): String? =
-        QueryValidator.validate(query, catalog).firstOrNull()
-            ?.let { "${it.code} on ${it.field}: ${it.message}" }
+    private fun validationProblem(query: Query): String? = QueryValidator.validate(query, catalog).firstOrNull()
+        ?.let { "${it.code} on ${it.field}: ${it.message}" }
 
     private suspend fun observePlayback() {
         var lastVideoId: String? = null
@@ -636,6 +717,12 @@ class MorphixKernel @Inject constructor(
             // Emit after the history write so a completion workflow can act on a stored row.
             if (info.isEnded && completedFor != videoId) {
                 completedFor = videoId
+                // "Sleep at the end of this video": no queue, no autoplay, no completion workflow.
+                if (sleepTimer.shouldStopAtEnd()) {
+                    sleepTimer.endOfItemReached()
+                    playbackController.pause()
+                    return@collect
+                }
                 // The queue goes first, whatever the autoplay setting: the user picked these.
                 val queued = queue.poll()
                 queueAdvance = queued?.let { videoId to it.id }
@@ -651,8 +738,6 @@ class MorphixKernel @Inject constructor(
                 val collection = runCatching { collectionRepository.firstForVideo(videoId) }.getOrNull()
                 emit(AppEvent.PlaybackCompleted(videoId, collection?.id, collection?.type))
             }
-
-
         }
     }
 
@@ -663,6 +748,8 @@ class MorphixKernel @Inject constructor(
         lastSavedPosition: Long,
         lastSaveTick: Long,
     ): Triple<String, Long, Long>? {
+        // "Pause watch history": no new rows and no new resume points until it is turned back on.
+        if (settingsRepository.settings.first().pauseHistory) return null
         if (info.positionMs < 1_000 && !info.isEnded) return null
         // While a video loads, the position is not yet the resume point; saving it would lose it.
         if (info.isBuffering && !info.isEnded) return null
@@ -698,6 +785,7 @@ class MorphixKernel @Inject constructor(
     private companion object {
         val PROGRESS_THRESHOLDS = listOf(25, 50, 75, 90)
         const val QUEUE_PLAYS_NEXT = "the queue plays next"
+
         /** While playing, progress is saved this often; pauses and switches save the exact spot. */
         const val SAVE_EVERY_MS = 2_000L
     }

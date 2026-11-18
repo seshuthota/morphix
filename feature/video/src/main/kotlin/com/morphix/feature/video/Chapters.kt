@@ -13,17 +13,16 @@ private val chapterLine = Regex("""^\s*((?:\d{1,2}:)?\d{1,2}:\d{2})\s*[-–—:.
  * prose such as "the demo at 5:00" is ignored, and a title is required. Duplicate starts are dropped
  * and the result is capped at [max].
  */
-fun parseChapters(description: String, max: Int = 12): List<Chapter> =
-    description.lineSequence()
-        .mapNotNull { line ->
-            val match = chapterLine.matchEntire(line) ?: return@mapNotNull null
-            val seconds = parseTimestamp(match.groupValues[1]) ?: return@mapNotNull null
-            val label = match.groupValues[2].trim()
-            if (label.isEmpty() || label.startsWith("http", ignoreCase = true)) null else Chapter(seconds, label)
-        }
-        .distinctBy { it.startSec }
-        .take(max)
-        .toList()
+fun parseChapters(description: String, max: Int = 12): List<Chapter> = description.lineSequence()
+    .mapNotNull { line ->
+        val match = chapterLine.matchEntire(line) ?: return@mapNotNull null
+        val seconds = parseTimestamp(match.groupValues[1]) ?: return@mapNotNull null
+        val label = match.groupValues[2].trim()
+        if (label.isEmpty() || label.startsWith("http", ignoreCase = true)) null else Chapter(seconds, label)
+    }
+    .distinctBy { it.startSec }
+    .take(max)
+    .toList()
 
 /** `m:ss` or `h:mm:ss`, matching the timestamp style used in descriptions. */
 fun formatTimestamp(seconds: Int): String {
@@ -36,6 +35,21 @@ fun formatTimestamp(seconds: Int): String {
     } else {
         String.format(Locale.US, "%d:%02d", minutes, rest)
     }
+}
+
+/** The chapter a position falls in, or null before the first chapter starts. */
+fun chapterAt(chapters: List<Chapter>, positionMs: Long): Chapter? = chapters.lastOrNull { it.startSec * 1_000L <= positionMs }
+
+/**
+ * Where "previous chapter" goes: restart the current chapter when the position is more than
+ * [restartWindowMs] into it, otherwise go back to the previous chapter (or the start).
+ */
+fun previousChapterTarget(chapters: List<Chapter>, positionMs: Long, restartWindowMs: Long = 3_000L): Long {
+    if (chapters.isEmpty()) return 0L
+    val index = chapters.indexOfLast { it.startSec * 1_000L <= positionMs }
+    if (index < 0) return 0L
+    val start = chapters[index].startSec * 1_000L
+    return if (positionMs - start > restartWindowMs) start else chapters.getOrNull(index - 1)?.startSec?.times(1_000L) ?: 0L
 }
 
 /** `h:mm:ss`, `m:ss` or `mm:ss` to seconds; null for anything else. */

@@ -15,6 +15,8 @@ object Sources {
     const val RELATED = "related"
     const val TRENDING = "trending"
     const val RECOMMENDED = "recommended"
+    const val HIDDEN_VIDEOS = "hiddenVideos"
+    const val HIDDEN_CHANNELS = "hiddenChannels"
 
     val all: List<String> = listOf(
         FEED,
@@ -27,6 +29,8 @@ object Sources {
         RELATED,
         TRENDING,
         RECOMMENDED,
+        HIDDEN_VIDEOS,
+        HIDDEN_CHANNELS
     )
 }
 
@@ -40,7 +44,7 @@ enum class RowType {
     Channel,
 
     @SerialName("collection")
-    Collection,
+    Collection
 }
 
 /** Whether a source is served from Room (live) or YouTube (paged, best effort). */
@@ -50,7 +54,7 @@ enum class SourceKind {
     Local,
 
     @SerialName("remote")
-    Remote,
+    Remote
 }
 
 /** How much of a video the user has watched. Derived from `watch_history`. */
@@ -63,15 +67,12 @@ enum class WatchState {
     InProgress,
 
     @SerialName("completed")
-    Completed,
+    Completed
 }
 
 /** A sort field and an optional direction. `null` means "use the catalog default". */
 @Serializable
-data class SortSpec(
-    val field: String,
-    val descending: Boolean? = null,
-)
+data class SortSpec(val field: String, val descending: Boolean? = null)
 
 /**
  * The video filters shared by every source that returns videos (plan §3.2).
@@ -98,7 +99,7 @@ data class VideoFilters(
     /** Only rows that belong to this collection. */
     val inCollection: String? = null,
     /** Collection item field equality (`collection` source only). */
-    val fieldEquals: Map<String, String> = emptyMap(),
+    val fieldEquals: Map<String, String> = emptyMap()
 ) {
     /** True when no constraint is active, used by validators and remote fast paths. */
     val isEmpty: Boolean
@@ -143,5 +144,5 @@ data class Query(
     val params: Map<String, String> = emptyMap(),
     val filters: VideoFilters = VideoFilters(),
     val sort: SortSpec? = null,
-    val limit: Int = 20,
+    val limit: Int = 20
 )

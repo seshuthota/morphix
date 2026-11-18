@@ -37,17 +37,12 @@ import kotlinx.serialization.json.put
  * A change the agent wants to make. It is validated but **not committed**: only the user's Apply
  * turns it into a definition version (plan D9).
  */
-data class Proposal(
-    val patch: Patch,
-    val summary: String,
-    val preview: Experience,
-    val warnings: List<DefinitionError>,
-)
+data class Proposal(val patch: Patch, val summary: String, val preview: Experience, val warnings: List<DefinitionError>,)
 
 /**
- * Changes to the user's data (collections and their items) that the agent wants to make. Like a
- * [Proposal] it is checked but **not run**: only the user's confirmation performs [actions], in
- * order. [lines] describe each action in words for the confirmation card.
+ * Changes the user must confirm: collections and their items, playback commands, downloads and a
+ * few player settings. Like a [Proposal] it is checked but **not run**: only the user's
+ * confirmation performs [actions], in order. [lines] describe each action in words for the card.
  */
 data class ActionProposal(
     val actions: List<Action>,
@@ -57,17 +52,14 @@ data class ActionProposal(
     val warnings: List<String> = emptyList(),
 )
 
-data class ToolOutcome(
-    val content: String,
-    val proposal: Proposal? = null,
-    val actions: ActionProposal? = null,
-)
+data class ToolOutcome(val content: String, val proposal: Proposal? = null, val actions: ActionProposal? = null,)
 
 /**
  * Contract 3: everything the model can do. The read tools return JSON about the definition, the
  * capability catalog and summaries of the user's data. The single write tool, `propose_changes`,
  * validates a patch and hands it back for confirmation. `perform_actions` does the same for a short
- * list of collection actions. There is no tool that commits or performs, and none that runs code.
+ * list of collection and player actions. Nothing runs until the user confirms, and no tool runs
+ * arbitrary code.
  */
 class AgentTools(
     private val core: MorphixCore,
@@ -108,27 +100,41 @@ class AgentTools(
         ),
         ToolSpec(
             PERFORM_ACTIONS,
-            "Change the user's collections: create, rename or delete a collection, add or remove " +
-                "videos, set an item field. The actions are shown to the user and run only if they confirm. " +
-                "actions is an array of objects with a \"type\" key: " +
-                "{\"type\":\"collection.create\",\"id\":\"<new id you choose>\",\"name\":\"...\",\"collectionType\":\"<optional type id>\"}, " +
+            "Change the user's collections or control playback. The actions are shown to the user " +
+                "and run only if they confirm. actions is an array of objects with a \"type\" key. " +
+                "Collections: " +
+                "{\"type\":\"collection.create\",\"id\":\"<new id you choose>\",\"name\":\"...\"," +
+                "\"collectionType\":\"<optional type id>\"}, " +
                 "{\"type\":\"collection.rename\",\"collectionId\":\"...\",\"name\":\"...\"}, " +
                 "{\"type\":\"collection.delete\",\"collectionId\":\"...\"}, " +
                 "{\"type\":\"collection.addItem\",\"collectionId\":\"...\",\"videoId\":\"...\"}, " +
                 "{\"type\":\"collection.removeItem\",\"collectionId\":\"...\",\"videoId\":\"...\"}, " +
                 "{\"type\":\"item.setField\",\"collectionId\":\"...\",\"videoId\":\"...\",\"key\":\"...\",\"value\":\"...\"}. " +
+                "Playback: {\"type\":\"player.sleep\",\"minutes\":30,\"mode\":\"pause\"|\"closeApp\"}, " +
+                "{\"type\":\"player.sleepEndOfItem\"}, {\"type\":\"player.cancelSleep\"}, " +
+                "{\"type\":\"player.audioOnly\",\"enabled\":true}, " +
+                "{\"type\":\"download.save\",\"videoId\":\"<optional, defaults to the current video>\"}, " +
+                "{\"type\":\"download.remove\",\"videoId\":\"...\"}, " +
+                "{\"type\":\"settings.set\",\"key\":\"sponsorBlock|deArrow|pictureInPicture|" +
+                "autoplayNext|pauseHistory|pauseLearning\",\"enabled\":true}. " +
                 "Collection ids come from list_user_data(collections) or from a collection.create earlier " +
                 "in the same call. Video ids must come from a preview_query result. summary is one " +
                 "plain sentence the user will read.",
             buildJsonObject {
                 put("type", "object")
-                put("properties", buildJsonObject {
-                    put("actions", buildJsonObject {
-                        put("type", "array")
-                        put("items", buildJsonObject { put("type", "object") })
-                    })
-                    put("summary", buildJsonObject { put("type", "string") })
-                })
+                put(
+                    "properties",
+                    buildJsonObject {
+                        put(
+                            "actions",
+                            buildJsonObject {
+                                put("type", "array")
+                                put("items", buildJsonObject { put("type", "object") })
+                            }
+                        )
+                        put("summary", buildJsonObject { put("type", "string") })
+                    }
+                )
             },
         ),
         ToolSpec(
@@ -138,14 +144,20 @@ class AgentTools(
                 "is one plain sentence the user will read.",
             buildJsonObject {
                 put("type", "object")
-                put("properties", buildJsonObject {
-                    put("ops", buildJsonObject {
-                        put("type", "array")
-                        put("description", "Patch operations, each an object with an \"op\" key.")
-                        put("items", buildJsonObject { put("type", "object") })
-                    })
-                    put("summary", buildJsonObject { put("type", "string") })
-                })
+                put(
+                    "properties",
+                    buildJsonObject {
+                        put(
+                            "ops",
+                            buildJsonObject {
+                                put("type", "array")
+                                put("description", "Patch operations, each an object with an \"op\" key.")
+                                put("items", buildJsonObject { put("type", "object") })
+                            }
+                        )
+                        put("summary", buildJsonObject { put("type", "string") })
+                    }
+                )
             },
         ),
     )
@@ -194,27 +206,40 @@ class AgentTools(
 
     private fun outline(experience: Experience): JsonObject = buildJsonObject {
         put("schemaVersion", experience.schemaVersion)
-        put("tabs", buildJsonArray {
-            experience.navigation.tabs.forEach { tab ->
-                add(buildJsonObject {
-                    put("id", tab.id)
-                    put("screen", tab.screen)
-                    put("label", tab.label)
-                })
+        put(
+            "tabs",
+            buildJsonArray {
+                experience.navigation.tabs.forEach { tab ->
+                    add(
+                        buildJsonObject {
+                            put("id", tab.id)
+                            put("screen", tab.screen)
+                            put("label", tab.label)
+                        }
+                    )
+                }
             }
-        })
-        put("screens", buildJsonArray {
-            experience.screens.forEach { screen ->
-                add(buildJsonObject {
-                    put("id", screen.id)
-                    put("title", screen.title)
-                    put("root", outline(screen.root))
-                })
+        )
+        put(
+            "screens",
+            buildJsonArray {
+                experience.screens.forEach { screen ->
+                    add(
+                        buildJsonObject {
+                            put("id", screen.id)
+                            put("title", screen.title)
+                            put("root", outline(screen.root))
+                        }
+                    )
+                }
             }
-        })
-        put("dataSources", buildJsonObject {
-            experience.dataSources.forEach { (name, spec) -> put(name, spec.source) }
-        })
+        )
+        put(
+            "dataSources",
+            buildJsonObject {
+                experience.dataSources.forEach { (name, spec) -> put(name, spec.source) }
+            }
+        )
         put("workflows", buildJsonArray { experience.workflows.forEach { add(JsonPrimitive(it.id)) } })
         put("collectionTypes", buildJsonArray { experience.collectionTypes.forEach { add(JsonPrimitive(it.id)) } })
     }
@@ -227,6 +252,7 @@ class AgentTools(
                 node.title?.let { put("title", it) }
                 put("children", buildJsonArray { node.children.forEach { add(outline(it)) } })
             }
+
             is Node.Component -> {
                 put("component", node.component)
                 node.data?.let { put("data", it) }
@@ -238,16 +264,19 @@ class AgentTools(
         val json = MorphixJson.encodeToJsonElement(CapabilityCatalog.serializer(), catalog).jsonObject
         return when (scope) {
             "sources", "actions", "events" -> json.getValue(scope).toString()
+
             "patch" -> buildJsonObject {
                 put("ops", schemas().getValue("PatchOp"))
                 put("schemas", buildJsonArray { schemas().keys.filter { it != "PatchOp" }.forEach { add(JsonPrimitive(it)) } })
                 put("hint", "Read one with get_capabilities(schema:<Name>).")
             }.toString()
+
             "components" -> buildJsonObject {
                 schemas().filterKeys { it.startsWith(COMPONENT_PREFIX) || it == "Container" }.forEach { (name, schema) ->
                     put(name, (schema as? JsonObject)?.text("description").orEmpty())
                 }
             }.toString()
+
             else -> {
                 val isSchema = scope.startsWith("schema:")
                 val name = scope.removePrefix("schema:")
@@ -280,21 +309,29 @@ class AgentTools(
             val rows = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>()
             buildJsonObject {
                 put("count", rows.size)
-                put("collections", buildJsonArray {
-                    rows.forEach { row ->
-                        add(buildJsonObject {
-                            put("id", row.id)
-                            put("name", row.name)
-                            row.type?.let { put("collectionType", it) }
-                            put("items", row.itemCount)
-                            put("completed", row.completedCount)
-                        })
+                put(
+                    "collections",
+                    buildJsonArray {
+                        rows.forEach { row ->
+                            add(
+                                buildJsonObject {
+                                    put("id", row.id)
+                                    put("name", row.name)
+                                    row.type?.let { put("collectionType", it) }
+                                    put("items", row.itemCount)
+                                    put("completed", row.completedCount)
+                                }
+                            )
+                        }
                     }
-                })
+                )
             }.toString()
         }
+
         "subscriptions" -> buildJsonObject { put("count", rows(Query(Sources.SUBSCRIPTIONS, limit = 500)).size) }.toString()
+
         "history" -> buildJsonObject { put("count", rows(Query(Sources.HISTORY, limit = 500)).size) }.toString()
+
         else -> error("unknown_kind", "Unknown kind '$kind'.", "Use collections, subscriptions or history.")
     }
 
@@ -303,7 +340,13 @@ class AgentTools(
         val element = argument.asObject()
             ?: return error("invalid_query", "query must be an object.", "Pass {\"source\": \"feed\", ...}.")
         val query = runCatching { LenientJson.decodeFromJsonElement(Query.serializer(), element) }
-            .getOrElse { return error("invalid_query", it.message?.lineSequence()?.first() ?: "cannot read the query", "See get_capabilities(sources).") }
+            .getOrElse {
+                return error(
+                    "invalid_query",
+                    it.message?.lineSequence()?.first() ?: "cannot read the query",
+                    "See get_capabilities(sources).",
+                )
+            }
         val errors = QueryValidator.validate(query, catalog)
         if (errors.isNotEmpty()) {
             return buildJsonObject {
@@ -319,17 +362,23 @@ class AgentTools(
                 put("ok", true)
                 put("count", state.rows.size)
                 put("more", state.cursor != null)
-                put("sample", buildJsonArray {
-                    state.rows.take(sampleRows).forEach { row ->
-                        if (row is Row.Video) seenVideos[row.id] = row.title
-                        add(buildJsonObject {
-                            put("id", row.rowId())
-                            put("title", row.label())
-                            (row as? Row.Video)?.channelName?.let { put("channel", it) }
-                        })
+                put(
+                    "sample",
+                    buildJsonArray {
+                        state.rows.take(sampleRows).forEach { row ->
+                            if (row is Row.Video) seenVideos[row.id] = row.title
+                            add(
+                                buildJsonObject {
+                                    put("id", row.rowId())
+                                    put("title", row.label())
+                                    (row as? Row.Video)?.channelName?.let { put("channel", it) }
+                                }
+                            )
+                        }
                     }
-                })
+                )
             }.toString()
+
             else -> error("query_failed", "The query failed.", "Check the params and try again.")
         }
     }
@@ -355,6 +404,7 @@ class AgentTools(
         }
         return when (val result = DefinitionPipeline.apply(current, patch, catalog)) {
             is PatchResult.Rejected -> ToolOutcome(errors(result.errors))
+
             is PatchResult.Applied ->
                 if (result.experience == current) {
                     ToolOutcome(error("no_change", "The definition already looks like that.", "Tell the user nothing needs to change."))
@@ -387,7 +437,13 @@ class AgentTools(
             else -> null
         }
         if (raw == null || raw.isEmpty()) {
-            return ToolOutcome(error("invalid_actions", "actions must be a non-empty array.", "Each action is an object with a \"type\" key."))
+            return ToolOutcome(
+                error(
+                    "invalid_actions",
+                    "actions must be a non-empty array.",
+                    "Each action is an object with a \"type\" key.",
+                ),
+            )
         }
         if (raw.size > MAX_ACTIONS) {
             return ToolOutcome(error("too_many_actions", "At most $MAX_ACTIONS actions fit in one call.", "Send fewer actions."))
@@ -407,23 +463,43 @@ class AgentTools(
         }
         fun collection(index: Int, id: String): String? = collections[id] ?: run {
             val known = collections.entries.joinToString { "${it.key} (${it.value})" }.ifEmpty { "none yet" }
-            problem(index, "unknown_collection", "There is no collection '$id'.", "Collections: $known. Create one first with collection.create.")
+            problem(
+                index,
+                "unknown_collection",
+                "There is no collection '$id'.",
+                "Collections: $known. Create one first with collection.create.",
+            )
             null
         }
         fun video(index: Int, id: String): String? = seenVideos[id] ?: run {
-            problem(index, "unknown_video", "'$id' is not a video id from a preview_query result.", "Run preview_query and use the id of a sample row.")
+            problem(
+                index,
+                "unknown_video",
+                "'$id' is not a video id from a preview_query result.",
+                "Run preview_query and use the id of a sample row.",
+            )
             null
         }
 
         raw.forEachIndexed { index, element ->
             val json = element.asObject()
             val type = json?.text("type")
-            if (json == null || type !in DATA_ACTIONS) {
-                problem(index, "action_not_allowed", "'${type ?: "?"}' is not an action this tool can run.", "Use one of: ${DATA_ACTIONS.joinToString()}.")
+            if (json == null || (type !in DATA_ACTIONS && type !in PLAYER_ACTIONS)) {
+                problem(
+                    index,
+                    "action_not_allowed",
+                    "'${type ?: "?"}' is not an action this tool can run.",
+                    "Use one of: ${(DATA_ACTIONS + PLAYER_ACTIONS).joinToString()}.",
+                )
                 return@forEachIndexed
             }
             val action = runCatching { LenientJson.decodeFromJsonElement(Action.serializer(), json) }.getOrElse {
-                problem(index, "invalid_action", it.message?.lineSequence()?.first() ?: "cannot read the action", "See the tool description for the fields of $type.")
+                problem(
+                    index,
+                    "invalid_action",
+                    it.message?.lineSequence()?.first() ?: "cannot read the action",
+                    "See the tool description for the fields of $type.",
+                )
                 return@forEachIndexed
             }
             when (action) {
@@ -432,13 +508,25 @@ class AgentTools(
                     val id = action.id?.trim()?.takeIf { it.isNotEmpty() } ?: newCollectionId(name, collections.keys)
                     when {
                         name.isEmpty() -> problem(index, "invalid_action", "name must not be blank.", "Give the collection a name.")
-                        id in collections -> problem(index, "duplicate_collection", "A collection with id '$id' already exists.", "Choose another id, or add to the existing collection.")
+
+                        id in collections -> problem(
+                            index,
+                            "duplicate_collection",
+                            "A collection with id '$id' already exists.",
+                            "Choose another id, or add to the existing collection.",
+                        )
+
                         action.type != null && action.type !in types -> problem(
                             index,
                             "unknown_collection_type",
                             "There is no collection type '${action.type}'.",
-                            if (types.isEmpty()) "Leave collectionType out." else "Use one of: ${types.joinToString()}, or leave collectionType out.",
+                            if (types.isEmpty()) {
+                                "Leave collectionType out."
+                            } else {
+                                "Use one of: ${types.joinToString()}, or leave collectionType out."
+                            },
                         )
+
                         else -> {
                             collections[id] = name
                             actions += Action.CollectionCreate(id = id, name = name, type = action.type)
@@ -446,6 +534,7 @@ class AgentTools(
                         }
                     }
                 }
+
                 is Action.CollectionRename -> collection(index, action.collectionId)?.let { old ->
                     val name = action.name.trim()
                     if (name.isEmpty()) {
@@ -456,6 +545,7 @@ class AgentTools(
                         lines += "Rename \"$old\" to \"$name\""
                     }
                 }
+
                 is Action.CollectionDelete -> collection(index, action.collectionId)?.let { name ->
                     val items = stored.firstOrNull { it.id == action.collectionId }?.itemCount ?: 0
                     collections.remove(action.collectionId)
@@ -464,6 +554,7 @@ class AgentTools(
                     warnings += "Deleting \"$name\" removes its $items item(s) from the collection and cannot be undone. " +
                         "The videos and your watch history stay."
                 }
+
                 is Action.CollectionAddItem -> {
                     val name = collection(index, action.collectionId)
                     val title = video(index, action.videoId)
@@ -472,6 +563,7 @@ class AgentTools(
                         lines += "Add \"$title\" to \"$name\""
                     }
                 }
+
                 is Action.CollectionRemoveItem -> {
                     val name = collection(index, action.collectionId)
                     val title = video(index, action.videoId)
@@ -480,6 +572,7 @@ class AgentTools(
                         lines += "Remove \"$title\" from \"$name\""
                     }
                 }
+
                 is Action.ItemSetField -> {
                     val name = collection(index, action.collectionId)
                     val title = video(index, action.videoId)
@@ -490,7 +583,86 @@ class AgentTools(
                         lines += "Set ${action.key} to \"${action.value}\" on \"$title\" in \"$name\""
                     }
                 }
-                else -> problem(index, "action_not_allowed", "'$type' is not an action this tool can run.", "Use one of: ${DATA_ACTIONS.joinToString()}.")
+
+                is Action.PlayerSleep -> when {
+                    action.minutes !in 1..600 -> problem(
+                        index,
+                        "invalid_action",
+                        "minutes must be between 1 and 600.",
+                        "Use a whole number of minutes, for example 30."
+                    )
+
+                    action.mode !in setOf("pause", "closeApp") -> problem(
+                        index,
+                        "invalid_action",
+                        "mode must be pause or closeApp.",
+                        "Use pause to stop playback, or closeApp to close the app as well."
+                    )
+
+                    else -> {
+                        actions += action
+                        lines += if (action.mode == "closeApp") {
+                            "Close the app after ${action.minutes} minutes"
+                        } else {
+                            "Pause playback after ${action.minutes} minutes"
+                        }
+                    }
+                }
+
+                Action.PlayerSleepEndOfItem -> {
+                    actions += action
+                    lines += "Stop after the current video"
+                }
+
+                Action.PlayerCancelSleep -> {
+                    actions += action
+                    lines += "Cancel the sleep timer"
+                }
+
+                is Action.PlayerAudioOnly -> {
+                    actions += action
+                    lines += if (action.enabled) "Play audio only" else "Show the video again"
+                }
+
+                is Action.DownloadSave -> {
+                    val id = action.videoId
+                    if (id == null) {
+                        actions += action
+                        lines += "Save the video playing now for offline playback"
+                    } else {
+                        video(index, id)?.let { title ->
+                            actions += action
+                            lines += "Save \"$title\" for offline playback"
+                        }
+                    }
+                }
+
+                is Action.DownloadRemove -> video(index, action.videoId)?.let { title ->
+                    actions += action
+                    lines += "Remove \"$title\" from downloads"
+                }
+
+                is Action.SettingsSet -> {
+                    val label = SETTING_LABELS[action.key]
+                    if (label == null) {
+                        problem(
+                            index,
+                            "invalid_action",
+                            "'${action.key}' is not a setting the assistant may change.",
+                            "Use one of: ${SETTING_LABELS.keys.joinToString()}."
+                        )
+                    } else {
+                        actions += action
+                        lines += "${if (action.enabled) "Turn on" else "Turn off"} $label"
+                    }
+                }
+
+                else -> problem(
+                    index,
+                    "action_not_allowed",
+                    "'$type' is not an action this tool can run.",
+                    "Use one of: ${(DATA_ACTIONS + PLAYER_ACTIONS).joinToString()}."
+                )
             }
         }
         if (problems.isNotEmpty()) return ToolOutcome(errors(problems))
@@ -567,8 +739,7 @@ class AgentTools(
     private fun encode(list: List<DefinitionError>): JsonElement =
         DefinitionJson.encodeToJsonElement(ListSerializer(DefinitionError.serializer()), list)
 
-    private fun error(code: String, message: String, hint: String): String =
-        errors(listOf(DefinitionError(code, "tool", message, hint)))
+    private fun error(code: String, message: String, hint: String): String = errors(listOf(DefinitionError(code, "tool", message, hint)))
 
     companion object {
         const val GET_DEFINITION = "get_definition"
@@ -592,6 +763,26 @@ class AgentTools(
             "collection.removeItem",
             "item.setField",
         )
+
+        /** Ephemeral player controls; they still wait for the user's confirmation. */
+        val PLAYER_ACTIONS = listOf(
+            "player.sleep",
+            "player.sleepEndOfItem",
+            "player.cancelSleep",
+            "player.audioOnly",
+            "download.save",
+            "download.remove",
+            "settings.set",
+        )
+
+        val SETTING_LABELS = mapOf(
+            "sponsorBlock" to "Skip sponsors",
+            "deArrow" to "Community titles and thumbnails",
+            "pictureInPicture" to "Picture in picture",
+            "autoplayNext" to "Autoplay next",
+            "pauseHistory" to "Pause history",
+            "pauseLearning" to "Pause learning",
+        )
         private const val COMPONENT_PREFIX = "Component_"
         private val DEFINITION_SCOPES =
             setOf("theme", "navigation", "contentRules", "videoScreen", "workflows", "collectionTypes", "dataSources", "screens")
@@ -606,9 +797,12 @@ class AgentTools(
 
         private fun params(vararg fields: Pair<String, String>): JsonObject = buildJsonObject {
             put("type", "object")
-            put("properties", buildJsonObject {
-                fields.forEach { (name, type) -> put(name, buildJsonObject { put("type", type) }) }
-            })
+            put(
+                "properties",
+                buildJsonObject {
+                    fields.forEach { (name, type) -> put(name, buildJsonObject { put("type", type) }) }
+                }
+            )
         }
     }
 }

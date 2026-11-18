@@ -4,9 +4,9 @@ import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CapabilityCatalog
-import com.morphix.core.api.Query
 import com.morphix.core.api.PageFailureCodes
 import com.morphix.core.api.PageResult
+import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
@@ -15,17 +15,19 @@ import com.morphix.core.api.Sources
 import com.morphix.core.api.UiCommand
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchState
+import com.morphix.core.model.AppSettings
+import com.morphix.core.model.HistoryEntry
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.data.local.WatchSnapshot
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -264,6 +266,79 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `recommended rows carry a why-this reason`() = runTest {
+        val history = FakeHistoryRepository().apply {
+            historyFlow.value = listOf(
+                HistoryEntry(
+                    videoId = "seed",
+                    title = "A seed video",
+                    durationMs = 600_000,
+                    positionMs = 600_000,
+                    lastWatchedAt = System.currentTimeMillis() - 60_000,
+                    completedAt = 1,
+                ),
+            )
+        }
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        val kernel = testKernel(history = history, videoSource = source)
+        val state = kernel.observe(Query(Sources.RECOMMENDED, limit = 10)).first { it is QueryState.Data }
+        val row = (state as QueryState.Data).rows.filterIsInstance<Row.Video>().first { it.id == "r1" }
+        assertEquals("Because you watched A seed video", row.reason)
+    }
+
+    @Test
+    fun `the sleep timer end-of-video mode stops the queue and consumes itself`() = runTest {
+        val playback = FakePlaybackController()
+        val queue = com.morphix.media.PlaybackQueue()
+        val timer = com.morphix.media.SleepTimer(playback, this, tickMs = 1_000L)
+        val kernel = testKernel(playback = playback, queue = queue, sleepTimer = timer)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+
+        playback.emit(PlaybackInfo(videoId = "v1", durationMs = 100_000, positionMs = 50_000, isPlaying = true))
+        kernel.perform(Action.QueueAdd("q1"))
+        timer.startEndOfItem()
+
+        playback.emit(PlaybackInfo(videoId = "v1", durationMs = 100_000, positionMs = 100_000, isEnded = true))
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(playback.played.isEmpty())
+        assertEquals(listOf("q1"), queue.items.value.map { it.id })
+        assertFalse(timer.state.value.active)
+        kernelScope.cancel()
+    }
+
+    @Test
+    fun `player and download actions are callable through the kernel`() = runTest {
+        val playback = FakePlaybackController()
+        val timer = com.morphix.media.SleepTimer(playback, this, tickMs = 1_000L)
+        val downloads = FakeVideoDownloads()
+        val settings = FakeSettingsRepository()
+        val kernel = testKernel(playback = playback, sleepTimer = timer, downloads = downloads, settings = settings)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayerSleep(30)))
+        assertEquals(com.morphix.media.SleepTimer.Mode.Countdown, timer.state.value.mode)
+        assertEquals(30, timer.state.value.minutes)
+        assertTrue(kernel.perform(Action.PlayerSleep(0)) is ActionResult.Rejected)
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayerCancelSleep))
+        assertFalse(timer.state.value.active)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayerAudioOnly(true)))
+        assertTrue(playback.audioOnly)
+
+        playback.emit(PlaybackInfo(videoId = "v1"))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.DownloadSave()))
+        assertTrue(downloads.isSaved("v1"))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.DownloadRemove("v1")))
+        assertFalse(downloads.isSaved("v1"))
+        assertTrue(kernel.perform(Action.DownloadSave("")) is ActionResult.Rejected)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.SettingsSet("sponsorBlock", true)))
+        assertTrue(settings.settings.first().sponsorBlock)
+        assertTrue(kernel.perform(Action.SettingsSet("nope", true)) is ActionResult.Rejected)
+    }
+
+    @Test
     fun `remote rows are enriched with watch state`() = runTest {
         val history = FakeHistoryRepository()
         history.states["v1"] = WatchSnapshot(positionMs = 20_000, durationMs = 100_000, completedAt = null)
@@ -411,6 +486,29 @@ class MorphixKernelTest {
         testScheduler.advanceUntilIdle()
         assertEquals(2, history.records.size)
         assertTrue(history.records.last().completed)
+        kernelScope.cancel()
+    }
+
+    @Test
+    fun `paused history writes nothing until it is turned back on`() = runTest {
+        val playback = FakePlaybackController()
+        val history = FakeHistoryRepository()
+        val settings = FakeSettingsRepository()
+        settings.set(AppSettings(pauseHistory = true))
+        val kernel = testKernel(playback = playback, history = history, settings = settings)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+
+        playback.emit(PlaybackInfo(videoId = "v1", durationMs = 600_000, positionMs = 6_000, isPlaying = true))
+        playback.departed.emit(PlaybackInfo(videoId = "v1", title = "A", durationMs = 600_000, positionMs = 243_217))
+        testScheduler.advanceUntilIdle()
+        assertTrue(history.records.isEmpty())
+
+        settings.set(AppSettings(pauseHistory = false))
+        playback.emit(PlaybackInfo(videoId = "v2", durationMs = 600_000, positionMs = 6_000, isPlaying = true))
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, history.records.size)
+        assertEquals("v2", history.records.single().video.id)
         kernelScope.cancel()
     }
 

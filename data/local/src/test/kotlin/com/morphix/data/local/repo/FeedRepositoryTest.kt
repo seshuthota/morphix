@@ -67,12 +67,46 @@ class FeedRepositoryTest {
     }
 
     @Test
+    fun `an automatic refresh respects the per-channel TTL and force ignores it`() = runTest {
+        database.subscriptionDao().insert(subscription("UCa", "https://youtube.com/@a", "Alpha"))
+        val source = FakeVideoSource().apply {
+            feeds["UCa"] = listOf(FeedEntry(video("a1", 100), "UCa", "Alpha", fetchedAt = 1))
+        }
+        var now = 1_000_000L
+        val repository = FeedRepositoryImpl(
+            database,
+            database.feedDao(),
+            database.subscriptionDao(),
+            source,
+            clock = { now }
+        )
+
+        repository.refresh(force = false)
+        assertEquals(1, source.totalCalls)
+
+        // Past the 15-minute global window but inside the 30-minute channel window.
+        now += 16 * 60 * 1000L
+        repository.refresh(force = false)
+        assertEquals(1, source.totalCalls)
+
+        // Past the channel window: the channel is due again.
+        now += 15 * 60 * 1000L
+        repository.refresh(force = false)
+        assertEquals(2, source.totalCalls)
+
+        // An explicit refresh refetches even a fresh channel.
+        now += 1_000L
+        repository.refresh(force = true)
+        assertEquals(3, source.totalCalls)
+    }
+
+    @Test
     fun `rss rows get durations from the videos tab`() = runTest {
         database.subscriptionDao().insert(subscription("UCa", "https://youtube.com/@a", "Alpha"))
         val source = FakeVideoSource().apply {
             feeds["UCa"] = listOf(
                 FeedEntry(video("a1", 100).copy(durationSec = null), "UCa", "Alpha", fetchedAt = 1),
-                FeedEntry(video("a2", 90).copy(durationSec = null), "UCa", "Alpha", fetchedAt = 1),
+                FeedEntry(video("a2", 90).copy(durationSec = null), "UCa", "Alpha", fetchedAt = 1)
             )
             durations["UCa"] = mapOf("a1" to 914L)
         }
@@ -143,7 +177,7 @@ class FeedRepositoryTest {
         url = url,
         name = name,
         avatarUrl = null,
-        subscribedAt = 1L,
+        subscribedAt = 1L
     )
 
     private fun video(id: String, uploadedAt: Long) = VideoItem(
@@ -152,7 +186,7 @@ class FeedRepositoryTest {
         title = id,
         channelId = null,
         channelName = null,
-        uploadedAt = PRUNE_SAFE_NOW + uploadedAt,
+        uploadedAt = PRUNE_SAFE_NOW + uploadedAt
     )
 
     private companion object {
@@ -160,14 +194,14 @@ class FeedRepositoryTest {
         val PRUNE_SAFE_NOW = System.currentTimeMillis()
     }
 
-    private class FakeVideoSource : VideoSource {        val feeds = mutableMapOf<String, List<FeedEntry>>()
+    private class FakeVideoSource : VideoSource {
+        val feeds = mutableMapOf<String, List<FeedEntry>>()
         val videos = mutableMapOf<String, List<VideoItem>>()
         val failingFeeds = mutableSetOf<String>()
         val failingVideos = mutableSetOf<String>()
         val durations = mutableMapOf<String, Map<String, Long>>()
 
-        override suspend fun channelVideoDurations(channelId: String): Map<String, Long> =
-            durations[channelId].orEmpty()
+        override suspend fun channelVideoDurations(channelId: String): Map<String, Long> = durations[channelId].orEmpty()
         private var feedCalls = 0
         private var videoCalls = 0
         val totalCalls: Int get() = feedCalls + videoCalls
@@ -184,21 +218,17 @@ class FeedRepositoryTest {
             return videos[url].orEmpty().asSinglePage()
         }
 
-        override suspend fun search(
-            query: String,
-            filter: SearchFilter,
-        ): PagedResult<SearchResultItem> = throw UnsupportedOperationException("not used")
+        override suspend fun search(query: String, filter: SearchFilter): PagedResult<SearchResultItem> =
+            throw UnsupportedOperationException("not used")
 
         override suspend fun suggestions(query: String): List<String> = emptyList()
 
         override suspend fun streamDetails(videoId: String, startPositionMs: Long): StreamDetails =
             throw UnsupportedOperationException("not used")
 
-        override suspend fun channel(url: String): ChannelSummary =
-            throw UnsupportedOperationException("not used")
+        override suspend fun channel(url: String): ChannelSummary = throw UnsupportedOperationException("not used")
 
-        override suspend fun comments(videoId: String): PagedResult<CommentItem> =
-            throw UnsupportedOperationException("not used")
+        override suspend fun comments(videoId: String): PagedResult<CommentItem> = throw UnsupportedOperationException("not used")
 
         override suspend fun replies(videoId: String, commentId: String): PagedResult<CommentItem> =
             throw UnsupportedOperationException("not used")

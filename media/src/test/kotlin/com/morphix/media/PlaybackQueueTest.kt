@@ -10,6 +10,16 @@ import org.junit.jupiter.api.Test
 class PlaybackQueueTest {
     private fun video(id: String, title: String = "") = VideoItem(id = id, url = "u/$id", title = title)
 
+    private class FakeQueueStore(initial: List<VideoItem> = emptyList()) : QueueStore {
+        private var items = initial
+        val saved = mutableListOf<List<VideoItem>>()
+        override fun load() = items
+        override fun save(items: List<VideoItem>) {
+            this.items = items
+            saved += items
+        }
+    }
+
     @Test
     fun `holds each video once and polls in order`() {
         val queue = PlaybackQueue()
@@ -25,5 +35,27 @@ class PlaybackQueueTest {
         assertEquals("b", queue.poll()?.id)
         assertEquals("a", queue.poll()?.id)
         assertNull(queue.poll())
+    }
+
+    @Test
+    fun `a saved queue comes back and every change is written`() {
+        val store = FakeQueueStore(listOf(video("x"), video("y")))
+        val queue = PlaybackQueue(store)
+        assertEquals(listOf("x", "y"), queue.items.value.map { it.id })
+
+        queue.playNext(video("z"))
+        assertEquals(listOf("z", "x", "y"), store.saved.last().map { it.id })
+
+        assertEquals("z", queue.poll()?.id)
+        assertEquals(listOf("x", "y"), store.saved.last().map { it.id })
+
+        queue.clear()
+        assertTrue(store.saved.last().isEmpty())
+    }
+
+    @Test
+    fun `a saved queue with duplicate ids is cleaned on load`() {
+        val queue = PlaybackQueue(FakeQueueStore(listOf(video("a"), video("a"), video("b"))))
+        assertEquals(listOf("a", "b"), queue.items.value.map { it.id })
     }
 }

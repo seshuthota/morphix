@@ -48,6 +48,11 @@ sealed interface PatchOp {
     data class RemoveScreen(val id: String) : PatchOp
 
     /** Adds or replaces a data source (a query template; params may reference screen params). */
+    // Replaces a screen's param list; refs to a removed param fail validation.
+    @Serializable
+    @SerialName("set_screen_params")
+    data class SetScreenParams(val screen: String, val params: List<ScreenParam>) : PatchOp
+
     @Serializable
     @SerialName("set_data_source")
     data class SetDataSource(val name: String, val query: QuerySpec) : PatchOp
@@ -91,10 +96,7 @@ sealed interface PatchOp {
 }
 
 sealed interface PatchResult {
-    data class Applied(
-        val experience: Experience,
-        val warnings: List<DefinitionError> = emptyList(),
-    ) : PatchResult
+    data class Applied(val experience: Experience, val warnings: List<DefinitionError> = emptyList()) : PatchResult
 
     data class Rejected(val errors: List<DefinitionError>) : PatchResult
 }
@@ -110,7 +112,12 @@ object PatchApplier {
             return rejected(Codes.EMPTY_PATCH, "ops", "The patch has no ops.", "Add at least one op.")
         }
         if (patch.ops.size > Limits.MAX_PATCH_OPS) {
-            return rejected(Codes.LIMIT_EXCEEDED, "ops", "${patch.ops.size} ops; the limit is ${Limits.MAX_PATCH_OPS}.", "Split the change.")
+            return rejected(
+                Codes.LIMIT_EXCEEDED,
+                "ops",
+                "${patch.ops.size} ops; the limit is ${Limits.MAX_PATCH_OPS}.",
+                "Split the change."
+            )
         }
         var current = experience
         patch.ops.forEachIndexed { index, op ->
@@ -133,12 +140,22 @@ object PatchApplier {
 
     private fun applyOne(e: Experience, op: PatchOp, name: String): OpOutcome = when (op) {
         is PatchOp.SetProps -> setProps(e, op, name)
+
         is PatchOp.Insert -> insert(e, op, name)
+
         is PatchOp.Move -> move(e, op, name)
+
         is PatchOp.Remove -> remove(e, op, name)
+
         is PatchOp.AddScreen -> {
             if (e.screens.any { it.id == op.screen.id }) {
-                fail(Codes.DUPLICATE_ID, name, op.screen.id, "Screen '${op.screen.id}' already exists.", "Choose a new id or edit the existing screen.")
+                fail(
+                    Codes.DUPLICATE_ID,
+                    name,
+                    op.screen.id,
+                    "Screen '${op.screen.id}' already exists.",
+                    "Choose a new id or edit the existing screen."
+                )
             } else {
                 val at = clamp(op.index, e.screens.size)
                 OpOutcome.Ok(e.copy(screens = e.screens.toMutableList().apply { add(at, op.screen) }))
@@ -147,9 +164,33 @@ object PatchApplier {
 
         is PatchOp.RemoveScreen -> {
             if (e.screens.none { it.id == op.id }) {
-                fail(Codes.UNKNOWN_TARGET, name, op.id, "Screen '${op.id}' does not exist.", "Screens: ${e.screens.joinToString { it.id }}.")
+                fail(
+                    Codes.UNKNOWN_TARGET,
+                    name,
+                    op.id,
+                    "Screen '${op.id}' does not exist.",
+                    "Screens: ${e.screens.joinToString {
+                        it.id
+                    }}."
+                )
             } else {
                 OpOutcome.Ok(e.copy(screens = e.screens.filterNot { it.id == op.id }))
+            }
+        }
+
+        is PatchOp.SetScreenParams -> {
+            if (e.screen(op.screen) == null) {
+                fail(
+                    Codes.UNKNOWN_TARGET,
+                    name,
+                    op.screen,
+                    "Screen '${op.screen}' does not exist.",
+                    "Screens: ${e.screens.joinToString {
+                        it.id
+                    }}."
+                )
+            } else {
+                OpOutcome.Ok(e.copy(screens = e.screens.map { if (it.id == op.screen) it.copy(params = op.params) else it }))
             }
         }
 
@@ -157,7 +198,13 @@ object PatchApplier {
 
         is PatchOp.RemoveDataSource -> {
             if (op.name !in e.dataSources) {
-                fail(Codes.UNKNOWN_TARGET, name, op.name, "Data source '${op.name}' does not exist.", "Data sources: ${e.dataSources.keys.joinToString()}.")
+                fail(
+                    Codes.UNKNOWN_TARGET,
+                    name,
+                    op.name,
+                    "Data source '${op.name}' does not exist.",
+                    "Data sources: ${e.dataSources.keys.joinToString()}."
+                )
             } else {
                 OpOutcome.Ok(e.copy(dataSources = e.dataSources - op.name))
             }
@@ -183,7 +230,15 @@ object PatchApplier {
 
         is PatchOp.RemoveCollectionType -> {
             if (e.collectionType(op.id) == null) {
-                fail(Codes.UNKNOWN_TARGET, name, op.id, "Collection type '${op.id}' does not exist.", "Types: ${e.collectionTypes.joinToString { it.id }}.")
+                fail(
+                    Codes.UNKNOWN_TARGET,
+                    name,
+                    op.id,
+                    "Collection type '${op.id}' does not exist.",
+                    "Types: ${e.collectionTypes.joinToString {
+                        it.id
+                    }}."
+                )
             } else {
                 OpOutcome.Ok(e.copy(collectionTypes = e.collectionTypes.filterNot { it.id == op.id }))
             }
@@ -198,7 +253,15 @@ object PatchApplier {
 
         is PatchOp.RemoveWorkflow -> {
             if (e.workflows.none { it.id == op.id }) {
-                fail(Codes.UNKNOWN_TARGET, name, op.id, "Workflow '${op.id}' does not exist.", "Workflows: ${e.workflows.joinToString { it.id }}.")
+                fail(
+                    Codes.UNKNOWN_TARGET,
+                    name,
+                    op.id,
+                    "Workflow '${op.id}' does not exist.",
+                    "Workflows: ${e.workflows.joinToString {
+                        it.id
+                    }}."
+                )
             } else {
                 OpOutcome.Ok(e.copy(workflows = e.workflows.filterNot { it.id == op.id }))
             }
@@ -227,9 +290,9 @@ object PatchApplier {
                         name,
                         "videoScreen",
                         "videoScreen does not decode after the merge: ${it.message?.lineSequence()?.first()}",
-                        "sections is a list, player is an object with defaultSpeed and doubleTapSeekSec.",
+                        "sections is a list, player is an object with defaultSpeed and doubleTapSeekSec."
                     )
-                },
+                }
             )
     }
 
@@ -238,16 +301,29 @@ object PatchApplier {
             ?: return fail(Codes.UNKNOWN_TARGET, name, op.id, "Node '${op.id}' does not exist.", "Use the id of an existing node.")
         val updated: Node = when (node) {
             is Node.Component -> node.copy(props = mergeObject(node.props, op.props))
+
             is Node.Container -> {
                 val unknown = op.props.keys - setOf("title", "columns")
                 if (unknown.isNotEmpty()) {
-                    return fail(Codes.UNKNOWN_PROP, name, op.id, "A container has no prop ${unknown.joinToString()}.", "Containers accept title (section) and columns (grid).")
+                    return fail(
+                        Codes.UNKNOWN_PROP,
+                        name,
+                        op.id,
+                        "A container has no prop ${unknown.joinToString()}.",
+                        "Containers accept title (section) and columns (grid)."
+                    )
                 }
                 val encoded = DefinitionJson.encodeToJsonElement(Node.serializer(), node).jsonObject
                 val merged = mergeObject(encoded, op.props)
                 runCatching { DefinitionJson.decodeFromJsonElement(Node.serializer(), merged) }
                     .getOrElse {
-                        return fail(Codes.INVALID_MERGE, name, op.id, "Container props do not decode: ${it.message?.lineSequence()?.first()}", "title is a string, columns an integer.")
+                        return fail(
+                            Codes.INVALID_MERGE,
+                            name,
+                            op.id,
+                            "Container props do not decode: ${it.message?.lineSequence()?.first()}",
+                            "title is a string, columns an integer."
+                        )
                     }
             }
         }
@@ -256,9 +332,21 @@ object PatchApplier {
 
     private fun insert(e: Experience, op: PatchOp.Insert, name: String): OpOutcome {
         val (_, parent) = e.findNode(op.parentId)
-            ?: return fail(Codes.UNKNOWN_TARGET, name, op.parentId, "Parent '${op.parentId}' does not exist.", "Use the id of an existing container.")
+            ?: return fail(
+                Codes.UNKNOWN_TARGET,
+                name,
+                op.parentId,
+                "Parent '${op.parentId}' does not exist.",
+                "Use the id of an existing container."
+            )
         if (parent !is Node.Container) {
-            return fail(Codes.NOT_A_CONTAINER, name, op.parentId, "'${op.parentId}' is a component and has no children.", "Insert under a container.")
+            return fail(
+                Codes.NOT_A_CONTAINER,
+                name,
+                op.parentId,
+                "'${op.parentId}' is a component and has no children.",
+                "Insert under a container."
+            )
         }
         val clash = op.node.allNodes().map { it.id }.firstOrNull { id -> e.findNode(id) != null }
         if (clash != null) {
@@ -268,7 +356,7 @@ object PatchApplier {
             replaceNode(e, parent.id) {
                 val p = it as Node.Container
                 p.copy(children = p.children.toMutableList().apply { add(clamp(op.index, size), op.node) })
-            },
+            }
         )
     }
 
@@ -279,19 +367,37 @@ object PatchApplier {
             return fail(Codes.CANNOT_REMOVE_ROOT, name, op.id, "A screen root cannot be moved.", "Move its children instead.")
         }
         val (_, parent) = e.findNode(op.parentId)
-            ?: return fail(Codes.UNKNOWN_TARGET, name, op.parentId, "Parent '${op.parentId}' does not exist.", "Use the id of an existing container.")
+            ?: return fail(
+                Codes.UNKNOWN_TARGET,
+                name,
+                op.parentId,
+                "Parent '${op.parentId}' does not exist.",
+                "Use the id of an existing container."
+            )
         if (parent !is Node.Container) {
-            return fail(Codes.NOT_A_CONTAINER, name, op.parentId, "'${op.parentId}' is a component and has no children.", "Move under a container.")
+            return fail(
+                Codes.NOT_A_CONTAINER,
+                name,
+                op.parentId,
+                "'${op.parentId}' is a component and has no children.",
+                "Move under a container."
+            )
         }
         if (node.allNodes().any { it.id == op.parentId }) {
-            return fail(Codes.MOVE_INTO_SELF, name, op.id, "Cannot move '${op.id}' into itself.", "Choose a parent outside the moved subtree.")
+            return fail(
+                Codes.MOVE_INTO_SELF,
+                name,
+                op.id,
+                "Cannot move '${op.id}' into itself.",
+                "Choose a parent outside the moved subtree."
+            )
         }
         val without = detach(e, op.id)
         return OpOutcome.Ok(
             replaceNode(without, op.parentId) {
                 val p = it as Node.Container
                 p.copy(children = p.children.toMutableList().apply { add(clamp(op.index, size), node) })
-            },
+            }
         )
     }
 
@@ -299,7 +405,13 @@ object PatchApplier {
         val (screen, _) = e.findNode(op.id)
             ?: return fail(Codes.UNKNOWN_TARGET, name, op.id, "Node '${op.id}' does not exist.", "Use the id of an existing node.")
         if (screen.root.id == op.id) {
-            return fail(Codes.CANNOT_REMOVE_ROOT, name, op.id, "A screen root cannot be removed.", "Use remove_screen, or remove its children.")
+            return fail(
+                Codes.CANNOT_REMOVE_ROOT,
+                name,
+                op.id,
+                "A screen root cannot be removed.",
+                "Use remove_screen, or remove its children."
+            )
         }
         return OpOutcome.Ok(detach(e, op.id))
     }
@@ -309,7 +421,7 @@ object PatchApplier {
         target: String,
         current: T,
         changes: JsonObject,
-        serializer: kotlinx.serialization.KSerializer<T>,
+        serializer: kotlinx.serialization.KSerializer<T>
     ): MergeOutcome<T> {
         val base = DefinitionJson.encodeToJsonElement(serializer, current).jsonObject
         val merged = mergeObject(base, changes)
@@ -322,10 +434,10 @@ object PatchApplier {
                             Codes.INVALID_MERGE,
                             "$op:$target",
                             "$target does not decode after the merge: ${it.message?.lineSequence()?.first()}",
-                            "Check key names and value types against the schema.",
-                        ),
+                            "Check key names and value types against the schema."
+                        )
                     )
-                },
+                }
             )
     }
 
@@ -360,8 +472,7 @@ object PatchApplier {
         else -> this
     }
 
-    private fun detach(e: Experience, id: String): Experience =
-        e.copy(screens = e.screens.map { it.copy(root = it.root.without(id)) })
+    private fun detach(e: Experience, id: String): Experience = e.copy(screens = e.screens.map { it.copy(root = it.root.without(id)) })
 
     private fun Node.without(id: String): Node = when (this) {
         is Node.Container -> copy(children = children.filterNot { it.id == id }.map { it.without(id) })

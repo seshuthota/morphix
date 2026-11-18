@@ -12,30 +12,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,10 +28,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,10 +46,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,9 +62,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,11 +102,14 @@ fun VideoScreen(
     onAddToCollection: ((videoId: String) -> Unit)? = null,
     /** "Play next" ([Boolean] true) or "Add to queue" for a related video; null hides the menu. */
     onQueue: ((videoId: String, next: Boolean) -> Unit)? = null,
-    viewModel: VideoViewModel = hiltViewModel(),
+    viewModel: VideoViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val player by viewModel.player.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
+    val sleep by viewModel.sleep.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
+    val copyDiagnostics = { clipboard.setText(AnnotatedString(viewModel.playbackLog())) }
     val listState = rememberLazyListState()
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -118,8 +121,14 @@ fun VideoScreen(
         onVideoClick(item.id)
     }
     val playNext: (() -> Unit)? = when {
-        queuedNext != null -> { { playQueued(queuedNext) } }
-        nextVideo != null -> { { onVideoClick(nextVideo.id) } }
+        queuedNext != null -> {
+            { playQueued(queuedNext) }
+        }
+
+        nextVideo != null -> {
+            { onVideoClick(nextVideo.id) }
+        }
+
         else -> null
     }
     val enterPip: (() -> Unit)? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -127,7 +136,7 @@ fun VideoScreen(
             context.findActivity()?.enterPictureInPictureMode(
                 PictureInPictureParams.Builder()
                     .setAspectRatio(Rational(16, 9))
-                    .build(),
+                    .build()
             )
         }
     } else {
@@ -196,7 +205,10 @@ fun VideoScreen(
             onToggleCaptions = viewModel::setCaptionsEnabled,
             onSelectCaption = viewModel::selectCaption,
             onSetLooping = viewModel::setLooping,
+            onSetAudioOnly = viewModel::setAudioOnly,
+            onToggleDownload = viewModel::toggleDownload,
             onRetry = viewModel::retryPlayback,
+            onCopyDiagnostics = copyDiagnostics,
             player = player,
             modifier = modifier.fillMaxSize(),
             doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
@@ -204,7 +216,12 @@ fun VideoScreen(
             onPlayNext = playNext,
             onEnterPip = enterPip,
             chapters = chapters,
-            showControls = !inPip,
+            sleep = sleep,
+            onStartSleep = viewModel::startSleep,
+            onStartCloseAppSleep = viewModel::startCloseAppSleep,
+            onStartEndOfItemSleep = viewModel::startSleepAtEndOfVideo,
+            onCancelSleep = viewModel::cancelSleep,
+            showControls = !inPip
         )
         return
     }
@@ -212,11 +229,11 @@ fun VideoScreen(
     Scaffold(modifier = modifier) { padding ->
         when {
             state.isLoading && state.details == null -> LoadingState(
-                Modifier.fillMaxSize().padding(padding),
+                Modifier.fillMaxSize().padding(padding)
             )
 
             state.details == null -> Column(
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize().padding(padding)
             ) {
                 TopAppBar(
                     title = { Text("Video") },
@@ -224,12 +241,12 @@ fun VideoScreen(
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
-                    },
+                    }
                 )
                 ErrorState(
                     error = state.error ?: com.morphix.core.model.SourceError.Unknown(),
                     onRetry = viewModel::retryAll,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize()
                 )
             }
 
@@ -260,7 +277,10 @@ fun VideoScreen(
                         onToggleCaptions = viewModel::setCaptionsEnabled,
                         onSelectCaption = viewModel::selectCaption,
                         onSetLooping = viewModel::setLooping,
+                        onSetAudioOnly = viewModel::setAudioOnly,
+                        onToggleDownload = viewModel::toggleDownload,
                         onRetry = viewModel::retryPlayback,
+                        onCopyDiagnostics = copyDiagnostics,
                         player = player,
                         modifier = Modifier.fillMaxWidth(),
                         doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
@@ -268,16 +288,21 @@ fun VideoScreen(
                         onPlayNext = playNext,
                         onEnterPip = enterPip,
                         chapters = chapters,
+                        sleep = sleep,
+                        onStartSleep = viewModel::startSleep,
+                        onStartCloseAppSleep = viewModel::startCloseAppSleep,
+                        onStartEndOfItemSleep = viewModel::startSleepAtEndOfVideo,
+                        onCancelSleep = viewModel::cancelSleep,
                         onChaptersClick = if (descriptionInSheet) {
                             { descriptionOpen = true }
                         } else {
                             null
-                        },
+                        }
                     )
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentPadding = PaddingValues(bottom = 32.dp),
+                        contentPadding = PaddingValues(bottom = 32.dp)
                     ) {
                         sections.forEach { section ->
                             when (section) {
@@ -294,27 +319,29 @@ fun VideoScreen(
                                             { descriptionOpen = true }
                                         } else {
                                             null
-                                        },
+                                        }
                                     )
                                 }
 
-                                VideoSectionId.Description -> if (!descriptionInSheet) item(
-                                    key = "description",
-                                    contentType = "description",
-                                ) {
-                                    DescriptionSection(
-                                        description = details.description,
-                                        expanded = state.descriptionExpanded,
-                                        onToggleExpanded = viewModel::toggleDescription,
-                                        onTimestampClick = viewModel::seekToTimestamp,
-                                    )
+                                VideoSectionId.Description -> if (!descriptionInSheet) {
+                                    item(
+                                        key = "description",
+                                        contentType = "description"
+                                    ) {
+                                        DescriptionSection(
+                                            description = details.description,
+                                            expanded = state.descriptionExpanded,
+                                            onToggleExpanded = viewModel::toggleDescription,
+                                            onTimestampClick = viewModel::seekToTimestamp
+                                        )
+                                    }
                                 }
 
                                 VideoSectionId.Comments -> item(key = "comments", contentType = "comments") {
                                     CommentsTeaser(
                                         state = state,
                                         onOpen = { commentsOpen = true },
-                                        onRetry = viewModel::retryComments,
+                                        onRetry = viewModel::retryComments
                                     )
                                 }
 
@@ -326,31 +353,31 @@ fun VideoScreen(
                                         items(
                                             items = queue,
                                             key = { "queue_${it.id}" },
-                                            contentType = { "queue" },
+                                            contentType = { "queue" }
                                         ) { queued ->
                                             VideoCard(
                                                 props = VideoCardProps(
-                                                    style = com.morphix.core.designsystem.component.CardStyle.Compact,
+                                                    style = com.morphix.core.designsystem.component.CardStyle.Compact
                                                 ),
                                                 video = if (queued.title.isBlank()) queued.copy(title = "Loading…") else queued,
                                                 onClick = { playQueued(queued) },
                                                 modifier = Modifier.testTag("queue:${queued.id}"),
                                                 menu = {
                                                     QueueItemMenu(
-                                                        entries = listOf("Remove from queue" to { viewModel.removeFromQueue(queued.id) }),
+                                                        entries = listOf("Remove from queue" to { viewModel.removeFromQueue(queued.id) })
                                                     )
-                                                },
+                                                }
                                             )
                                         }
                                     }
                                     items(
                                         items = details.related,
                                         key = { "related_${it.id}" },
-                                        contentType = { "related" },
+                                        contentType = { "related" }
                                     ) { related ->
                                         VideoCard(
                                             props = VideoCardProps(
-                                                style = com.morphix.core.designsystem.component.CardStyle.Feed,
+                                                style = com.morphix.core.designsystem.component.CardStyle.Feed
                                             ),
                                             video = related,
                                             onClick = { onVideoClick(related.id) },
@@ -360,11 +387,11 @@ fun VideoScreen(
                                                     QueueItemMenu(
                                                         entries = listOf(
                                                             "Play next" to { enqueue(related.id, true) },
-                                                            "Add to queue" to { enqueue(related.id, false) },
-                                                        ),
+                                                            "Add to queue" to { enqueue(related.id, false) }
+                                                        )
                                                     )
                                                 }
-                                            },
+                                            }
                                         )
                                     }
                                 }
@@ -375,16 +402,16 @@ fun VideoScreen(
                 if (descriptionOpen) {
                     ModalBottomSheet(
                         onDismissRequest = { descriptionOpen = false },
-                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                     ) {
                         Text(
                             text = "Description",
                             style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                         LazyColumn(
                             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.72f),
-                            contentPadding = PaddingValues(bottom = 24.dp),
+                            contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
                             item(key = "description") {
                                 DescriptionSection(
@@ -394,7 +421,7 @@ fun VideoScreen(
                                     onTimestampClick = { seconds ->
                                         descriptionOpen = false
                                         viewModel.seekToTimestamp(seconds)
-                                    },
+                                    }
                                 )
                             }
                         }
@@ -403,16 +430,16 @@ fun VideoScreen(
                 if (commentsOpen) {
                     ModalBottomSheet(
                         onDismissRequest = { commentsOpen = false },
-                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                     ) {
                         Text(
                             text = "Comments",
                             style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                         LazyColumn(
                             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.72f),
-                            contentPadding = PaddingValues(bottom = 24.dp),
+                            contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
                             commentsSection(
                                 state = state,
@@ -424,7 +451,7 @@ fun VideoScreen(
                                 onTimestampClick = { seconds ->
                                     commentsOpen = false
                                     viewModel.seekToTimestamp(seconds)
-                                },
+                                }
                             )
                         }
                     }
@@ -439,11 +466,7 @@ fun VideoScreen(
  * a sheet, so related videos stay one scroll away instead of sitting under every comment.
  */
 @Composable
-private fun CommentsTeaser(
-    state: VideoUiState,
-    onOpen: () -> Unit,
-    onRetry: () -> Unit,
-) {
+private fun CommentsTeaser(state: VideoUiState, onOpen: () -> Unit, onRetry: () -> Unit) {
     val first = state.comments.firstOrNull()
     val failed = state.commentsError != null && first == null
     Column(
@@ -454,7 +477,7 @@ private fun CommentsTeaser(
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(enabled = first != null || failed) { if (failed) onRetry() else onOpen() }
             .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("comments-teaser"),
+            .testTag("comments-teaser")
     ) {
         Text(text = "Comments", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
@@ -464,7 +487,7 @@ private fun CommentsTeaser(
                     url = first.avatarUrl,
                     name = first.author,
                     size = 28.dp,
-                    modifier = Modifier.padding(end = 12.dp),
+                    modifier = Modifier.padding(end = 12.dp)
                 )
                 Text(
                     text = first.text,
@@ -472,32 +495,32 @@ private fun CommentsTeaser(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
                 )
                 Icon(
                     Icons.Filled.UnfoldMore,
                     contentDescription = "Show comments",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                    modifier = Modifier.padding(start = 8.dp).size(18.dp)
                 )
             }
 
             state.commentsLoading -> Text(
                 text = "Loading comments…",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             failed -> Text(
                 text = "Couldn't load comments. Tap to retry.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             else -> Text(
                 text = "Comments are disabled or there are none.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -510,7 +533,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
     onToggleExpanded: (String) -> Unit,
     onToggleReplies: (String) -> Unit,
     onLoadMoreReplies: (String) -> Unit,
-    onTimestampClick: (Int) -> Unit,
+    onTimestampClick: (Int) -> Unit
 ) {
     when {
         state.commentsLoading && state.comments.isEmpty() -> item(key = "comments_loading") {
@@ -521,7 +544,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
             ErrorState(
                 error = state.commentsError!!,
                 onRetry = onRetry,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -530,7 +553,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
                 text = "Comments are disabled or there are none.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
         }
 
@@ -538,13 +561,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
             items(
                 items = state.comments,
                 key = { "comment_${it.id}" },
-                contentType = { "comment" },
+                contentType = { "comment" }
             ) { comment ->
                 val replies = state.replies[comment.id]
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                     CommentRow(
                         props = CommentRowProps(
-                            expanded = comment.id in state.expandedComments,
+                            expanded = comment.id in state.expandedComments
                         ),
                         comment = comment,
                         onToggleExpanded = { onToggleExpanded(comment.id) },
@@ -553,13 +576,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
                         } else {
                             null
                         },
-                        onTimestampClick = onTimestampClick,
+                        onTimestampClick = onTimestampClick
                     )
                     if (replies != null && replies.expanded) {
                         RepliesBlock(
                             state = replies,
                             onLoadMore = { onLoadMoreReplies(comment.id) },
-                            onTimestampClick = onTimestampClick,
+                            onTimestampClick = onTimestampClick
                         )
                     }
                 }
@@ -568,7 +591,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
                 item(key = "comments_more") {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         TextButton(onClick = onLoadMore) { Text("Load more comments") }
                     }
@@ -579,23 +602,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
 }
 
 @Composable
-private fun RepliesBlock(
-    state: RepliesUiState,
-    onLoadMore: () -> Unit,
-    onTimestampClick: (Int) -> Unit,
-) {
+private fun RepliesBlock(state: RepliesUiState, onLoadMore: () -> Unit, onTimestampClick: (Int) -> Unit) {
     Column(modifier = Modifier.padding(start = 44.dp)) {
         state.items.forEach { reply ->
             CommentRow(
                 props = CommentRowProps(showReplies = false, textMaxLines = 6),
                 comment = reply,
-                onTimestampClick = onTimestampClick,
+                onTimestampClick = onTimestampClick
             )
         }
         if (state.isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier.padding(8.dp),
-                strokeWidth = 2.dp,
+                strokeWidth = 2.dp
             )
         }
         if (state.error != null) {
@@ -615,18 +634,21 @@ internal fun VideoInfoSection(
     onToggleSubscription: () -> Unit,
     onAddToCollection: (() -> Unit)? = null,
     /** Opens the description; null when the definition hides it, which also drops "more". */
-    onMore: (() -> Unit)? = null,
+    onMore: (() -> Unit)? = null
 ) {
     val video = details.video
     val channelUrl = video.channelUrl?.takeIf { it.isNotBlank() }
-    val openChannel = { channelUrl?.let(onChannelClick); Unit }
+    val openChannel = {
+        channelUrl?.let(onChannelClick)
+        Unit
+    }
     Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
         // The title and the line under it open the description, as on YouTube.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (onMore != null) Modifier.clickable(onClick = onMore) else Modifier)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp)
         ) {
             Text(
                 text = video.title,
@@ -634,7 +656,7 @@ internal fun VideoInfoSection(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("video-title"),
+                modifier = Modifier.testTag("video-title")
             )
             val meta = buildList {
                 Formatters.formatCount(details.likeCount)?.let { add("$it likes") }
@@ -657,18 +679,18 @@ internal fun VideoInfoSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             com.morphix.core.designsystem.component.ChannelAvatar(
                 url = details.uploaderAvatarUrl ?: video.channelAvatarUrl,
                 name = video.channelName ?: "Channel",
                 size = 40.dp,
-                modifier = Modifier.clip(CircleShape).clickable(onClick = openChannel),
+                modifier = Modifier.clip(CircleShape).clickable(onClick = openChannel)
             )
             Spacer(Modifier.width(12.dp))
             SubscribePill(isSubscribed = isSubscribed, onClick = onToggleSubscription)
@@ -689,14 +711,14 @@ private fun SubscribePill(isSubscribed: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .height(36.dp)
             .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = if (isSubscribed) "Subscribed" else "Subscribe",
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = if (isSubscribed) colors.onSurface else colors.surface,
-            maxLines = 1,
+            maxLines = 1
         )
     }
 }
@@ -730,7 +752,7 @@ private fun VideoActions(videoUrl: String, onAddToCollection: (() -> Unit)?) {
                     menuOpen = false
                     clipboard.setText(AnnotatedString(videoUrl))
                     Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
-                },
+                }
             )
             DropdownMenuItem(
                 text = { Text("Open in YouTube") },
@@ -738,7 +760,7 @@ private fun VideoActions(videoUrl: String, onAddToCollection: (() -> Unit)?) {
                 onClick = {
                     menuOpen = false
                     openInYouTube(context, videoUrl)
-                },
+                }
             )
         }
     }
@@ -782,12 +804,12 @@ private fun QueueHeader(count: Int, onClear: () -> Unit) {
             .fillMaxWidth()
             .padding(start = 16.dp, end = 8.dp, top = 8.dp)
             .testTag("queue-header"),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = if (count == 1) "Up next · 1 video" else "Up next · $count videos",
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
         androidx.compose.material3.TextButton(onClick = onClear, modifier = Modifier.testTag("queue-clear")) {
             Text("Clear")
@@ -805,7 +827,7 @@ private fun QueueItemMenu(entries: List<Pair<String, () -> Unit>>) {
                 Icons.Filled.MoreVert,
                 contentDescription = "More",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(20.dp)
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -815,7 +837,7 @@ private fun QueueItemMenu(entries: List<Pair<String, () -> Unit>>) {
                     onClick = {
                         open = false
                         handler()
-                    },
+                    }
                 )
             }
         }

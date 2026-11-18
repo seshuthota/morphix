@@ -7,12 +7,7 @@ import kotlinx.serialization.Serializable
  * one-line [hint] for self-correction. All validation is static; nothing here touches data.
  */
 @Serializable
-data class QueryError(
-    val code: String,
-    val field: String,
-    val message: String,
-    val hint: String,
-)
+data class QueryError(val code: String, val field: String, val message: String, val hint: String)
 
 /** Codes used by [QueryValidator]. */
 object QueryErrorCodes {
@@ -47,7 +42,7 @@ object QueryValidator {
                 QueryErrorCodes.MISSING_SOURCE,
                 "source",
                 "A query needs a source name.",
-                "Use one of: ${catalog.sources.joinToString { it.name }}.",
+                "Use one of: ${catalog.sources.joinToString { it.name }}."
             )
             return errors
         }
@@ -58,7 +53,7 @@ object QueryValidator {
                 QueryErrorCodes.UNKNOWN_SOURCE,
                 "source",
                 "Unknown source '${query.source}'.",
-                "Use one of: ${catalog.sources.joinToString { it.name }}.",
+                "Use one of: ${catalog.sources.joinToString { it.name }}."
             )
             return errors
         }
@@ -71,18 +66,14 @@ object QueryValidator {
         return errors
     }
 
-    private fun validateParams(
-        query: Query,
-        source: SourceCapability,
-        errors: MutableList<QueryError>,
-    ) {
+    private fun validateParams(query: Query, source: SourceCapability, errors: MutableList<QueryError>) {
         source.requiredParams.forEach { name ->
             if (query.params[name].isNullOrBlank()) {
                 errors += error(
                     QueryErrorCodes.MISSING_PARAM,
                     "params.$name",
                     "Source '${source.name}' requires '$name'.",
-                    "Add params.$name to the query.",
+                    "Add params.$name to the query."
                 )
             }
         }
@@ -97,8 +88,20 @@ object QueryValidator {
                     "This source takes no parameters."
                 } else {
                     "Allowed parameters: ${known.joinToString()}."
-                },
+                }
             )
+        }
+
+        if (source.name == Sources.HISTORY) {
+            val q = query.params["q"]
+            if (q != null && q.length > 100) {
+                errors += error(
+                    QueryErrorCodes.INVALID_PARAM,
+                    "params.q",
+                    "The history search is ${q.length} characters; the limit is 100.",
+                    "Use a shorter search."
+                )
+            }
         }
 
         if (source.name == Sources.SEARCH) {
@@ -108,7 +111,7 @@ object QueryValidator {
                     QueryErrorCodes.INVALID_PARAM,
                     "params.kind",
                     "Unknown search kind '$kind'.",
-                    "Use all, videos or channels.",
+                    "Use all, videos or channels."
                 )
             }
         }
@@ -120,17 +123,13 @@ object QueryValidator {
                     QueryErrorCodes.INVALID_PARAM,
                     "params.category",
                     "Unknown trending category '$category'.",
-                    "Use all, gaming, music, movies, podcasts or live.",
+                    "Use all, gaming, music, movies, podcasts or live."
                 )
             }
         }
     }
 
-    private fun validateLimit(
-        query: Query,
-        source: SourceCapability,
-        errors: MutableList<QueryError>,
-    ) {
+    private fun validateLimit(query: Query, source: SourceCapability, errors: MutableList<QueryError>) {
         if (query.limit < 1 || query.limit > source.maxLimit) {
             errors += error(
                 QueryErrorCodes.INVALID_LIMIT,
@@ -140,23 +139,19 @@ object QueryValidator {
                     "Local sources are live; observe again with a larger limit to see more."
                 } else {
                     "Use a smaller page size and load more pages."
-                },
+                }
             )
         }
     }
 
-    private fun validateSort(
-        query: Query,
-        source: SourceCapability,
-        errors: MutableList<QueryError>,
-    ) {
+    private fun validateSort(query: Query, source: SourceCapability, errors: MutableList<QueryError>) {
         val sort = query.sort ?: return
         if (source.kind == SourceKind.Remote) {
             errors += error(
                 QueryErrorCodes.SORT_REMOTE,
                 "sort",
                 "Remote source '${source.name}' follows provider order and cannot be sorted.",
-                "Remove sort, or filter locally after the query.",
+                "Remove sort, or filter locally after the query."
             )
             return
         }
@@ -165,7 +160,7 @@ object QueryValidator {
                 QueryErrorCodes.UNKNOWN_SORT,
                 "sort.field",
                 "sort.field must not be blank.",
-                "Allowed sorts: ${allowedSorts(source).joinToString()}.",
+                "Allowed sorts: ${allowedSorts(source).joinToString()}."
             )
             return
         }
@@ -175,16 +170,12 @@ object QueryValidator {
                 QueryErrorCodes.UNKNOWN_SORT,
                 "sort.field",
                 "Source '${source.name}' cannot sort by '${sort.field}'.",
-                "Allowed sorts: ${allowedSorts(source).joinToString()}.",
+                "Allowed sorts: ${allowedSorts(source).joinToString()}."
             )
         }
     }
 
-    private fun validateFilters(
-        query: Query,
-        source: SourceCapability,
-        errors: MutableList<QueryError>,
-    ) {
+    private fun validateFilters(query: Query, source: SourceCapability, errors: MutableList<QueryError>) {
         val names = query.filters.activeNames()
         if (names.isEmpty()) return
 
@@ -194,7 +185,7 @@ object QueryValidator {
                     QueryErrorCodes.UNKNOWN_FILTER,
                     "filters.$name",
                     "Filter '$name' does not apply to source '${source.name}' (${source.rowTypes.joinToString { it.name }}).",
-                    "Source '${source.name}' accepts no video filters.",
+                    "Source '${source.name}' accepts no video filters."
                 )
             }
         } else {
@@ -204,7 +195,7 @@ object QueryValidator {
                         QueryErrorCodes.FILTER_NOT_ALLOWED,
                         "filters.$name",
                         "Source '${source.name}' does not allow '$name'.",
-                        "Allowed filters: ${source.filters.joinToString { it.name }}.",
+                        "Allowed filters: ${source.filters.joinToString { it.name }}."
                     )
                 }
             }
@@ -216,7 +207,7 @@ object QueryValidator {
                 QueryErrorCodes.INVALID_FILTER,
                 "filters.durationMinSec",
                 "durationMinSec must not be negative.",
-                "Use 0 or omit the filter.",
+                "Use 0 or omit the filter."
             )
         }
         if (filters.durationMaxSec != null && filters.durationMaxSec < 0) {
@@ -224,7 +215,7 @@ object QueryValidator {
                 QueryErrorCodes.INVALID_FILTER,
                 "filters.durationMaxSec",
                 "durationMaxSec must not be negative.",
-                "Use a positive number of seconds.",
+                "Use a positive number of seconds."
             )
         }
         if (filters.durationMinSec != null && filters.durationMaxSec != null &&
@@ -234,7 +225,7 @@ object QueryValidator {
                 QueryErrorCodes.INVALID_FILTER,
                 "filters.durationMaxSec",
                 "durationMinSec is greater than durationMaxSec.",
-                "Swap the bounds.",
+                "Swap the bounds."
             )
         }
         if (filters.uploadedWithinDays != null && filters.uploadedWithinDays <= 0) {
@@ -242,7 +233,7 @@ object QueryValidator {
                 QueryErrorCodes.INVALID_FILTER,
                 "filters.uploadedWithinDays",
                 "uploadedWithinDays must be positive.",
-                "Use a number of days such as 30.",
+                "Use a number of days such as 30."
             )
         }
         if (filters.inCollection != null && filters.inCollection.isBlank()) {
@@ -250,7 +241,7 @@ object QueryValidator {
                 QueryErrorCodes.INVALID_FILTER,
                 "filters.inCollection",
                 "inCollection needs a collection id.",
-                "Omit the filter or pass a real id.",
+                "Omit the filter or pass a real id."
             )
         }
         if (filters.titleContainsAny.any { it.isBlank() } || filters.titleContainsNone.any { it.isBlank() }) {
@@ -258,7 +249,7 @@ object QueryValidator {
                 QueryErrorCodes.INVALID_FILTER,
                 "filters.titleContainsAny",
                 "Title terms must not be blank.",
-                "Remove blank terms.",
+                "Remove blank terms."
             )
         }
         if (filters.fieldEquals.keys.any { it.isBlank() }) {
@@ -266,7 +257,7 @@ object QueryValidator {
                 QueryErrorCodes.INVALID_FILTER,
                 "filters.fieldEquals",
                 "Field keys must not be blank.",
-                "Use a field key declared by the collection type.",
+                "Use a field key declared by the collection type."
             )
         }
     }
@@ -276,6 +267,5 @@ object QueryValidator {
         if (source.allowsFieldSort) add("a declared field key")
     }
 
-    private fun error(code: String, field: String, message: String, hint: String) =
-        QueryError(code, field, message, hint)
+    private fun error(code: String, field: String, message: String, hint: String) = QueryError(code, field, message, hint)
 }
