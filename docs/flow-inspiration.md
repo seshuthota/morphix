@@ -303,7 +303,7 @@ ranks this above new surfaces, and the cache must exist before downloads.
 **Slice 3 — listening modes (done):** end-of-video sleep mode, audio-only as a mode with a Playback
 sub-page, and network wake mode. The close-app timer, background/PiP policy and PiP actions remain.
 
-**Slice 4 — personalization and history (P7, next):** "Why this" origins, feed invalidation bus,
+**Slice 4 — personalization and history (P7, in progress):** "Why this" origins, feed invalidation bus,
 pause-learning/history gate, a definition-driven "Your taste" screen, history keyset paging/search,
 per-channel subscription refresh TTL.
 
@@ -319,7 +319,8 @@ profile + startup benchmark.
 `flow-inspired` starts from `master` (it does not depend on the unreviewed P6 work). Commits:
 `bad8872` queue, `72c8170` chapter scrub, `d8a7909` ktlint/CI, `0a4b6c7` countdown sleep, `1cfb086`
 previous chapter, `6c4a315` failure naming/recovery, `5a8bbe5` coalescer, `a261477` stream cache,
-`012a924` diagnostics, `db14b3b` settings scroll, `fb7ff65` end-of-video sleep, `9347db1` audio-only/wake mode, `abc705b` Playback settings page (plus docs commits).
+`012a924` diagnostics, `db14b3b` settings scroll, `fb7ff65` end-of-video sleep, `9347db1` audio-only/wake mode, `abc705b` Playback settings page, `53545b5`
+why-this origins, `6749b22` pause history/learning, `7b6d292` ranker replay (plus docs commits).
 
 Slice 1, done:
 
@@ -368,5 +369,20 @@ Slice 3, done:
    video with the pill.
 
 Still open in this slice: the close-app/stop-playback timer, background and PiP policy, and PiP
-actions. Next is Slice 4 (personalization/history), then Slice 5 (offline).
+actions.
+
+Slice 4, in progress:
+
+1. **Why this.** Every For you card carries a short reason: from your subscriptions, from a channel
+   you watch, trending, or "Because you watched <seed>". The ranker keeps its scored origin/seed;
+   rows carry the reason and every card style renders it.
+2. **Pause history and pause learning.** Two switches in Settings -> For you. Paused history stops
+   the periodic and departure saves; paused learning stops AI interest naming and new interest
+   publication while the feed still ranks from existing signals.
+3. **Ranker replay floor.** A synthetic two-week history replays deterministically, with no
+   duplicates, a three-slot channel gap and no seed over four of any ten.
+
+Still open in Slice 4: the feed invalidation bus, the definition-driven "Your taste" screen and
+hidden-content list, history paging/search, and per-channel subscription refresh TTL. Then Slice 5
+(offline).
 
