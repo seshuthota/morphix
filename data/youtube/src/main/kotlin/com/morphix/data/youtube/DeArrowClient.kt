@@ -25,7 +25,9 @@ class DeArrowClient @Inject constructor(private val okHttpClient: OkHttpClient) 
 
     suspend fun branding(videoId: String): DeArrowBranding? = withContext(Dispatchers.IO) {
         cache[videoId]?.takeIf { System.currentTimeMillis() - it.at < TTL_MS }?.let { return@withContext it.value }
-        val url = "$ENDPOINT?videoID=$videoId"
+        // The service accepts the same anonymised prefix as SponsorBlock; the response still names
+        // the full video id, so the filter below keeps only this video's row.
+        val url = requestUrl(videoId)
         val body = runCatching {
             okHttpClient.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
                 .execute()
@@ -36,6 +38,8 @@ class DeArrowClient @Inject constructor(private val okHttpClient: OkHttpClient) 
         cache[videoId] = CachedBranding(value, System.currentTimeMillis())
         value
     }
+
+    internal fun requestUrl(videoId: String): String = "$ENDPOINT?videoID=${videoIdHashPrefix(videoId)}"
 
     internal fun parse(jsonText: String, videoId: String): DeArrowBranding? = runCatching {
         val entry = json.decodeFromString(ListSerializer(Entry.serializer()), jsonText)

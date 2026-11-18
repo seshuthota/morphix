@@ -37,6 +37,8 @@ subprojects {
                 mapOf(
                     "ktlint_code_style" to "android_studio",
                     "ktlint_function_naming_ignore_when_annotated_with" to "Composable",
+                    "ktlint_standard_trailing-comma-on-call-site" to "disabled",
+                    "ktlint_standard_trailing-comma-on-declaration-site" to "disabled",
                 ),
             )
         }

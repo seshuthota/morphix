@@ -3,7 +3,6 @@ package com.morphix.data.youtube
 import com.morphix.core.model.SponsorSegment
 import com.morphix.core.model.SponsorSegments
 import java.net.URLEncoder
-import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -38,10 +37,7 @@ class SponsorBlockClient @Inject constructor(private val okHttpClient: OkHttpCli
             parse(body, videoId)
         }
 
-    internal fun prefix(videoId: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(videoId.toByteArray())
-        return digest.take(2).joinToString("") { "%02x".format(it) }
-    }
+    internal fun prefix(videoId: String): String = videoIdHashPrefix(videoId)
 
     internal fun parse(jsonText: String, videoId: String): List<SponsorSegment> = runCatching {
         json.decodeFromString(ListSerializer(SponsorBlockEntry.serializer()), jsonText)
@@ -54,7 +50,7 @@ class SponsorBlockClient @Inject constructor(private val okHttpClient: OkHttpCli
                     startMs = (raw.segment[0] * 1000).toLong(),
                     endMs = (raw.segment[1] * 1000).toLong(),
                     category = raw.category,
-                    actionType = raw.actionType
+                    actionType = raw.actionType,
                 )
             }
     }.getOrDefault(emptyList())
@@ -74,5 +70,5 @@ private data class SponsorBlockRawSegment(
     val UUID: String? = null,
     val segment: List<Double> = emptyList(),
     val category: String = "sponsor",
-    val actionType: String = "skip"
+    val actionType: String = "skip",
 )

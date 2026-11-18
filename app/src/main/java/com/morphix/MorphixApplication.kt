@@ -62,11 +62,13 @@ class MorphixApplication : Application() {
         workflowRuntime.start()
         // Keep the subscriptions feed warm while the process lives. The repository's global and
         // per-channel TTLs decide what actually gets fetched; an explicit pull-to-refresh forces
-        // everything. A WorkManager job for when the app is closed is a later step.
+        // everything. The first pass waits for one interval, so opening the app does not start a
+        // network refresh behind the user's back (Subscriptions already refreshes when opened).
+        // A WorkManager job for when the app is closed is a later step.
         appScope.launch {
             while (isActive) {
-                runCatching { feedRepository.refresh(force = false) }
                 delay(FEED_REFRESH_INTERVAL_MS)
+                runCatching { feedRepository.refresh(force = false) }
             }
         }
         // Load (or seed) the Experience Definition. The seed copies the user's theme settings once
