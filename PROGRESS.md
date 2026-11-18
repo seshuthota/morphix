@@ -1,7 +1,41 @@
 # Morphix — progress
 
-Last updated: 2026-11-18 (P6 live eval on NVIDIA NIM: 91 % on Mistral Large 4)
+Last updated: 2026-11-18 (housekeeping, YouTube parity, phone check)
 Branch: `phase6-with-flow` (`phase6-finish` + `master` with the flow-inspired work; nothing pushed)
+
+## Housekeeping and YouTube parity (2026-11-18, on `phase6-with-flow`)
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (550 tests, 0 failures, 1
+skipped).
+
+- **Formatter (b7d3a2b).** ktlint's `function-signature` and `class-signature` rules are off (they
+  joined wrapped signatures and left `,)`); the phase 6 files are formatted and `spotlessCheck`
+  passes.
+- **Downloads (5e541fa).** The fresh-link lookup moved from `createDownloader` (the download
+  manager's one thread, up to 30 s) into `Downloader.download` on the download's own worker; cancel
+  during the lookup still stops it. Not unit-testable on the JVM (`DownloadRequest` needs Android).
+- **Parity (8c9ec93).** Search and channel videos have the ⋮ menu (Play next, Add to queue, Add to
+  collection). Up next: drag handle to reorder, swipe to remove, "Move to top"; `queue.move`
+  catalog action. History rows carry `watchedAt` and video lists take `groupByDate` (on in the
+  stock Library History). Settings offers two undoable upgrades when they apply: "Group history by
+  day" and "Remove unused demo screens" (Tutorials / Learning tracks, only when no tab or kept
+  screen reaches them).
+
+Phone (vivo I2401, build 8c9ec93, 2026-11-18):
+- Search result ⋮ shows Play next / Add to queue / Add to collection; Add to queue with nothing
+  playing opened the video.
+- Up next: dragging the first item below the second reordered it; a swipe removed one
+  ("Up next · 1 video").
+- Download of "Kotlin in 100 Seconds" from the player settings sheet: foreground notification at
+  11 % (no crash), force-stop mid-transfer, relaunch, both tracks completed (itag 137 AVC 1080p +
+  251 Opus) in `no_backup/downloads`; listed on the Downloads screen; removed afterwards.
+- Settings shows both new offers on the phone's saved layout; **not applied** (the user decides).
+- Not checked on the phone: offline playback in airplane mode (it would cut wireless ADB), the
+  model profile list and probe (needs a key entered on the phone), date headings (need the offer
+  applied).
+- Test watches added to the phone's history: "Kotlin Coroutines: Full 4-Hour Course" (Kotlin by
+  JetBrains) and "Kotlin in 100 Seconds" (Fireship). Media volume was muted during the session and
+  restored to 9; stay-awake restored; screen timeout left at 600000 ms.
 
 ## P6 live eval on NVIDIA NIM (2026-11-18, on `phase6-with-flow`)
 
