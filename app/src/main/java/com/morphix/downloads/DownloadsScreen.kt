@@ -33,13 +33,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.morphix.media.DownloadItem
 import com.morphix.media.DownloadState
-import com.morphix.media.MediaDownloadStore
+import com.morphix.media.VideoDownloads
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
 
 @HiltViewModel
-class DownloadsViewModel @Inject constructor(private val store: MediaDownloadStore) : ViewModel() {
+class DownloadsViewModel @Inject constructor(private val store: VideoDownloads) : ViewModel() {
     val items: StateFlow<List<DownloadItem>> = store.videos
 
     fun remove(videoId: String) = store.remove(videoId)
@@ -53,7 +53,7 @@ fun DownloadsScreen(
     onPlay: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: DownloadsViewModel = hiltViewModel(),
-    menu: @Composable () -> Unit = {}
+    menu: @Composable () -> Unit = {},
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
 
@@ -67,20 +67,20 @@ fun DownloadsScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
-                actions = { menu() }
+                actions = { menu() },
             )
-        }
+        },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding).testTag("downloads-list"),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (items.isEmpty()) {
                 item {
                     Text(
                         "Videos you save from the player appear here and play without the network.",
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
@@ -88,7 +88,7 @@ fun DownloadsScreen(
                 DownloadRow(
                     item = item,
                     onPlay = { onPlay(item.metadata.videoId) },
-                    onRemove = { viewModel.remove(item.metadata.videoId) }
+                    onRemove = { viewModel.remove(item.metadata.videoId) },
                 )
             }
         }
@@ -101,7 +101,7 @@ private fun DownloadRow(item: DownloadItem, onPlay: () -> Unit, onRemove: () -> 
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = item.state == DownloadState.Completed, onClick = onPlay)
-            .padding(vertical = 4.dp)
+            .padding(vertical = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -109,12 +109,12 @@ private fun DownloadRow(item: DownloadItem, onPlay: () -> Unit, onRemove: () -> 
                     item.metadata.title,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = status(item),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             TextButton(onClick = onRemove) { Text("Remove") }
@@ -122,7 +122,7 @@ private fun DownloadRow(item: DownloadItem, onPlay: () -> Unit, onRemove: () -> 
         if (item.state == DownloadState.Downloading) {
             LinearProgressIndicator(
                 progress = { item.percent / 100f },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
         }
     }

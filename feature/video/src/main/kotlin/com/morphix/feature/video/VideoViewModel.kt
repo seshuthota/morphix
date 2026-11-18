@@ -11,9 +11,11 @@ import com.morphix.core.model.StreamDetails
 import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.youtube.DeArrowBranding
 import com.morphix.data.youtube.DeArrowClient
 import com.morphix.data.youtube.VideoSource
 import com.morphix.media.PlaybackController
+import com.morphix.media.VideoDownloads
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -32,7 +34,7 @@ enum class VideoSectionId(val id: String) {
     VideoInfo("video_info"),
     Description("description"),
     Comments("comments"),
-    Related("related")
+    Related("related"),
 }
 
 data class RepliesUiState(
@@ -40,7 +42,7 @@ data class RepliesUiState(
     val expanded: Boolean = false,
     val isLoading: Boolean = false,
     val hasMore: Boolean = false,
-    val error: SourceError? = null
+    val error: SourceError? = null,
 )
 
 data class VideoUiState(
@@ -49,7 +51,7 @@ data class VideoUiState(
         VideoSectionId.VideoInfo,
         VideoSectionId.Description,
         VideoSectionId.Comments,
-        VideoSectionId.Related
+        VideoSectionId.Related,
     ),
     val videoId: String = "",
     val details: StreamDetails? = null,
@@ -63,7 +65,7 @@ data class VideoUiState(
     val commentsError: SourceError? = null,
     val expandedComments: Set<String> = emptySet(),
     val replies: Map<String, RepliesUiState> = emptyMap(),
-    val playback: PlaybackInfo = PlaybackInfo()
+    val playback: PlaybackInfo = PlaybackInfo(),
 )
 
 @HiltViewModel
@@ -75,9 +77,9 @@ class VideoViewModel @Inject constructor(
     private val playbackQueue: com.morphix.media.PlaybackQueue,
     private val sleepTimer: com.morphix.media.SleepTimer,
     private val diagnostics: com.morphix.media.PlaybackDiagnostics,
-    private val downloads: com.morphix.media.MediaDownloadStore,
+    private val downloads: VideoDownloads,
     private val deArrow: DeArrowClient,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     /** The recent playback failures, for the error card's Copy log. */
@@ -107,14 +109,20 @@ class VideoViewModel @Inject constructor(
 
     fun clearQueue() = playbackQueue.clear()
 
-    private data class DetailsState(val details: StreamDetails? = null, val isLoading: Boolean = true, val error: SourceError? = null)
+    private data class DetailsState(
+        val details: StreamDetails? = null,
+        /** Community branding is a display overlay; [details] keeps the real title for history. */
+        val branding: DeArrowBranding? = null,
+        val isLoading: Boolean = true,
+        val error: SourceError? = null,
+    )
 
     private data class CommentsState(
         val items: List<CommentItem> = emptyList(),
         val isLoading: Boolean = false,
         val hasMore: Boolean = false,
         val hasLoaded: Boolean = false,
-        val error: SourceError? = null
+        val error: SourceError? = null,
     )
 
     private val detailsState = MutableStateFlow(DetailsState())
@@ -135,12 +143,12 @@ class VideoViewModel @Inject constructor(
         subscribed,
         combine(descriptionExpanded, expandedComments, replies) { expanded, comments, replies ->
             Triple(expanded, comments, replies)
-        }
+        },
     ) { details, comments, playback, isSubscribed, extra ->
         val (expanded, expandedComments, replies) = extra
         VideoUiState(
             videoId = videoId,
-            details = details.details,
+            details = details.details?.withBranding(details.branding),
             isLoading = details.isLoading,
             error = details.error,
             isSubscribed = isSubscribed,
@@ -151,7 +159,7 @@ class VideoViewModel @Inject constructor(
             commentsError = comments.error,
             expandedComments = expandedComments,
             replies = replies,
-            playback = playback
+            playback = playback,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VideoUiState())
 
@@ -178,6 +186,8 @@ class VideoViewModel @Inject constructor(
         expandedComments.value = emptySet()
         replies.value = emptyMap()
         subscriptionJob?.cancel()
+        // Comments are independent of stream extraction, so they start at once.
+        loadComments(newVideoId)
 
         viewModelScope.launch {
             // A link's own start time wins; otherwise the exact spot where it was left.
@@ -200,26 +210,14 @@ class VideoViewModel @Inject constructor(
                         playbackController.play(
                             videoId = newVideoId,
                             startPositionMs = resumePosition,
-                            details = details
+                            details = details,
                         )
                     }
-                    // Comments are not part of a download; the empty state is expected offline.
-                    loadComments(newVideoId)
                     if (settingsRepository.settings.first().deArrow) {
                         viewModelScope.launch {
                             val branding = deArrow.branding(newVideoId) ?: return@launch
-                            detailsState.update { state ->
-                                state.details?.let { current ->
-                                    state.copy(
-                                        details = current.copy(
-                                            video = current.video.copy(
-                                                title = branding.title ?: current.video.title,
-                                                thumbnailUrl = branding.thumbnailUrl ?: current.video.thumbnailUrl
-                                            )
-                                        )
-                                    )
-                                } ?: state
-                            }
+                            if (videoId != newVideoId) return@launch
+                            detailsState.update { it.copy(branding = branding) }
                         }
                     }
                 }
@@ -227,7 +225,7 @@ class VideoViewModel @Inject constructor(
                     detailsState.value = DetailsState(
                         isLoading = false,
                         error = (error as? SourceException)?.error
-                            ?: SourceError.Unknown(error.message)
+                            ?: SourceError.Unknown(error.message),
                     )
                 }
         }
@@ -243,7 +241,7 @@ class VideoViewModel @Inject constructor(
                     commentsState.value = CommentsState(
                         items = page.items,
                         hasMore = page.hasMore,
-                        hasLoaded = true
+                        hasLoaded = true,
                     )
                 }
                 .onFailure { error ->
@@ -251,7 +249,7 @@ class VideoViewModel @Inject constructor(
                         isLoading = false,
                         hasLoaded = true,
                         error = (error as? SourceException)?.error
-                            ?: SourceError.Unknown(error.message)
+                            ?: SourceError.Unknown(error.message),
                     )
                 }
         }
@@ -270,7 +268,7 @@ class VideoViewModel @Inject constructor(
                             items = it.items + next.items,
                             hasMore = next.hasMore,
                             isLoading = false,
-                            error = null
+                            error = null,
                         )
                     }
                 }
@@ -279,7 +277,7 @@ class VideoViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             error = (error as? SourceException)?.error
-                                ?: SourceError.Unknown(error.message)
+                                ?: SourceError.Unknown(error.message),
                         )
                     }
                 }
@@ -339,7 +337,7 @@ class VideoViewModel @Inject constructor(
                                 items = if (reset) page.items else previous.items + page.items,
                                 hasMore = page.hasMore,
                                 isLoading = false,
-                                expanded = true
+                                expanded = true,
                             )
                             )
                     }
@@ -350,11 +348,11 @@ class VideoViewModel @Inject constructor(
                             commentId to current.copy(
                                 isLoading = false,
                                 error = (error as? SourceException)?.error
-                                    ?: SourceError.Unknown(error.message)
+                                    ?: SourceError.Unknown(error.message),
                             )
                             )
                     }
-                }
+                },
             )
         }
     }
@@ -370,7 +368,7 @@ class VideoViewModel @Inject constructor(
             url = details.video.channelUrl ?: return,
             name = details.video.channelName ?: "Channel",
             avatarUrl = details.uploaderAvatarUrl ?: details.video.channelAvatarUrl,
-            subscriberCount = details.subscriberCount
+            subscriberCount = details.subscriberCount,
         )
         viewModelScope.launch {
             if (subscribed.value) {
@@ -411,7 +409,7 @@ class VideoViewModel @Inject constructor(
             playbackController.play(
                 videoId = videoId,
                 startPositionMs = position,
-                details = detailsState.value.details
+                details = detailsState.value.details,
             )
         }
     }
@@ -420,4 +418,15 @@ class VideoViewModel @Inject constructor(
         detailsState.value = DetailsState(isLoading = true)
         load(videoId)
     }
+}
+
+/** The community title and artwork shown on screen; the real metadata still reaches history. */
+private fun StreamDetails.withBranding(branding: DeArrowBranding?): StreamDetails {
+    if (branding == null) return this
+    return copy(
+        video = video.copy(
+            title = branding.title ?: video.title,
+            thumbnailUrl = branding.thumbnailUrl ?: video.thumbnailUrl,
+        ),
+    )
 }

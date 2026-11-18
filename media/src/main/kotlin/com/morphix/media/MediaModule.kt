@@ -16,6 +16,10 @@ abstract class MediaModule {
     @Singleton
     abstract fun playbackController(impl: PlaybackControllerImpl): PlaybackController
 
+    @Binds
+    @Singleton
+    abstract fun videoDownloads(impl: MediaDownloadStore): VideoDownloads
+
     companion object {
         @Provides
         @Singleton

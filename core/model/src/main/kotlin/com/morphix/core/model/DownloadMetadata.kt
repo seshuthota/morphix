@@ -24,10 +24,13 @@ data class DownloadMetadata(
     val itag: Int = -1,
     val qualityLabel: String = "",
     /** `muxed`, `video` or `audio`; split streams are saved as two requests and played together. */
-    val role: String = "muxed"
+    val role: String = "muxed",
 ) {
     /** The player's cache and the downloader agree on this key even when the URL is signed anew. */
     val cacheKey: String get() = "$videoId:$itag"
+
+    /** Stable id for this request, so a split download's two halves never collide. */
+    val requestId: String get() = "$videoId:$role:$itag"
 
     fun toVideoItem(): VideoItem = VideoItem(
         id = videoId,
@@ -37,7 +40,7 @@ data class DownloadMetadata(
         channelName = channelName,
         channelUrl = channelUrl,
         thumbnailUrl = thumbnailUrl,
-        durationSec = if (durationMs > 0) durationMs / 1000 else null
+        durationSec = if (durationMs > 0) durationMs / 1000 else null,
     )
 
     /** A stream description served from the download cache, merging a saved audio companion. */
@@ -47,7 +50,7 @@ data class DownloadMetadata(
         return StreamDetails(
             video = video.toVideoItem(),
             videoStreams = all.filter { it.role != "audio" }.map { it.toVideoStream() },
-            audioStreams = all.filter { it.role == "audio" }.map { it.toAudioStream() }
+            audioStreams = all.filter { it.role == "audio" }.map { it.toAudioStream() },
         )
     }
 
@@ -59,7 +62,7 @@ data class DownloadMetadata(
         width = width,
         height = height,
         isVideoOnly = role == "video",
-        itag = itag
+        itag = itag,
     )
 
     private fun toAudioStream(): AudioStreamOption = AudioStreamOption(
@@ -67,6 +70,6 @@ data class DownloadMetadata(
         url = url,
         delivery = Delivery.Progressive,
         mimeType = mimeType,
-        itag = itag
+        itag = itag,
     )
 }

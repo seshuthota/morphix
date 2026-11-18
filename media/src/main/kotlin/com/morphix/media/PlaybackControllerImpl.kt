@@ -9,8 +9,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.morphix.core.model.AudioStreamOption
-import com.morphix.core.model.DownloadMetadata
+import com.morphix.core.model.DownloadSelection
 import com.morphix.core.model.PlaybackFailure
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceException
@@ -18,7 +17,6 @@ import com.morphix.core.model.SponsorSegment
 import com.morphix.core.model.SponsorSegments
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoQuality
-import com.morphix.core.model.VideoStreamOption
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.youtube.SponsorBlockClient
 import com.morphix.data.youtube.VideoSource
@@ -50,8 +48,8 @@ class PlaybackControllerImpl @Inject constructor(
     private val videoRepository: com.morphix.data.local.VideoRepository,
     private val networkMonitor: NetworkMonitor,
     private val diagnostics: PlaybackDiagnostics,
-    private val downloads: MediaDownloadStore,
-    private val sponsorBlock: SponsorBlockClient
+    private val downloads: VideoDownloads,
+    private val sponsorBlock: SponsorBlockClient,
 ) : PlaybackController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -98,8 +96,8 @@ class PlaybackControllerImpl @Inject constructor(
                 positionMs = player.currentPosition.coerceAtLeast(0),
                 isPlaying = false,
                 isBuffering = false,
-                isEnded = false
-            )
+                isEnded = false,
+            ),
         )
     }
 
@@ -114,7 +112,7 @@ class PlaybackControllerImpl @Inject constructor(
             }
         }
         scope.launch {
-            downloads.items.collect { items ->
+            downloads.videos.collect { items ->
                 val id = _playback.value.videoId ?: return@collect
                 val saved = items.any { it.metadata.videoId == id && it.state == DownloadState.Completed }
                 _playback.update { it.copy(isDownloaded = saved) }
@@ -164,7 +162,7 @@ class PlaybackControllerImpl @Inject constructor(
             quality = quality,
             displayHeightPx = displayHeightPx(),
             audioOnly = audioOnly,
-            maxHeightOverride = qualityHeightOverride
+            maxHeightOverride = qualityHeightOverride,
         )
         if (selection.isEmpty) {
             val failure = PlaybackFailure(PlaybackFailure.Kind.NoStreams)
@@ -188,8 +186,8 @@ class PlaybackControllerImpl @Inject constructor(
         }
         _playback.update {
             it.copy(
-                canDownload = selection.video != null || selection.audio != null,
-                isDownloaded = offline != null
+                canDownload = DownloadSelection.pick(details, canPlay = DeviceCodecs::canPlay) != null,
+                isDownloaded = offline != null,
             )
         }
         val item = MediaItemFactory.create(details, selection, captionsEnabled, preferredCaption)
@@ -278,85 +276,11 @@ class PlaybackControllerImpl @Inject constructor(
 
     override fun toggleDownload() {
         val id = _playback.value.videoId ?: return
-        if (downloads.find(id) != null) {
-            downloads.remove(id)
-            return
+        val details = lastDetails
+        scope.launch {
+            if (downloads.isSaved(id)) downloads.remove(id) else downloads.save(id, details)
         }
-        val details = lastDetails ?: return
-        val pair = details.downloadPair() ?: return
-        if (pair.audio == null) {
-            val video = pair.video
-            downloads.enqueue(
-                downloadOf(
-                    id,
-                    details,
-                    video.url,
-                    video.mimeType,
-                    video.width,
-                    video.height,
-                    video.itag,
-                    video.qualityLabel
-                )
-            )
-            return
-        }
-        val video = pair.video
-        val audio = pair.audio
-        downloads.enqueue(
-            downloadOf(
-                id, details, video.url, video.mimeType, video.width, video.height, video.itag,
-                video.qualityLabel, role = "video"
-            )
-        )
-        downloads.enqueue(
-            downloadOf(
-                id, details, audio.url, audio.mimeType, 0, 0, audio.itag,
-                if (audioOnly) "Audio only" else "", role = "audio"
-            )
-        )
     }
-
-    private data class DownloadPair(val video: VideoStreamOption, val audio: AudioStreamOption?)
-
-    /**
-     * The best progressive pair to save. The playing stream may be a generated DASH manifest, which
-     * cannot be saved as one file, so this looks at the progressive list instead: a muxed stream when
-     * there is one, else the highest video-only track plus the best audio.
-     */
-    private fun StreamDetails.downloadPair(): DownloadPair? {
-        val muxed = videoStreams.filter { !it.isVideoOnly }.maxByOrNull { it.height }
-        if (muxed != null) return DownloadPair(muxed, null)
-        val video = videoOnlyStreams.maxByOrNull { it.height } ?: videoStreams.maxByOrNull { it.height } ?: return null
-        val audio = audioStreams.maxByOrNull { it.averageBitrate ?: 0 } ?: return null
-        return DownloadPair(video, audio)
-    }
-
-    private fun downloadOf(
-        videoId: String,
-        details: StreamDetails,
-        url: String,
-        mimeType: String,
-        width: Int,
-        height: Int,
-        itag: Int,
-        quality: String,
-        role: String = "muxed"
-    ) = DownloadMetadata(
-        videoId = videoId,
-        title = details.video.title,
-        channelId = details.video.channelId,
-        channelName = details.video.channelName,
-        channelUrl = details.video.channelUrl,
-        thumbnailUrl = details.video.thumbnailUrl,
-        durationMs = (details.video.durationSec ?: 0) * 1000,
-        url = url,
-        mimeType = mimeType,
-        width = width,
-        height = height,
-        itag = itag,
-        qualityLabel = quality,
-        role = role
-    )
 
     override fun stop() {
         val last = _playback.value
@@ -401,7 +325,7 @@ class PlaybackControllerImpl @Inject constructor(
 
     private fun sessionToken(): SessionToken = SessionToken(
         context,
-        ComponentName(context, MorphixPlaybackService::class.java)
+        ComponentName(context, MorphixPlaybackService::class.java),
     )
 
     private fun attach(c: MediaController) {
@@ -501,8 +425,10 @@ class PlaybackControllerImpl @Inject constructor(
             errorMessage = lastError,
             failure = lastFailure,
             audioOnly = audioOnly,
-            canDownload = lastDetails?.downloadPair() != null,
-            isDownloaded = lastDetails?.video?.id?.let { downloads.find(it) } != null
+            canDownload = lastDetails?.let {
+                DownloadSelection.pick(it, canPlay = DeviceCodecs::canPlay) != null
+            } == true,
+            isDownloaded = lastDetails?.video?.id?.let { downloads.isSaved(it) } == true,
         )
     }
 
@@ -516,17 +442,17 @@ class PlaybackControllerImpl @Inject constructor(
         val kind = when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-            PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
             -> PlaybackFailure.Kind.Network
 
             PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> PlaybackFailure.Kind.RefusedStream
 
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
             -> PlaybackFailure.Kind.Decoder
 
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
             -> PlaybackFailure.Kind.UnsupportedFormat
 
             PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> PlaybackFailure.Kind.Network

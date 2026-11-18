@@ -42,13 +42,27 @@ class StreamCache @Inject constructor(@ApplicationContext private val context: C
     }
 
     /**
-     * Completed downloads. A separate folder and no evictor: a saved video must not disappear
-     * because playback filled its cache. Only explicit removal frees it.
+     * Completed downloads. In the permanent (non-backed-up) files folder with no evictor: a saved
+     * video must survive Android clearing the cache and must not disappear because playback filled
+     * its own cache. Only explicit removal frees it.
      */
     val downloadCache: SimpleCache? by lazy {
         runCatching {
-            SimpleCache(File(context.cacheDir, DOWNLOAD_DIRECTORY), NoOpCacheEvictor(), database)
+            SimpleCache(downloadDirectory(), NoOpCacheEvictor(), database)
         }.getOrNull()
+    }
+
+    /** Where a transfer writes. Playback reads the same cache through [dataSourceFactory]. */
+    val downloadDataSourceFactory: CacheDataSource.Factory? by lazy {
+        val cache = downloadCache ?: return@lazy null
+        CacheDataSource.Factory()
+            .setCache(cache)
+            .setCacheKeyFactory(VideoCacheKeyFactory())
+            .setUpstreamDataSourceFactory(
+                OkHttpDataSource.Factory(okHttpClient)
+                    .setUserAgent(USER_AGENT)
+                    .setDefaultRequestProperties(mapOf("Accept-Language" to "en-US,en;q=0.9")),
+            )
     }
 
     /**
@@ -81,6 +95,25 @@ class StreamCache @Inject constructor(@ApplicationContext private val context: C
         const val MAX_BYTES = 256L * 1024 * 1024
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0"
+    }
+
+    /**
+     * Earlier builds kept downloads in `cacheDir`, which Android may clear. Move that folder once
+     * so an existing saved video keeps its bytes. The cache's `.uid` travels with it.
+     */
+    private fun downloadDirectory(): File {
+        val permanent = File(context.noBackupFilesDir, DOWNLOAD_DIRECTORY)
+        val legacy = File(context.cacheDir, DOWNLOAD_DIRECTORY)
+        if (!permanent.exists() && legacy.exists()) {
+            permanent.parentFile?.mkdirs()
+            if (!legacy.renameTo(permanent)) {
+                runCatching {
+                    legacy.copyRecursively(permanent, overwrite = true)
+                    legacy.deleteRecursively()
+                }
+            }
+        }
+        return permanent
     }
 }
 

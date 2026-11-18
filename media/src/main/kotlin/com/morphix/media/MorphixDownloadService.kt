@@ -38,7 +38,9 @@ class MorphixDownloadService : DownloadService(FOREGROUND_NOTIFICATION_ID) {
     override fun getForegroundNotification(downloads: MutableList<Download>, notMetRequirements: Int): Notification =
         notifications.buildProgressNotification(
             this,
-            FOREGROUND_NOTIFICATION_ID,
+            // The second argument is the small-icon resource, not the notification id. Passing the
+            // id here makes Android kill the service as a bad foreground notification.
+            SMALL_ICON,
             null,
             null,
             downloads,
@@ -51,5 +53,6 @@ class MorphixDownloadService : DownloadService(FOREGROUND_NOTIFICATION_ID) {
     private companion object {
         const val FOREGROUND_NOTIFICATION_ID = 1001
         const val CHANNEL_ID = "downloads"
+        val SMALL_ICON = android.R.drawable.stat_sys_download
     }
 }
