@@ -81,6 +81,12 @@ object RuntimeModule {
     @Singleton
     fun provideCapabilityProber(): CapabilityProber = NetworkCapabilityProber()
 
+    /** The Assistant's saved conversation and pending changes (P7: resumable tasks). */
+    @Provides
+    @Singleton
+    fun provideAssistantSessionStore(@ApplicationContext context: Context): com.morphix.assistant.AssistantSessionStore =
+        com.morphix.assistant.FileAssistantSessionStore(context)
+
     /**
      * The model behind the assistant: the endpoint the user configured, or the scripted stand-in
      * when none is set.

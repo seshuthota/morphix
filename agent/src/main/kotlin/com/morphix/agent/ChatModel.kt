@@ -1,19 +1,34 @@
 package com.morphix.agent
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-/** One turn of a tool-calling conversation, in the shape every OpenAI-compatible API shares. */
+/**
+ * One turn of a tool-calling conversation, in the shape every OpenAI-compatible API shares.
+ * Serializable so a conversation can be saved and resumed after the app is killed.
+ */
+@Serializable
 sealed interface ChatMessage {
+    @Serializable
+    @SerialName("system")
     data class System(val text: String) : ChatMessage
 
+    @Serializable
+    @SerialName("user")
     data class User(val text: String) : ChatMessage
 
+    @Serializable
+    @SerialName("assistant")
     data class Assistant(val text: String?, val toolCalls: List<ToolCall> = emptyList()) : ChatMessage
 
     /** The result of one [ToolCall], always JSON text. */
+    @Serializable
+    @SerialName("tool")
     data class Tool(val callId: String, val name: String, val content: String) : ChatMessage
 }
 
+@Serializable
 data class ToolCall(val id: String, val name: String, val arguments: JsonObject)
 
 /** A tool the model may call. [parameters] is a JSON Schema object. */

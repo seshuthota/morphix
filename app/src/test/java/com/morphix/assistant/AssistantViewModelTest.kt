@@ -104,6 +104,10 @@ class AssistantViewModelTest {
     private val modelStore = ModelProfileStore(ApplicationProvider.getApplicationContext<Context>(), FakeSecretBox())
     private val prober = FakeProber()
 
+    /** A real file, so every test also round-trips the session through JSON. */
+    private val sessionFile = kotlin.io.path.createTempFile("assistant-session", ".json").toFile().apply { delete() }
+    private val sessionStore = FileAssistantSessionStore(sessionFile)
+
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -113,7 +117,7 @@ class AssistantViewModelTest {
     private suspend fun viewModel(): AssistantViewModel {
         engine.start()
         // The scripted model keeps unit tests off the network; the profile list is still real.
-        return AssistantViewModel(core, engine, ScriptedChatModel(), modelStore, prober)
+        return AssistantViewModel(core, engine, ScriptedChatModel(), modelStore, prober, sessionStore)
     }
 
     private fun AssistantViewModel.change() = state.value.entries.filterIsInstance<AssistantEntry.Change>().last()
@@ -145,6 +149,69 @@ class AssistantViewModelTest {
         assertEquals(head.id, store.headId)
         engine.undoLast()
         assertFalse(engine.current!!.contentRules.hideShorts)
+    }
+
+    @Test
+    fun `a pending change survives a restart and still applies`() = runTest {
+        viewModel().send("hide shorts")
+        assertTrue(sessionFile.exists())
+
+        // A new view model is what the user gets after the process was killed.
+        val resumed = viewModel()
+        val card = resumed.change()
+        assertEquals(ChangeStatus.Pending, card.status)
+        assertEquals("hide shorts", (resumed.state.value.entries.first() as AssistantEntry.User).text)
+        resumed.apply(card.id)
+        assertEquals(ChangeStatus.Applied, resumed.change().status)
+        assertTrue(engine.current!!.contentRules.hideShorts)
+        assertEquals("hide shorts", store.head()!!.request)
+
+        // Applied is saved too: a third start shows it applied and does not offer it again.
+        val third = viewModel()
+        assertEquals(ChangeStatus.Applied, third.change().status)
+        third.apply(third.change().id)
+        assertEquals(1, store.versions.values.count { it.source == VersionSource.Agent })
+    }
+
+    @Test
+    fun `a pending data change survives a restart and runs on confirm`() = runTest {
+        viewModel().send("create a collection called Rainy day")
+        val resumed = viewModel()
+        val card = resumed.change()
+        assertTrue(card.isData)
+        assertEquals(ChangeStatus.Pending, card.status)
+        assertTrue(core.performed.isEmpty())
+        resumed.apply(card.id)
+        assertEquals(ChangeStatus.Applied, resumed.change().status)
+        assertEquals("Rainy day", (core.performed.single() as Action.CollectionCreate).name)
+    }
+
+    @Test
+    fun `a request cut off by the app closing is reported, not re-sent`() = runTest {
+        sessionStore.save(
+            AssistantSession(
+                entries = listOf(SavedEntry(0, SavedEntry.USER, "hide shorts")),
+                nextId = 1,
+                inFlight = "hide shorts",
+            ),
+        )
+        val resumed = viewModel()
+        val last = resumed.state.value.entries.last() as AssistantEntry.Reply
+        assertTrue(last.isError)
+        assertTrue(last.text.contains("closed before I answered"))
+        assertTrue(core.performed.isEmpty())
+        assertNull(sessionStore.load()!!.inFlight)
+    }
+
+    @Test
+    fun `clear forgets the saved session, and a corrupt file starts fresh`() = runTest {
+        val viewModel = viewModel()
+        viewModel.send("hide shorts")
+        viewModel.clear()
+        assertFalse(sessionFile.exists())
+
+        sessionFile.writeText("{ not json")
+        assertTrue(viewModel().state.value.entries.isEmpty())
     }
 
     @Test

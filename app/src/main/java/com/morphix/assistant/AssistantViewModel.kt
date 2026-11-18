@@ -2,16 +2,16 @@ package com.morphix.assistant
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.morphix.agent.ActionProposal
 import com.morphix.agent.Agent
 import com.morphix.agent.AgentOutcome
 import com.morphix.agent.AgentTools
 import com.morphix.agent.ChatMessage
 import com.morphix.agent.ChatModel
 import com.morphix.agent.PatchDescriber
-import com.morphix.agent.Proposal
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.MorphixCore
+import com.morphix.runtime.definition.DecodeResult
+import com.morphix.runtime.definition.PatchCodec
 import com.morphix.runtime.definition.VersionSource
 import com.morphix.runtime.engine.ApplyResult
 import com.morphix.runtime.engine.DefinitionEngine
@@ -71,20 +71,75 @@ class AssistantViewModel @Inject constructor(
     model: ChatModel,
     private val modelStore: ModelProfileStore,
     private val prober: CapabilityProber,
+    private val sessionStore: AssistantSessionStore,
 ) : ViewModel() {
     private val agent = Agent(model, AgentTools(core, { engine.current }))
     private var conversation: List<ChatMessage> = emptyList()
-    private val proposals = mutableMapOf<Int, Pair<Proposal, String>>()
-    private val dataProposals = mutableMapOf<Int, ActionProposal>()
+
+    /** Layout changes waiting for Apply, kept as patch JSON so they survive a restart. */
+    private val proposals = mutableMapOf<Int, PendingPatch>()
+    private val dataProposals = mutableMapOf<Int, PendingActions>()
     private var nextId = 0
+
+    /** The request being answered right now; saved so a kill mid-answer is reported on restart. */
+    private var inFlight: String? = null
 
     private val _state = MutableStateFlow(AssistantState(model = modelStore.settings.value))
     val state: StateFlow<AssistantState> = _state
 
     init {
+        restore()
         viewModelScope.launch {
             modelStore.settings.collect { settings -> _state.update { it.copy(model = settings) } }
         }
+    }
+
+    /** Brings back the last session: the conversation, and pending changes still to confirm. */
+    private fun restore() {
+        val saved = sessionStore.load() ?: return
+        conversation = saved.conversation
+        proposals += saved.pendingPatches
+        dataProposals += saved.pendingActions
+        nextId = maxOf(saved.nextId, (saved.entries.maxOfOrNull { it.id } ?: -1) + 1)
+        var entries = saved.entries.map { it.toEntry() }
+        // A change card whose proposal was not saved cannot be applied any more.
+        entries = entries.map { entry ->
+            if (entry is AssistantEntry.Change && entry.status == ChangeStatus.Pending &&
+                entry.id !in proposals && entry.id !in dataProposals
+            ) {
+                entry.copy(status = ChangeStatus.Failed, failure = "This proposal was lost when the app closed. Ask again.")
+            } else {
+                entry
+            }
+        }
+        if (saved.inFlight != null) {
+            entries = entries + AssistantEntry.Reply(
+                nextId++,
+                "The app closed before I answered \"${saved.inFlight}\". Send it again if you still want it.",
+                isError = true,
+            )
+        }
+        _state.update { it.copy(entries = entries) }
+        persist()
+    }
+
+    /** Saves the session after every change to it; an empty session removes the file. */
+    private fun persist() {
+        val entries = _state.value.entries
+        if (entries.isEmpty() && conversation.isEmpty() && inFlight == null) {
+            sessionStore.save(null)
+            return
+        }
+        sessionStore.save(
+            AssistantSession(
+                entries = entries.map(SavedEntry::of),
+                conversation = conversation,
+                pendingPatches = proposals.toMap(),
+                pendingActions = dataProposals.toMap(),
+                nextId = nextId,
+                inFlight = inFlight,
+            ),
+        )
     }
 
     /**
@@ -127,11 +182,13 @@ class AssistantViewModel @Inject constructor(
     fun send(text: String) {
         val request = text.trim()
         if (request.isEmpty() || _state.value.busy) return
+        inFlight = request
         add(AssistantEntry.User(nextId++, request))
         _state.update { it.copy(busy = true) }
         viewModelScope.launch {
             val result = agent.run(request, conversation)
             conversation = result.conversation.takeLast(MAX_HISTORY)
+            inFlight = null
             when (val outcome = result.outcome) {
                 is AgentOutcome.Reply -> add(AssistantEntry.Reply(nextId++, outcome.text))
 
@@ -140,7 +197,7 @@ class AssistantViewModel @Inject constructor(
                 is AgentOutcome.Proposed -> {
                     outcome.note?.let { add(AssistantEntry.Reply(nextId++, it)) }
                     val id = nextId++
-                    proposals[id] = outcome.proposal to request
+                    proposals[id] = PendingPatch(PatchCodec.encode(outcome.proposal.patch), outcome.proposal.summary, request)
                     add(
                         AssistantEntry.Change(
                             id = id,
@@ -154,7 +211,9 @@ class AssistantViewModel @Inject constructor(
                 is AgentOutcome.ProposedActions -> {
                     outcome.note?.let { add(AssistantEntry.Reply(nextId++, it)) }
                     val id = nextId++
-                    dataProposals[id] = outcome.proposal
+                    dataProposals[id] = outcome.proposal.let {
+                        PendingActions(it.actions, it.summary, it.lines, it.warnings)
+                    }
                     add(
                         AssistantEntry.Change(
                             id = id,
@@ -168,15 +227,22 @@ class AssistantViewModel @Inject constructor(
                 }
             }
             _state.update { it.copy(busy = false) }
+            persist()
         }
     }
 
     fun apply(id: Int) {
         if (status(id) != ChangeStatus.Pending) return
         dataProposals.remove(id)?.let { return perform(id, it) }
-        val (proposal, request) = proposals[id] ?: return
+        val pending = proposals[id] ?: return
+        val patch = (PatchCodec.decode(pending.patchJson) as? DecodeResult.Ok)?.value
+        if (patch == null) {
+            proposals.remove(id)
+            setStatus(id, ChangeStatus.Failed, "This proposal could not be read back. Ask again.")
+            return
+        }
         viewModelScope.launch {
-            when (val result = engine.apply(proposal.patch, VersionSource.Agent, proposal.summary, request)) {
+            when (val result = engine.apply(patch, VersionSource.Agent, pending.summary, pending.request)) {
                 is ApplyResult.Committed -> setStatus(id, ChangeStatus.Applied)
 
                 // The definition changed since the proposal was made and the patch no longer fits.
@@ -190,7 +256,7 @@ class AssistantViewModel @Inject constructor(
      * Runs confirmed data actions in order and stops at the first one the kernel rejects. Earlier
      * actions stay done, so the failure message says how far it got.
      */
-    private fun perform(id: Int, proposal: ActionProposal) {
+    private fun perform(id: Int, proposal: PendingActions) {
         viewModelScope.launch {
             proposal.actions.forEachIndexed { index, action ->
                 val result = core.perform(action)
@@ -217,22 +283,29 @@ class AssistantViewModel @Inject constructor(
         proposals.clear()
         dataProposals.clear()
         _state.update { it.copy(entries = emptyList()) }
+        persist()
     }
 
     private fun status(id: Int) = (_state.value.entries.firstOrNull { it.id == id } as? AssistantEntry.Change)?.status
 
-    private fun setStatus(id: Int, status: ChangeStatus, failure: String? = null) = _state.update { state ->
-        state.copy(
-            entries = state.entries.map { entry ->
-                if (entry is AssistantEntry.Change && entry.id == id) entry.copy(status = status, failure = failure) else entry
-            },
-        )
+    private fun setStatus(id: Int, status: ChangeStatus, failure: String? = null) {
+        _state.update { state ->
+            state.copy(
+                entries = state.entries.map { entry ->
+                    if (entry is AssistantEntry.Change && entry.id == id) entry.copy(status = status, failure = failure) else entry
+                },
+            )
+        }
+        persist()
     }
 
-    private fun add(entry: AssistantEntry) = _state.update { it.copy(entries = it.entries + entry) }
+    private fun add(entry: AssistantEntry) {
+        _state.update { it.copy(entries = it.entries + entry) }
+        persist()
+    }
 
     private companion object {
-        /** Enough for follow-ups; resumable, persisted conversations are P7. */
+        /** Enough for follow-ups; the saved session keeps the same window. */
         const val MAX_HISTORY = 40
     }
 }
