@@ -295,12 +295,12 @@ Hilt-injected player are the better base.
 **Branch 1 — `flow-inspired` (done):** persisted queue, chapter controls, countdown sleep timer,
 Spotless/ktlint ratchet and CI.
 
-**Branch 2 — playback resilience (next):** named playback failures with capped recovery (Flow's
+**Branch 2 — playback resilience (done):** named playback failures with capped recovery (Flow's
 `ResolvedPlayback`/`StreamDenialRecovery`: 3 tries, 1.5 s debounce), one shared `SimpleCache` owner
 with per-video keys, an in-flight request coalescer, and a diagnostics ring buffer. Claude Code
 ranks this above new surfaces, and the cache must exist before downloads.
 
-**Branch 3 — listening modes:** sleep timer's end-of-item and close-app modes, audio-only mode plus
+**Branch 3 — listening modes (next):** sleep timer's end-of-item and close-app modes, audio-only mode plus
 wake-mode split and keep-after-swipe, background/PiP policy and PiP actions.
 
 **Branch 4 — personalization and history (P7):** "Why this" origins, feed invalidation bus,
@@ -314,10 +314,14 @@ profile + startup benchmark.
 **Later / only with a requirement:** sync/export, casting, Shorts pool, lyrics, ambient mode.
 **Never:** a second InnerTube extraction stack, the sync2 protocol, or tuned Neuro constants.
 
-## 6. What the first branch contains
+## 6. What the branches contain
 
-`flow-inspired` starts from `master` (it does not depend on the unreviewed P6 work). Implemented so
-far:
+`flow-inspired` starts from `master` (it does not depend on the unreviewed P6 work). Commits:
+`bad8872` queue, `72c8170` chapter scrub, `d8a7909` ktlint/CI, `0a4b6c7` countdown sleep, `1cfb086`
+previous chapter, `6c4a315` failure naming/recovery, `5a8bbe5` coalescer, `a261477` stream cache,
+`012a924` diagnostics, `db14b3b` settings scroll (plus docs commits).
+
+Branch 1, done:
 
 1. **Persisted playback queue** (`media` `QueueStore` + app `PrefsQueueStore`): two or more queued
    videos survive process death; fewer are deliberately not kept. Tests cover load/save, clearing,
@@ -331,5 +335,24 @@ far:
    `.editorconfig`, LF `.gitattributes`, and a GitHub Actions job that runs `spotlessCheck`, `test`
    and `assembleDebug`.
 
-Still to do on this branch or the next: the end-of-video and close-app sleep modes, a ranker
-replay/regression test, and the "why this" origin on feed cards.
+Branch 2, done:
+
+1. **Named playback failures with capped recovery.** `PlaybackFailure` (extraction, network,
+   refused, format, decoder, no streams, unknown) backs `PlaybackInfo.failure`; a refused or dropped
+   stream is re-resolved up to three times with a 1.5 s pause, while format/decoder failures stop at
+   once. A ready state, a new video or a manual play resets the count.
+2. **One shared stream cache.** A 256 MB `SimpleCache` behind `CacheDataSource`, keyed by video id +
+   itag so a refreshed signed URL hits the same entry; if it cannot open, playback falls back to the
+   network. The playback service uses it for every item.
+3. **One extraction per video in flight.** `InFlightCoalescer` shares a running `streamDetails` call,
+   which also covers related videos; a cancelled caller does not cancel the result for others.
+4. **A playback diagnostics log.** The last 40 failures (kind, video id, technical detail, no
+   titles) with a **Copy log** button on the player's error card.
+5. **A scrolling player settings sheet**, so the fifth row (sleep timer) is reachable.
+
+Verified: `./gradlew spotlessCheck test assembleDebug` passes; on the API 35 emulator the settings
+sheet scrolls, the Sleep timer offers 5–60 minutes and shows the countdown (4:55). Not verified on a
+device: a cache hit, the recovery retries, and the Copy log button (no failure was triggered).
+
+Next (Branch 3): the end-of-item and close-app sleep modes, audio-only plus wake-mode/keep-after-swipe,
+and the background/PiP policy. Then Branch 4 personalization/history and Branch 5 offline.
