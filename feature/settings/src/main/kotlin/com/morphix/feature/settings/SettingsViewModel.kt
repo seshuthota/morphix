@@ -103,6 +103,16 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { feedback.restoreVideo(videoId) }
     }
 
+    /** Forgets For you feedback, learned interests and the last feed; history is untouched. */
+    fun resetForYou() {
+        viewModelScope.launch {
+            feedback.clear()
+            interestProfile.publish(emptyList())
+            relatedCache.clear()
+            _message.value = "For you feedback, interests and the last feed were cleared"
+        }
+    }
+
     fun clearNotInterested() {
         viewModelScope.launch {
             feedback.clearNotInterested()

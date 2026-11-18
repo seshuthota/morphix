@@ -63,6 +63,7 @@ fun SettingsScreen(
     val forYou by viewModel.forYou.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var confirmResetForYou by remember { mutableStateOf(false) }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -136,11 +137,34 @@ fun SettingsScreen(
                 onRestoreInterest = viewModel::restoreInterest,
                 onShowChannel = viewModel::showChannelAgain,
                 onShowVideo = viewModel::showVideoAgain,
+                onResetForYou = { confirmResetForYou = true },
                 onClearNotInterested = viewModel::clearNotInterested,
                 onUpgradeHome = viewModel::upgradeHome
             )
         }
     )
+
+    if (confirmResetForYou) {
+        AlertDialog(
+            onDismissRequest = { confirmResetForYou = false },
+            title = { Text("Reset For you?") },
+            text = {
+                Text(
+                    "Dismissed videos, hidden channels, removed interests and the last feed are forgotten. " +
+                        "Your watch history, collections and subscriptions are not touched."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.resetForYou()
+                        confirmResetForYou = false
+                    }
+                ) { Text("Reset") }
+            },
+            dismissButton = { TextButton(onClick = { confirmResetForYou = false }) { Text("Cancel") } }
+        )
+    }
 
     if (confirmClearHistory) {
         AlertDialog(
@@ -366,6 +390,7 @@ internal fun ForYouSection(
     onRestoreInterest: (String) -> Unit,
     onShowChannel: (String) -> Unit,
     onShowVideo: (String) -> Unit,
+    onResetForYou: () -> Unit,
     onClearNotInterested: () -> Unit,
     onUpgradeHome: () -> Unit = {}
 ) {
@@ -460,6 +485,13 @@ internal fun ForYouSection(
             trailingContent = { TextButton(onClick = onClearNotInterested) { Text("Clear") } }
         )
     }
+    ListItem(
+        headlineContent = { Text("Reset For you") },
+        supportingContent = {
+            Text("Forgets dismissed videos, hidden channels, removed interests and the last feed. Your history and subscriptions stay.")
+        },
+        trailingContent = { TextButton(onClick = onResetForYou) { Text("Reset") } }
+    )
 }
 
 @Composable
