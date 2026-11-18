@@ -88,6 +88,42 @@ class ForYouRankerTest {
     }
 
     @Test
+    fun `a synthetic two-week history replays within the mix floors`() {
+        val history = listOf("rust", "cooking", "guitar", "ai").flatMapIndexed { index, channel ->
+            listOf(
+                watched("$channel-old", channel, daysAgo = 4.0 + index),
+                watched("$channel-new", channel, daysAgo = 0.2 + index * 0.1),
+                watched("$channel-mid", channel, daysAgo = 2.0 + index * 0.5),
+            )
+        }
+        val seeds = ForYouRanker.seeds(history, now)
+        val channels = listOf("alpha", "beta", "gamma", "delta")
+        val related = seeds.mapIndexed { seedIndex, seed ->
+            seed.videoId to (1..12).map { i ->
+                video("${seed.videoId}-$i", channels[(seedIndex + i) % channels.size])
+            }
+        }.toMap()
+
+        fun run() = ForYouRanker.rankScored(
+            seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now,
+        )
+        val first = run()
+        val second = run()
+        assertEquals("the same inputs replay the same feed", first.map { it.item.id }, second.map { it.item.id })
+        assertEquals("no video repeats", first.size, first.map { it.item.id }.toSet().size)
+        first.windowed(3).forEach { window ->
+            assertEquals("a channel waits three slots", 3, window.map { it.item.channelId }.toSet().size)
+        }
+        first.windowed(10).forEach { window ->
+            window.groupingBy { it.group }.eachCount().values.forEach { count ->
+                assertTrue("one seed supplies at most 4 of 10", count <= 4)
+            }
+        }
+        assertTrue(first.isNotEmpty())
+        assertTrue(first.all { it.origin == ForYouRanker.Origin.Related && it.group.startsWith("seed:") })
+    }
+
+    @Test
     fun `one binge does not take over the feed`() {
         val history = (1..3).map { watched("cook$it", "cooking$it") } + watched("rust", "rust", daysAgo = 3.0)
         val seeds = ForYouRanker.seeds(history, now)
