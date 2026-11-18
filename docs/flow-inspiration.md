@@ -13,6 +13,12 @@ sources. Paths below are Flow evidence; each item says where it would live in Mo
 (S/M/L) and the main risk. Both projects are GPL-3; any code copied would need a license/attribution
 review, so the default is to reimplement the idea.
 
+A second opinion was requested from Claude Code (2.1.327, `claude-opus-5-5`) reading the same repos;
+its review is recorded verbatim in `docs/flow-claude-review.md`. It agrees with the deep dives on
+the biggest gaps and sharpens two things: **playback failure naming/recovery caps** come before new
+surfaces, and **downloads should use Media3's `DownloadManager` on a shared `SimpleCache`**, not
+Flow's hand-written range/remux pipeline. The order in §5 reflects both.
+
 ## Executive summary — the best ideas
 
 1. **Make the seek bar carry more of the video's structure.** Morphix already cuts chapter gaps;
@@ -119,8 +125,12 @@ review, so the default is to reimplement the idea.
 
 ### Downloads
 
-The only adoption that changes Morphix's product category. Flow's architecture is worth copying
-conceptually:
+The only adoption that changes Morphix's product category. **Use the platform first:** Media3's
+`DownloadManager`/`DownloadService` on a shared `SimpleCache` already gives resumable, adaptive
+downloads. Flow's own `RangeDownloader`/`Mp4Remuxer`/tag writer is a 20-file correctness surface to
+avoid; borrow its *queue and validation behaviour*, not its transfer code.
+
+The behavioural reference:
 
 1. **Room rows are the queue; one unique WorkManager job drains it.** Every request is a row; the
    worker is unique, persisted, foreground `dataSync`, and `requeueInterrupted()` on start. A pure
@@ -146,7 +156,9 @@ conceptually:
    labels from resolution+codec+fps+HDR). Flow: `data/video/DownloadStreamPolicy.kt`. **S.**
 
 Storage/recovery (reinstall scans, SAF trees, tombstones) is **M/L** and should come after the queue
-works. Avoid `MANAGE_EXTERNAL_STORAGE`; SAF-only is the safer path.
+works. Avoid `MANAGE_EXTERNAL_STORAGE`; SAF-only is the safer path. For the download engine itself,
+use Media3 `DownloadManager`/`DownloadService` on the shared `SimpleCache` (Branch 2) and keep
+Flow's queue policy, stall detector and validator as the behavioural reference.
 
 ### Feeds, subscriptions, history
 
@@ -280,25 +292,27 @@ Hilt-injected player are the better base.
 
 ## 5. Suggested order for Morphix
 
-**Branch 1 — `flow-inspired` (small, safe, visible):**
-1. Persisted playback queue + explicit resume thresholds.
-2. Sleep timer (countdown / end of media / close app).
-3. Scrub read-out naming the chapter, plus the previous-chapter rule (the gaps already exist).
-4. Spotless + ktlint ratchet, LF attributes, a first CI workflow.
-5. Ranker/eval regression floors (offline, synthetic fixtures).
+**Branch 1 — `flow-inspired` (done):** persisted queue, chapter controls, countdown sleep timer,
+Spotless/ktlint ratchet and CI.
 
-**Branch 2 — P7 polish:** "Why this" origins, feed invalidation bus, pause-learning/history gate,
-a definition-driven "Your taste" screen, hidden-content undo.
+**Branch 2 — playback resilience (next):** named playback failures with capped recovery (Flow's
+`ResolvedPlayback`/`StreamDenialRecovery`: 3 tries, 1.5 s debounce), one shared `SimpleCache` owner
+with per-video keys, an in-flight request coalescer, and a diagnostics ring buffer. Claude Code
+ranks this above new surfaces, and the cache must exist before downloads.
 
-**Branch 3 — reliability + media:** streaming cache, retry DataSources, decoder re-prepare,
-playability verdict, diagnostics, audio-only/wake-mode completion.
+**Branch 3 — listening modes:** sleep timer's end-of-item and close-app modes, audio-only mode plus
+wake-mode split and keep-after-swipe, background/PiP policy and PiP actions.
 
-**Branch 4 — product breadth:** downloads (queue first), read-only SponsorBlock/DeArrow,
-per-channel refresh TTL, history keyset/search, baseline profile + startup benchmark.
+**Branch 4 — personalization and history (P7):** "Why this" origins, feed invalidation bus,
+pause-learning/history gate, a definition-driven "Your taste" screen, history keyset paging/search,
+per-channel subscription refresh TTL.
 
-**Later / only with a requirement:** local media, sync/export, casting, Shorts pool, lyrics,
-ambient mode. **Never:** a second InnerTube extraction stack, the sync2 protocol, or tuned
-Neuro constants.
+**Branch 5 — offline and breadth:** Media3 `DownloadManager` downloads on the shared cache (Flow's
+queue/validation/resume *behaviour* only), read-only SponsorBlock/DeArrow, local media, baseline
+profile + startup benchmark.
+
+**Later / only with a requirement:** sync/export, casting, Shorts pool, lyrics, ambient mode.
+**Never:** a second InnerTube extraction stack, the sync2 protocol, or tuned Neuro constants.
 
 ## 6. What the first branch contains
 
