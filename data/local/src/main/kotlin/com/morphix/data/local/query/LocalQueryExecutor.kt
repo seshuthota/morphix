@@ -240,6 +240,13 @@ class RoomLocalQueryExecutor @Inject constructor(
             durationMs = "h.durationMs",
             completedAt = "h.completedAt",
         )
+        val q = query.params["q"]?.trim().orEmpty()
+        if (q.isNotEmpty()) {
+            where += "(LOWER(COALESCE(v.title, f.title, h.title)) LIKE ? ESCAPE '\\' OR " +
+                "LOWER(COALESCE(v.channelName, f.channelName, h.channelName)) LIKE ? ESCAPE '\\')"
+            args += likePattern(q)
+            args += likePattern(q)
+        }
         appendVideoFilters(where, args, query.filters, columns)
         val sort = sortClause(
             query.sort,

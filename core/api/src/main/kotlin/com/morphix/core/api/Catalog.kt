@@ -148,10 +148,11 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         name = Sources.HISTORY,
         kind = SourceKind.Local,
         rowTypes = listOf(RowType.Video),
+        optionalParams = listOf("q"),
         filters = videoFilters,
         sorts = historySorts,
         maxLimit = 500,
-        description = "Watch history with position and completion. Live from Room; request up to 500 rows per observation, no cursor.",
+        description = "Watch history with position and completion. Optional params.q searches the titles and channel names (case-insensitive, at most 100 characters). Live from Room; request up to 500 rows per observation, no cursor.",
     ),
     SourceCapability(
         name = Sources.COLLECTION,

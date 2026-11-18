@@ -101,6 +101,18 @@ object QueryValidator {
             )
         }
 
+        if (source.name == Sources.HISTORY) {
+            val q = query.params["q"]
+            if (q != null && q.length > 100) {
+                errors += error(
+                    QueryErrorCodes.INVALID_PARAM,
+                    "params.q",
+                    "The history search is ${q.length} characters; the limit is 100.",
+                    "Use a shorter search.",
+                )
+            }
+        }
+
         if (source.name == Sources.SEARCH) {
             val kind = query.params["kind"]
             if (!kind.isNullOrBlank() && kind !in searchKinds) {

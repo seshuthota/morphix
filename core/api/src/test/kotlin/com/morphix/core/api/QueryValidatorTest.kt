@@ -199,4 +199,21 @@ class QueryValidatorTest {
             assertTrue(it.message.isNotBlank(), it.toString())
         }
     }
+
+    @Test
+    fun `history accepts a search string with a length cap`() {
+        assertTrue(
+            QueryValidator.validate(Query(source = Sources.HISTORY, params = mapOf("q" to "kotlin"))).isEmpty(),
+        )
+
+        val tooLong = QueryValidator.validate(
+            Query(source = Sources.HISTORY, params = mapOf("q" to "x".repeat(101))),
+        )
+        assertEquals(QueryErrorCodes.INVALID_PARAM, tooLong.single().code)
+
+        val elsewhere = QueryValidator.validate(
+            Query(source = Sources.COLLECTIONS, params = mapOf("q" to "kotlin")),
+        )
+        assertEquals(QueryErrorCodes.UNKNOWN_PARAM, elsewhere.single().code)
+    }
 }

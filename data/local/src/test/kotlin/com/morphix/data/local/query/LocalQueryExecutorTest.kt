@@ -162,6 +162,24 @@ class LocalQueryExecutorTest {
     }
 
     @Test
+    fun `history search matches titles and channels, case-insensitively, and escapes wildcards`() = runTest {
+        val byTitle = data(Query(Sources.HISTORY, params = mapOf("q" to "KOTLIN")))
+        assertEquals(listOf("v1"), byTitle.rows.ids())
+
+        // The displayed channel name comes from the video metadata row ("Channel"), not the
+        // history row's saved copy; search matches what the card shows.
+        val byChannel = data(Query(Sources.HISTORY, params = mapOf("q" to "channel")))
+        assertEquals(listOf("v2", "v1"), byChannel.rows.ids())
+
+        val blank = data(Query(Sources.HISTORY, params = mapOf("q" to "   ")))
+        assertEquals(listOf("v2", "v1"), blank.rows.ids())
+
+        // A literal % is escaped, so it does not match everything.
+        val wildcard = data(Query(Sources.HISTORY, params = mapOf("q" to "%")))
+        assertTrue(wildcard.rows.isEmpty())
+    }
+
+    @Test
     fun `a history row without metadata fails an upload date filter`() = runTest {
         database.historyDao().upsert(
             WatchHistoryEntity(
