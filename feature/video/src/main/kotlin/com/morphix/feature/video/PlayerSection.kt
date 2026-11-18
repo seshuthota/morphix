@@ -150,6 +150,7 @@ fun PlayerSection(
     onToggleDownload: () -> Unit = {},
     sleep: com.morphix.media.SleepTimer.State = com.morphix.media.SleepTimer.State(),
     onStartSleep: (Int) -> Unit = {},
+    onStartCloseAppSleep: (Int) -> Unit = {},
     onStartEndOfItemSleep: () -> Unit = {},
     onCancelSleep: () -> Unit = {}
 ) {
@@ -480,6 +481,7 @@ fun PlayerSection(
             onToggleDownload = onToggleDownload,
             sleep = sleep,
             onStartSleep = onStartSleep,
+            onStartCloseAppSleep = onStartCloseAppSleep,
             onStartEndOfItemSleep = onStartEndOfItemSleep,
             onCancelSleep = onCancelSleep
         )

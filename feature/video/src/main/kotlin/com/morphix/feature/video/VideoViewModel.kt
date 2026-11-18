@@ -88,6 +88,8 @@ class VideoViewModel @Inject constructor(
 
     fun startSleep(minutes: Int) = sleepTimer.start(minutes)
 
+    fun startCloseAppSleep(minutes: Int) = sleepTimer.startCloseApp(minutes)
+
     fun startSleepAtEndOfVideo() = sleepTimer.startEndOfItem()
 
     fun cancelSleep() = sleepTimer.cancel()

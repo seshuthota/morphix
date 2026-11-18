@@ -129,6 +129,7 @@ fun SettingsScreen(
         onOpenDownloads = onOpenDownloads,
         onSponsorBlock = viewModel::setSponsorBlock,
         onDeArrow = viewModel::setDeArrow,
+        onPictureInPicture = viewModel::setPictureInPicture,
         modifier = modifier,
         menu = menu,
         forYou = {
@@ -226,6 +227,7 @@ internal fun SettingsContent(
     onOpenDownloads: (() -> Unit)? = null,
     onSponsorBlock: (Boolean) -> Unit = {},
     onDeArrow: (Boolean) -> Unit = {},
+    onPictureInPicture: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
     forYou: @Composable () -> Unit = {}
@@ -308,6 +310,12 @@ internal fun SettingsContent(
                 subtitle = "When a video ends, play the next one in its collection, or a related video",
                 checked = settings.autoplayNext,
                 onCheckedChange = onAutoplayNext
+            )
+            SwitchRow(
+                title = "Picture in picture",
+                subtitle = "Shrink a playing video when you leave the app",
+                checked = settings.pictureInPicture,
+                onCheckedChange = onPictureInPicture
             )
 
             HorizontalDivider()

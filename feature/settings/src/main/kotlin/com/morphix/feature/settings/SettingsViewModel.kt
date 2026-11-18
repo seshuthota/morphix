@@ -118,6 +118,8 @@ class SettingsViewModel @Inject constructor(
 
     fun setDeArrow(enabled: Boolean) = update { it.copy(deArrow = enabled) }
 
+    fun setPictureInPicture(enabled: Boolean) = update { it.copy(pictureInPicture = enabled) }
+
     fun setAiInterestLabels(enabled: Boolean) = update { it.copy(aiInterestLabels = enabled) }
 
     fun removeInterest(label: String) {

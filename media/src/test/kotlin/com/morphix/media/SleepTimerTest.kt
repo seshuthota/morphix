@@ -6,6 +6,7 @@ import com.morphix.core.model.StreamDetails
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -20,6 +21,7 @@ class SleepTimerTest {
 
     private class FakeController : PlaybackController {
         var pauses = 0
+        var stops = 0
         override val playback: StateFlow<PlaybackInfo> = MutableStateFlow(PlaybackInfo(isPlaying = true))
         override val player: StateFlow<Player?> = MutableStateFlow(null)
         override suspend fun play(videoId: String, startPositionMs: Long, audioOnly: Boolean, details: StreamDetails?) = Unit
@@ -33,7 +35,9 @@ class SleepTimerTest {
         override fun setSpeed(speed: Float) = Unit
         override suspend fun setQuality(height: Int?) = Unit
         override suspend fun setCaptionsEnabled(enabled: Boolean) = Unit
-        override fun stop() = Unit
+        override fun stop() {
+            stops++
+        }
     }
 
     @Test
@@ -55,6 +59,25 @@ class SleepTimerTest {
         assertEquals(1, controller.pauses)
         assertFalse(timer.state.value.active)
         assertNull(timer.state.value.label)
+    }
+
+    @Test
+    fun `a close-app countdown stops playback and asks the app to finish`() = runTest {
+        val controller = FakeController()
+        val timer = SleepTimer(controller, this, tickMs = 1_000L)
+        var closes = 0
+        backgroundScope.launch { timer.closeRequests.collect { closes++ } }
+        timer.startCloseApp(1)
+        runCurrent()
+        assertEquals("Close app · 1:00", timer.state.value.label)
+        assertEquals(com.morphix.media.SleepTimer.Mode.CloseApp, timer.state.value.mode)
+
+        advanceTimeBy(60_001)
+        runCurrent()
+        assertEquals(1, controller.stops)
+        assertEquals(0, controller.pauses)
+        assertEquals(1, closes)
+        assertFalse(timer.state.value.active)
     }
 
     @Test

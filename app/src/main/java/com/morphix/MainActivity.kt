@@ -1,8 +1,11 @@
 package com.morphix
 
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
@@ -14,7 +17,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.morphix.core.model.PlaybackInfo
+import com.morphix.media.SleepTimer
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -24,6 +30,9 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: AppViewModel by viewModels()
 
+    @Inject
+    lateinit var sleepTimer: SleepTimer
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -31,24 +40,21 @@ class MainActivity : ComponentActivity() {
         setContent {
             MorphixApp(viewModel)
         }
+        // The close-app sleep mode stops playback itself; the activity only has to go away.
+        lifecycleScope.launch {
+            sleepTimer.closeRequests.collect { finishAndRemoveTask() }
+        }
         // Like YouTube: leaving the app while a video plays shrinks it into picture-in-picture,
         // from the video screen or from the mini player.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    viewModel.playback
-                        .map { pipAspect(it) }
+                    combine(viewModel.playback, viewModel.settings) { info, settings ->
+                        if (settings.pictureInPicture) pipAspect(info) else null
+                    }
                         .distinctUntilChanged()
                         .collect { aspect ->
-                            runCatching {
-                                setPictureInPictureParams(
-                                    PictureInPictureParams.Builder()
-                                        .setAspectRatio(aspect ?: Rational(16, 9))
-                                        .setAutoEnterEnabled(aspect != null)
-                                        .setSeamlessResizeEnabled(true)
-                                        .build(),
-                                )
-                            }
+                            runCatching { setPictureInPictureParams(pipParams(aspect)) }
                         }
                 }
             }
@@ -58,11 +64,10 @@ class MainActivity : ComponentActivity() {
     /** Android 8–11 have no auto-enter: go into picture-in-picture as the user leaves. */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (!viewModel.settings.value.pictureInPicture) return
         if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S) {
             val aspect = pipAspect(viewModel.playback.value) ?: return
-            runCatching {
-                enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(aspect).build())
-            }
+            runCatching { enterPictureInPictureMode(pipParams(aspect)) }
         }
     }
 
@@ -84,6 +89,29 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) viewModel.onAppBackgrounded()
+    }
+
+    private fun pipParams(aspect: Rational?): PictureInPictureParams = PictureInPictureParams.Builder()
+        .setAspectRatio(aspect ?: Rational(16, 9))
+        .setAutoEnterEnabled(aspect != null)
+        .setSeamlessResizeEnabled(true)
+        .setActions(pipActions())
+        .build()
+
+    private fun pipActions(): List<RemoteAction> = listOf(
+        remoteAction(android.R.drawable.ic_media_rew, "Back 10 seconds", PipActionReceiver.ACTION_REWIND, 1),
+        remoteAction(android.R.drawable.ic_media_play, "Play or pause", PipActionReceiver.ACTION_TOGGLE, 2)
+    )
+
+    private fun remoteAction(iconRes: Int, label: String, action: String, requestCode: Int): RemoteAction {
+        val intent = Intent(this, PipActionReceiver::class.java).setAction(action)
+        val pending = PendingIntent.getBroadcast(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return RemoteAction(Icon.createWithResource(this, iconRes), label, label, pending)
     }
 
     /** The window shape for picture-in-picture, or null when nothing worth showing is playing. */

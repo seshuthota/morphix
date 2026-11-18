@@ -35,5 +35,7 @@ data class AppSettings(
     /** Skip community-marked sponsor segments (read-only SponsorBlock lookup). */
     val sponsorBlock: Boolean = false,
     /** Show DeArrow community titles and thumbnails on the video screen. */
-    val deArrow: Boolean = false
+    val deArrow: Boolean = false,
+    /** Shrink a playing video into picture-in-picture when the app goes to the background. */
+    val pictureInPicture: Boolean = true
 )

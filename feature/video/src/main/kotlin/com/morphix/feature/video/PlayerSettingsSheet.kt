@@ -66,6 +66,7 @@ internal fun PlayerSettingsSheet(
     onToggleDownload: () -> Unit = {},
     sleep: com.morphix.media.SleepTimer.State = com.morphix.media.SleepTimer.State(),
     onStartSleep: (Int) -> Unit = {},
+    onStartCloseAppSleep: (Int) -> Unit = {},
     onStartEndOfItemSleep: () -> Unit = {},
     onCancelSleep: () -> Unit = {}
 ) {
@@ -196,11 +197,15 @@ internal fun PlayerSettingsSheet(
                     title = "Sleep timer",
                     onBack = { page = SettingsPage.Playback },
                     choices = listOf("Off" to 0, "End of this video" to -1) +
-                        listOf(5, 10, 15, 30, 45, 60).map { "$it minutes" to it },
+                        listOf(5, 10, 15, 30, 45, 60).map { "$it minutes" to it } +
+                        listOf("Close app · 15 min" to -2, "Close app · 30 min" to -3, "Close app · 60 min" to -4),
                     isSelected = { minutes ->
                         when (minutes) {
                             0 -> !sleep.active
                             -1 -> sleep.mode == com.morphix.media.SleepTimer.Mode.EndOfItem
+                            -2 -> sleep.mode == com.morphix.media.SleepTimer.Mode.CloseApp && sleep.minutes == 15
+                            -3 -> sleep.mode == com.morphix.media.SleepTimer.Mode.CloseApp && sleep.minutes == 30
+                            -4 -> sleep.mode == com.morphix.media.SleepTimer.Mode.CloseApp && sleep.minutes == 60
                             else -> sleep.mode == com.morphix.media.SleepTimer.Mode.Countdown && sleep.minutes == minutes
                         }
                     },
@@ -208,6 +213,9 @@ internal fun PlayerSettingsSheet(
                         when (minutes) {
                             0 -> onCancelSleep()
                             -1 -> onStartEndOfItemSleep()
+                            -2 -> onStartCloseAppSleep(15)
+                            -3 -> onStartCloseAppSleep(30)
+                            -4 -> onStartCloseAppSleep(60)
                             else -> onStartSleep(minutes)
                         }
                         onDismiss()

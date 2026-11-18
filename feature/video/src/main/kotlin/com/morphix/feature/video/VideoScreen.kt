@@ -218,6 +218,7 @@ fun VideoScreen(
             chapters = chapters,
             sleep = sleep,
             onStartSleep = viewModel::startSleep,
+            onStartCloseAppSleep = viewModel::startCloseAppSleep,
             onStartEndOfItemSleep = viewModel::startSleepAtEndOfVideo,
             onCancelSleep = viewModel::cancelSleep,
             showControls = !inPip
@@ -289,6 +290,7 @@ fun VideoScreen(
                         chapters = chapters,
                         sleep = sleep,
                         onStartSleep = viewModel::startSleep,
+                        onStartCloseAppSleep = viewModel::startCloseAppSleep,
                         onStartEndOfItemSleep = viewModel::startSleepAtEndOfVideo,
                         onCancelSleep = viewModel::cancelSleep,
                         onChaptersClick = if (descriptionInSheet) {
