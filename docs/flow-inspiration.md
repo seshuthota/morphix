@@ -396,7 +396,8 @@ the test history the feed is empty, and seeding it needs a watched video. The ca
    process keeps the feed warm on a 30-minute pass (`7e3adcb`).
 6. **History search.** `history` takes an optional `q` (escaped `LIKE` over the displayed title and
    channel name, at most 100 characters). The Library History tab has a `SearchBar` that writes the
-   `q` screen param, debounced at 250 ms (`51fc381`, `d6ce5fa`).
+   `q` screen param, debounced at 250 ms (`73e8c62`, `d6ce5fa`; `51fc381` is the ktlint pass over
+   the first).
 7. **A reversible hidden-content list.** Settings -> For you lists every hidden video with Show
    again, shows all, and offers a confirmed Reset For you that keeps history, collections and
    subscriptions (`189e077`, `dbf09e7`).
@@ -405,9 +406,15 @@ the test history the feed is empty, and seeding it needs a watched video. The ca
    with Recommend again. Existing definitions get it through `HomeUpgrades.yourTaste`, offered in
    Settings and undoable from version history (`7fcf9eb`).
 
-Verified: `spotlessCheck test assembleDebug` passes. History search, the ScreenParam default and
-defaulted-param validation have unit tests; the taste sources and the upgrade are tested. Not yet
-seen on a device: typing in History search, and the Your taste tab after the Settings upgrade.
+A new `set_screen_params` patch op lets existing layouts gain a defaulted param, and
+`HomeUpgrades.historySearch` adds the History search bar to an old Library; Settings offers it, and
+Undo covers it (`84184db`).
+
+Verified: `spotlessCheck test assembleDebug` passes. On the API 35 emulator after clearing app data,
+Library has the Your taste tab (text, two zero stats, hidden lists hidden when empty) and History
+shows "Search your history"; typing "kotlin" writes the param and the list re-queries without a
+crash. The upgrade paths are unit-tested but were not replayed on the device; the Settings Add rows
+were seen before the last build.
 
 Deferred, with reasons:
 
