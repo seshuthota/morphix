@@ -73,6 +73,37 @@ class SleepTimerTest {
     }
 
     @Test
+    fun `end of video is armed and consumed once`() = runTest {
+        val controller = FakeController()
+        val timer = SleepTimer(controller, this, tickMs = 1_000L)
+        timer.startEndOfItem()
+        assertTrue(timer.state.value.active)
+        assertEquals("End of video", timer.state.value.label)
+        assertTrue(timer.shouldStopAtEnd())
+
+        timer.endOfItemReached()
+        assertFalse(timer.state.value.active)
+        assertFalse(timer.shouldStopAtEnd())
+        assertEquals(0, controller.pauses)
+    }
+
+    @Test
+    fun `a countdown is not an end-of-video timer, and cancel clears either mode`() = runTest {
+        val controller = FakeController()
+        val timer = SleepTimer(controller, this, tickMs = 1_000L)
+        timer.start(5)
+        runCurrent()
+        assertFalse(timer.shouldStopAtEnd())
+
+        timer.startEndOfItem()
+        assertTrue(timer.shouldStopAtEnd())
+        timer.cancel()
+        assertFalse(timer.state.value.active)
+        assertFalse(timer.shouldStopAtEnd())
+        assertEquals(0, controller.pauses)
+    }
+
+    @Test
     fun `a new duration replaces the old countdown`() = runTest {
         val controller = FakeController()
         val timer = SleepTimer(controller, this, tickMs = 1_000L)
