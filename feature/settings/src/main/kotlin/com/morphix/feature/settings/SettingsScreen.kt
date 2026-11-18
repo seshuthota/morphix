@@ -12,9 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,9 +34,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -53,7 +53,7 @@ fun SettingsScreen(
     onOpenWorkflowRuns: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
-    viewModel: SettingsViewModel = hiltViewModel(),
+    viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
@@ -65,14 +65,14 @@ fun SettingsScreen(
     var confirmClearHistory by remember { mutableStateOf(false) }
 
     val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
+        ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             result.data?.data?.let(viewModel::importSubscriptions)
         }
     }
     val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
+        ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let(viewModel::exportSubscriptions) }
 
     LaunchedEffect(message) {
@@ -110,13 +110,13 @@ fun SettingsScreen(
                     type = "*/*"
                     putExtra(
                         android.content.Intent.EXTRA_MIME_TYPES,
-                        arrayOf("application/json", "text/csv", "text/comma-separated-values", "text/plain"),
+                        arrayOf("application/json", "text/csv", "text/comma-separated-values", "text/plain")
                     )
                     putExtra(
                         android.provider.DocumentsContract.EXTRA_INITIAL_URI,
-                        "content://com.android.externalstorage.documents/document/primary%3ADownload".toUri(),
+                        "content://com.android.externalstorage.documents/document/primary%3ADownload".toUri()
                     )
-                },
+                }
             )
         },
         onExport = { exportLauncher.launch("morphix-subscriptions.json") },
@@ -130,13 +130,15 @@ fun SettingsScreen(
             ForYouSection(
                 state = forYou,
                 onAiLabels = viewModel::setAiInterestLabels,
+                onPauseHistory = viewModel::setPauseHistory,
+                onPauseLearning = viewModel::setPauseLearning,
                 onRemoveInterest = viewModel::removeInterest,
                 onRestoreInterest = viewModel::restoreInterest,
                 onShowChannel = viewModel::showChannelAgain,
                 onClearNotInterested = viewModel::clearNotInterested,
-                onUpgradeHome = viewModel::upgradeHome,
+                onUpgradeHome = viewModel::upgradeHome
             )
-        },
+        }
     )
 
     if (confirmClearHistory) {
@@ -146,7 +148,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     "Progress and completion for every video will be removed. Collections and " +
-                        "subscriptions are kept. This cannot be undone.",
+                        "subscriptions are kept. This cannot be undone."
                 )
             },
             confirmButton = {
@@ -154,12 +156,12 @@ fun SettingsScreen(
                     onClick = {
                         confirmClearHistory = false
                         viewModel.clearWatchHistory()
-                    },
+                    }
                 ) { Text("Clear history") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") }
-            },
+            }
         )
     }
 }
@@ -192,7 +194,7 @@ internal fun SettingsContent(
     onOpenWorkflowRuns: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
-    forYou: @Composable () -> Unit = {},
+    forYou: @Composable () -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier,
@@ -204,16 +206,16 @@ internal fun SettingsContent(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
-                actions = { menu() },
+                actions = { menu() }
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
         ) {
             SettingsSection("Appearance")
             ChoiceRow(
@@ -230,15 +232,15 @@ internal fun SettingsContent(
                             1 -> ThemeMode.Light
                             2 -> ThemeMode.Dark
                             else -> ThemeMode.System
-                        },
+                        }
                     )
-                },
+                }
             )
             SwitchRow(
                 title = "Dynamic color",
                 subtitle = "Use the wallpaper palette on Android 12+",
                 checked = dynamicColor,
-                onCheckedChange = onDynamicColor,
+                onCheckedChange = onDynamicColor
             )
 
             HorizontalDivider()
@@ -247,31 +249,31 @@ internal fun SettingsContent(
                 title = "Default quality on Wi-Fi",
                 value = qualityLabel(settings.wifiQuality),
                 options = VideoQuality.entries.map(::qualityLabel),
-                onSelect = { onWifiQuality(VideoQuality.entries[it]) },
+                onSelect = { onWifiQuality(VideoQuality.entries[it]) }
             )
             ChoiceRow(
                 title = "Default quality on mobile",
                 value = qualityLabel(settings.mobileQuality),
                 options = VideoQuality.entries.map(::qualityLabel),
-                onSelect = { onMobileQuality(VideoQuality.entries[it]) },
+                onSelect = { onMobileQuality(VideoQuality.entries[it]) }
             )
             ChoiceRow(
                 title = "Default speed",
                 value = Formatters.formatSpeed(defaultSpeed),
                 options = SPEEDS.map(Formatters::formatSpeed),
-                onSelect = { onSpeed(SPEEDS[it]) },
+                onSelect = { onSpeed(SPEEDS[it]) }
             )
             SwitchRow(
                 title = "Background playback",
                 subtitle = "Keep audio playing when the app is in the background",
                 checked = settings.backgroundPlayback,
-                onCheckedChange = onBackgroundPlayback,
+                onCheckedChange = onBackgroundPlayback
             )
             SwitchRow(
                 title = "Autoplay next",
                 subtitle = "When a video ends, play the next one in its collection, or a related video",
                 checked = settings.autoplayNext,
-                onCheckedChange = onAutoplayNext,
+                onCheckedChange = onAutoplayNext
             )
 
             HorizontalDivider()
@@ -281,14 +283,14 @@ internal fun SettingsContent(
                 supportingContent = { Text("NewPipe JSON or YouTube Takeout CSV") },
                 trailingContent = {
                     TextButton(onClick = onImport, enabled = !busy) { Text("Import") }
-                },
+                }
             )
             ListItem(
                 headlineContent = { Text("Export subscriptions") },
                 supportingContent = { Text("Write a NewPipe-compatible JSON file") },
                 trailingContent = {
                     TextButton(onClick = onExport, enabled = !busy) { Text("Export") }
-                },
+                }
             )
 
             HorizontalDivider()
@@ -301,20 +303,20 @@ internal fun SettingsContent(
                 supportingContent = { Text("Progress and completion are removed; collections are kept") },
                 trailingContent = {
                     TextButton(onClick = onClearHistory) { Text("Clear") }
-                },
+                }
             )
             ListItem(
                 headlineContent = { Text("Clear feed cache") },
                 supportingContent = { Text("Force every subscribed channel to be fetched again") },
                 trailingContent = {
                     TextButton(onClick = onClearFeed) { Text("Clear") }
-                },
+                }
             )
             ListItem(
                 headlineContent = { Text("Clear search history") },
                 trailingContent = {
                     TextButton(onClick = onClearSearch) { Text("Clear") }
-                },
+                }
             )
             HorizontalDivider()
             SettingsSection("Workflows")
@@ -322,7 +324,7 @@ internal fun SettingsContent(
                 ListItem(
                     headlineContent = { Text("Workflow runs") },
                     supportingContent = { Text("What ran, what was skipped and why") },
-                    modifier = Modifier.clickable(onClick = onOpenWorkflowRuns).testTag("settings-workflow-runs"),
+                    modifier = Modifier.clickable(onClick = onOpenWorkflowRuns).testTag("settings-workflow-runs")
                 )
             }
             if (onOpenDebug != null) {
@@ -331,7 +333,7 @@ internal fun SettingsContent(
                     supportingContent = {
                         Text("Query every source and watch the live event tail")
                     },
-                    modifier = Modifier.clickable(onClick = onOpenDebug),
+                    modifier = Modifier.clickable(onClick = onOpenDebug)
                 )
             }
             if (onOpenExperienceDebug != null) {
@@ -340,14 +342,14 @@ internal fun SettingsContent(
                     supportingContent = {
                         Text("Apply definition patches, undo, reset, version history")
                     },
-                    modifier = Modifier.clickable(onClick = onOpenExperienceDebug),
+                    modifier = Modifier.clickable(onClick = onOpenExperienceDebug)
                 )
             }
             Text(
                 text = "Morphix 0.1.0 · Data from YouTube via NewPipe Extractor",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(16.dp)
             )
         }
     }
@@ -357,41 +359,57 @@ internal fun SettingsContent(
 internal fun ForYouSection(
     state: ForYouSettings,
     onAiLabels: (Boolean) -> Unit,
+    onPauseHistory: (Boolean) -> Unit,
+    onPauseLearning: (Boolean) -> Unit,
     onRemoveInterest: (String) -> Unit,
     onRestoreInterest: (String) -> Unit,
     onShowChannel: (String) -> Unit,
     onClearNotInterested: () -> Unit,
-    onUpgradeHome: () -> Unit = {},
+    onUpgradeHome: () -> Unit = {}
 ) {
     SettingsSection("For you")
     if (state.homeUpgradeAvailable) {
         ListItem(
             headlineContent = { Text("Make For you Home's main feed") },
             supportingContent = {
-                Text("Replaces Latest and Trending on Home with the endless For you feed. Your other changes stay; undo from Version history.")
+                Text(
+                    "Replaces Latest and Trending on Home with the endless For you feed. Your other changes stay; undo from Version history."
+                )
             },
             trailingContent = { TextButton(onClick = onUpgradeHome) { Text("Apply") } },
-            modifier = Modifier.testTag("for-you-home-upgrade"),
+            modifier = Modifier.testTag("for-you-home-upgrade")
         )
     }
+    SwitchRow(
+        title = "Pause watch history",
+        subtitle = "Nothing new is saved to History or as a resume point until you turn this back on.",
+        checked = state.pauseHistory,
+        onCheckedChange = onPauseHistory
+    )
+    SwitchRow(
+        title = "Pause learning",
+        subtitle = "For you keeps what it already knows, but stops naming new interests and learning from new watches.",
+        checked = state.pauseLearning,
+        onCheckedChange = onPauseLearning
+    )
     SwitchRow(
         title = "Name my interests with AI",
         subtitle = "Sends the titles, channels and tags of videos you watch most to the Assistant's " +
             "model to name topics. Needs a model set up in the Assistant.",
         checked = state.aiLabels,
-        onCheckedChange = onAiLabels,
+        onCheckedChange = onAiLabels
     )
     Text(
         text = "Your interests",
         style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+        modifier = Modifier.padding(start = 16.dp, top = 8.dp)
     )
     if (state.interests.isEmpty()) {
         Text(
             text = "Shown after For you has been built from a few watched videos.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         )
     }
     state.interests.forEach { interest ->
@@ -399,26 +417,26 @@ internal fun ForYouSection(
             headlineContent = { Text(interest.label) },
             supportingContent = { Text("${(interest.share * 100).toInt().coerceAtLeast(1)}% of recent watching") },
             trailingContent = { TextButton(onClick = { onRemoveInterest(interest.label) }) { Text("Remove") } },
-            modifier = Modifier.testTag("interest-${interest.label}"),
+            modifier = Modifier.testTag("interest-${interest.label}")
         )
     }
     state.removedTopics.forEach { topic ->
         ListItem(
             headlineContent = { Text(topic) },
             supportingContent = { Text("Removed: no longer shapes For you") },
-            trailingContent = { TextButton(onClick = { onRestoreInterest(topic) }) { Text("Restore") } },
+            trailingContent = { TextButton(onClick = { onRestoreInterest(topic) }) { Text("Restore") } }
         )
     }
     if (state.hiddenChannels.isNotEmpty()) {
         Text(
             text = "Channels you don't want recommended",
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp)
         )
         state.hiddenChannels.forEach { (id, name) ->
             ListItem(
                 headlineContent = { Text(name) },
-                trailingContent = { TextButton(onClick = { onShowChannel(id) }) { Text("Show again") } },
+                trailingContent = { TextButton(onClick = { onShowChannel(id) }) { Text("Show again") } }
             )
         }
     }
@@ -426,7 +444,7 @@ internal fun ForYouSection(
         ListItem(
             headlineContent = { Text("Videos marked Not interested") },
             supportingContent = { Text("${state.notInterestedCount} hidden from For you") },
-            trailingContent = { TextButton(onClick = onClearNotInterested) { Text("Clear") } },
+            trailingContent = { TextButton(onClick = onClearNotInterested) { Text("Clear") } }
         )
     }
 }
@@ -437,31 +455,21 @@ private fun SettingsSection(title: String) {
         text = title,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
     )
 }
 
 @Composable
-private fun SwitchRow(
-    title: String,
-    subtitle: String? = null,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
+private fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = subtitle?.let { { Text(it) } },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onCheckedChange) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onCheckedChange) }
     )
 }
 
 @Composable
-private fun ChoiceRow(
-    title: String,
-    value: String,
-    options: List<String>,
-    onSelect: (Int) -> Unit,
-) {
+private fun ChoiceRow(title: String, value: String, options: List<String>, onSelect: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxWidth()) {
         ListItem(
@@ -472,7 +480,7 @@ private fun ChoiceRow(
                     DropdownMenu(
                         expanded = expanded,
                         onDismissRequest = { expanded = false },
-                        modifier = Modifier.align(Alignment.TopEnd),
+                        modifier = Modifier.align(Alignment.TopEnd)
                     ) {
                         options.forEachIndexed { index, option ->
                             DropdownMenuItem(
@@ -480,12 +488,12 @@ private fun ChoiceRow(
                                 onClick = {
                                     expanded = false
                                     onSelect(index)
-                                },
+                                }
                             )
                         }
                     }
                 }
-            },
+            }
         )
     }
 }

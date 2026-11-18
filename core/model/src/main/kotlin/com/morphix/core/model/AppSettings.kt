@@ -9,7 +9,7 @@ enum class VideoQuality(val maxHeight: Int?) {
     P1080(1080),
     P720(720),
     P480(480),
-    P360(360),
+    P360(360)
 }
 
 /** User preferences. Persisted in Room by data/local. */
@@ -21,11 +21,15 @@ data class AppSettings(
     val mobileQuality: VideoQuality = VideoQuality.P720,
     val backgroundPlayback: Boolean = true,
     val autoplayNext: Boolean = false,
+    /** Stop writing new watch history rows and resume points. */
+    val pauseHistory: Boolean = false,
+    /** Stop learning new interests / AI interest names; For you keeps what it already has. */
+    val pauseLearning: Boolean = false,
     val defaultSpeed: Float = 1f,
     val captionsEnabled: Boolean = false,
     /**
      * Name "For you" interests with the Assistant's language model. Sends the titles, channels,
      * categories and tags of the most-watched recent videos to that model's provider.
      */
-    val aiInterestLabels: Boolean = true,
+    val aiInterestLabels: Boolean = true
 )

@@ -36,6 +36,7 @@ internal class ForYouFeed(
     private val labeler: InterestLabeler = InterestLabeler.None,
     private val interestProfile: InterestProfileStore? = null,
     private val labelsEnabled: suspend () -> Boolean = { true },
+    private val learningEnabled: suspend () -> Boolean = { true },
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val channelUploads = mutableMapOf<String, Pair<Long, List<VideoItem>>>()

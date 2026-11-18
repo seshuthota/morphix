@@ -1,12 +1,12 @@
 package com.morphix.feature.settings
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.morphix.core.model.AppSettings
+import com.morphix.core.model.ImportResult
 import com.morphix.core.model.ThemeMode
 import com.morphix.core.model.VideoQuality
-import android.net.Uri
-import com.morphix.core.model.ImportResult
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.Interest
@@ -16,6 +16,13 @@ import com.morphix.data.local.RelatedCacheRepository
 import com.morphix.data.local.SearchHistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
+import com.morphix.runtime.definition.HomeUpgrades
+import com.morphix.runtime.definition.Patch
+import com.morphix.runtime.definition.PatchOp
+import com.morphix.runtime.definition.ThemeSpec
+import com.morphix.runtime.definition.VersionSource
+import com.morphix.runtime.engine.ApplyResult
+import com.morphix.runtime.engine.DefinitionEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,17 +31,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import com.morphix.runtime.definition.HomeUpgrades
-import com.morphix.runtime.definition.Patch
-import com.morphix.runtime.definition.PatchOp
-import com.morphix.runtime.definition.ThemeSpec
-import com.morphix.runtime.definition.VersionSource
-import com.morphix.runtime.engine.ApplyResult
-import com.morphix.runtime.engine.DefinitionEngine
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.coroutines.launch
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -46,7 +46,7 @@ class SettingsViewModel @Inject constructor(
     private val definitionEngine: DefinitionEngine,
     private val feedback: RecommendationFeedbackRepository,
     private val interestProfile: InterestProfileStore,
-    private val relatedCache: RelatedCacheRepository,
+    private val relatedCache: RelatedCacheRepository
 ) : ViewModel() {
 
     /** The "For you" section: interests from the last feed build, plus what the user hid. */
@@ -54,15 +54,17 @@ class SettingsViewModel @Inject constructor(
         interestProfile.interests,
         feedback.feedback,
         settingsRepository.settings,
-        definitionEngine.state.map { state -> state.experience?.let(HomeUpgrades::forYouMainFeed) != null },
+        definitionEngine.state.map { state -> state.experience?.let(HomeUpgrades::forYouMainFeed) != null }
     ) { interests, fb, settings, upgradable ->
         ForYouSettings(
             homeUpgradeAvailable = upgradable,
             aiLabels = settings.aiInterestLabels,
+            pauseHistory = settings.pauseHistory,
+            pauseLearning = settings.pauseLearning,
             interests = interests,
             removedTopics = fb.mutedTopics.sorted(),
             hiddenChannels = fb.hiddenChannels.map { it to (fb.hiddenChannelNames[it] ?: it) }.sortedBy { it.second.lowercase() },
-            notInterestedCount = fb.notInterested.size,
+            notInterestedCount = fb.notInterested.size
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouSettings())
 
@@ -113,12 +115,16 @@ class SettingsViewModel @Inject constructor(
     /** Video-screen defaults come from the definition (P4), like the theme. */
     val videoScreen: StateFlow<com.morphix.runtime.definition.VideoScreenSpec> = definitionEngine.state
         .map { it.experience?.videoScreen ?: com.morphix.runtime.definition.VideoScreenSpec() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), definitionEngine.current?.videoScreen ?: com.morphix.runtime.definition.VideoScreenSpec())
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            definitionEngine.current?.videoScreen ?: com.morphix.runtime.definition.VideoScreenSpec()
+        )
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        AppSettings(),
+        AppSettings()
     )
 
     private val _message = MutableStateFlow<String?>(null)
@@ -144,7 +150,7 @@ class SettingsViewModel @Inject constructor(
             val result = definitionEngine.apply(
                 Patch(listOf(PatchOp.SetTheme(changes))),
                 source = VersionSource.Manual,
-                summary = summary,
+                summary = summary
             )
             if (result is ApplyResult.Rejected) {
                 _message.value = "Theme not changed: ${result.errors.first().message}"
@@ -160,6 +166,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setAutoplayNext(enabled: Boolean) = update { it.copy(autoplayNext = enabled) }
 
+    fun setPauseHistory(enabled: Boolean) = update { it.copy(pauseHistory = enabled) }
+
+    fun setPauseLearning(enabled: Boolean) = update { it.copy(pauseLearning = enabled) }
+
     fun setDefaultSpeed(speed: Float) {
         viewModelScope.launch {
             val result = definitionEngine.apply(
@@ -169,14 +179,14 @@ class SettingsViewModel @Inject constructor(
                             buildJsonObject {
                                 put(
                                     "player",
-                                    buildJsonObject { put("defaultSpeed", speed) },
+                                    buildJsonObject { put("defaultSpeed", speed) }
                                 )
-                            },
-                        ),
-                    ),
+                            }
+                        )
+                    )
                 ),
                 source = VersionSource.Manual,
-                summary = "Default speed ${speed}x",
+                summary = "Default speed ${speed}x"
             )
             if (result is ApplyResult.Rejected) {
                 _message.value = "Speed not changed: ${result.errors.first().message}"
@@ -199,7 +209,7 @@ class SettingsViewModel @Inject constructor(
             _busy.value = false
             _message.value = result.fold(
                 onSuccess = { describeImport(it) },
-                onFailure = { "Import failed: ${it.message ?: "unreadable file"}" },
+                onFailure = { "Import failed: ${it.message ?: "unreadable file"}" }
             )
         }
     }
@@ -212,7 +222,7 @@ class SettingsViewModel @Inject constructor(
             _busy.value = false
             _message.value = result.fold(
                 onSuccess = { "Exported $it subscriptions" },
-                onFailure = { "Export failed: ${it.message ?: "could not write file"}" },
+                onFailure = { "Export failed: ${it.message ?: "could not write file"}" }
             )
         }
     }
@@ -254,9 +264,11 @@ data class ForYouSettings(
     /** The saved Home still has the old Latest/Trending layout. */
     val homeUpgradeAvailable: Boolean = false,
     val aiLabels: Boolean = true,
+    val pauseHistory: Boolean = false,
+    val pauseLearning: Boolean = false,
     val interests: List<Interest> = emptyList(),
     val removedTopics: List<String> = emptyList(),
     /** Channel id to name. */
     val hiddenChannels: List<Pair<String, String>> = emptyList(),
-    val notInterestedCount: Int = 0,
+    val notInterestedCount: Int = 0
 )

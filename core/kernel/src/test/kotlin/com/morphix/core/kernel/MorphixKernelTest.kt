@@ -15,6 +15,7 @@ import com.morphix.core.api.Sources
 import com.morphix.core.api.UiCommand
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchState
+import com.morphix.core.model.AppSettings
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.data.local.WatchSnapshot
 import kotlinx.coroutines.CoroutineScope
@@ -433,6 +434,29 @@ class MorphixKernelTest {
         testScheduler.advanceUntilIdle()
         assertEquals(2, history.records.size)
         assertTrue(history.records.last().completed)
+        kernelScope.cancel()
+    }
+
+    @Test
+    fun `paused history writes nothing until it is turned back on`() = runTest {
+        val playback = FakePlaybackController()
+        val history = FakeHistoryRepository()
+        val settings = FakeSettingsRepository()
+        settings.set(AppSettings(pauseHistory = true))
+        val kernel = testKernel(playback = playback, history = history, settings = settings)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+
+        playback.emit(PlaybackInfo(videoId = "v1", durationMs = 600_000, positionMs = 6_000, isPlaying = true))
+        playback.departed.emit(PlaybackInfo(videoId = "v1", title = "A", durationMs = 600_000, positionMs = 243_217))
+        testScheduler.advanceUntilIdle()
+        assertTrue(history.records.isEmpty())
+
+        settings.set(AppSettings(pauseHistory = false))
+        playback.emit(PlaybackInfo(videoId = "v2", durationMs = 600_000, positionMs = 6_000, isPlaying = true))
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, history.records.size)
+        assertEquals("v2", history.records.single().video.id)
         kernelScope.cancel()
     }
 

@@ -85,7 +85,11 @@ class MorphixKernel @Inject constructor(
             subscriptionRepository,
             labeler = interestLabeler,
             interestProfile = interestProfile,
-            labelsEnabled = { settingsRepository.settings.first().aiInterestLabels }
+            labelsEnabled = {
+                val settings = settingsRepository.settings.first()
+                settings.aiInterestLabels && !settings.pauseLearning
+            },
+            learningEnabled = { !settingsRepository.settings.first().pauseLearning }
         ),
         feedRepository = feedRepository,
         feedbackRepository = feedbackRepository
@@ -120,6 +124,7 @@ class MorphixKernel @Inject constructor(
             playbackController.departures.collect { info ->
                 val videoId = info.videoId?.takeIf { it.isNotBlank() } ?: return@collect
                 if (info.positionMs < 1_000) return@collect
+                if (settingsRepository.settings.first().pauseHistory) return@collect
                 runCatching {
                     historyRepository.record(info.toVideoItem(), info.positionMs, info.durationMs, completed = false)
                 }
@@ -667,6 +672,8 @@ class MorphixKernel @Inject constructor(
         lastSavedPosition: Long,
         lastSaveTick: Long
     ): Triple<String, Long, Long>? {
+        // "Pause watch history": no new rows and no new resume points until it is turned back on.
+        if (settingsRepository.settings.first().pauseHistory) return null
         if (info.positionMs < 1_000 && !info.isEnded) return null
         // While a video loads, the position is not yet the resume point; saving it would lose it.
         if (info.isBuffering && !info.isEnded) return null

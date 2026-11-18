@@ -72,6 +72,44 @@ class ForYouFeedTest {
     }
 
     @Test
+    fun `paused learning builds the feed but publishes no new interests`() = runTest {
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        val profile = InterestProfileStoreImpl()
+        val feed = ForYouFeed(
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            interestProfile = profile,
+            learningEnabled = { false },
+            clock = { now }
+        )
+        val result = feed.build(listOf(watched("a", 1)))
+        assertTrue(result.any { it.item.id == "r1" })
+        assertTrue(profile.interests.value.isEmpty())
+    }
+
+    @Test
+    fun `paused AI names skip the labeller`() = runTest {
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        var asked = 0
+        val feed = ForYouFeed(
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            labeler = { _, _ ->
+                asked++
+                emptyMap()
+            },
+            labelsEnabled = { false },
+            clock = { now }
+        )
+        feed.build(listOf(watched("a", 1)))
+        assertEquals(0, asked)
+    }
+
+    @Test
     fun `a failing labeller leaves the feed working`() = runTest {
         val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
         val feed = ForYouFeed(
