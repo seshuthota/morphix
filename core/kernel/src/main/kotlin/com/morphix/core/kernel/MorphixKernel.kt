@@ -31,6 +31,7 @@ import com.morphix.data.local.VideoRepository
 import com.morphix.data.youtube.VideoSource
 import com.morphix.media.PlaybackController
 import com.morphix.media.PlaybackQueue
+import com.morphix.media.VideoDownloads
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -68,7 +69,8 @@ class MorphixKernel @Inject constructor(
     private val interestLabeler: InterestLabeler,
     private val interestProfile: InterestProfileStore,
     private val queue: PlaybackQueue,
-    private val sleepTimer: com.morphix.media.SleepTimer
+    private val sleepTimer: com.morphix.media.SleepTimer,
+    private val downloads: VideoDownloads,
 ) : MorphixCore,
     UiCommandBus {
 
@@ -89,21 +91,21 @@ class MorphixKernel @Inject constructor(
                 val settings = settingsRepository.settings.first()
                 settings.aiInterestLabels && !settings.pauseLearning
             },
-            learningEnabled = { !settingsRepository.settings.first().pauseLearning }
+            learningEnabled = { !settingsRepository.settings.first().pauseLearning },
         ),
         feedRepository = feedRepository,
-        feedbackRepository = feedbackRepository
+        feedbackRepository = feedbackRepository,
     )
 
     private val _events = MutableSharedFlow<AppEvent>(
         extraBufferCapacity = 64,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     override val events: SharedFlow<AppEvent> = _events.asSharedFlow()
 
     private val _commands = MutableSharedFlow<UiCommand>(
         extraBufferCapacity = 16,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     override val commands: SharedFlow<UiCommand> = _commands.asSharedFlow()
 
@@ -138,7 +140,7 @@ class MorphixKernel @Inject constructor(
             return kotlinx.coroutines.flow.flowOf(QueryState.Failed(SourceError.Unknown(problem)))
         }
         val source = catalog.source(query.source) ?: return kotlinx.coroutines.flow.flowOf(
-            QueryState.Failed(SourceError.Unknown("Unknown source '${query.source}'"))
+            QueryState.Failed(SourceError.Unknown("Unknown source '${query.source}'")),
         )
         return when (source.kind) {
             SourceKind.Local -> localQuery.observe(query)
@@ -153,12 +155,12 @@ class MorphixKernel @Inject constructor(
         val source = catalog.source(query.source)
             ?: return PageResult.Failed(
                 PageFailureCodes.INVALID_QUERY,
-                "Unknown source '${query.source}'"
+                "Unknown source '${query.source}'",
             )
         return when (source.kind) {
             SourceKind.Local -> PageResult.Failed(
                 PageFailureCodes.INVALID_QUERY,
-                "Local sources are live; observe again with a larger limit"
+                "Local sources are live; observe again with a larger limit",
             )
 
             SourceKind.Remote -> remote.loadMore(query, cursor)
@@ -213,6 +215,80 @@ class MorphixKernel @Inject constructor(
                 }
             }
 
+            is Action.PlayerSleep -> {
+                when {
+                    action.minutes !in 1..600 -> reject(RejectCodes.INVALID_ARGUMENT, "minutes must be between 1 and 600")
+
+                    action.mode == "pause" -> {
+                        sleepTimer.start(action.minutes)
+                        ActionResult.Ok()
+                    }
+
+                    action.mode == "closeApp" -> {
+                        sleepTimer.startCloseApp(action.minutes)
+                        ActionResult.Ok()
+                    }
+
+                    else -> reject(RejectCodes.INVALID_ARGUMENT, "mode must be pause or closeApp")
+                }
+            }
+
+            Action.PlayerSleepEndOfItem -> {
+                sleepTimer.startEndOfItem()
+                ActionResult.Ok()
+            }
+
+            Action.PlayerCancelSleep -> {
+                sleepTimer.cancel()
+                ActionResult.Ok()
+            }
+
+            is Action.PlayerAudioOnly -> {
+                playbackController.setAudioOnly(action.enabled)
+                ActionResult.Ok()
+            }
+
+            is Action.DownloadSave -> {
+                val requested: String? = action.videoId
+                val id = if (requested == null) {
+                    playbackController.playback.value.videoId
+                } else {
+                    requested.trim().takeIf { it.isNotEmpty() }
+                }
+                when {
+                    id.isNullOrBlank() -> reject(RejectCodes.INVALID_ARGUMENT, "no video is playing; pass videoId")
+                    downloads.save(id) -> ActionResult.Ok()
+                    else -> reject(RejectCodes.FAILED, "This video has no downloadable stream this device can play")
+                }
+            }
+
+            is Action.DownloadRemove -> {
+                if (action.videoId.isBlank()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+                } else {
+                    downloads.remove(action.videoId)
+                    ActionResult.Ok()
+                }
+            }
+
+            is Action.SettingsSet -> {
+                val update: ((com.morphix.core.model.AppSettings) -> com.morphix.core.model.AppSettings)? = when (action.key) {
+                    "sponsorBlock" -> { settings -> settings.copy(sponsorBlock = action.enabled) }
+                    "deArrow" -> { settings -> settings.copy(deArrow = action.enabled) }
+                    "pictureInPicture" -> { settings -> settings.copy(pictureInPicture = action.enabled) }
+                    "autoplayNext" -> { settings -> settings.copy(autoplayNext = action.enabled) }
+                    "pauseHistory" -> { settings -> settings.copy(pauseHistory = action.enabled) }
+                    "pauseLearning" -> { settings -> settings.copy(pauseLearning = action.enabled) }
+                    else -> null
+                }
+                if (update == null) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "unknown setting '${action.key}'")
+                } else {
+                    settingsRepository.update(update)
+                    ActionResult.Ok()
+                }
+            }
+
             is Action.PlayNextInCollection -> {
                 val current = playbackController.playback.value.videoId
                 val next = if (queueOwnsNext(current)) null else collectionRepository.nextVideoId(action.collectionId, current)
@@ -253,8 +329,8 @@ class MorphixKernel @Inject constructor(
                             url = action.url,
                             name = action.name,
                             avatarUrl = action.avatarUrl,
-                            subscriberCount = action.subscriberCount
-                        )
+                            subscriberCount = action.subscriberCount,
+                        ),
                     )
                     emit(AppEvent.SubscriptionChanged(action.channelId, subscribed = true))
                     ActionResult.Ok()
@@ -280,7 +356,7 @@ class MorphixKernel @Inject constructor(
                         type = action.type,
                         parentId = action.parentId,
                         id = action.id,
-                        position = action.position
+                        position = action.position,
                     )
                     emit(AppEvent.CollectionChanged(id, CollectionChange.Created))
                     ActionResult.Ok(createdId = id)
@@ -323,7 +399,7 @@ class MorphixKernel @Inject constructor(
                     rememberMetadata(action.videoId) && collectionRepository.addItem(
                         action.collectionId,
                         action.videoId,
-                        action.position
+                        action.position,
                     ) -> {
                         emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemAdded))
                         ActionResult.Ok()
@@ -364,7 +440,7 @@ class MorphixKernel @Inject constructor(
                         collectionRepository.moveItem(
                             action.collectionId,
                             action.videoId,
-                            action.position
+                            action.position,
                         )
                         emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemMoved))
                         ActionResult.Ok()
@@ -388,15 +464,15 @@ class MorphixKernel @Inject constructor(
                             action.collectionId,
                             action.videoId,
                             action.key,
-                            action.value
+                            action.value,
                         )
                         emit(
                             AppEvent.ItemFieldChanged(
                                 action.collectionId,
                                 action.videoId,
                                 action.key,
-                                action.value
-                            )
+                                action.value,
+                            ),
                         )
                         ActionResult.Ok()
                     }
@@ -431,8 +507,8 @@ class MorphixKernel @Inject constructor(
                         UiCommand.ShowMessage(
                             "You won't see this video in For you",
                             actionLabel = "Undo",
-                            action = Action.RecommendationsUndoNotInterested(action.videoId)
-                        )
+                            action = Action.RecommendationsUndoNotInterested(action.videoId),
+                        ),
                     )
                     ActionResult.Ok()
                 }
@@ -458,8 +534,8 @@ class MorphixKernel @Inject constructor(
                         UiCommand.ShowMessage(
                             "You won't see $name in For you",
                             actionLabel = "Undo",
-                            action = Action.RecommendationsShowChannel(action.channelId)
-                        )
+                            action = Action.RecommendationsShowChannel(action.channelId),
+                        ),
                     )
                     ActionResult.Ok()
                 }
@@ -500,7 +576,7 @@ class MorphixKernel @Inject constructor(
     } catch (error: Exception) {
         ActionResult.Rejected(
             RejectCodes.FAILED,
-            error.message ?: error.javaClass.simpleName
+            error.message ?: error.javaClass.simpleName,
         )
     }
 
@@ -670,7 +746,7 @@ class MorphixKernel @Inject constructor(
         videoId: String,
         lastSavedVideoId: String?,
         lastSavedPosition: Long,
-        lastSaveTick: Long
+        lastSaveTick: Long,
     ): Triple<String, Long, Long>? {
         // "Pause watch history": no new rows and no new resume points until it is turned back on.
         if (settingsRepository.settings.first().pauseHistory) return null
@@ -691,7 +767,7 @@ class MorphixKernel @Inject constructor(
             video = info.toVideoItem(),
             positionMs = info.positionMs,
             durationMs = info.durationMs,
-            completed = info.isEnded
+            completed = info.isEnded,
         )
         return Triple(videoId, info.positionMs, now)
     }
@@ -703,7 +779,7 @@ class MorphixKernel @Inject constructor(
         channelId = channelId,
         channelName = channelName,
         thumbnailUrl = thumbnailUrl,
-        durationSec = durationMs / 1000
+        durationSec = durationMs / 1000,
     )
 
     private companion object {

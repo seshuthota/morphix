@@ -53,15 +53,15 @@ class MorphixKernelTest {
                 listOf(testVideo("nope1"), testVideo("nope2")),
                 listOf(testVideo("nope3"), testVideo("nope4")),
                 listOf(testVideo("nope5"), testVideo("nope6")),
-                listOf(testVideo("match"))
-            )
+                listOf(testVideo("match")),
+            ),
         )
         val kernel = testKernel(videoSource = source)
         val query = Query(
             source = Sources.SEARCH,
             params = mapOf("text" to "anything"),
             filters = VideoFilters(titleContainsAny = listOf("match")),
-            limit = 5
+            limit = 5,
         )
 
         val first = data(kernel.observe(query).first { it !is QueryState.Loading })
@@ -78,13 +78,13 @@ class MorphixKernelTest {
     @Test
     fun `an unknown remote value fails an active filter`() = runTest {
         val source = FakeVideoSource(
-            searchPages = listOf(listOf(testVideo("unknown", durationSec = null)))
+            searchPages = listOf(listOf(testVideo("unknown", durationSec = null))),
         )
         val kernel = testKernel(videoSource = source)
         val query = Query(
             source = Sources.SEARCH,
             params = mapOf("text" to "x"),
-            filters = VideoFilters(durationMinSec = 10)
+            filters = VideoFilters(durationMinSec = 10),
         )
         assertTrue(data(kernel.observe(query).first { it !is QueryState.Loading }).rows.isEmpty())
     }
@@ -96,7 +96,7 @@ class MorphixKernelTest {
         }
         val kernel = testKernel(videoSource = source)
         val state = data(
-            kernel.observe(Query(Sources.TRENDING, limit = 50)).first { it !is QueryState.Loading }
+            kernel.observe(Query(Sources.TRENDING, limit = 50)).first { it !is QueryState.Loading },
         )
         assertEquals(listOf("t1", "t2"), state.rows.map { it.videoIds() })
         assertEquals(null, source.trendingCategory)
@@ -116,19 +116,19 @@ class MorphixKernelTest {
         val history = FakeHistoryRepository()
         history.historyFlow.value = listOf(
             com.morphix.core.model.HistoryEntry("seed", "Seed"),
-            com.morphix.core.model.HistoryEntry("older", "Older")
+            com.morphix.core.model.HistoryEntry("older", "Older"),
         )
         val source = FakeVideoSource().apply {
             relatedVideos = listOf(
                 testVideo("r1").item,
                 testVideo("seed").item,
                 testVideo("r2").item,
-                testVideo("r1").item
+                testVideo("r1").item,
             )
         }
         val kernel = testKernel(videoSource = source, history = history)
         val rows = data(
-            kernel.observe(Query(Sources.RECOMMENDED, limit = 50)).first { it !is QueryState.Loading }
+            kernel.observe(Query(Sources.RECOMMENDED, limit = 50)).first { it !is QueryState.Loading },
         ).rows.map { it.videoIds() }
         assertEquals(listOf("r1", "r2"), rows)
     }
@@ -165,7 +165,7 @@ class MorphixKernelTest {
                     source.relatedVideos = listOf(testVideo("r2").item)
                     history.historyFlow.value = listOf(
                         com.morphix.core.model.HistoryEntry("next", "Next"),
-                        com.morphix.core.model.HistoryEntry("seed", "Seed")
+                        com.morphix.core.model.HistoryEntry("seed", "Seed"),
                     )
                 }
             }
@@ -275,8 +275,8 @@ class MorphixKernelTest {
                     durationMs = 600_000,
                     positionMs = 600_000,
                     lastWatchedAt = System.currentTimeMillis() - 60_000,
-                    completedAt = 1
-                )
+                    completedAt = 1,
+                ),
             )
         }
         val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
@@ -309,18 +309,48 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `player and download actions are callable through the kernel`() = runTest {
+        val playback = FakePlaybackController()
+        val timer = com.morphix.media.SleepTimer(playback, this, tickMs = 1_000L)
+        val downloads = FakeVideoDownloads()
+        val settings = FakeSettingsRepository()
+        val kernel = testKernel(playback = playback, sleepTimer = timer, downloads = downloads, settings = settings)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayerSleep(30)))
+        assertEquals(com.morphix.media.SleepTimer.Mode.Countdown, timer.state.value.mode)
+        assertEquals(30, timer.state.value.minutes)
+        assertTrue(kernel.perform(Action.PlayerSleep(0)) is ActionResult.Rejected)
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayerCancelSleep))
+        assertFalse(timer.state.value.active)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayerAudioOnly(true)))
+        assertTrue(playback.audioOnly)
+
+        playback.emit(PlaybackInfo(videoId = "v1"))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.DownloadSave()))
+        assertTrue(downloads.isSaved("v1"))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.DownloadRemove("v1")))
+        assertFalse(downloads.isSaved("v1"))
+        assertTrue(kernel.perform(Action.DownloadSave("")) is ActionResult.Rejected)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.SettingsSet("sponsorBlock", true)))
+        assertTrue(settings.settings.first().sponsorBlock)
+        assertTrue(kernel.perform(Action.SettingsSet("nope", true)) is ActionResult.Rejected)
+    }
+
+    @Test
     fun `remote rows are enriched with watch state`() = runTest {
         val history = FakeHistoryRepository()
         history.states["v1"] = WatchSnapshot(positionMs = 20_000, durationMs = 100_000, completedAt = null)
         history.states["v2"] = WatchSnapshot(positionMs = 100_000, durationMs = 100_000, completedAt = 5)
         val source = FakeVideoSource(
-            searchPages = listOf(listOf(testVideo("v1"), testVideo("v2"), testVideo("v3")))
+            searchPages = listOf(listOf(testVideo("v1"), testVideo("v2"), testVideo("v3"))),
         )
         val kernel = testKernel(videoSource = source, history = history)
 
         val rows = data(
             kernel.observe(Query(Sources.SEARCH, params = mapOf("text" to "x"), limit = 50))
-                .first { it !is QueryState.Loading }
+                .first { it !is QueryState.Loading },
         ).rows.filterIsInstance<Row.Video>()
 
         assertEquals(WatchState.InProgress, rows.single { it.id == "v1" }.watchState)
@@ -335,8 +365,8 @@ class MorphixKernelTest {
             Query(
                 source = Sources.SEARCH,
                 params = mapOf("text" to "x"),
-                sort = SortSpec("uploadedAt")
-            )
+                sort = SortSpec("uploadedAt"),
+            ),
         ).first()
         assertTrue(state is QueryState.Failed)
     }
@@ -344,7 +374,7 @@ class MorphixKernelTest {
     @Test
     fun `a cursor is evicted after thirty two cached queries`() = runTest {
         val source = FakeVideoSource(
-            searchPages = listOf(listOf(testVideo("first")), listOf(testVideo("second")))
+            searchPages = listOf(listOf(testVideo("first")), listOf(testVideo("second"))),
         )
         val kernel = testKernel(videoSource = source)
         var firstCursor: String? = null
@@ -354,7 +384,7 @@ class MorphixKernelTest {
             val query = Query(
                 source = Sources.SEARCH,
                 params = mapOf("text" to "query$index"),
-                limit = 1
+                limit = 1,
             )
             val data = data(kernel.observe(query).first { it !is QueryState.Loading })
             assertNotNull(data.cursor)
@@ -404,15 +434,15 @@ class MorphixKernelTest {
                         videoId = "v1",
                         durationMs = 100_000,
                         positionMs = position,
-                        isPlaying = true
-                    )
+                        isPlaying = true,
+                    ),
                 )
                 testScheduler.advanceUntilIdle()
             }
 
         assertEquals(
             listOf(25, 50, 75, 90),
-            events.filterIsInstance<AppEvent.PlaybackProgress>().map { it.percent }
+            events.filterIsInstance<AppEvent.PlaybackProgress>().map { it.percent },
         )
         assertEquals(1, events.filterIsInstance<AppEvent.PlaybackStarted>().size)
         kernelScope.cancel()
@@ -433,8 +463,8 @@ class MorphixKernelTest {
                 channelId = "UC1",
                 durationMs = 100_000,
                 positionMs = 6_000,
-                isPlaying = true
-            )
+                isPlaying = true,
+            ),
         )
         testScheduler.advanceUntilIdle()
         assertEquals(1, history.records.size)
@@ -450,8 +480,8 @@ class MorphixKernelTest {
                 durationMs = 100_000,
                 positionMs = 100_000,
                 isEnded = true,
-                isPlaying = false
-            )
+                isPlaying = false,
+            ),
         )
         testScheduler.advanceUntilIdle()
         assertEquals(2, history.records.size)
@@ -520,8 +550,8 @@ class MorphixKernelTest {
                 videoId = "v1",
                 durationMs = 100_000,
                 positionMs = 100_000,
-                isEnded = true
-            )
+                isEnded = true,
+            ),
         )
         testScheduler.advanceUntilIdle()
 
@@ -572,7 +602,7 @@ class MorphixKernelTest {
             history = history,
             collections = collections,
             feed = feed,
-            subscriptions = subscriptions
+            subscriptions = subscriptions,
         )
         val events = mutableListOf<AppEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -581,12 +611,12 @@ class MorphixKernelTest {
 
         assertEquals(
             ActionResult.Ok(),
-            kernel.perform(Action.Subscribe("UC1", "https://youtube.com/@c", "Channel"))
+            kernel.perform(Action.Subscribe("UC1", "https://youtube.com/@c", "Channel")),
         )
         assertTrue("UC1" in subscriptions.subscribed)
         assertEquals(
             ActionResult.Ok(),
-            kernel.perform(Action.Unsubscribe("UC1"))
+            kernel.perform(Action.Unsubscribe("UC1")),
         )
         assertTrue("UC1" in subscriptions.unsubscribed)
 

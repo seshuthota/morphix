@@ -42,6 +42,8 @@ sealed interface AssistantEntry {
         val failure: String? = null,
         /** True for changes to the user's collections: they run at once and Undo does not cover them. */
         val isData: Boolean = false,
+        /** A player or download command rather than a collection edit; changes the card's wording. */
+        val isPlayer: Boolean = false,
     ) : AssistantEntry
 }
 
@@ -104,7 +106,9 @@ class AssistantViewModel @Inject constructor(
             conversation = result.conversation.takeLast(MAX_HISTORY)
             when (val outcome = result.outcome) {
                 is AgentOutcome.Reply -> add(AssistantEntry.Reply(nextId++, outcome.text))
+
                 is AgentOutcome.Failed -> add(AssistantEntry.Reply(nextId++, outcome.reason, isError = true))
+
                 is AgentOutcome.Proposed -> {
                     outcome.note?.let { add(AssistantEntry.Reply(nextId++, it)) }
                     val id = nextId++
@@ -118,6 +122,7 @@ class AssistantViewModel @Inject constructor(
                         ),
                     )
                 }
+
                 is AgentOutcome.ProposedActions -> {
                     outcome.note?.let { add(AssistantEntry.Reply(nextId++, it)) }
                     val id = nextId++
@@ -129,6 +134,7 @@ class AssistantViewModel @Inject constructor(
                             lines = outcome.proposal.lines,
                             warnings = outcome.proposal.warnings,
                             isData = true,
+                            isPlayer = outcome.proposal.actions.all { it.isPlaybackAction() },
                         ),
                     )
                 }
@@ -144,6 +150,7 @@ class AssistantViewModel @Inject constructor(
         viewModelScope.launch {
             when (val result = engine.apply(proposal.patch, VersionSource.Agent, proposal.summary, request)) {
                 is ApplyResult.Committed -> setStatus(id, ChangeStatus.Applied)
+
                 // The definition changed since the proposal was made and the patch no longer fits.
                 is ApplyResult.Rejected -> setStatus(id, ChangeStatus.Failed, result.errors.firstOrNull()?.message)
             }
@@ -184,8 +191,7 @@ class AssistantViewModel @Inject constructor(
         _state.update { it.copy(entries = emptyList()) }
     }
 
-    private fun status(id: Int) =
-        (_state.value.entries.firstOrNull { it.id == id } as? AssistantEntry.Change)?.status
+    private fun status(id: Int) = (_state.value.entries.firstOrNull { it.id == id } as? AssistantEntry.Change)?.status
 
     private fun setStatus(id: Int, status: ChangeStatus, failure: String? = null) = _state.update { state ->
         state.copy(
@@ -201,4 +207,17 @@ class AssistantViewModel @Inject constructor(
         /** Enough for follow-ups; resumable, persisted conversations are P7. */
         const val MAX_HISTORY = 40
     }
+}
+
+/** Player controls and downloads use the same confirmation path as collection changes. */
+private fun com.morphix.core.api.Action.isPlaybackAction(): Boolean = when (this) {
+    is com.morphix.core.api.Action.PlayerSleep,
+    com.morphix.core.api.Action.PlayerSleepEndOfItem,
+    com.morphix.core.api.Action.PlayerCancelSleep,
+    is com.morphix.core.api.Action.PlayerAudioOnly,
+    is com.morphix.core.api.Action.DownloadSave,
+    is com.morphix.core.api.Action.DownloadRemove,
+    is com.morphix.core.api.Action.SettingsSet -> true
+
+    else -> false
 }

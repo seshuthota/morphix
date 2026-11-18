@@ -16,17 +16,11 @@ import kotlinx.serialization.json.JsonClassDiscriminator
 sealed interface Action {
     @Serializable
     @SerialName("navigate")
-    data class Navigate(
-        val screen: String,
-        val params: Map<String, String> = emptyMap(),
-    ) : Action
+    data class Navigate(val screen: String, val params: Map<String, String> = emptyMap()) : Action
 
     @Serializable
     @SerialName("openVideo")
-    data class OpenVideo(
-        val videoId: String,
-        val startMs: Long? = null,
-    ) : Action
+    data class OpenVideo(val videoId: String, val startMs: Long? = null) : Action
 
     @Serializable
     @SerialName("openChannel")
@@ -39,6 +33,40 @@ sealed interface Action {
     @Serializable
     @SerialName("play")
     data class Play(val videoId: String) : Action
+
+    /**
+     * Starts a sleep countdown. [mode] `pause` pauses at zero; `closeApp` stops playback and asks
+     * the app to finish, like Flow's close-app timer.
+     */
+    @Serializable
+    @SerialName("player.sleep")
+    data class PlayerSleep(val minutes: Int, val mode: String = "pause") : Action
+
+    @Serializable
+    @SerialName("player.sleepEndOfItem")
+    data object PlayerSleepEndOfItem : Action
+
+    @Serializable
+    @SerialName("player.cancelSleep")
+    data object PlayerCancelSleep : Action
+
+    @Serializable
+    @SerialName("player.audioOnly")
+    data class PlayerAudioOnly(val enabled: Boolean) : Action
+
+    /** Saves a video for offline playback; null means the video playing now. */
+    @Serializable
+    @SerialName("download.save")
+    data class DownloadSave(val videoId: String? = null) : Action
+
+    @Serializable
+    @SerialName("download.remove")
+    data class DownloadRemove(val videoId: String) : Action
+
+    /** Changes one allowlisted player setting; the catalog lists the keys. */
+    @Serializable
+    @SerialName("settings.set")
+    data class SettingsSet(val key: String, val enabled: Boolean) : Action
 
     @Serializable
     @SerialName("playNextInCollection")
@@ -100,10 +128,7 @@ sealed interface Action {
 
     @Serializable
     @SerialName("collection.rename")
-    data class CollectionRename(
-        val collectionId: String,
-        val name: String,
-    ) : Action
+    data class CollectionRename(val collectionId: String, val name: String) : Action
 
     @Serializable
     @SerialName("collection.delete")
@@ -120,27 +145,15 @@ sealed interface Action {
 
     @Serializable
     @SerialName("collection.removeItem")
-    data class CollectionRemoveItem(
-        val collectionId: String,
-        val videoId: String,
-    ) : Action
+    data class CollectionRemoveItem(val collectionId: String, val videoId: String) : Action
 
     @Serializable
     @SerialName("collection.moveItem")
-    data class CollectionMoveItem(
-        val collectionId: String,
-        val videoId: String,
-        val position: Int,
-    ) : Action
+    data class CollectionMoveItem(val collectionId: String, val videoId: String, val position: Int) : Action
 
     @Serializable
     @SerialName("item.setField")
-    data class ItemSetField(
-        val collectionId: String,
-        val videoId: String,
-        val key: String,
-        val value: String,
-    ) : Action
+    data class ItemSetField(val collectionId: String, val videoId: String, val key: String, val value: String) : Action
 
     @Serializable
     @SerialName("history.markCompleted")
@@ -153,13 +166,8 @@ sealed interface Action {
     /** Drops one video from "For you" for good; its channel ranks a little lower. */
     @Serializable
     @SerialName("recommendations.notInterested")
-    data class RecommendationsNotInterested(
-        val videoId: String,
-        val channelId: String? = null,
-        val title: String? = null,
-    ) : Action
+    data class RecommendationsNotInterested(val videoId: String, val channelId: String? = null, val title: String? = null) : Action
 
-    /** Keeps a channel out of "For you". Search, subscriptions and channel pages are unaffected. */
     /** Undoes [RecommendationsNotInterested]. */
     @Serializable
     @SerialName("recommendations.undoNotInterested")
@@ -170,12 +178,10 @@ sealed interface Action {
     @SerialName("recommendations.showChannel")
     data class RecommendationsShowChannel(val channelId: String) : Action
 
+    /** Keeps a channel out of "For you". Search, subscriptions and channel pages are unaffected. */
     @Serializable
     @SerialName("recommendations.hideChannel")
-    data class RecommendationsHideChannel(
-        val channelId: String,
-        val channelName: String? = null,
-    ) : Action
+    data class RecommendationsHideChannel(val channelId: String, val channelName: String? = null) : Action
 
     @Serializable
     @SerialName("feed.refresh")
@@ -192,17 +198,11 @@ sealed interface Action {
 sealed interface UiCommand {
     @Serializable
     @SerialName("navigate")
-    data class Navigate(
-        val screen: String,
-        val params: Map<String, String> = emptyMap(),
-    ) : UiCommand
+    data class Navigate(val screen: String, val params: Map<String, String> = emptyMap()) : UiCommand
 
     @Serializable
     @SerialName("openVideo")
-    data class OpenVideo(
-        val videoId: String,
-        val startMs: Long? = null,
-    ) : UiCommand
+    data class OpenVideo(val videoId: String, val startMs: Long? = null) : UiCommand
 
     @Serializable
     @SerialName("openChannel")
@@ -215,9 +215,5 @@ sealed interface UiCommand {
     /** A short message; with [action], the snackbar offers [actionLabel] (e.g. Undo) to run it. */
     @Serializable
     @SerialName("showMessage")
-    data class ShowMessage(
-        val text: String,
-        val actionLabel: String? = null,
-        val action: Action? = null,
-    ) : UiCommand
+    data class ShowMessage(val text: String, val actionLabel: String? = null, val action: Action? = null) : UiCommand
 }

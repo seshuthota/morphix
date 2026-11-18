@@ -25,7 +25,9 @@ import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.local.WatchSnapshot
 import com.morphix.data.local.query.LocalQueryExecutor
 import com.morphix.data.youtube.VideoSource
+import com.morphix.media.DownloadItem
 import com.morphix.media.PlaybackController
+import com.morphix.media.VideoDownloads
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,7 +58,7 @@ internal class FakeVideoSource(private val searchPages: List<List<SearchResultIt
         detailCalls++
         return StreamDetails(
             video = VideoItem(videoId, "https://youtube.com/watch?v=$videoId", videoId),
-            related = relatedVideos
+            related = relatedVideos,
         )
     }
 
@@ -114,8 +116,32 @@ internal class FakePlaybackController : PlaybackController {
     override fun setSpeed(speed: Float) = Unit
     override suspend fun setQuality(height: Int?) = Unit
     override suspend fun setCaptionsEnabled(enabled: Boolean) = Unit
+    var audioOnly = false
+    override suspend fun setAudioOnly(enabled: Boolean) {
+        audioOnly = enabled
+    }
+
     override fun stop() {
         stopped = true
+    }
+}
+
+internal class FakeVideoDownloads : VideoDownloads {
+    override val videos = MutableStateFlow<List<DownloadItem>>(emptyList())
+    val saved = mutableSetOf<String>()
+    var saveResult = true
+
+    override fun isSaved(videoId: String): Boolean = videoId in saved
+
+    override fun offlineDetails(videoId: String): StreamDetails? = null
+
+    override suspend fun save(videoId: String, details: StreamDetails?): Boolean {
+        if (saveResult) saved += videoId
+        return saveResult
+    }
+
+    override fun remove(videoId: String) {
+        saved -= videoId
     }
 }
 
@@ -301,7 +327,8 @@ internal fun testKernel(
     labeler: InterestLabeler = InterestLabeler.None,
     interests: com.morphix.data.local.InterestProfileStore = com.morphix.data.local.repo.InterestProfileStoreImpl(),
     queue: com.morphix.media.PlaybackQueue = com.morphix.media.PlaybackQueue(),
-    sleepTimer: com.morphix.media.SleepTimer = com.morphix.media.SleepTimer(playback)
+    sleepTimer: com.morphix.media.SleepTimer = com.morphix.media.SleepTimer(playback),
+    downloads: FakeVideoDownloads = FakeVideoDownloads(),
 ): MorphixKernel = MorphixKernel(
     localQuery = local,
     videoSource = videoSource,
@@ -317,7 +344,8 @@ internal fun testKernel(
     interestLabeler = labeler,
     interestProfile = interests,
     queue = queue,
-    sleepTimer = sleepTimer
+    sleepTimer = sleepTimer,
+    downloads = downloads,
 )
 
 internal fun testVideo(id: String, durationSec: Long? = 100, uploadedAt: Long? = 1_000L): SearchResultItem.Video = SearchResultItem.Video(
@@ -328,8 +356,8 @@ internal fun testVideo(id: String, durationSec: Long? = 100, uploadedAt: Long? =
         channelId = "UC$id",
         channelName = "Channel $id",
         durationSec = durationSec,
-        uploadedAt = uploadedAt
-    )
+        uploadedAt = uploadedAt,
+    ),
 )
 
 internal fun QueryState.rowsOrEmpty(): List<Row> = (this as? QueryState.Data)?.rows.orEmpty()
@@ -369,7 +397,7 @@ internal class FakeFeedbackRepository : com.morphix.data.local.RecommendationFee
     override suspend fun notInterested(videoId: String, channelId: String?, title: String?) {
         state.value = state.value.copy(
             notInterested = state.value.notInterested + videoId,
-            notInterestedChannels = state.value.notInterestedChannels + listOfNotNull(channelId)
+            notInterestedChannels = state.value.notInterestedChannels + listOfNotNull(channelId),
         )
     }
 

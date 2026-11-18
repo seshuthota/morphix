@@ -57,7 +57,11 @@ class Agent(
                 )
                 return@repeat
             } catch (e: Exception) {
-                return AgentResult(AgentOutcome.Failed("The model could not be reached: ${e.message ?: e.javaClass.simpleName}"), steps, conversation)
+                return AgentResult(
+                    AgentOutcome.Failed("The model could not be reached: ${e.message ?: e.javaClass.simpleName}"),
+                    steps,
+                    conversation
+                )
             }
             conversation += ChatMessage.Assistant(reply.text, reply.toolCalls)
             if (reply.toolCalls.isEmpty()) {
@@ -115,8 +119,9 @@ class Agent(
         val SYSTEM_PROMPT = """
             You customise Morphix, a YouTube client whose screens, theme and behaviour are described by
             one JSON experience definition. You change the app by proposing patches to that
-            definition with propose_changes, and you change the user's collections with
-            perform_actions. You cannot run code, and nothing changes until the user accepts.
+            definition with propose_changes, and you change the user's collections or control
+            playback with perform_actions. You cannot run code, and nothing changes until the user
+            accepts.
 
             How to work:
             1. Read before you write. Start with get_definition(outline); read the part you will change.
@@ -149,6 +154,12 @@ class Agent(
             - Create and fill in one call: a collection.create with an id you choose, then
               collection.addItem actions with that id as collectionId.
             - Delete a collection only when the user asks for exactly that, naming it.
+
+            Playback commands also use perform_actions: player.sleep (pause at zero, or closeApp),
+            player.sleepEndOfItem, player.cancelSleep, player.audioOnly, download.save (the current
+            video unless videoId is given), download.remove, and settings.set for sponsorBlock,
+            deArrow, pictureInPicture, autoplayNext, pauseHistory or pauseLearning. They run only
+            after the user confirms, like collection changes.
             One call to propose_changes or perform_actions ends your turn, so do not send both.
 
             Patch operations (the "ops" array of propose_changes). Before adding screens, nodes, data
