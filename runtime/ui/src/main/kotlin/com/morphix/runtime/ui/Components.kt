@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +91,7 @@ import com.morphix.runtime.definition.TextStyleSpec
 import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.itemActionSpecs
 import com.morphix.runtime.engine.SourceState
+import kotlinx.coroutines.delay
 
 /** Callbacks from rendered components back to the screen runtime. */
 class RenderActions(
@@ -98,6 +100,8 @@ class RenderActions(
     val onEmptyAction: (nodeId: String) -> Unit = {},
     val onButtonAction: (nodeId: String) -> Unit = {},
     val onSearch: (text: String) -> Unit = {},
+    /** A SearchBar with `writes`: (param name, text) on this screen. */
+    val onParam: (name: String, value: String) -> Unit = { _, _ -> },
     val onRetry: () -> Unit = {},
     val onSelectTab: (sectionId: String) -> Unit = {},
     /** Shows the newer lists waiting behind the "New videos" pill. */
@@ -598,9 +602,22 @@ private fun SearchBarField(node: Node.Component, spec: SearchBarSpec, actions: R
             unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent
         ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { actions.onSearch(text) }),
+        keyboardActions = KeyboardActions(
+            onSearch = {
+                val writes = spec.writes
+                if (writes != null) actions.onParam(writes, text) else actions.onSearch(text)
+            }
+        ),
         modifier = modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("search:${node.id}")
     )
+    val writes = spec.writes
+    if (writes != null) {
+        // Typing filters this screen; the delay keeps one query per short pause, not per key.
+        LaunchedEffect(text, writes) {
+            delay(250)
+            actions.onParam(writes, text)
+        }
+    }
 }
 
 @Composable

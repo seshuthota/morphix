@@ -32,227 +32,363 @@ object JsonSchemaGenerator {
     }
 
     private fun definitions(catalog: CapabilityCatalog): JsonObject = buildJsonObject {
-        put("Experience", obj(
-            required = listOf("schemaVersion", "navigation"),
-            properties = mapOf(
-                "schemaVersion" to buildJsonObject { put("const", SCHEMA_VERSION) },
-                "theme" to ref("Theme"),
-                "navigation" to ref("Navigation"),
-                "contentRules" to ref("ContentRules"),
-                "collectionTypes" to array(ref("CollectionType"), max = Limits.MAX_COLLECTION_TYPES),
-                "dataSources" to buildJsonObject {
-                    put("type", "object")
-                    put("maxProperties", Limits.MAX_DATA_SOURCES)
-                    put("propertyNames", idSchema())
-                    put("additionalProperties", ref("Query"))
-                },
-                "screens" to array(ref("Screen"), max = Limits.MAX_SCREENS),
-                "videoScreen" to ref("VideoScreen"),
-                "workflows" to array(ref("Workflow"), max = Limits.MAX_WORKFLOWS),
-            ),
-        ))
+        put(
+            "Experience",
+            obj(
+                required = listOf("schemaVersion", "navigation"),
+                properties = mapOf(
+                    "schemaVersion" to buildJsonObject { put("const", SCHEMA_VERSION) },
+                    "theme" to ref("Theme"),
+                    "navigation" to ref("Navigation"),
+                    "contentRules" to ref("ContentRules"),
+                    "collectionTypes" to array(ref("CollectionType"), max = Limits.MAX_COLLECTION_TYPES),
+                    "dataSources" to buildJsonObject {
+                        put("type", "object")
+                        put("maxProperties", Limits.MAX_DATA_SOURCES)
+                        put("propertyNames", idSchema())
+                        put("additionalProperties", ref("Query"))
+                    },
+                    "screens" to array(ref("Screen"), max = Limits.MAX_SCREENS),
+                    "videoScreen" to ref("VideoScreen"),
+                    "workflows" to array(ref("Workflow"), max = Limits.MAX_WORKFLOWS)
+                )
+            )
+        )
         put("Id", idSchema())
-        put("Theme", obj(
-            properties = mapOf(
-                "mode" to enumOf(ThemeMode.entries.map { it.name.lowercase() }),
-                "dynamicColor" to type("boolean"),
-                "seedColor" to buildJsonObject { put("type", "string"); put("pattern", "^#[0-9A-Fa-f]{6}$") },
-                "density" to enumOf(listOf("compact", "comfortable")),
-                "cornerRadius" to enumOf(listOf("none", "small", "medium", "large")),
-                "typeScale" to enumOf(listOf("small", "default", "large")),
-                "fontFamily" to enumOf(listOf("sans", "serif", "mono")),
-                "colorStyle" to enumOf(listOf("tonal", "vibrant", "expressive", "neutral", "monochrome", "contrast")),
-                "pureBlack" to type("boolean"),
-                "cardSurface" to enumOf(listOf("flat", "tonal", "outlined")),
-            ),
-        ))
-        put("Navigation", obj(
-            required = listOf("tabs", "startScreen"),
-            properties = mapOf(
-                "tabs" to array(ref("NavTab"), min = 1, max = Limits.MAX_TABS),
-                "startScreen" to ref("ScreenRef"),
-                "labels" to enumOf(listOf("always", "selected", "never")),
-            ),
-        ))
-        put("NavTab", obj(
-            required = listOf("id", "screen", "label"),
-            properties = mapOf(
-                "id" to ref("Id"),
-                "screen" to ref("ScreenRef"),
-                "label" to text(Limits.MAX_TAB_LABEL, min = 1),
-                "icon" to enumOf(TabIcon.entries.map { it.name.lowercase() }),
-            ),
-        ))
-        put("ScreenRef", buildJsonObject {
-            put("description", "A screen id from screens, or one of: ${NativeScreens.all.joinToString()}.")
-            putJsonArray("anyOf") {
-                add(idSchema())
-                add(enumOf(NativeScreens.all.toList()))
+        put(
+            "Theme",
+            obj(
+                properties = mapOf(
+                    "mode" to enumOf(ThemeMode.entries.map { it.name.lowercase() }),
+                    "dynamicColor" to type("boolean"),
+                    "seedColor" to buildJsonObject {
+                        put("type", "string")
+                        put("pattern", "^#[0-9A-Fa-f]{6}$")
+                    },
+                    "density" to enumOf(listOf("compact", "comfortable")),
+                    "cornerRadius" to enumOf(listOf("none", "small", "medium", "large")),
+                    "typeScale" to enumOf(listOf("small", "default", "large")),
+                    "fontFamily" to enumOf(listOf("sans", "serif", "mono")),
+                    "colorStyle" to enumOf(listOf("tonal", "vibrant", "expressive", "neutral", "monochrome", "contrast")),
+                    "pureBlack" to type("boolean"),
+                    "cardSurface" to enumOf(listOf("flat", "tonal", "outlined"))
+                )
+            )
+        )
+        put(
+            "Navigation",
+            obj(
+                required = listOf("tabs", "startScreen"),
+                properties = mapOf(
+                    "tabs" to array(ref("NavTab"), min = 1, max = Limits.MAX_TABS),
+                    "startScreen" to ref("ScreenRef"),
+                    "labels" to enumOf(listOf("always", "selected", "never"))
+                )
+            )
+        )
+        put(
+            "NavTab",
+            obj(
+                required = listOf("id", "screen", "label"),
+                properties = mapOf(
+                    "id" to ref("Id"),
+                    "screen" to ref("ScreenRef"),
+                    "label" to text(Limits.MAX_TAB_LABEL, min = 1),
+                    "icon" to enumOf(TabIcon.entries.map { it.name.lowercase() })
+                )
+            )
+        )
+        put(
+            "ScreenRef",
+            buildJsonObject {
+                put("description", "A screen id from screens, or one of: ${NativeScreens.all.joinToString()}.")
+                putJsonArray("anyOf") {
+                    add(idSchema())
+                    add(enumOf(NativeScreens.all.toList()))
+                }
             }
-        })
-        put("ContentRules", obj(
-            description = "Applied to discovery sources only (${DISCOVERY_SOURCES.joinToString()}); never to history or collections.",
-            properties = mapOf(
-                "hideShorts" to type("boolean"),
-                "blockedKeywords" to array(text(Limits.MAX_KEYWORD_LENGTH, min = 1), max = Limits.MAX_KEYWORDS),
-                "blockedChannels" to array(text(200, min = 1), max = Limits.MAX_BLOCKED_CHANNELS),
-                "minDurationSec" to buildJsonObject {
-                    put("type", "integer"); put("minimum", 0); put("maximum", Limits.MAX_MIN_DURATION_SEC)
-                },
-            ),
-        ))
+        )
+        put(
+            "ContentRules",
+            obj(
+                description = "Applied to discovery sources only (${DISCOVERY_SOURCES.joinToString()}); never to history or collections.",
+                properties = mapOf(
+                    "hideShorts" to type("boolean"),
+                    "blockedKeywords" to array(text(Limits.MAX_KEYWORD_LENGTH, min = 1), max = Limits.MAX_KEYWORDS),
+                    "blockedChannels" to array(text(200, min = 1), max = Limits.MAX_BLOCKED_CHANNELS),
+                    "minDurationSec" to buildJsonObject {
+                        put("type", "integer")
+                        put("minimum", 0)
+                        put("maximum", Limits.MAX_MIN_DURATION_SEC)
+                    }
+                )
+            )
+        )
         put("Query", querySchema(catalog))
-        put("Screen", obj(
-            required = listOf("id", "title", "root"),
-            properties = mapOf(
-                "id" to ref("Id"),
-                "title" to text(Limits.MAX_SCREEN_TITLE, min = 1),
-                "params" to array(ref("ScreenParam"), max = Limits.MAX_SCREEN_PARAMS),
-                "root" to ref("Node"),
-            ),
-        ))
-        put("ScreenParam", obj(
-            required = listOf("name"),
-            properties = mapOf(
-                "name" to ref("Id"),
-                "required" to type("boolean"),
-            ),
-            description = "Read with {\"ref\": \"screen.param.<name>\"} in query params and action args.",
-        ))
-        put("CollectionType", obj(
-            required = listOf("id", "name"),
-            properties = mapOf(
-                "id" to ref("Id"),
-                "name" to text(Limits.MAX_COLLECTION_NAME, min = 1),
-                "fields" to array(ref("CollectionField"), max = Limits.MAX_COLLECTION_FIELDS),
-            ),
-        ))
-        put("CollectionField", obj(
-            required = listOf("key", "type"),
-            properties = mapOf(
-                "key" to ref("Id"),
-                "type" to enumOf(CollectionFieldType.entries.map { it.name.lowercase() }),
-                "values" to array(text(60, min = 1, description = "Enum only; required there."), max = Limits.MAX_ENUM_VALUES),
-            ),
-        ))
-        put("VideoScreen", obj(
-            properties = mapOf(
-                "sections" to buildJsonObject {
-                    put("type", "array")
-                    put("items", enumOf(VideoSection.entries.map { it.name.lowercase() }))
-                    put("minItems", 1)
-                    put("uniqueItems", true)
-                    put("description", "Ordered sections; player is required. Defaults to all five.")
-                },
-                "player" to ref("Player"),
-            ),
-        ))
-        put("Workflow", obj(
-            required = listOf("id", "name", "trigger", "actions"),
-            properties = mapOf(
-                "id" to ref("Id"),
-                "name" to text(Limits.MAX_WORKFLOW_NAME, min = 1),
-                "enabled" to type("boolean"),
-                "trigger" to ref("WorkflowTrigger"),
-                "conditions" to array(ref("WorkflowCondition"), max = Limits.MAX_WORKFLOW_CONDITIONS),
-                "actions" to array(ref("ActionSpec"), min = 1, max = Limits.MAX_WORKFLOW_ACTIONS),
-            ),
-            description = "One event trigger, fixed conditions and ordered core actions.",
-        ))
-        put("WorkflowTrigger", obj(
-            required = listOf("event"),
-            properties = mapOf("event" to enumOf(catalog.events.map { it.name })),
-        ))
-        put("WorkflowCondition", buildJsonObject {
-            putJsonArray("oneOf") {
-                add(condition("inCollectionOfType", "type" to ref("Id"), description = "The video is in a collection of this declared type."))
-                add(condition("inCollection", "collectionId" to text(200, min = 1), description = "The video is in this collection."))
-                add(condition("fieldEquals", "key" to ref("Id"), "value" to text(200, min = 1), description = "The video's item field equals value."))
-                add(condition("watchStateIs", "state" to enumOf(WatchState.entries.map { it.name.lowercase() }), description = "The video's watch state is this."))
-                add(condition("notInAnyCollection", description = "The video is in none of the user's collections."))
-                add(condition("settingEnabled", "key" to enumOf(WorkflowSettingsKeys.all.toList()), description = "An app preference is on."))
+        put(
+            "Screen",
+            obj(
+                required = listOf("id", "title", "root"),
+                properties = mapOf(
+                    "id" to ref("Id"),
+                    "title" to text(Limits.MAX_SCREEN_TITLE, min = 1),
+                    "params" to array(ref("ScreenParam"), max = Limits.MAX_SCREEN_PARAMS),
+                    "root" to ref("Node")
+                )
+            )
+        )
+        put(
+            "ScreenParam",
+            obj(
+                required = listOf("name"),
+                properties = mapOf(
+                    "name" to ref("Id"),
+                    "required" to type("boolean"),
+                    "default" to type("string")
+                ),
+                description = "Read with {\"ref\": \"screen.param.<name>\"} in query params and action args. " +
+                    "Only an optional param may have a default (at most 200 characters); it fills the param " +
+                    "when the screen opens without a value and before a SearchBar writes it."
+            )
+        )
+        put(
+            "CollectionType",
+            obj(
+                required = listOf("id", "name"),
+                properties = mapOf(
+                    "id" to ref("Id"),
+                    "name" to text(Limits.MAX_COLLECTION_NAME, min = 1),
+                    "fields" to array(ref("CollectionField"), max = Limits.MAX_COLLECTION_FIELDS)
+                )
+            )
+        )
+        put(
+            "CollectionField",
+            obj(
+                required = listOf("key", "type"),
+                properties = mapOf(
+                    "key" to ref("Id"),
+                    "type" to enumOf(CollectionFieldType.entries.map { it.name.lowercase() }),
+                    "values" to array(text(60, min = 1, description = "Enum only; required there."), max = Limits.MAX_ENUM_VALUES)
+                )
+            )
+        )
+        put(
+            "VideoScreen",
+            obj(
+                properties = mapOf(
+                    "sections" to buildJsonObject {
+                        put("type", "array")
+                        put("items", enumOf(VideoSection.entries.map { it.name.lowercase() }))
+                        put("minItems", 1)
+                        put("uniqueItems", true)
+                        put("description", "Ordered sections; player is required. Defaults to all five.")
+                    },
+                    "player" to ref("Player")
+                )
+            )
+        )
+        put(
+            "Workflow",
+            obj(
+                required = listOf("id", "name", "trigger", "actions"),
+                properties = mapOf(
+                    "id" to ref("Id"),
+                    "name" to text(Limits.MAX_WORKFLOW_NAME, min = 1),
+                    "enabled" to type("boolean"),
+                    "trigger" to ref("WorkflowTrigger"),
+                    "conditions" to array(ref("WorkflowCondition"), max = Limits.MAX_WORKFLOW_CONDITIONS),
+                    "actions" to array(ref("ActionSpec"), min = 1, max = Limits.MAX_WORKFLOW_ACTIONS)
+                ),
+                description = "One event trigger, fixed conditions and ordered core actions."
+            )
+        )
+        put(
+            "WorkflowTrigger",
+            obj(
+                required = listOf("event"),
+                properties = mapOf("event" to enumOf(catalog.events.map { it.name }))
+            )
+        )
+        put(
+            "WorkflowCondition",
+            buildJsonObject {
+                putJsonArray("oneOf") {
+                    add(
+                        condition(
+                            "inCollectionOfType",
+                            "type" to ref("Id"),
+                            description = "The video is in a collection of this declared type."
+                        )
+                    )
+                    add(
+                        condition(
+                            "inCollection",
+                            "collectionId" to text(200, min = 1),
+                            description = "The video is in this collection."
+                        )
+                    )
+                    add(
+                        condition(
+                            "fieldEquals",
+                            "key" to ref("Id"),
+                            "value" to text(200, min = 1),
+                            description = "The video's item field equals value."
+                        )
+                    )
+                    add(
+                        condition(
+                            "watchStateIs",
+                            "state" to enumOf(WatchState.entries.map { it.name.lowercase() }),
+                            description = "The video's watch state is this."
+                        )
+                    )
+                    add(condition("notInAnyCollection", description = "The video is in none of the user's collections."))
+                    add(
+                        condition(
+                            "settingEnabled",
+                            "key" to enumOf(WorkflowSettingsKeys.all.toList()),
+                            description = "An app preference is on."
+                        )
+                    )
+                }
             }
-        })
-        put("Player", obj(
-            properties = mapOf(
-                "defaultSpeed" to buildJsonObject {
-                    put("type", "number"); put("minimum", 0.25); put("maximum", 3.0)
-                },
-                "doubleTapSeekSec" to buildJsonObject {
-                    put("type", "integer"); put("minimum", 5); put("maximum", 60)
-                },
-            ),
-        ))
-        put("Node", buildJsonObject {
-            putJsonArray("oneOf") {
-                add(ref("Container"))
-                ComponentRegistry.components.forEach { add(ref("Component_${it.name}")) }
+        )
+        put(
+            "Player",
+            obj(
+                properties = mapOf(
+                    "defaultSpeed" to buildJsonObject {
+                        put("type", "number")
+                        put("minimum", 0.25)
+                        put("maximum", 3.0)
+                    },
+                    "doubleTapSeekSec" to buildJsonObject {
+                        put("type", "integer")
+                        put("minimum", 5)
+                        put("maximum", 60)
+                    }
+                )
+            )
+        )
+        put(
+            "Node",
+            buildJsonObject {
+                putJsonArray("oneOf") {
+                    add(ref("Container"))
+                    ComponentRegistry.components.forEach { add(ref("Component_${it.name}")) }
+                }
             }
-        })
-        put("Container", obj(
-            required = listOf("type", "id", "kind"),
-            description = ComponentRegistry.containers.joinToString(" ") { "${it.kind.name.lowercase()}: ${it.description}" },
-            properties = mapOf(
-                "type" to buildJsonObject { put("const", "container") },
-                "id" to ref("Id"),
-                "kind" to enumOf(ComponentRegistry.containers.map { it.kind.name.lowercase() }),
-                "title" to text(ComponentRegistry.MAX_SECTION_TITLE, min = 1, description = "Section only."),
-                "columns" to buildJsonObject {
-                    put("type", "integer"); put("minimum", 1); put("maximum", 4); put("description", "Grid only.")
-                },
-                "children" to array(ref("Node")),
-            ),
-        ))
+        )
+        put(
+            "Container",
+            obj(
+                required = listOf("type", "id", "kind"),
+                description = ComponentRegistry.containers.joinToString(" ") { "${it.kind.name.lowercase()}: ${it.description}" },
+                properties = mapOf(
+                    "type" to buildJsonObject { put("const", "container") },
+                    "id" to ref("Id"),
+                    "kind" to enumOf(ComponentRegistry.containers.map { it.kind.name.lowercase() }),
+                    "title" to text(ComponentRegistry.MAX_SECTION_TITLE, min = 1, description = "Section only."),
+                    "columns" to buildJsonObject {
+                        put("type", "integer")
+                        put("minimum", 1)
+                        put("maximum", 4)
+                        put("description", "Grid only.")
+                    },
+                    "children" to array(ref("Node"))
+                )
+            )
+        )
         ComponentRegistry.components.forEach { descriptor ->
             put("Component_${descriptor.name}", componentSchema(descriptor))
         }
-        put("ActionSpec", obj(
-            required = listOf("action"),
-            properties = mapOf(
-                "action" to enumOf(catalog.actions.map { it.name }),
-                "args" to buildJsonObject {
-                    put("type", "object")
-                    put("additionalProperties", buildJsonObject {
-                        putJsonArray("anyOf") {
-                            add(type("string")); add(type("number")); add(type("boolean")); add(ref("Ref"))
-                            add(buildJsonObject {
-                                put("type", "object")
-                                put("description", "navigate params: name to literal or ref.")
-                                put("additionalProperties", buildJsonObject {
-                                    putJsonArray("anyOf") { add(type("string")); add(ref("Ref")) }
-                                })
-                            })
-                        }
-                    })
-                },
-            ),
-            description = "A catalog action. navigate takes screen (a screen or tab id) and optional params ({name: literal or ref}).",
-        ))
-        put("Ref", buildJsonObject {
-            put("type", "object")
-            put("required", JsonArray(listOf(JsonPrimitive("ref"))))
-            put("properties", buildJsonObject {
-                put("ref", buildJsonObject {
-                    put("type", "string")
-                    put("pattern", "^(item|screen\\.param|event)\\.[A-Za-z0-9_-]+$")
-                })
-            })
-            put("additionalProperties", false)
-            put("description", "A value read from the tapped row (item.*), the screen's params (screen.param.*) or a workflow event (event.*).")
-        })
-        put("LabelledAction", obj(
-            required = listOf("label", "action"),
-            properties = mapOf("label" to text(40, min = 1), "action" to ref("ActionSpec")),
-        ))
-        put("ItemAction", obj(
-            required = listOf("label", "action"),
-            properties = mapOf("label" to text(ComponentRegistry.MAX_ACTION_LABEL, min = 1), "action" to ref("ActionSpec")),
-            description = "One entry of a list card's overflow menu; up to three per node.",
-        ))
-        put("Patch", obj(
-            required = listOf("ops"),
-            properties = mapOf("ops" to array(ref("PatchOp"), min = 1, max = Limits.MAX_PATCH_OPS)),
-        ))
+        put(
+            "ActionSpec",
+            obj(
+                required = listOf("action"),
+                properties = mapOf(
+                    "action" to enumOf(catalog.actions.map { it.name }),
+                    "args" to buildJsonObject {
+                        put("type", "object")
+                        put(
+                            "additionalProperties",
+                            buildJsonObject {
+                                putJsonArray("anyOf") {
+                                    add(type("string"))
+                                    add(type("number"))
+                                    add(type("boolean"))
+                                    add(ref("Ref"))
+                                    add(
+                                        buildJsonObject {
+                                            put("type", "object")
+                                            put("description", "navigate params: name to literal or ref.")
+                                            put(
+                                                "additionalProperties",
+                                                buildJsonObject {
+                                                    putJsonArray("anyOf") {
+                                                        add(type("string"))
+                                                        add(ref("Ref"))
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
+                ),
+                description = "A catalog action. navigate takes screen (a screen or tab id) and optional params ({name: literal or ref})."
+            )
+        )
+        put(
+            "Ref",
+            buildJsonObject {
+                put("type", "object")
+                put("required", JsonArray(listOf(JsonPrimitive("ref"))))
+                put(
+                    "properties",
+                    buildJsonObject {
+                        put(
+                            "ref",
+                            buildJsonObject {
+                                put("type", "string")
+                                put("pattern", "^(item|screen\\.param|event)\\.[A-Za-z0-9_-]+$")
+                            }
+                        )
+                    }
+                )
+                put("additionalProperties", false)
+                put(
+                    "description",
+                    "A value read from the tapped row (item.*), the screen's params (screen.param.*) " +
+                        "or a workflow event (event.*)."
+                )
+            }
+        )
+        put(
+            "LabelledAction",
+            obj(
+                required = listOf("label", "action"),
+                properties = mapOf("label" to text(40, min = 1), "action" to ref("ActionSpec"))
+            )
+        )
+        put(
+            "ItemAction",
+            obj(
+                required = listOf("label", "action"),
+                properties = mapOf("label" to text(ComponentRegistry.MAX_ACTION_LABEL, min = 1), "action" to ref("ActionSpec")),
+                description = "One entry of a list card's overflow menu; up to three per node."
+            )
+        )
+        put(
+            "Patch",
+            obj(
+                required = listOf("ops"),
+                properties = mapOf("ops" to array(ref("PatchOp"), min = 1, max = Limits.MAX_PATCH_OPS))
+            )
+        )
         put("PatchOp", buildJsonObject { putJsonArray("oneOf") { patchOps().forEach { add(it) } } })
     }
 
@@ -264,16 +400,26 @@ object JsonSchemaGenerator {
             put("component", buildJsonObject { put("const", descriptor.name) })
             put("props", obj(properties = props))
             if (descriptor.rowTypes.isNotEmpty()) {
-                put("data", buildJsonObject {
-                    put("type", "string")
-                    put("description", "Name of a data source returning ${descriptor.rowTypes.joinToString { it.name.lowercase() }} rows.")
-                })
+                put(
+                    "data",
+                    buildJsonObject {
+                        put("type", "string")
+                        put(
+                            "description",
+                            "Name of a data source returning ${descriptor.rowTypes.joinToString {
+                                it.name.lowercase()
+                            }} rows."
+                        )
+                    }
+                )
             }
             if (descriptor.itemClick) put("onItemClick", ref("ActionSpec"))
             if (descriptor.itemActions) put("itemActions", array(ref("ItemAction"), max = ComponentRegistry.MAX_ITEM_ACTIONS))
         }
         val required = buildList {
-            add("type"); add("id"); add("component")
+            add("type")
+            add("id")
+            add("component")
             if (descriptor.requiresData) add("data")
             addAll(descriptor.requiredProps)
         }
@@ -283,35 +429,58 @@ object JsonSchemaGenerator {
     private fun propSchema(prop: PropDescriptor): JsonObject {
         val base: JsonObject = when (val type = prop.type) {
             PropType.Bool -> type("boolean")
+
             is PropType.IntRange -> buildJsonObject {
-                put("type", "integer"); put("minimum", type.min); put("maximum", type.max)
+                put("type", "integer")
+                put("minimum", type.min)
+                put("maximum", type.max)
             }
+
             is PropType.Enum -> enumOf(type.values)
+
             is PropType.Text -> text(type.maxLength)
+
             is PropType.LabelledAction -> ref("LabelledAction")
+
             PropType.Action -> ref("ActionSpec")
         }
-        return JsonObject(base + buildMap<String, JsonElement> {
-            put("description", JsonPrimitive(prop.description))
-            prop.default?.let { put("default", it) }
-        })
+        return JsonObject(
+            base + buildMap<String, JsonElement> {
+                put("description", JsonPrimitive(prop.description))
+                prop.default?.let { put("default", it) }
+            }
+        )
     }
 
     private fun querySchema(catalog: CapabilityCatalog): JsonObject {
         val filterNames = catalog.sources.flatMap { s -> s.filters.map { it.name } }.distinct()
         val filterProps = filterNames.associateWith { name ->
             when (name) {
-                "durationMinSec", "durationMaxSec" -> buildJsonObject { put("type", "integer"); put("minimum", 0) }
-                "uploadedWithinDays" -> buildJsonObject { put("type", "integer"); put("minimum", 1) }
-                "isShort", "isLive" -> type("boolean")
-                "watchState" -> enumOf(listOf("unwatched", "inProgress", "completed"))
-                "inCollection" -> type("string")
-                "fieldEquals" -> buildJsonObject {
-                    put("type", "object"); put("additionalProperties", type("string"))
+                "durationMinSec", "durationMaxSec" -> buildJsonObject {
+                    put("type", "integer")
+                    put("minimum", 0)
                 }
+
+                "uploadedWithinDays" -> buildJsonObject {
+                    put("type", "integer")
+                    put("minimum", 1)
+                }
+
+                "isShort", "isLive" -> type("boolean")
+
+                "watchState" -> enumOf(listOf("unwatched", "inProgress", "completed"))
+
+                "inCollection" -> type("string")
+
+                "fieldEquals" -> buildJsonObject {
+                    put("type", "object")
+                    put("additionalProperties", type("string"))
+                }
+
                 else -> array(text(200, min = 1))
             }
         }
+        val maxLimit = catalog.sources.maxOf { it.maxLimit }
         val description = catalog.sources.joinToString(" ") { s ->
             "${s.name} (${s.kind.name.lowercase()}, limit ≤ ${s.maxLimit}" +
                 (if (s.requiredParams.isEmpty()) "" else ", params ${s.requiredParams.joinToString()}") +
@@ -324,30 +493,54 @@ object JsonSchemaGenerator {
                 "source" to enumOf(catalog.sources.map { it.name }),
                 "params" to buildJsonObject {
                     put("type", "object")
-                    put("additionalProperties", buildJsonObject {
-                        putJsonArray("anyOf") { add(type("string")); add(ref("Ref")) }
-                    })
+                    put(
+                        "additionalProperties",
+                        buildJsonObject {
+                            putJsonArray("anyOf") {
+                                add(type("string"))
+                                add(ref("Ref"))
+                            }
+                        }
+                    )
                     put("description", "Source params. Values are strings or screen.param refs.")
                 },
                 "filters" to obj(properties = filterProps),
                 "sort" to obj(
                     required = listOf("field"),
-                    properties = mapOf("field" to type("string"), "descending" to type("boolean")),
+                    properties = mapOf("field" to type("string"), "descending" to type("boolean"))
                 ),
                 "limit" to buildJsonObject {
-                    put("type", "integer"); put("minimum", 1); put("maximum", catalog.sources.maxOf { it.maxLimit })
-                },
-            ),
+                    put("type", "integer")
+                    put("minimum", 1)
+                    put("maximum", maxLimit)
+                }
+            )
         )
     }
 
     private fun patchOps(): List<JsonObject> = listOf(
-        op("set_props", "Merge props into a component, or title/columns into a container. null resets a key.",
-            "id" to ref("Id"), "props" to type("object")),
-        op("insert", "Insert a node under a container; index is clamped, absent appends.",
-            "parentId" to ref("Id"), "node" to ref("Node"), "index" to type("integer"), required = listOf("parentId", "node")),
-        op("move", "Move a node to a container; index is clamped, absent appends.",
-            "id" to ref("Id"), "parentId" to ref("Id"), "index" to type("integer"), required = listOf("id", "parentId")),
+        op(
+            "set_props",
+            "Merge props into a component, or title/columns into a container. null resets a key.",
+            "id" to ref("Id"),
+            "props" to type("object")
+        ),
+        op(
+            "insert",
+            "Insert a node under a container; index is clamped, absent appends.",
+            "parentId" to ref("Id"),
+            "node" to ref("Node"),
+            "index" to type("integer"),
+            required = listOf("parentId", "node")
+        ),
+        op(
+            "move",
+            "Move a node to a container; index is clamped, absent appends.",
+            "id" to ref("Id"),
+            "parentId" to ref("Id"),
+            "index" to type("integer"),
+            required = listOf("id", "parentId")
+        ),
         op("remove", "Remove a node and its children.", "id" to ref("Id")),
         op("add_screen", "Add a screen.", "screen" to ref("Screen"), "index" to type("integer"), required = listOf("screen")),
         op("remove_screen", "Remove a screen.", "id" to ref("Id")),
@@ -360,40 +553,32 @@ object JsonSchemaGenerator {
         op("upsert_collection_type", "Add or replace a collection type.", "collectionType" to ref("CollectionType")),
         op("remove_collection_type", "Remove a collection type; collections and fields are kept.", "id" to ref("Id")),
         op("upsert_workflow", "Add or replace a workflow by id.", "workflow" to ref("Workflow")),
-        op("remove_workflow", "Remove a workflow; user data is untouched.", "id" to ref("Id")),
+        op("remove_workflow", "Remove a workflow; user data is untouched.", "id" to ref("Id"))
     )
 
-    private fun condition(name: String, vararg fields: Pair<String, JsonObject>, description: String): JsonObject =
-        obj(
-            required = listOf("condition") + fields.map { it.first },
-            description = description,
-            properties = mapOf("condition" to buildJsonObject { put("const", name) }) + fields.toMap(),
-        )
-
-    private fun op(
-        name: String,
-        description: String,
-        vararg fields: Pair<String, JsonObject>,
-        required: List<String>? = null,
-    ): JsonObject = obj(
-        required = listOf("op") + (required ?: fields.map { it.first }),
+    private fun condition(name: String, vararg fields: Pair<String, JsonObject>, description: String): JsonObject = obj(
+        required = listOf("condition") + fields.map { it.first },
         description = description,
-        properties = mapOf("op" to buildJsonObject { put("const", name) }) + fields.toMap(),
+        properties = mapOf("condition" to buildJsonObject { put("const", name) }) + fields.toMap()
     )
+
+    private fun op(name: String, description: String, vararg fields: Pair<String, JsonObject>, required: List<String>? = null): JsonObject =
+        obj(
+            required = listOf("op") + (required ?: fields.map { it.first }),
+            description = description,
+            properties = mapOf("op" to buildJsonObject { put("const", name) }) + fields.toMap()
+        )
 
     // -------------------------------------------------------------------------------------------
 
-    private fun obj(
-        properties: Map<String, JsonObject>,
-        required: List<String> = emptyList(),
-        description: String? = null,
-    ): JsonObject = buildJsonObject {
-        put("type", "object")
-        description?.let { put("description", it) }
-        put("properties", JsonObject(properties))
-        if (required.isNotEmpty()) putJsonArray("required") { required.forEach { add(JsonPrimitive(it)) } }
-        put("additionalProperties", false)
-    }
+    private fun obj(properties: Map<String, JsonObject>, required: List<String> = emptyList(), description: String? = null): JsonObject =
+        buildJsonObject {
+            put("type", "object")
+            description?.let { put("description", it) }
+            put("properties", JsonObject(properties))
+            if (required.isNotEmpty()) putJsonArray("required") { required.forEach { add(JsonPrimitive(it)) } }
+            put("additionalProperties", false)
+        }
 
     private fun ref(name: String) = buildJsonObject { put("\$ref", "#/\$defs/$name") }
 

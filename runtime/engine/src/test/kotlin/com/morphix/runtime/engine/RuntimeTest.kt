@@ -10,30 +10,30 @@ import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.ContentRules
 import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.DefinitionPipeline
 import com.morphix.runtime.definition.DemoPatches
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.NativeScreens
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.QuerySpec
-import com.morphix.runtime.definition.DefinitionPipeline
 import com.morphix.runtime.definition.defaultExperience
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class QueryRuntimeTest {
@@ -179,7 +179,8 @@ class QueryRuntimeTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScreenControllerTest {
 
-    private fun setup(experience: Experience = defaultExperience()) = Triple(FakeCore(), MutableStateFlow<Experience?>(experience), experience)
+    private fun setup(experience: Experience = defaultExperience()) =
+        Triple(FakeCore(), MutableStateFlow<Experience?>(experience), experience)
 
     @Test
     fun `binds components to effective queries and refreshes the feed once`() = runTest(UnconfinedTestDispatcher()) {
@@ -248,8 +249,8 @@ class ScreenControllerTest {
             e.copy(
                 dataSources = mapOf(
                     DefaultIds.FOR_YOU_SOURCE to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k")),
-                    DefaultIds.CONTINUE_SOURCE to e.dataSources[DefaultIds.CONTINUE_SOURCE]!!,
-                ),
+                    DefaultIds.CONTINUE_SOURCE to e.dataSources[DefaultIds.CONTINUE_SOURCE]!!
+                )
             )
         }
         val core = FakeCore()
@@ -259,6 +260,29 @@ class ScreenControllerTest {
         controller.refresh()
         assertEquals(before + 1, core.observed.count { it.source == Sources.SEARCH })
         assertTrue(core.performed.isEmpty())
+        scope.cancel()
+    }
+
+    @Test
+    fun `a search bar writes a defaulted screen param and rebinds the source`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val library = ScreenController(core, flow, DefaultIds.LIBRARY, scope)
+
+        fun historyQuery() = core.observed.last { it.source == Sources.HISTORY }
+        // The param's default fills the gap, so the history source binds before anyone types.
+        assertEquals("", historyQuery().params["q"])
+
+        library.setParam(DefaultIds.HISTORY_QUERY_PARAM, "kotlin")
+        assertEquals("kotlin", historyQuery().params["q"])
+
+        // Clearing the text drops the override and the default applies again.
+        library.setParam(DefaultIds.HISTORY_QUERY_PARAM, "  ")
+        assertEquals("", historyQuery().params["q"])
+
+        // A param the screen does not declare, or a required one, cannot be written this way.
+        library.setParam("nope", "x")
+        assertEquals(null, core.observed.last { it.source == Sources.HISTORY }.params["nope"])
         scope.cancel()
     }
 
@@ -322,7 +346,9 @@ class ScreenControllerTest {
         assertEquals(Action.RecommendationsNotInterested("abc", channelId = null, title = row.title), core.performed.last())
         // The channel id is required to hide a channel, so a row without one is rejected.
         assertIs<ActionResult.Rejected>(controller.itemAction(DefaultIds.FOR_YOU_LIST, 1, row))
-        assertIs<ActionResult.Ok>(controller.itemAction(DefaultIds.FOR_YOU_LIST, 1, video("abc").copy(channelId = "UC1", channelName = "Chan")))
+        assertIs<ActionResult.Ok>(
+            controller.itemAction(DefaultIds.FOR_YOU_LIST, 1, video("abc").copy(channelId = "UC1", channelName = "Chan"))
+        )
         assertEquals(Action.RecommendationsHideChannel("UC1", "Chan"), core.performed.last())
         scope.cancel()
     }
@@ -342,13 +368,18 @@ class ScreenControllerTest {
             "navigate",
             buildJsonObject {
                 put("screen", DefaultIds.COLLECTION_SCREEN)
-                put("params", buildJsonObject { put(DefaultIds.COLLECTION_PARAM, buildJsonObject { put("ref", "screen.param.${DefaultIds.COLLECTION_PARAM}") }) })
-            },
+                put(
+                    "params",
+                    buildJsonObject {
+                        put(DefaultIds.COLLECTION_PARAM, buildJsonObject { put("ref", "screen.param.${DefaultIds.COLLECTION_PARAM}") })
+                    }
+                )
+            }
         )
         controller.dispatch(spec, row)
         assertEquals(
             Action.Navigate(DefaultIds.COLLECTION_SCREEN, mapOf(DefaultIds.COLLECTION_PARAM to "c42")),
-            core.performed.last(),
+            core.performed.last()
         )
         scope.cancel()
     }
@@ -358,15 +389,18 @@ class ScreenControllerTest {
         val (core, flow) = setup()
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
         val controller = ScreenController(
-            core, flow, DefaultIds.COLLECTION_SCREEN, scope,
-            mapOf(DefaultIds.COLLECTION_PARAM to "c7"),
+            core,
+            flow,
+            DefaultIds.COLLECTION_SCREEN,
+            scope,
+            mapOf(DefaultIds.COLLECTION_PARAM to "c7")
         )
         val spec = ActionSpec(
             "collection.addItem",
             buildJsonObject {
                 put("collectionId", buildJsonObject { put("ref", "item.collectionId") })
                 put("videoId", buildJsonObject { put("ref", "item.id") })
-            },
+            }
         )
         controller.dispatch(spec, video("v9"), DefaultIds.COLLECTION_LIST)
         assertEquals(Action.CollectionAddItem(collectionId = "c7", videoId = "v9"), core.performed.last())
@@ -377,16 +411,47 @@ class ScreenControllerTest {
     fun `selected tab is screen state and survives definition changes`() = runTest(UnconfinedTestDispatcher()) {
         val experience = defaultExperience().copy(
             screens = defaultExperience().screens.map { screen ->
-                if (screen.id != DefaultIds.HOME) screen else screen.copy(
-                    root = Node.Container(
-                        "tabs", ContainerKind.Tabs,
-                        children = listOf(
-                            Node.Container("a", ContainerKind.Section, title = "A", children = listOf(Node.Component("ta", ComponentNames.TEXT, buildJsonObject { put("text", "A") }))),
-                            Node.Container("b", ContainerKind.Section, title = "B", children = listOf(Node.Component("tb", ComponentNames.TEXT, buildJsonObject { put("text", "B") }))),
-                        ),
-                    ),
-                )
-            },
+                if (screen.id != DefaultIds.HOME) {
+                    screen
+                } else {
+                    screen.copy(
+                        root = Node.Container(
+                            "tabs",
+                            ContainerKind.Tabs,
+                            children = listOf(
+                                Node.Container(
+                                    "a",
+                                    ContainerKind.Section,
+                                    title = "A",
+                                    children = listOf(
+                                        Node.Component(
+                                            "ta",
+                                            ComponentNames.TEXT,
+                                            buildJsonObject {
+                                                put("text", "A")
+                                            }
+                                        )
+                                    )
+                                ),
+                                Node.Container(
+                                    "b",
+                                    ContainerKind.Section,
+                                    title = "B",
+                                    children = listOf(
+                                        Node.Component(
+                                            "tb",
+                                            ComponentNames.TEXT,
+                                            buildJsonObject {
+                                                put("text", "B")
+                                            }
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                }
+            }
         )
         val core = FakeCore()
         val flow = MutableStateFlow<Experience?>(experience)
@@ -420,5 +485,4 @@ class ScreenControllerTest {
     }
 }
 
-private fun <T> CoroutineScope.launchCollect(flow: Flow<T>, into: MutableList<T>) =
-    launch { flow.collect { into += it } }
+private fun <T> CoroutineScope.launchCollect(flow: Flow<T>, into: MutableList<T>) = launch { flow.collect { into += it } }

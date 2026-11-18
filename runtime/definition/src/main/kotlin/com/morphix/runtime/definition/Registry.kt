@@ -29,7 +29,7 @@ data class PropDescriptor(
     val type: PropType,
     /** Null means "absent by default" (only for optional object/text props). */
     val default: JsonElement?,
-    val description: String,
+    val description: String
 )
 
 /**
@@ -52,7 +52,7 @@ data class ComponentDescriptor(
     /** Whether the component accepts `itemActions` (up to three). */
     val itemActions: Boolean = false,
     /** Props a valid node must set explicitly (for example Button.action). */
-    val requiredProps: Set<String> = emptySet(),
+    val requiredProps: Set<String> = emptySet()
 ) {
     fun prop(name: String): PropDescriptor? = props.firstOrNull { it.name == name }
 }
@@ -69,7 +69,7 @@ data class ContainerDescriptor(
     /** Every child must be a section (Tabs labels come from their titles). */
     val childrenAreSections: Boolean = false,
     val minChildren: Int = 0,
-    val maxChildren: Int = 0,
+    val maxChildren: Int = 0
 )
 
 object ComponentNames {
@@ -97,7 +97,7 @@ object Refs {
         "item.title",
         "item.channelId",
         "item.channelUrl",
-        "item.channelName",
+        "item.channelName"
     )
 
     /** Extra video ref available only inside a `collection` source. */
@@ -109,14 +109,14 @@ object Refs {
         "item.url",
         "item.channelUrl",
         "item.name",
-        "item.title",
+        "item.title"
     )
 
     val collectionItem: Set<String> = setOf(
         "item.id",
         "item.name",
         "item.title",
-        "item.collectionType",
+        "item.collectionType"
     )
 }
 
@@ -142,11 +142,23 @@ object ComponentRegistry {
 
     val videoList = ComponentDescriptor(
         name = ComponentNames.VIDEO_LIST,
-        description = "Videos from a data source as a vertical list, a grid or a horizontal carousel. A background panel or an outline behind the cards is not a prop here: it is the theme's cardSurface (set_theme), and so are corner radius and font.",
+        description = "Videos from a data source as a vertical list, a grid or a horizontal carousel. " +
+            "A background panel or an outline behind the cards is not a prop here: it is the theme's " +
+            "cardSurface (set_theme), and so are corner radius and font.",
         props = listOf(
-            enum("layout", listOf("list", "grid", "carousel"), "list", "list stacks cards, grid tiles them, carousel scrolls one row sideways."),
+            enum(
+                "layout",
+                listOf("list", "grid", "carousel"),
+                "list",
+                "list stacks cards, grid tiles them, carousel scrolls one row sideways."
+            ),
             int("columns", 1, 4, 2, "Grid columns. Only used when layout is grid."),
-            enum("cardStyle", listOf("standard", "compact", "large", "tile", "feed"), "standard", "Card look for list and carousel: standard (rounded thumbnail with side margins, avatar beside the title), feed (the YouTube look: square thumbnail edge to edge, avatar, title and one line of channel, views and age), compact (small thumbnail beside the text), large (bigger title), tile (thumbnail above, no avatar; best in a carousel). Grid layout always uses the tile card."),
+            enum(
+                "cardStyle",
+                listOf("standard", "compact", "large", "tile", "feed"),
+                "standard",
+                "Card look for list and carousel: standard (rounded thumbnail with side margins, avatar beside the title), feed (the YouTube look: square thumbnail edge to edge, avatar, title and one line of channel, views and age), compact (small thumbnail beside the text), large (bigger title), tile (thumbnail above, no avatar; best in a carousel). Grid layout always uses the tile card."
+            ),
             bool("showDuration", true, "Duration badge on the thumbnail."),
             bool("showViews", true, "View count in the metadata line."),
             bool("showUploadDate", true, "Upload date in the metadata line."),
@@ -157,26 +169,40 @@ object ComponentRegistry {
             int("titleMaxLines", 1, 3, 2, "Maximum title lines."),
             enum("thumbnailRatio", listOf("16:9", "4:3", "1:1"), "16:9", "Thumbnail aspect ratio."),
             int("maxItems", 1, 50, 20, "How many rows to show when not paginating."),
-            bool("paginate", false, "Load more rows when scrolled to the end. At most one list per screen (per tab on a tabs screen), only under column/section."),
+            bool(
+                "paginate",
+                false,
+                "Load more rows when scrolled to the end. At most one list per screen (per tab on a tabs screen), only under column/section."
+            ),
             enum("whenEmpty", listOf("hide", "message"), "hide", "With no rows: render nothing, or show emptyMessage."),
-            PropDescriptor("emptyMessage", PropType.Text(MAX_EMPTY_MESSAGE), JsonPrimitive("Nothing here yet."), "Message shown when whenEmpty is message."),
-            PropDescriptor("emptyAction", PropType.LabelledAction(), null, "Optional button under the empty message: {label, action}."),
+            PropDescriptor(
+                "emptyMessage",
+                PropType.Text(MAX_EMPTY_MESSAGE),
+                JsonPrimitive("Nothing here yet."),
+                "Message shown when whenEmpty is message."
+            ),
+            PropDescriptor("emptyAction", PropType.LabelledAction(), null, "Optional button under the empty message: {label, action}.")
         ),
         rowTypes = setOf(RowType.Video),
         requiresData = true,
         itemClick = true,
         defaultItemClick = ActionSpec(
             action = "openVideo",
-            args = buildJsonObject { put("videoId", buildJsonObject { put("ref", "item.id") }) },
+            args = buildJsonObject { put("videoId", buildJsonObject { put("ref", "item.id") }) }
         ),
         itemRefs = Refs.videoItem,
-        itemActions = true,
+        itemActions = true
     )
 
     private fun emptyProps(maxItems: Int = 20): List<PropDescriptor> = listOf(
         int("maxItems", 1, 50, maxItems, "How many rows to show."),
         enum("whenEmpty", listOf("hide", "message"), "hide", "With no rows: render nothing, or show emptyMessage."),
-        PropDescriptor("emptyMessage", PropType.Text(MAX_EMPTY_MESSAGE), JsonPrimitive("Nothing here yet."), "Message shown when whenEmpty is message."),
+        PropDescriptor(
+            "emptyMessage",
+            PropType.Text(MAX_EMPTY_MESSAGE),
+            JsonPrimitive("Nothing here yet."),
+            "Message shown when whenEmpty is message."
+        )
     )
 
     val channelList = ComponentDescriptor(
@@ -184,17 +210,17 @@ object ComponentRegistry {
         description = "Channels from a data source as a list or a horizontal carousel.",
         props = listOf(
             enum("layout", listOf("list", "carousel"), "list", "list stacks channel rows, carousel scrolls one row sideways."),
-            bool("showSubscriberCount", true, "Subscriber count under the name."),
+            bool("showSubscriberCount", true, "Subscriber count under the name.")
         ) + emptyProps(),
         rowTypes = setOf(RowType.Channel),
         requiresData = true,
         itemClick = true,
         defaultItemClick = ActionSpec(
             action = "openChannel",
-            args = buildJsonObject { put("url", buildJsonObject { put("ref", "item.url") }) },
+            args = buildJsonObject { put("url", buildJsonObject { put("ref", "item.url") }) }
         ),
         itemRefs = Refs.channelItem,
-        itemActions = true,
+        itemActions = true
     )
 
     val collectionList = ComponentDescriptor(
@@ -204,13 +230,13 @@ object ComponentRegistry {
             enum("layout", listOf("list", "grid"), "list", "list stacks rows, grid tiles them."),
             int("columns", 1, 4, 2, "Grid columns. Only used when layout is grid."),
             bool("showProgress", true, "Completed share per collection."),
-            bool("showCount", true, "Item count per collection."),
+            bool("showCount", true, "Item count per collection.")
         ) + emptyProps(),
         rowTypes = setOf(RowType.Collection),
         requiresData = true,
         itemClick = true,
         itemRefs = Refs.collectionItem,
-        itemActions = true,
+        itemActions = true
     )
 
     val collectionProgress = ComponentDescriptor(
@@ -218,10 +244,10 @@ object ComponentRegistry {
         description = "Progress of one collection: a bar or ring plus \"n of m watched\".",
         props = listOf(
             PropDescriptor("label", PropType.Text(MAX_SECTION_TITLE), JsonPrimitive("Watched"), "Short caption above the progress."),
-            enum("style", listOf("bar", "ring"), "bar", "Linear bar or circular ring."),
+            enum("style", listOf("bar", "ring"), "bar", "Linear bar or circular ring.")
         ),
         rowTypes = setOf(RowType.Video),
-        requiresData = true,
+        requiresData = true
     )
 
     val stat = ComponentDescriptor(
@@ -229,10 +255,10 @@ object ComponentRegistry {
         description = "A count of a data source's rows (capped at its limit), with a label and icon.",
         props = listOf(
             PropDescriptor("label", PropType.Text(MAX_SECTION_TITLE), JsonPrimitive("Items"), "Caption under the number."),
-            enum("icon", listOf("star", "play", "channel", "collection", "list"), "star", "Small icon next to the number."),
+            enum("icon", listOf("star", "play", "channel", "collection", "list"), "star", "Small icon next to the number.")
         ),
         rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection),
-        requiresData = true,
+        requiresData = true
     )
 
     val button = ComponentDescriptor(
@@ -241,9 +267,9 @@ object ComponentRegistry {
         props = listOf(
             PropDescriptor("label", PropType.Text(MAX_BUTTON_LABEL), JsonPrimitive("Continue"), "Button text."),
             enum("style", listOf("filled", "outlined", "text"), "filled", "Material button style."),
-            PropDescriptor("action", PropType.Action, null, "The action to run: {action, args}."),
+            PropDescriptor("action", PropType.Action, null, "The action to run: {action, args}.")
         ),
-        requiredProps = setOf("action"),
+        requiredProps = setOf("action")
     )
 
     val emptyHint = ComponentDescriptor(
@@ -252,17 +278,25 @@ object ComponentRegistry {
         props = listOf(
             PropDescriptor("title", PropType.Text(MAX_HINT_TITLE), JsonPrimitive(""), "Short heading."),
             PropDescriptor("message", PropType.Text(MAX_EMPTY_MESSAGE), JsonPrimitive(""), "One or two lines of explanation."),
-            PropDescriptor("action", PropType.LabelledAction(), null, "Optional button: {label, action}."),
+            PropDescriptor("action", PropType.LabelledAction(), null, "Optional button: {label, action}.")
         ),
-        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection),
+        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection)
     )
 
     val searchBar = ComponentDescriptor(
         name = ComponentNames.SEARCH_BAR,
-        description = "A search field. Submitting opens the native search screen with the text.",
+        description = "A search field. By default submitting opens the native search screen with the " +
+            "text; with `writes`, typing filters this screen through a defaulted screen param instead.",
         props = listOf(
             PropDescriptor("placeholder", PropType.Text(MAX_PLACEHOLDER), JsonPrimitive("Search YouTube"), "Hint text in the empty field."),
-        ),
+            PropDescriptor(
+                "writes",
+                PropType.Text(40),
+                null,
+                "Name of an optional screen param with a default. Typing writes the text to that " +
+                    "param, and the screen's data sources rebind; without it the bar opens native search."
+            )
+        )
     )
 
     val text = ComponentDescriptor(
@@ -271,14 +305,14 @@ object ComponentRegistry {
         props = listOf(
             PropDescriptor("text", PropType.Text(MAX_TEXT_LENGTH), JsonPrimitive(""), "The text, up to 200 characters."),
             enum("style", listOf("title", "body", "caption"), "body", "Typography role."),
-            enum("align", listOf("start", "center", "end"), "start", "Horizontal alignment."),
-        ),
+            enum("align", listOf("start", "center", "end"), "start", "Horizontal alignment.")
+        )
     )
 
     val spacer = ComponentDescriptor(
         name = ComponentNames.SPACER,
         description = "Vertical blank space.",
-        props = listOf(enum("size", listOf("s", "m", "l"), "m", "s = 8dp, m = 16dp, l = 32dp.")),
+        props = listOf(enum("size", listOf("s", "m", "l"), "m", "s = 8dp, m = 16dp, l = 32dp."))
     )
 
     val components: List<ComponentDescriptor> =
@@ -292,7 +326,7 @@ object ComponentRegistry {
             ContainerKind.Section,
             "A titled group that hides itself when every child is empty.",
             acceptsTitle = true,
-            requiresTitle = true,
+            requiresTitle = true
         ),
         ContainerDescriptor(
             ContainerKind.Tabs,
@@ -300,8 +334,8 @@ object ComponentRegistry {
             rootOnly = true,
             childrenAreSections = true,
             minChildren = 2,
-            maxChildren = 5,
-        ),
+            maxChildren = 5
+        )
     )
 
     fun component(name: String): ComponentDescriptor? = components.firstOrNull { it.name == name }

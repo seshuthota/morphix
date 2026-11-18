@@ -1,41 +1,39 @@
 package com.morphix.runtime.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import com.morphix.runtime.definition.ListLayout
-import com.morphix.runtime.definition.CardStyleSpec
-import com.morphix.core.designsystem.LocalThemeTokens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,18 +42,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.morphix.core.api.Row
+import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.component.EmptyState
 import com.morphix.core.designsystem.component.ErrorState
 import com.morphix.core.designsystem.component.LoadingState
+import com.morphix.runtime.definition.CardStyleSpec
+import com.morphix.runtime.definition.ListLayout
 import com.morphix.runtime.engine.ScreenController
 import com.morphix.runtime.engine.ScreenSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -63,13 +70,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.foundation.clickable
 
 /**
  * One per navigation entry; owns that screen's scroll position. The data runtime itself lives in
@@ -84,19 +84,20 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         controller: ScreenController,
         onAddToCollection: ((Row.Video) -> Unit)? = null,
         onManageCollection: ((Row.Collection, CollectionChangeKind) -> Unit)? = null,
-        onQueue: ((Row.Video, Boolean) -> Unit)? = null,
+        onQueue: ((Row.Video, Boolean) -> Unit)? = null
     ) = RenderActions(
         onItemClick = { nodeId, row -> viewModelScope.launch { controller.itemClick(nodeId, row) } },
         onItemAction = { nodeId, index, row -> viewModelScope.launch { controller.itemAction(nodeId, index, row) } },
         onEmptyAction = { nodeId -> viewModelScope.launch { controller.emptyAction(nodeId) } },
         onButtonAction = { nodeId -> viewModelScope.launch { controller.buttonAction(nodeId) } },
         onSearch = { text -> viewModelScope.launch { controller.search(text) } },
+        onParam = controller::setParam,
         onRetry = controller::refresh,
         onSelectTab = controller::selectTab,
         onApplyUpdates = controller::applyUpdates,
         onAddToCollection = onAddToCollection,
         onManageCollection = onManageCollection,
-        onQueue = onQueue,
+        onQueue = onQueue
     )
 }
 
@@ -121,7 +122,7 @@ fun DynamicScreen(
         hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:${controller.screenId}:${controller.params}")
     } else {
         hiltViewModel(key = "dynamic:${controller.screenId}:${controller.params}")
-    },
+    }
 ) {
     val snapshot by controller.snapshot.collectAsStateWithLifecycle()
     ScreenContent(
@@ -133,7 +134,7 @@ fun DynamicScreen(
         gridState = viewModel.gridState,
         topBarActions = topBarActions,
         showBrand = showBrand,
-        onBack = onBack,
+        onBack = onBack
     )
 }
 
@@ -154,7 +155,7 @@ fun ScreenContent(
     topBarActions: @Composable RowScope.() -> Unit = {},
     /** The accent play mark before the title: for a tab's first screen, not for pushed ones. */
     showBrand: Boolean = false,
-    onBack: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null
 ) {
     val screen = snapshot.screen
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -170,7 +171,7 @@ fun ScreenContent(
                             text = screen?.title ?: "Morphix",
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.5).sp,
-                            maxLines = 1,
+                            maxLines = 1
                         )
                     }
                 },
@@ -179,7 +180,7 @@ fun ScreenContent(
                         androidx.compose.material3.IconButton(onClick = onBack) {
                             androidx.compose.material3.Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = "Back"
                             )
                         }
                     }
@@ -187,38 +188,43 @@ fun ScreenContent(
                 actions = { topBarActions() },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
-                ),
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface
+                )
             )
-        },
+        }
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = snapshot.isRefreshing,
             onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding)
         ) {
             when {
                 !snapshot.loaded -> LoadingState(Modifier.fillMaxSize())
+
                 screen == null -> EmptyState(
                     title = "Screen not found",
                     message = "This tab points at a screen the current experience does not define.",
-                    modifier = Modifier.fillMaxSize().testTag("missing-screen"),
+                    modifier = Modifier.fillMaxSize().testTag("missing-screen")
                 )
+
                 else -> CompositionLocalProvider(LocalSources provides snapshot.sources) {
                     when (val body = ScreenLayout.body(screen, snapshot.sources, snapshot.selectedTabId)) {
                         ScreenBody.FullLoading -> LoadingState(Modifier.fillMaxSize().testTag("full-loading"))
+
                         is ScreenBody.FullError -> ErrorState(
                             error = body.error,
                             onRetry = actions.onRetry,
-                            modifier = Modifier.fillMaxSize().testTag("full-error"),
+                            modifier = Modifier.fillMaxSize().testTag("full-error")
                         )
+
                         is ScreenBody.FullEmpty -> EmptyState(
                             title = "Nothing here yet",
                             message = body.message,
                             actionLabel = body.actionLabel,
                             onAction = body.actionLabel?.let { { actions.onEmptyAction(body.nodeId) } },
-                            modifier = Modifier.fillMaxSize().testTag("full-empty"),
+                            modifier = Modifier.fillMaxSize().testTag("full-empty")
                         )
+
                         is ScreenBody.Grid -> Column(Modifier.fillMaxSize()) {
                             if (body.tabs.isNotEmpty()) {
                                 val selectedIndex = body.tabs.indexOfFirst { it.id == body.selectedTabId }.coerceAtLeast(0)
@@ -234,10 +240,10 @@ fun ScreenContent(
                                             TabRowDefaults.SecondaryIndicator(
                                                 modifier = Modifier.tabIndicatorOffset(position).padding(horizontal = 16.dp),
                                                 height = 3.dp,
-                                                color = LocalThemeTokens.current.accent,
+                                                color = LocalThemeTokens.current.accent
                                             )
                                         }
-                                    },
+                                    }
                                 ) {
                                     body.tabs.forEach { tab ->
                                         Tab(
@@ -246,7 +252,7 @@ fun ScreenContent(
                                             text = { Text(tab.title, style = MaterialTheme.typography.titleSmall) },
                                             selectedContentColor = MaterialTheme.colorScheme.onSurface,
                                             unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.testTag("tab:${tab.id}"),
+                                            modifier = Modifier.testTag("tab:${tab.id}")
                                         )
                                     }
                                 }
@@ -269,7 +275,7 @@ fun ScreenContent(
                     actions.onApplyUpdates()
                     scope.launch { gridState.animateScrollToItem(0) }
                 },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
             )
         }
     }
@@ -285,7 +291,7 @@ private fun NewItemsPill(visible: Boolean, avatars: List<String>, onClick: () ->
         visible = visible,
         enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
         exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it },
-        modifier = modifier,
+        modifier = modifier
     ) {
         val accent = LocalThemeTokens.current.accent
         Row(
@@ -296,20 +302,20 @@ private fun NewItemsPill(visible: Boolean, avatars: List<String>, onClick: () ->
                 .clip(RoundedCornerShape(50))
                 .clickable(onClick = onClick)
                 .padding(start = 12.dp, end = if (avatars.isEmpty()) 14.dp else 6.dp, top = 6.dp, bottom = 6.dp)
-                .testTag("new-items"),
+                .testTag("new-items")
         ) {
             androidx.compose.material3.Icon(
                 androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp,
                 contentDescription = null,
                 tint = androidx.compose.ui.graphics.Color.White,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(18.dp)
             )
             if (avatars.isEmpty()) {
                 Text(
                     "New videos",
                     color = androidx.compose.ui.graphics.Color.White,
                     style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(start = 6.dp),
+                    modifier = Modifier.padding(start = 6.dp)
                 )
             } else {
                 Row(modifier = Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
@@ -320,7 +326,7 @@ private fun NewItemsPill(visible: Boolean, avatars: List<String>, onClick: () ->
                             modifier = Modifier
                                 .size(30.dp)
                                 .border(2.dp, accent, CircleShape)
-                                .clip(CircleShape),
+                                .clip(CircleShape)
                         )
                     }
                 }
@@ -336,7 +342,7 @@ private fun BrandMark(modifier: Modifier = Modifier) {
         modifier = modifier
             .size(width = 30.dp, height = 21.dp)
             .background(LocalThemeTokens.current.accent, RoundedCornerShape(6.dp)),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.Center
     ) {
         Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
     }
@@ -349,7 +355,7 @@ private fun ScreenGrid(
     actions: RenderActions,
     onLoadMore: (String) -> Unit,
     state: LazyGridState,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val paginating = body.paginatingNodeId
     val canLoadMore = paginating?.let { snapshot.sources[it]?.canLoadMore } == true
@@ -378,10 +384,10 @@ private fun ScreenGrid(
         contentPadding = PaddingValues(
             start = if (feedColumns > 1) 8.dp else 0.dp,
             end = if (feedColumns > 1) 8.dp else 0.dp,
-            bottom = 24.dp,
+            bottom = 24.dp
         ),
         state = state,
-        modifier = modifier.fillMaxSize().testTag("screen-grid"),
+        modifier = modifier.fillMaxSize().testTag("screen-grid")
     ) {
         snapshot.refreshError?.takeIf { paginating != null }?.let { message ->
             item(key = "refresh-error", span = { GridItemSpan(GRID_TRACKS) }, contentType = "banner") {
@@ -389,7 +395,7 @@ private fun ScreenGrid(
                     text = "Showing cached videos. Pull to retry. ($message)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
         }
@@ -413,11 +419,10 @@ internal fun feedColumnsFor(widthDp: Int): Int = when {
 }
 
 /** A full-width feed card becomes one cell of [columns]; everything else is unchanged. */
-internal fun GridItem.inFeedColumns(columns: Int): GridItem =
-    if (columns > 1 && this is GridItem.Video && spec.layout == ListLayout.List &&
-        spec.cardStyle == CardStyleSpec.Feed && span == GRID_TRACKS
-    ) {
-        copy(span = GRID_TRACKS / columns)
-    } else {
-        this
-    }
+internal fun GridItem.inFeedColumns(columns: Int): GridItem = if (columns > 1 && this is GridItem.Video && spec.layout == ListLayout.List &&
+    spec.cardStyle == CardStyleSpec.Feed && span == GRID_TRACKS
+) {
+    copy(span = GRID_TRACKS / columns)
+} else {
+    this
+}

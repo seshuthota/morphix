@@ -52,7 +52,7 @@ data class VideoListSpec(
     val paginate: Boolean,
     val whenEmpty: WhenEmpty,
     val emptyMessage: String,
-    val emptyAction: LabelledActionSpec?,
+    val emptyAction: LabelledActionSpec?
 ) {
     companion object {
         fun of(node: Node.Component): VideoListSpec {
@@ -88,16 +88,18 @@ data class VideoListSpec(
                 paginate = p.bool("paginate"),
                 whenEmpty = if (p.string("whenEmpty") == "message") WhenEmpty.Message else WhenEmpty.Hide,
                 emptyMessage = p.string("emptyMessage"),
-                emptyAction = p.labelledAction("emptyAction"),
+                emptyAction = p.labelledAction("emptyAction")
             )
         }
     }
 }
 
-data class SearchBarSpec(val placeholder: String) {
+data class SearchBarSpec(val placeholder: String, val writes: String?) {
     companion object {
-        fun of(node: Node.Component) =
-            SearchBarSpec(PropReader(node, ComponentRegistry.searchBar).string("placeholder"))
+        fun of(node: Node.Component): SearchBarSpec {
+            val p = PropReader(node, ComponentRegistry.searchBar)
+            return SearchBarSpec(p.string("placeholder"), p.string("writes").takeIf { it.isNotBlank() })
+        }
     }
 }
 
@@ -106,7 +108,7 @@ data class ChannelListSpec(
     val showSubscriberCount: Boolean,
     val maxItems: Int,
     val whenEmpty: WhenEmpty,
-    val emptyMessage: String,
+    val emptyMessage: String
 ) {
     companion object {
         fun of(node: Node.Component): ChannelListSpec {
@@ -116,7 +118,7 @@ data class ChannelListSpec(
                 showSubscriberCount = p.bool("showSubscriberCount"),
                 maxItems = p.int("maxItems"),
                 whenEmpty = if (p.string("whenEmpty") == "message") WhenEmpty.Message else WhenEmpty.Hide,
-                emptyMessage = p.string("emptyMessage"),
+                emptyMessage = p.string("emptyMessage")
             )
         }
     }
@@ -129,7 +131,7 @@ data class CollectionListSpec(
     val showCount: Boolean,
     val maxItems: Int,
     val whenEmpty: WhenEmpty,
-    val emptyMessage: String,
+    val emptyMessage: String
 ) {
     companion object {
         fun of(node: Node.Component): CollectionListSpec {
@@ -141,7 +143,7 @@ data class CollectionListSpec(
                 showCount = p.bool("showCount"),
                 maxItems = p.int("maxItems"),
                 whenEmpty = if (p.string("whenEmpty") == "message") WhenEmpty.Message else WhenEmpty.Hide,
-                emptyMessage = p.string("emptyMessage"),
+                emptyMessage = p.string("emptyMessage")
             )
         }
     }
@@ -153,7 +155,7 @@ data class CollectionProgressSpec(val label: String, val style: ProgressStyle) {
             val p = PropReader(node, ComponentRegistry.collectionProgress)
             return CollectionProgressSpec(
                 label = p.string("label"),
-                style = if (p.string("style") == "ring") ProgressStyle.Ring else ProgressStyle.Bar,
+                style = if (p.string("style") == "ring") ProgressStyle.Ring else ProgressStyle.Bar
             )
         }
     }
@@ -179,7 +181,7 @@ data class ButtonSpec(val label: String, val style: ButtonStyle, val action: Act
                     "text" -> ButtonStyle.Text
                     else -> ButtonStyle.Filled
                 },
-                action = p.action("action"),
+                action = p.action("action")
             )
         }
     }
@@ -192,15 +194,14 @@ data class EmptyHintSpec(val title: String, val message: String, val action: Lab
             return EmptyHintSpec(
                 title = p.string("title"),
                 message = p.string("message"),
-                action = p.labelledAction("action"),
+                action = p.labelledAction("action")
             )
         }
     }
 }
 
 /** The overflow-menu actions of a list card. Validation bounds the count and the label length. */
-fun Node.Component.itemActionSpecs(): List<LabelledActionSpec> =
-    itemActions.map { LabelledActionSpec(it.label, it.action) }
+fun Node.Component.itemActionSpecs(): List<LabelledActionSpec> = itemActions.map { LabelledActionSpec(it.label, it.action) }
 
 data class TextSpec(val text: String, val style: TextStyleSpec, val align: TextAlignSpec) {
     companion object {
@@ -217,7 +218,7 @@ data class TextSpec(val text: String, val style: TextStyleSpec, val align: TextA
                     "center" -> TextAlignSpec.Center
                     "end" -> TextAlignSpec.End
                     else -> TextAlignSpec.Start
-                },
+                }
             )
         }
     }
@@ -230,16 +231,13 @@ data class SpacerSpec(val size: SpacerSize) {
                 "s" -> SpacerSize.S
                 "l" -> SpacerSize.L
                 else -> SpacerSize.M
-            },
+            }
         )
     }
 }
 
 /** Reads a prop, falling back to the default whenever the stored value is not valid for its type. */
-private class PropReader(
-    private val node: Node.Component,
-    private val descriptor: ComponentDescriptor,
-) {
+private class PropReader(private val node: Node.Component, private val descriptor: ComponentDescriptor) {
     private fun raw(name: String): JsonElement? = node.props[name]
 
     private fun default(name: String): JsonElement? = descriptor.prop(name)?.default
@@ -249,8 +247,7 @@ private class PropReader(
         return value != null && PropChecks.check(type, value) == null
     }
 
-    private fun pick(name: String): JsonElement? =
-        raw(name).takeIf { valid(name, it) } ?: default(name)
+    private fun pick(name: String): JsonElement? = raw(name).takeIf { valid(name, it) } ?: default(name)
 
     fun bool(name: String): Boolean = (pick(name) as? JsonPrimitive)?.booleanOrNull ?: false
 

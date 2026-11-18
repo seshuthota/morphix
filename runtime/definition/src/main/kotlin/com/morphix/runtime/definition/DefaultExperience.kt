@@ -14,6 +14,7 @@ import kotlinx.serialization.json.putJsonObject
 object DefaultIds {
     const val HOME = "home"
     const val HOME_ROOT = "home_root"
+
     /** The first tab of Home: the shelves (continue watching, for you, trending, latest). */
     const val HOME_TAB = "home_tab"
     const val CONTINUE_SECTION = "continue_section"
@@ -29,6 +30,8 @@ object DefaultIds {
     const val LIBRARY_ROOT = "library_root"
     const val LIBRARY_HISTORY_SECTION = "library_history_section"
     const val LIBRARY_HISTORY_LIST = "library_history_list"
+    const val LIBRARY_HISTORY_SEARCH = "library_history_search"
+    const val HISTORY_QUERY_PARAM = "q"
     const val LIBRARY_SUBSCRIPTIONS_SECTION = "library_subscriptions_section"
     const val LIBRARY_CHANNELS = "library_channels"
     const val LIBRARY_COLLECTIONS_SECTION = "library_collections_section"
@@ -65,7 +68,7 @@ object DefaultIds {
 fun stockTheme(): ThemeSpec = ThemeSpec(
     dynamicColor = false,
     seedColor = "#FF0033",
-    colorStyle = ColorStyle.Contrast,
+    colorStyle = ColorStyle.Contrast
 )
 
 /**
@@ -76,20 +79,17 @@ fun stockTheme(): ThemeSpec = ThemeSpec(
  * (collections open a per-collection screen). Tabs are Home/Search/Library. Shorts stay visible
  * until the user hides them.
  */
-fun defaultExperience(
-    theme: ThemeSpec = stockTheme(),
-    videoScreen: VideoScreenSpec = VideoScreenSpec(),
-): Experience = Experience(
+fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenSpec = VideoScreenSpec()): Experience = Experience(
     schemaVersion = SCHEMA_VERSION,
     theme = theme,
     navigation = Navigation(
         tabs = listOf(
             NavTab(DefaultIds.TAB_HOME, DefaultIds.HOME, "Home", TabIcon.Home),
             NavTab(DefaultIds.TAB_SUBSCRIPTIONS, DefaultIds.SUBSCRIPTIONS, "Subscriptions", TabIcon.Subscriptions),
-            NavTab(DefaultIds.TAB_LIBRARY, DefaultIds.LIBRARY, "Library", TabIcon.Library),
+            NavTab(DefaultIds.TAB_LIBRARY, DefaultIds.LIBRARY, "Library", TabIcon.Library)
         ),
         startScreen = DefaultIds.HOME,
-        labels = NavLabels.Never,
+        labels = NavLabels.Never
     ),
     contentRules = ContentRules(),
     workflows = listOf(defaultAutoplayWorkflow(), defaultRelatedAutoplayWorkflow()),
@@ -98,39 +98,46 @@ fun defaultExperience(
             Sources.HISTORY,
             filters = VideoFilters(watchState = WatchState.InProgress),
             sort = SortSpec("lastWatchedAt"),
-            limit = 20,
+            limit = 20
         ),
         DefaultIds.FOR_YOU_SOURCE to QuerySpec.of(Sources.RECOMMENDED, limit = 50),
         DefaultIds.TRENDING_SOURCE to QuerySpec.of(Sources.TRENDING, limit = 50),
-        *homeCategories.map { it.source to QuerySpec(Sources.TRENDING, params = mapOf("category" to JsonPrimitive(it.category)), limit = 50) }.toTypedArray(),
+        *homeCategories.map {
+            it.source to QuerySpec(Sources.TRENDING, params = mapOf("category" to JsonPrimitive(it.category)), limit = 50)
+        }.toTypedArray(),
         DefaultIds.LATEST_SOURCE to QuerySpec.of(
             Sources.FEED,
             sort = SortSpec("uploadedAt"),
-            limit = 50,
+            limit = 50
         ),
-        DefaultIds.LIBRARY_HISTORY_SOURCE to QuerySpec.of(
-            Sources.HISTORY,
+        DefaultIds.LIBRARY_HISTORY_SOURCE to QuerySpec(
+            source = Sources.HISTORY,
+            params = mapOf(
+                DefaultIds.HISTORY_QUERY_PARAM to buildJsonObject {
+                    put("ref", "${ScreenParamRefs.PREFIX}${DefaultIds.HISTORY_QUERY_PARAM}")
+                }
+            ),
             sort = SortSpec("lastWatchedAt"),
-            limit = 50,
+            limit = 50
         ),
         DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE to QuerySpec.of(
             Sources.SUBSCRIPTIONS,
             sort = SortSpec("name"),
-            limit = 100,
+            limit = 100
         ),
         DefaultIds.LIBRARY_COLLECTIONS_SOURCE to QuerySpec.of(
             Sources.COLLECTIONS,
             sort = SortSpec("position"),
-            limit = 100,
+            limit = 100
         ),
         DefaultIds.COLLECTION_ITEMS_SOURCE to QuerySpec(
             source = Sources.COLLECTION,
             params = mapOf(
-                "collectionId" to buildJsonObject { put("ref", "${ScreenParamRefs.PREFIX}${DefaultIds.COLLECTION_PARAM}") },
+                "collectionId" to buildJsonObject { put("ref", "${ScreenParamRefs.PREFIX}${DefaultIds.COLLECTION_PARAM}") }
             ),
             sort = SortSpec("position"),
-            limit = 200,
-        ),
+            limit = 200
+        )
     ),
     screens = listOf(
         Screen(
@@ -142,90 +149,90 @@ fun defaultExperience(
                 id = DefaultIds.HOME_ROOT,
                 kind = ContainerKind.Tabs,
                 children = listOf(
-                  Node.Container(
-                    id = DefaultIds.HOME_TAB,
-                    kind = ContainerKind.Section,
-                    title = "Home",
-                    children = listOf(
                     Node.Container(
-                        id = DefaultIds.CONTINUE_SECTION,
+                        id = DefaultIds.HOME_TAB,
                         kind = ContainerKind.Section,
-                        title = "Continue watching",
+                        title = "Home",
                         children = listOf(
-                            Node.Component(
-                                id = DefaultIds.CONTINUE_LIST,
-                                component = ComponentNames.VIDEO_LIST,
-                                props = buildJsonObject {
-                                    put("layout", "carousel")
-                                    put("cardStyle", "tile")
-                                    put("showViews", false)
-                                    put("showUploadDate", false)
-                                    put("whenEmpty", "hide")
-                                },
-                                data = DefaultIds.CONTINUE_SOURCE,
-                            ),
-                        ),
-                    ),
-                    Node.Container(
-                        id = DefaultIds.FOR_YOU_SECTION,
-                        kind = ContainerKind.Section,
-                        title = "For you",
-                        children = listOf(
-                            // The main feed: related videos of what was watched, subscription
-                            // uploads and channels watched often, ranked and mixed in the kernel.
-                            Node.Component(
-                                id = DefaultIds.FOR_YOU_LIST,
-                                component = ComponentNames.VIDEO_LIST,
-                                props = buildJsonObject {
-                                    put("layout", "list")
-                                    put("cardStyle", "feed")
-                                    put("paginate", true)
-                                    put("whenEmpty", "message")
-                                    put(
-                                        "emptyMessage",
-                                        "Watch a few videos, import your subscriptions or subscribe from a channel page, and your feed builds from them. Pull to refresh.",
+                            Node.Container(
+                                id = DefaultIds.CONTINUE_SECTION,
+                                kind = ContainerKind.Section,
+                                title = "Continue watching",
+                                children = listOf(
+                                    Node.Component(
+                                        id = DefaultIds.CONTINUE_LIST,
+                                        component = ComponentNames.VIDEO_LIST,
+                                        props = buildJsonObject {
+                                            put("layout", "carousel")
+                                            put("cardStyle", "tile")
+                                            put("showViews", false)
+                                            put("showUploadDate", false)
+                                            put("whenEmpty", "hide")
+                                        },
+                                        data = DefaultIds.CONTINUE_SOURCE
                                     )
-                                    putJsonObject("emptyAction") {
-                                        put("label", "Import subscriptions")
-                                        putJsonObject("action") {
-                                            put("action", "navigate")
-                                            putJsonObject("args") {
-                                                put("screen", JsonPrimitive(NativeScreens.SETTINGS))
-                                            }
-                                        }
-                                    }
-                                },
-                                data = DefaultIds.FOR_YOU_SOURCE,
-                                itemActions = listOf(
-                                    ItemAction(
-                                        label = "Not interested",
-                                        action = ActionSpec(
-                                            action = "recommendations.notInterested",
-                                            args = buildJsonObject {
-                                                put("videoId", buildJsonObject { put("ref", "item.id") })
-                                                put("channelId", buildJsonObject { put("ref", "item.channelId") })
-                                                put("title", buildJsonObject { put("ref", "item.title") })
-                                            },
-                                        ),
-                                    ),
-                                    ItemAction(
-                                        label = "Don't recommend channel",
-                                        action = ActionSpec(
-                                            action = "recommendations.hideChannel",
-                                            args = buildJsonObject {
-                                                put("channelId", buildJsonObject { put("ref", "item.channelId") })
-                                                put("channelName", buildJsonObject { put("ref", "item.channelName") })
-                                            },
-                                        ),
-                                    ),
-                                ),
+                                )
                             ),
-                        ),
-                    ),
-                    ),
-                  ),
-                ) + homeCategories.map { it.tab() },
-            ),
+                            Node.Container(
+                                id = DefaultIds.FOR_YOU_SECTION,
+                                kind = ContainerKind.Section,
+                                title = "For you",
+                                children = listOf(
+                                    // The main feed: related videos of what was watched, subscription
+                                    // uploads and channels watched often, ranked and mixed in the kernel.
+                                    Node.Component(
+                                        id = DefaultIds.FOR_YOU_LIST,
+                                        component = ComponentNames.VIDEO_LIST,
+                                        props = buildJsonObject {
+                                            put("layout", "list")
+                                            put("cardStyle", "feed")
+                                            put("paginate", true)
+                                            put("whenEmpty", "message")
+                                            put(
+                                                "emptyMessage",
+                                                "Watch a few videos, import your subscriptions or subscribe from a channel page, and your feed builds from them. Pull to refresh."
+                                            )
+                                            putJsonObject("emptyAction") {
+                                                put("label", "Import subscriptions")
+                                                putJsonObject("action") {
+                                                    put("action", "navigate")
+                                                    putJsonObject("args") {
+                                                        put("screen", JsonPrimitive(NativeScreens.SETTINGS))
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        data = DefaultIds.FOR_YOU_SOURCE,
+                                        itemActions = listOf(
+                                            ItemAction(
+                                                label = "Not interested",
+                                                action = ActionSpec(
+                                                    action = "recommendations.notInterested",
+                                                    args = buildJsonObject {
+                                                        put("videoId", buildJsonObject { put("ref", "item.id") })
+                                                        put("channelId", buildJsonObject { put("ref", "item.channelId") })
+                                                        put("title", buildJsonObject { put("ref", "item.title") })
+                                                    }
+                                                )
+                                            ),
+                                            ItemAction(
+                                                label = "Don't recommend channel",
+                                                action = ActionSpec(
+                                                    action = "recommendations.hideChannel",
+                                                    args = buildJsonObject {
+                                                        put("channelId", buildJsonObject { put("ref", "item.channelId") })
+                                                        put("channelName", buildJsonObject { put("ref", "item.channelName") })
+                                                    }
+                                                )
+                                            )
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                ) + homeCategories.map { it.tab() }
+            )
         ),
         Screen(
             id = DefaultIds.SUBSCRIPTIONS,
@@ -243,7 +250,7 @@ fun defaultExperience(
                             put("maxItems", 30)
                             put("whenEmpty", "hide")
                         },
-                        data = DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE,
+                        data = DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE
                     ),
                     Node.Component(
                         id = DefaultIds.SUBSCRIPTIONS_FEED,
@@ -255,14 +262,15 @@ fun defaultExperience(
                             put("whenEmpty", "message")
                             put("emptyMessage", "Videos from the channels you subscribe to appear here. Pull to refresh.")
                         },
-                        data = DefaultIds.LATEST_SOURCE,
-                    ),
-                ),
-            ),
+                        data = DefaultIds.LATEST_SOURCE
+                    )
+                )
+            )
         ),
         Screen(
             id = DefaultIds.LIBRARY,
             title = "Library",
+            params = listOf(ScreenParam(DefaultIds.HISTORY_QUERY_PARAM, default = "")),
             root = Node.Container(
                 id = DefaultIds.LIBRARY_ROOT,
                 kind = ContainerKind.Tabs,
@@ -272,6 +280,14 @@ fun defaultExperience(
                         kind = ContainerKind.Section,
                         title = "History",
                         children = listOf(
+                            Node.Component(
+                                id = DefaultIds.LIBRARY_HISTORY_SEARCH,
+                                component = ComponentNames.SEARCH_BAR,
+                                props = buildJsonObject {
+                                    put("placeholder", "Search your history")
+                                    put("writes", DefaultIds.HISTORY_QUERY_PARAM)
+                                }
+                            ),
                             Node.Component(
                                 id = DefaultIds.LIBRARY_HISTORY_LIST,
                                 component = ComponentNames.VIDEO_LIST,
@@ -291,12 +307,12 @@ fun defaultExperience(
                                             action = "history.remove",
                                             args = buildJsonObject {
                                                 put("videoId", buildJsonObject { put("ref", "item.id") })
-                                            },
-                                        ),
-                                    ),
-                                ),
-                            ),
-                        ),
+                                            }
+                                        )
+                                    )
+                                )
+                            )
+                        )
                     ),
                     Node.Container(
                         id = DefaultIds.LIBRARY_SUBSCRIPTIONS_SECTION,
@@ -311,9 +327,9 @@ fun defaultExperience(
                                     put("whenEmpty", "message")
                                     put("emptyMessage", "Import your subscriptions from Settings.")
                                 },
-                                data = DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE,
-                            ),
-                        ),
+                                data = DefaultIds.LIBRARY_SUBSCRIPTIONS_SOURCE
+                            )
+                        )
                     ),
                     Node.Container(
                         id = DefaultIds.LIBRARY_COLLECTIONS_SECTION,
@@ -336,13 +352,13 @@ fun defaultExperience(
                                         putJsonObject("params") {
                                             putJsonObject("collectionId") { put("ref", "item.id") }
                                         }
-                                    },
-                                ),
-                            ),
-                        ),
-                    ),
-                ),
-            ),
+                                    }
+                                )
+                            )
+                        )
+                    )
+                )
+            )
         ),
         Screen(
             id = DefaultIds.COLLECTION_SCREEN,
@@ -356,7 +372,7 @@ fun defaultExperience(
                         id = DefaultIds.COLLECTION_PROGRESS,
                         component = ComponentNames.COLLECTION_PROGRESS,
                         props = buildJsonObject { put("label", "Watched") },
-                        data = DefaultIds.COLLECTION_ITEMS_SOURCE,
+                        data = DefaultIds.COLLECTION_ITEMS_SOURCE
                     ),
                     Node.Component(
                         id = DefaultIds.COLLECTION_LIST,
@@ -374,18 +390,20 @@ fun defaultExperience(
                                 ActionSpec(
                                     "collection.removeItem",
                                     buildJsonObject {
-                                        putJsonObject("collectionId") { put("ref", "${ScreenParamRefs.PREFIX}${DefaultIds.COLLECTION_PARAM}") }
+                                        putJsonObject("collectionId") {
+                                            put("ref", "${ScreenParamRefs.PREFIX}${DefaultIds.COLLECTION_PARAM}")
+                                        }
                                         putJsonObject("videoId") { put("ref", "item.id") }
-                                    },
-                                ),
-                            ),
-                        ),
-                    ),
-                ),
-            ),
-        ),
+                                    }
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
     ),
-    videoScreen = videoScreen,
+    videoScreen = videoScreen
 )
 
 /** A Home tab that is one trending category, as one long feed. */
@@ -407,15 +425,15 @@ private data class HomeCategory(val id: String, val title: String, val category:
                     put("whenEmpty", "message")
                     put("emptyMessage", "Nothing here right now. Pull to refresh.")
                 },
-                data = source,
-            ),
-        ),
+                data = source
+            )
+        )
     )
 }
 
 private val homeCategories: List<HomeCategory>
     get() = listOf(
-    HomeCategory("music", "Music", "music"),
-    HomeCategory("live", "Live", "live"),
-    HomeCategory("gaming", "Gaming", "gaming"),
-)
+        HomeCategory("music", "Music", "music"),
+        HomeCategory("live", "Live", "live"),
+        HomeCategory("gaming", "Gaming", "gaming")
+    )

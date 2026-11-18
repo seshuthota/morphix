@@ -6,13 +6,13 @@ import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
 import com.morphix.runtime.definition.DefaultIds as Ids
 import com.morphix.runtime.definition.DefinitionErrorCodes as Codes
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class ValidatorTest {
 
@@ -82,7 +82,9 @@ class ValidatorTest {
     @Test
     fun `text and spacer props`() {
         withHomeRoot(column(Ids.HOME_ROOT, text("t", "x".repeat(201)))).assertError(Codes.PROP_OUT_OF_RANGE, "t")
-        withHomeRoot(column(Ids.HOME_ROOT, Node.Component("s", ComponentNames.SPACER, props("size" to "xl")))).assertError(Codes.INVALID_ENUM, "s")
+        withHomeRoot(
+            column(Ids.HOME_ROOT, Node.Component("s", ComponentNames.SPACER, props("size" to "xl")))
+        ).assertError(Codes.INVALID_ENUM, "s")
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("b", ComponentNames.SEARCH_BAR, props("placeholder" to "Find")))).assertValid()
     }
 
@@ -110,7 +112,9 @@ class ValidatorTest {
         withHomeRoot(column(Ids.HOME_ROOT, Node.Container("s", ContainerKind.Section))).assertError(Codes.INVALID_CONTAINER, "s")
         withHomeRoot(column(Ids.HOME_ROOT, Node.Container("g", ContainerKind.Grid))).assertError(Codes.INVALID_CONTAINER, "g")
         withHomeRoot(column(Ids.HOME_ROOT, grid("g", 5))).assertError(Codes.INVALID_CONTAINER, "g")
-        withHomeRoot(column(Ids.HOME_ROOT, Node.Container("c", ContainerKind.Column, title = "T"))).assertError(Codes.INVALID_CONTAINER, "c")
+        withHomeRoot(
+            column(Ids.HOME_ROOT, Node.Container("c", ContainerKind.Column, title = "T"))
+        ).assertError(Codes.INVALID_CONTAINER, "c")
         withHomeRoot(column(Ids.HOME_ROOT, Node.Container("r", ContainerKind.Row, columns = 2))).assertError(Codes.INVALID_CONTAINER, "r")
     }
 
@@ -118,7 +122,9 @@ class ValidatorTest {
     fun `data and item click on components that take none`() {
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("t", ComponentNames.TEXT, props("text" to "x"), data = Ids.LATEST_SOURCE)))
             .assertError(Codes.UNEXPECTED_DATA, "t")
-        withHomeRoot(column(Ids.HOME_ROOT, Node.Component("t", ComponentNames.TEXT, props("text" to "x"), onItemClick = ActionSpec("back"))))
+        withHomeRoot(
+            column(Ids.HOME_ROOT, Node.Component("t", ComponentNames.TEXT, props("text" to "x"), onItemClick = ActionSpec("back")))
+        )
             .assertError(Codes.UNEXPECTED_ITEM_CLICK, "t")
     }
 
@@ -145,7 +151,7 @@ class ValidatorTest {
             "remoteSort" to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k"), sort = SortSpec("uploadedAt")),
             "tooBig" to QuerySpec.of(Sources.SEARCH, params = mapOf("text" to "k"), limit = 51),
             "badFilter" to QuerySpec.of(Sources.SUBSCRIPTIONS, filters = VideoFilters(isShort = false)),
-            "unknownSource" to QuerySpec.of("notARealSource"),
+            "unknownSource" to QuerySpec.of("notARealSource")
         )
         cases.forEach { (name, query) ->
             base.copy(dataSources = base.dataSources + (name to query)).assertError(Codes.INVALID_QUERY, name)
@@ -158,12 +164,12 @@ class ValidatorTest {
         val capped = QuerySpec.of(Sources.FEED, filters = VideoFilters(durationMaxSec = 60))
         base.copy(
             dataSources = base.dataSources + ("short" to capped),
-            contentRules = ContentRules(minDurationSec = 120),
+            contentRules = ContentRules(minDurationSec = 120)
         ).assertError(Codes.INVALID_QUERY, "short")
         // The same rule on a history source does not apply and is legal.
         base.copy(
             dataSources = base.dataSources + ("short" to capped.copy(source = Sources.HISTORY)),
-            contentRules = ContentRules(minDurationSec = 120),
+            contentRules = ContentRules(minDurationSec = 120)
         ).assertValid()
     }
 
@@ -190,23 +196,63 @@ class ValidatorTest {
     fun `actions and refs`() {
         fun clickable(action: ActionSpec) = withHomeRoot(
             column(Ids.HOME_ROOT, Node.Component("l", ComponentNames.VIDEO_LIST, data = "feed", onItemClick = action)),
-            sources,
+            sources
         )
         clickable(ActionSpec("openVideo", buildJsonObject { put("videoId", ref("item.id")) })).assertValid()
         clickable(ActionSpec("openChannel", buildJsonObject { put("url", ref("item.channelUrl")) })).assertValid()
         clickable(ActionSpec("teleport")).assertError(Codes.UNKNOWN_ACTION, "l")
         clickable(ActionSpec("openVideo")).assertError(Codes.MISSING_ARG, "l")
-        clickable(ActionSpec("openVideo", buildJsonObject { put("videoId", ref("item.id")); put("speed", 2) })).assertError(Codes.UNKNOWN_ARG, "l")
+        clickable(
+            ActionSpec(
+                "openVideo",
+                buildJsonObject {
+                    put("videoId", ref("item.id"))
+                    put("speed", 2)
+                }
+            )
+        ).assertError(Codes.UNKNOWN_ARG, "l")
         clickable(ActionSpec("openVideo", buildJsonObject { put("videoId", ref("item.duration")) })).assertError(Codes.UNKNOWN_REF, "l")
         clickable(ActionSpec("openVideo", buildJsonObject { put("videoId", ref("event.videoId")) })).assertError(Codes.UNKNOWN_REF, "l")
         clickable(ActionSpec("openVideo", buildJsonObject { put("videoId", 42) })).assertError(Codes.INVALID_ARG, "l")
-        clickable(ActionSpec("openVideo", buildJsonObject { put("videoId", ref("item.id")); put("startMs", "soon") })).assertError(Codes.INVALID_ARG, "l")
-        clickable(ActionSpec("openVideo", buildJsonObject { put("videoId", ref("item.id")); put("startMs", 1000) })).assertValid()
+        clickable(
+            ActionSpec(
+                "openVideo",
+                buildJsonObject {
+                    put("videoId", ref("item.id"))
+                    put("startMs", "soon")
+                }
+            )
+        ).assertError(Codes.INVALID_ARG, "l")
+        clickable(
+            ActionSpec(
+                "openVideo",
+                buildJsonObject {
+                    put("videoId", ref("item.id"))
+                    put("startMs", 1000)
+                }
+            )
+        ).assertValid()
         clickable(ActionSpec("navigate", buildJsonObject { put("screen", "nowhere") })).assertError(Codes.UNKNOWN_SCREEN, "l")
         clickable(ActionSpec("navigate", buildJsonObject { put("screen", NativeScreens.SETTINGS) })).assertValid()
-        clickable(ActionSpec("navigate", buildJsonObject { put("screen", Ids.HOME); put("params", buildJsonObject { }) }))
+        clickable(
+            ActionSpec(
+                "navigate",
+                buildJsonObject {
+                    put("screen", Ids.HOME)
+                    put("params", buildJsonObject { })
+                }
+            )
+        )
             .assertValid()
-        clickable(ActionSpec("navigate", buildJsonObject { put("screen", Ids.HOME); put("params", buildJsonObject { put("nope", "x") }) }))
+        clickable(
+            ActionSpec(
+                "navigate",
+                buildJsonObject {
+                    put("screen", Ids.HOME)
+                    put("params", buildJsonObject { put("nope", "x") })
+                }
+            )
+        )
             .assertError(Codes.UNKNOWN_SCREEN_PARAM, "l")
     }
 
@@ -214,7 +260,13 @@ class ValidatorTest {
     fun `empty action has no item refs`() {
         val action = buildJsonObject {
             put("label", "Open")
-            put("action", buildJsonObject { put("action", "openVideo"); put("args", buildJsonObject { put("videoId", ref("item.id")) }) })
+            put(
+                "action",
+                buildJsonObject {
+                    put("action", "openVideo")
+                    put("args", buildJsonObject { put("videoId", ref("item.id")) })
+                }
+            )
         }
         withHomeRoot(column(Ids.HOME_ROOT, videoList("l", "feed", "emptyAction" to action)), sources)
             .assertError(Codes.UNKNOWN_REF, "l")
@@ -246,9 +298,9 @@ class ValidatorTest {
             column(
                 Ids.HOME_ROOT,
                 videoList("feed_list", "feed", "paginate" to true),
-                section("tail", "Tail", text("tail_text", "More")),
+                section("tail", "Tail", text("tail_text", "More"))
             ),
-            sources,
+            sources
         )
         experience.assertValid()
         val report = ExperienceValidator.check(experience)
@@ -264,9 +316,9 @@ class ValidatorTest {
                 Ids.HOME_ROOT,
                 videoList("feed_list", "feed", "paginate" to true),
                 text("blank", " "),
-                Node.Component("space", ComponentNames.SPACER),
+                Node.Component("space", ComponentNames.SPACER)
             ),
-            sources,
+            sources
         )
         assertTrue(ExperienceValidator.check(experience).warnings.isEmpty())
     }
@@ -275,7 +327,7 @@ class ValidatorTest {
     fun `at most one paginating list per screen`() {
         withHomeRoot(
             column(Ids.HOME_ROOT, videoList("a", "feed", "paginate" to true), videoList("b", "feed", "paginate" to true)),
-            sources,
+            sources
         ).assertError(Codes.MULTIPLE_PAGINATING, Ids.HOME)
     }
 
@@ -313,7 +365,7 @@ class ValidatorTest {
     fun `every problem is reported, not just the first`() {
         val broken = base.copy(
             navigation = Navigation(emptyList(), "nowhere"),
-            theme = base.theme.copy(seedColor = "red"),
+            theme = base.theme.copy(seedColor = "red")
         )
         val codes = broken.errors().map { it.code }.toSet()
         assertTrue(setOf(Codes.NO_TABS, Codes.UNKNOWN_SCREEN, Codes.INVALID_VALUE).all { it in codes }, "$codes")
@@ -336,25 +388,66 @@ class ValidatorTest {
 
         val query = QuerySpec(
             source = Sources.COLLECTION,
-            params = mapOf("collectionId" to buildJsonObject { put("ref", "screen.param.collectionId") }),
+            params = mapOf("collectionId" to buildJsonObject { put("ref", "screen.param.collectionId") })
         )
         val undeclared = base.copy(
             dataSources = base.dataSources + ("withParam" to query),
-            screens = base.screens + Screen("s", "S", column("s_root", videoList("l", "withParam"))),
+            screens = base.screens + Screen("s", "S", column("s_root", videoList("l", "withParam")))
         )
         undeclared.assertError(Codes.UNKNOWN_SCREEN_PARAM, "withParam")
 
         val declared = undeclared.copy(
-            screens = undeclared.screens.map { if (it.id == "s") it.copy(params = listOf(ScreenParam("collectionId", true))) else it },
+            screens = undeclared.screens.map { if (it.id == "s") it.copy(params = listOf(ScreenParam("collectionId", true))) else it }
         )
         declared.assertValid()
+    }
+
+    @Test
+    fun `only an optional param may have a default`() {
+        val screen = Screen(
+            "s",
+            "S",
+            column("s_root", text("t", "x")),
+            params = listOf(ScreenParam("p", required = true, default = "x"))
+        )
+        base.copy(screens = base.screens + screen).assertError(Codes.INVALID_SCREEN_PARAM, "p")
+
+        val fine = screen.copy(params = listOf(ScreenParam("p", default = "x")))
+        base.copy(screens = base.screens + fine).assertValid()
+    }
+
+    @Test
+    fun `a search bar writes only a defaulted optional screen param`() {
+        fun screenWith(writes: String, params: List<ScreenParam>) = base.copy(
+            screens = base.screens + Screen(
+                "s",
+                "S",
+                column(
+                    "s_root",
+                    Node.Component(
+                        "bar",
+                        ComponentNames.SEARCH_BAR,
+                        props = buildJsonObject { put("writes", writes) }
+                    )
+                ),
+                params = params
+            )
+        )
+
+        screenWith("q", listOf(ScreenParam("q", default = ""))).assertValid()
+        screenWith("nope", listOf(ScreenParam("q", default = "")))
+            .assertError(Codes.UNKNOWN_SCREEN_PARAM, "bar")
+        screenWith("q", listOf(ScreenParam("q")))
+            .assertError(Codes.INVALID_SCREEN_PARAM, "bar")
+        screenWith("q", listOf(ScreenParam("q", required = true, default = "")))
+            .assertError(Codes.INVALID_SCREEN_PARAM, "bar")
     }
 
     @Test
     fun `navigate params must match the target screen`() {
         fun click(action: ActionSpec) = withHomeRoot(
             column(Ids.HOME_ROOT, Node.Component("l", ComponentNames.VIDEO_LIST, data = "feed", onItemClick = action)),
-            sources,
+            sources
         )
         click(
             ActionSpec(
@@ -362,8 +455,8 @@ class ValidatorTest {
                 buildJsonObject {
                     put("screen", Ids.COLLECTION_SCREEN)
                     put("params", buildJsonObject { put("collectionId", "c1") })
-                },
-            ),
+                }
+            )
         ).assertValid()
         click(
             ActionSpec(
@@ -371,12 +464,20 @@ class ValidatorTest {
                 buildJsonObject {
                     put("screen", Ids.COLLECTION_SCREEN)
                     put("params", buildJsonObject { put("nope", "x") })
-                },
-            ),
+                }
+            )
         ).assertError(Codes.UNKNOWN_SCREEN_PARAM, "l")
         click(ActionSpec("navigate", buildJsonObject { put("screen", Ids.COLLECTION_SCREEN) }))
             .assertError(Codes.MISSING_ARG, "l")
-        click(ActionSpec("navigate", buildJsonObject { put("screen", NativeScreens.SETTINGS); put("params", buildJsonObject { put("x", "y") }) }))
+        click(
+            ActionSpec(
+                "navigate",
+                buildJsonObject {
+                    put("screen", NativeScreens.SETTINGS)
+                    put("params", buildJsonObject { put("x", "y") })
+                }
+            )
+        )
             .assertError(Codes.INVALID_ARG, "l")
     }
 
@@ -387,14 +488,20 @@ class ValidatorTest {
             "Course",
             listOf(
                 CollectionField("level", CollectionFieldType.Enum, listOf("beginner", "advanced")),
-                CollectionField("minutes", CollectionFieldType.Int),
-            ),
+                CollectionField("minutes", CollectionFieldType.Int)
+            )
         )
         base.copy(collectionTypes = listOf(good)).assertValid()
         base.copy(collectionTypes = listOf(good, good)).assertError(Codes.DUPLICATE_ID)
-        base.copy(collectionTypes = listOf(good.copy(fields = listOf(CollectionField("x", CollectionFieldType.Enum))))).assertError(Codes.INVALID_COLLECTION_TYPE)
-        base.copy(collectionTypes = listOf(good.copy(fields = listOf(CollectionField("x", CollectionFieldType.Text, listOf("a")))))).assertError(Codes.INVALID_COLLECTION_TYPE)
-        base.copy(collectionTypes = listOf(good.copy(fields = listOf(CollectionField("x", CollectionFieldType.Enum, listOf("a", "a")))))).assertError(Codes.INVALID_COLLECTION_TYPE)
+        base.copy(
+            collectionTypes = listOf(good.copy(fields = listOf(CollectionField("x", CollectionFieldType.Enum))))
+        ).assertError(Codes.INVALID_COLLECTION_TYPE)
+        base.copy(
+            collectionTypes = listOf(good.copy(fields = listOf(CollectionField("x", CollectionFieldType.Text, listOf("a")))))
+        ).assertError(Codes.INVALID_COLLECTION_TYPE)
+        base.copy(
+            collectionTypes = listOf(good.copy(fields = listOf(CollectionField("x", CollectionFieldType.Enum, listOf("a", "a")))))
+        ).assertError(Codes.INVALID_COLLECTION_TYPE)
 
         val unknownType = QuerySpec.of(Sources.COLLECTIONS, params = mapOf("type" to "missing"))
         base.copy(collectionTypes = listOf(good), dataSources = base.dataSources + ("tracks" to unknownType))
@@ -402,15 +509,32 @@ class ValidatorTest {
 
         fun action(spec: ActionSpec) = withHomeRoot(
             column(Ids.HOME_ROOT, Node.Component("l", ComponentNames.VIDEO_LIST, data = "feed", onItemClick = spec)),
-            sources,
+            sources
         ).copy(collectionTypes = listOf(good))
-        val create = ActionSpec("collection.create", buildJsonObject { put("name", "New"); put("collectionType", "missing") })
+        val create = ActionSpec(
+            "collection.create",
+            buildJsonObject {
+                put("name", "New")
+                put("collectionType", "missing")
+            }
+        )
         action(create).assertError(Codes.UNKNOWN_COLLECTION_TYPE, "l")
-        val createKnown = ActionSpec("collection.create", buildJsonObject { put("name", "New"); put("collectionType", "course") })
+        val createKnown = ActionSpec(
+            "collection.create",
+            buildJsonObject {
+                put("name", "New")
+                put("collectionType", "course")
+            }
+        )
         action(createKnown).assertValid()
         fun setField(key: String, value: String) = ActionSpec(
             "item.setField",
-            buildJsonObject { put("collectionId", "c1"); put("videoId", "v1"); put("key", key); put("value", value) },
+            buildJsonObject {
+                put("collectionId", "c1")
+                put("videoId", "v1")
+                put("key", key)
+                put("value", value)
+            }
         )
         action(setField("nope", "x")).assertError(Codes.UNKNOWN_COLLECTION_FIELD, "l")
         action(setField("level", "expert")).assertError(Codes.INVALID_ARG, "l")
@@ -422,28 +546,63 @@ class ValidatorTest {
     fun `item actions are bounded and use item refs`() {
         fun list(vararg actions: ItemAction, data: String = "feed") = withHomeRoot(
             column(Ids.HOME_ROOT, Node.Component("l", ComponentNames.VIDEO_LIST, data = data, itemActions = actions.toList())),
-            sources + ("channels" to QuerySpec.of(Sources.SUBSCRIPTIONS)),
+            sources + ("channels" to QuerySpec.of(Sources.SUBSCRIPTIONS))
         )
         val ok = ItemAction("Open channel", ActionSpec("openChannel", buildJsonObject { put("url", ref("item.channelUrl")) }))
         list(ok).assertValid()
         list(ok, ok, ok, ok).assertError(Codes.LIMIT_EXCEEDED, "l")
-        list(ItemAction("", ActionSpec("openChannel", buildJsonObject { put("url", ref("item.url")) }))).assertError(Codes.INVALID_ITEM_ACTION, "l")
-        list(ItemAction("Bad", ActionSpec("openVideo", buildJsonObject { put("videoId", ref("item.duration")) }))).assertError(Codes.UNKNOWN_REF, "l")
+        list(
+            ItemAction(
+                "",
+                ActionSpec(
+                    "openChannel",
+                    buildJsonObject {
+                        put("url", ref("item.url"))
+                    }
+                )
+            )
+        ).assertError(Codes.INVALID_ITEM_ACTION, "l")
+        list(
+            ItemAction(
+                "Bad",
+                ActionSpec(
+                    "openVideo",
+                    buildJsonObject {
+                        put("videoId", ref("item.duration"))
+                    }
+                )
+            )
+        ).assertError(Codes.UNKNOWN_REF, "l")
 
-        val collectionId = ItemAction("Add", ActionSpec("collection.addItem", buildJsonObject {
-            put("collectionId", ref("item.collectionId"))
-            put("videoId", ref("item.id"))
-        }))
+        val collectionId = ItemAction(
+            "Add",
+            ActionSpec(
+                "collection.addItem",
+                buildJsonObject {
+                    put("collectionId", ref("item.collectionId"))
+                    put("videoId", ref("item.id"))
+                }
+            )
+        )
         list(collectionId).assertError(Codes.UNKNOWN_REF, "l")
         val onCollection = base.copy(
             screens = base.screens.map { screen ->
-                if (screen.id != Ids.COLLECTION_SCREEN) screen else screen.copy(
-                    root = column(
-                        Ids.COLLECTION_ROOT,
-                        Node.Component(Ids.COLLECTION_LIST, ComponentNames.VIDEO_LIST, data = Ids.COLLECTION_ITEMS_SOURCE, itemActions = listOf(collectionId)),
-                    ),
-                )
-            },
+                if (screen.id != Ids.COLLECTION_SCREEN) {
+                    screen
+                } else {
+                    screen.copy(
+                        root = column(
+                            Ids.COLLECTION_ROOT,
+                            Node.Component(
+                                Ids.COLLECTION_LIST,
+                                ComponentNames.VIDEO_LIST,
+                                data = Ids.COLLECTION_ITEMS_SOURCE,
+                                itemActions = listOf(collectionId)
+                            )
+                        )
+                    )
+                }
+            }
         )
         onCollection.assertValid()
     }
@@ -455,7 +614,9 @@ class ValidatorTest {
         val b = section("b", "B", text("tb", "B"))
         withHomeRoot(column(Ids.HOME_ROOT, tabs(a, b))).assertError(Codes.TABS_NOT_ROOT, "tabs")
         withHomeRoot(tabs(a)).assertError(Codes.INVALID_TABS, "tabs")
-        withHomeRoot(tabs(a, b, section("c", "C"), section("d", "D"), section("e", "E"), section("f", "F"))).assertError(Codes.INVALID_TABS, "tabs")
+        withHomeRoot(
+            tabs(a, b, section("c", "C"), section("d", "D"), section("e", "E"), section("f", "F"))
+        ).assertError(Codes.INVALID_TABS, "tabs")
         withHomeRoot(tabs(a, text("not_section", "x"))).assertError(Codes.INVALID_TABS, "not_section")
         withHomeRoot(tabs(a, b)).assertValid()
     }
@@ -463,7 +624,9 @@ class ValidatorTest {
     @Test
     fun `video screen rules`() {
         base.copy(videoScreen = VideoScreenSpec(sections = listOf(VideoSection.Info))).assertError(Codes.MISSING_PLAYER_SECTION)
-        base.copy(videoScreen = VideoScreenSpec(sections = listOf(VideoSection.Player, VideoSection.Player))).assertError(Codes.DUPLICATE_ID)
+        base.copy(
+            videoScreen = VideoScreenSpec(sections = listOf(VideoSection.Player, VideoSection.Player))
+        ).assertError(Codes.DUPLICATE_ID)
         base.copy(videoScreen = VideoScreenSpec(player = PlayerSpec(defaultSpeed = 4f))).assertError(Codes.INVALID_VALUE)
         base.copy(videoScreen = VideoScreenSpec(player = PlayerSpec(doubleTapSeekSec = 2))).assertError(Codes.INVALID_VALUE)
         base.copy(videoScreen = VideoScreenSpec(sections = listOf(VideoSection.Player, VideoSection.Related))).assertValid()
@@ -474,31 +637,45 @@ class ValidatorTest {
         val channels = QuerySpec.of(Sources.SUBSCRIPTIONS)
         val withChannelList = withHomeRoot(
             column(Ids.HOME_ROOT, Node.Component("ch", ComponentNames.CHANNEL_LIST, data = "channels")),
-            sources + ("channels" to channels),
+            sources + ("channels" to channels)
         )
         withChannelList.assertValid()
         withChannelList.copy(
-            dataSources = withChannelList.dataSources + ("channels" to QuerySpec.of(Sources.FEED)),
+            dataSources = withChannelList.dataSources + ("channels" to QuerySpec.of(Sources.FEED))
         ).assertError(Codes.ROW_TYPE_MISMATCH, "ch")
 
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("b", ComponentNames.BUTTON))).assertError(Codes.MISSING_PROP, "b")
-        withHomeRoot(column(Ids.HOME_ROOT, Node.Component("b", ComponentNames.BUTTON, props("label" to "Go", "action" to buildJsonObject { put("action", "back") }))))
+        withHomeRoot(
+            column(
+                Ids.HOME_ROOT,
+                Node.Component(
+                    "b",
+                    ComponentNames.BUTTON,
+                    props(
+                        "label" to "Go",
+                        "action" to buildJsonObject { put("action", "back") }
+                    )
+                )
+            )
+        )
             .assertValid()
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("h", ComponentNames.EMPTY_HINT, props("title" to "Hi")))).assertValid()
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("n", ComponentNames.STAT, data = "feed")), sources).assertValid()
-        withHomeRoot(column(Ids.HOME_ROOT, text("t", "x", ), Node.Component("n", ComponentNames.STAT))).assertError(Codes.MISSING_DATA_SOURCE)
+        withHomeRoot(
+            column(Ids.HOME_ROOT, text("t", "x"), Node.Component("n", ComponentNames.STAT))
+        ).assertError(Codes.MISSING_DATA_SOURCE)
 
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("p", ComponentNames.COLLECTION_PROGRESS, data = "feed")), sources)
             .assertError(Codes.WRONG_DATA_SOURCE, "p")
         withHomeRoot(
             column(
                 Ids.HOME_ROOT,
-                Node.Component("t", ComponentNames.TEXT, props("text" to "x"), itemActions = listOf(ItemAction("x", ActionSpec("back")))),
-            ),
+                Node.Component("t", ComponentNames.TEXT, props("text" to "x"), itemActions = listOf(ItemAction("x", ActionSpec("back"))))
+            )
         ).assertError(Codes.UNEXPECTED_ITEM_ACTION, "t")
         base.copy(videoScreen = VideoScreenSpec(sections = emptyList())).assertError(Codes.INVALID_VIDEO_SCREEN)
         base.copy(
-            screens = base.screens.map { if (it.id == Ids.HOME) it.copy(params = listOf(ScreenParam("bad name"))) else it },
+            screens = base.screens.map { if (it.id == Ids.HOME) it.copy(params = listOf(ScreenParam("bad name"))) else it }
         ).assertError(Codes.INVALID_SCREEN_PARAM)
     }
 
@@ -514,19 +691,19 @@ class ValidatorTest {
         base.copy(
             workflows = listOf(
                 valid.copy(
-                    conditions = listOf(WorkflowCondition.SettingEnabled("nope")),
-                ),
-            ),
+                    conditions = listOf(WorkflowCondition.SettingEnabled("nope"))
+                )
+            )
         ).assertError(Codes.UNKNOWN_SETTING)
         base.copy(
             workflows = listOf(
-                valid.copy(conditions = listOf(WorkflowCondition.InCollectionOfType("missing"))),
-            ),
+                valid.copy(conditions = listOf(WorkflowCondition.InCollectionOfType("missing")))
+            )
         ).assertError(Codes.UNKNOWN_COLLECTION_TYPE)
         base.copy(
             workflows = listOf(
-                valid.copy(actions = (1..Limits.MAX_WORKFLOW_ACTIONS + 1).map { valid.actions.first() }),
-            ),
+                valid.copy(actions = (1..Limits.MAX_WORKFLOW_ACTIONS + 1).map { valid.actions.first() })
+            )
         ).assertError(Codes.LIMIT_EXCEEDED)
     }
 
@@ -536,22 +713,32 @@ class ValidatorTest {
             id = "tag",
             name = "Tag new items",
             trigger = WorkflowTrigger("collection.changed"),
-            actions = listOf(ActionSpec("item.setField", buildJsonObject {
-                put("collectionId", ref("event.collectionId"))
-                put("videoId", "v1")
-                put("key", "status")
-                put("value", "todo")
-            })),
+            actions = listOf(
+                ActionSpec(
+                    "item.setField",
+                    buildJsonObject {
+                        put("collectionId", ref("event.collectionId"))
+                        put("videoId", "v1")
+                        put("key", "status")
+                        put("value", "todo")
+                    }
+                )
+            )
         )
         val move = Workflow(
             id = "sink",
             name = "Move changed items down",
             trigger = WorkflowTrigger("item.fieldChanged"),
-            actions = listOf(ActionSpec("collection.moveItem", buildJsonObject {
-                put("collectionId", ref("event.collectionId"))
-                put("videoId", ref("event.videoId"))
-                put("position", 0)
-            })),
+            actions = listOf(
+                ActionSpec(
+                    "collection.moveItem",
+                    buildJsonObject {
+                        put("collectionId", ref("event.collectionId"))
+                        put("videoId", ref("event.videoId"))
+                        put("position", 0)
+                    }
+                )
+            )
         )
         val looping = base.copy(workflows = listOf(setField, move))
         val report = ExperienceValidator.check(looping)
@@ -580,16 +767,16 @@ class ValidatorTest {
         val complete = defaultAutoplayWorkflow()
         val unknownRef = complete.copy(
             actions = listOf(
-                ActionSpec("play", buildJsonObject { put("videoId", ref("event.nope")) }),
-            ),
+                ActionSpec("play", buildJsonObject { put("videoId", ref("event.nope")) })
+            )
         )
         base.copy(workflows = listOf(unknownRef)).assertError(Codes.UNKNOWN_REF)
 
         val knownRef = complete.copy(
             actions = listOf(
                 ActionSpec("play", buildJsonObject { put("videoId", ref("event.videoId")) }),
-                ActionSpec("history.markCompleted", buildJsonObject { put("videoId", ref("event.videoId")) }),
-            ),
+                ActionSpec("history.markCompleted", buildJsonObject { put("videoId", ref("event.videoId")) })
+            )
         )
         base.copy(workflows = listOf(knownRef)).assertValid()
 
@@ -597,11 +784,16 @@ class ValidatorTest {
             id = "loop",
             name = "Loop",
             trigger = WorkflowTrigger("subscription.changed"),
-            actions = listOf(ActionSpec("subscribe", buildJsonObject {
-                put("channelId", "UC1")
-                put("url", "https://youtube.com/@one")
-                put("name", "One")
-            })),
+            actions = listOf(
+                ActionSpec(
+                    "subscribe",
+                    buildJsonObject {
+                        put("channelId", "UC1")
+                        put("url", "https://youtube.com/@one")
+                        put("name", "One")
+                    }
+                )
+            )
         )
         base.copy(workflows = listOf(selfTrigger)).assertError(Codes.WORKFLOW_SELF_TRIGGER)
 
@@ -610,7 +802,7 @@ class ValidatorTest {
             buildJsonObject {
                 put("screen", Ids.COLLECTION_SCREEN)
                 putJsonObject("params") { put("collectionId", buildJsonObject { put("ref", "event.videoId") }) }
-            },
+            }
         )
         val navigate = complete.copy(actions = listOf(ownEventRef))
         base.copy(workflows = listOf(navigate)).assertValid()

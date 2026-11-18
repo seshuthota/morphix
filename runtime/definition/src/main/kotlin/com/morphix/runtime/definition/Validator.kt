@@ -50,10 +50,7 @@ private val SEED_COLOR = Regex("^#[0-9A-Fa-f]{6}$")
  * The two channels of a validation run. Errors block a commit; warnings are advice an agent or the
  * user can follow up on, and a definition with warnings is still committed.
  */
-data class ValidationReport(
-    val errors: List<DefinitionError> = emptyList(),
-    val warnings: List<DefinitionError> = emptyList(),
-) {
+data class ValidationReport(val errors: List<DefinitionError> = emptyList(), val warnings: List<DefinitionError> = emptyList()) {
     val isValid: Boolean get() = errors.isEmpty()
 }
 
@@ -63,10 +60,7 @@ data class ValidationReport(
  */
 object ExperienceValidator {
 
-    fun check(
-        experience: Experience,
-        catalog: CapabilityCatalog = CapabilityCatalog.Default,
-    ): ValidationReport {
+    fun check(experience: Experience, catalog: CapabilityCatalog = CapabilityCatalog.Default): ValidationReport {
         val errors = mutableListOf<DefinitionError>()
         val warnings = mutableListOf<DefinitionError>()
         val add: Add = { code, target, message, hint ->
@@ -82,23 +76,31 @@ object ExperienceValidator {
         return ValidationReport(errors, warnings)
     }
 
-    fun validate(
-        experience: Experience,
-        catalog: CapabilityCatalog = CapabilityCatalog.Default,
-    ): List<DefinitionError> = check(experience, catalog).errors
+    fun validate(experience: Experience, catalog: CapabilityCatalog = CapabilityCatalog.Default): List<DefinitionError> =
+        check(experience, catalog).errors
 
     // -----------------------------------------------------------------------------------------
     // Structural
 
     private fun structural(e: Experience, add: Add) {
         if (e.schemaVersion != SCHEMA_VERSION) {
-            add(Codes.SCHEMA_UNSUPPORTED, "schemaVersion", "schemaVersion ${e.schemaVersion} is not $SCHEMA_VERSION.", "Write schemaVersion $SCHEMA_VERSION.")
+            add(
+                Codes.SCHEMA_UNSUPPORTED,
+                "schemaVersion",
+                "schemaVersion ${e.schemaVersion} is not $SCHEMA_VERSION.",
+                "Write schemaVersion $SCHEMA_VERSION."
+            )
         }
         if (e.screens.size > Limits.MAX_SCREENS) {
             add(Codes.LIMIT_EXCEEDED, "screens", "${e.screens.size} screens; the limit is ${Limits.MAX_SCREENS}.", "Remove a screen.")
         }
         if (e.dataSources.size > Limits.MAX_DATA_SOURCES) {
-            add(Codes.LIMIT_EXCEEDED, "dataSources", "${e.dataSources.size} data sources; the limit is ${Limits.MAX_DATA_SOURCES}.", "Remove unused data sources.")
+            add(
+                Codes.LIMIT_EXCEEDED,
+                "dataSources",
+                "${e.dataSources.size} data sources; the limit is ${Limits.MAX_DATA_SOURCES}.",
+                "Remove unused data sources."
+            )
         }
         e.dataSources.keys.forEach { checkId(it, "data source", add) }
 
@@ -115,17 +117,37 @@ object ExperienceValidator {
             add(Codes.LIMIT_EXCEEDED, "contentRules.blockedKeywords", "Too many blocked keywords.", "Keep at most ${Limits.MAX_KEYWORDS}.")
         }
         if (rules.blockedKeywords.any { it.isBlank() || it.length > Limits.MAX_KEYWORD_LENGTH }) {
-            add(Codes.INVALID_VALUE, "contentRules.blockedKeywords", "Blocked keywords must be 1–${Limits.MAX_KEYWORD_LENGTH} characters.", "Remove blank or very long terms.")
+            add(
+                Codes.INVALID_VALUE,
+                "contentRules.blockedKeywords",
+                "Blocked keywords must be 1–${Limits.MAX_KEYWORD_LENGTH} characters.",
+                "Remove blank or very long terms."
+            )
         }
         if (rules.blockedChannels.size > Limits.MAX_BLOCKED_CHANNELS) {
-            add(Codes.LIMIT_EXCEEDED, "contentRules.blockedChannels", "Too many blocked channels.", "Keep at most ${Limits.MAX_BLOCKED_CHANNELS}.")
+            add(
+                Codes.LIMIT_EXCEEDED,
+                "contentRules.blockedChannels",
+                "Too many blocked channels.",
+                "Keep at most ${Limits.MAX_BLOCKED_CHANNELS}."
+            )
         }
         if (rules.blockedChannels.any { it.isBlank() }) {
-            add(Codes.INVALID_VALUE, "contentRules.blockedChannels", "Blocked channel ids must not be blank.", "Use channel ids such as UC...")
+            add(
+                Codes.INVALID_VALUE,
+                "contentRules.blockedChannels",
+                "Blocked channel ids must not be blank.",
+                "Use channel ids such as UC..."
+            )
         }
         rules.minDurationSec?.let {
             if (it < 0 || it > Limits.MAX_MIN_DURATION_SEC) {
-                add(Codes.INVALID_VALUE, "contentRules.minDurationSec", "minDurationSec must be 0–${Limits.MAX_MIN_DURATION_SEC}.", "Use a number of seconds, or null.")
+                add(
+                    Codes.INVALID_VALUE,
+                    "contentRules.minDurationSec",
+                    "minDurationSec must be 0–${Limits.MAX_MIN_DURATION_SEC}.",
+                    "Use a number of seconds, or null."
+                )
             }
         }
 
@@ -140,13 +162,23 @@ object ExperienceValidator {
         tabs.forEach { tab ->
             checkId(tab.id, "tab", add)
             if (tab.label.isBlank() || tab.label.length > Limits.MAX_TAB_LABEL) {
-                add(Codes.INVALID_VALUE, tab.id, "Tab label must be 1–${Limits.MAX_TAB_LABEL} characters.", "Use a short label such as 'Home'.")
+                add(
+                    Codes.INVALID_VALUE,
+                    tab.id,
+                    "Tab label must be 1–${Limits.MAX_TAB_LABEL} characters.",
+                    "Use a short label such as 'Home'."
+                )
             }
         }
 
         // Collection types
         if (e.collectionTypes.size > Limits.MAX_COLLECTION_TYPES) {
-            add(Codes.LIMIT_EXCEEDED, "collectionTypes", "${e.collectionTypes.size} collection types; the limit is ${Limits.MAX_COLLECTION_TYPES}.", "Remove a type.")
+            add(
+                Codes.LIMIT_EXCEEDED,
+                "collectionTypes",
+                "${e.collectionTypes.size} collection types; the limit is ${Limits.MAX_COLLECTION_TYPES}.",
+                "Remove a type."
+            )
         }
         duplicates(e.collectionTypes.map { it.id }).forEach {
             add(Codes.DUPLICATE_ID, it, "Collection type id '$it' is used more than once.", "Give every type a unique id.")
@@ -158,7 +190,12 @@ object ExperienceValidator {
 
         // Workflows
         if (e.workflows.size > Limits.MAX_WORKFLOWS) {
-            add(Codes.LIMIT_EXCEEDED, "workflows", "${e.workflows.size} workflows; the limit is ${Limits.MAX_WORKFLOWS}.", "Remove a workflow.")
+            add(
+                Codes.LIMIT_EXCEEDED,
+                "workflows",
+                "${e.workflows.size} workflows; the limit is ${Limits.MAX_WORKFLOWS}.",
+                "Remove a workflow."
+            )
         }
         duplicates(e.workflows.map { it.id }).forEach {
             add(Codes.DUPLICATE_ID, it, "Workflow id '$it' is used more than once.", "Give every workflow a unique id.")
@@ -175,12 +212,22 @@ object ExperienceValidator {
         e.screens.forEach { screen ->
             checkId(screen.id, "screen", add)
             if (screen.title.isBlank() || screen.title.length > Limits.MAX_SCREEN_TITLE) {
-                add(Codes.INVALID_VALUE, screen.id, "Screen title must be 1–${Limits.MAX_SCREEN_TITLE} characters.", "Give the screen a short title.")
+                add(
+                    Codes.INVALID_VALUE,
+                    screen.id,
+                    "Screen title must be 1–${Limits.MAX_SCREEN_TITLE} characters.",
+                    "Give the screen a short title."
+                )
             }
             checkScreenParams(screen, add)
             val nodes = screen.root.allNodes()
             if (nodes.size > Limits.MAX_NODES_PER_SCREEN) {
-                add(Codes.LIMIT_EXCEEDED, screen.id, "Screen has ${nodes.size} nodes; the limit is ${Limits.MAX_NODES_PER_SCREEN}.", "Remove nodes or split the screen.")
+                add(
+                    Codes.LIMIT_EXCEEDED,
+                    screen.id,
+                    "Screen has ${nodes.size} nodes; the limit is ${Limits.MAX_NODES_PER_SCREEN}.",
+                    "Remove nodes or split the screen."
+                )
             }
             screen.root.walk { node, depth, ancestors ->
                 if (depth == Limits.MAX_DEPTH + 1) {
@@ -197,14 +244,47 @@ object ExperienceValidator {
 
     private fun checkScreenParams(screen: Screen, add: Add) {
         if (screen.params.size > Limits.MAX_SCREEN_PARAMS) {
-            add(Codes.LIMIT_EXCEEDED, screen.id, "Screen has ${screen.params.size} params; the limit is ${Limits.MAX_SCREEN_PARAMS}.", "Remove a param.")
+            add(
+                Codes.LIMIT_EXCEEDED,
+                screen.id,
+                "Screen has ${screen.params.size} params; the limit is ${Limits.MAX_SCREEN_PARAMS}.",
+                "Remove a param."
+            )
         }
         duplicates(screen.params.map { it.name }).forEach {
-            add(Codes.DUPLICATE_ID, "$screen.id.$it", "Param '$it' is declared more than once on screen '${screen.id}'.", "Keep one declaration per param.")
+            add(
+                Codes.DUPLICATE_ID,
+                "$screen.id.$it",
+                "Param '$it' is declared more than once on screen '${screen.id}'.",
+                "Keep one declaration per param."
+            )
         }
         screen.params.forEach { param ->
             if (!ID_PATTERN.matches(param.name)) {
-                add(Codes.INVALID_SCREEN_PARAM, param.name.ifEmpty { "(empty)" }, "'${param.name}' is not a valid param name.", "Use a letter then up to 39 letters, digits, '_' or '-'.")
+                add(
+                    Codes.INVALID_SCREEN_PARAM,
+                    param.name.ifEmpty {
+                        "(empty)"
+                    },
+                    "'${param.name}' is not a valid param name.",
+                    "Use a letter then up to 39 letters, digits, '_' or '-'."
+                )
+            }
+            if (param.required && param.default != null) {
+                add(
+                    Codes.INVALID_SCREEN_PARAM,
+                    param.name,
+                    "Required param '${param.name}' has a default.",
+                    "Only an optional param can have a default; make it optional or remove the default."
+                )
+            }
+            if ((param.default?.length ?: 0) > 200) {
+                add(
+                    Codes.INVALID_SCREEN_PARAM,
+                    param.name,
+                    "Param '${param.name}' default is longer than 200 characters.",
+                    "Use a shorter default."
+                )
             }
         }
     }
@@ -212,29 +292,73 @@ object ExperienceValidator {
     private fun checkCollectionType(type: CollectionType, add: Add) {
         checkId(type.id, "collection type", add)
         if (type.name.isBlank() || type.name.length > Limits.MAX_COLLECTION_NAME) {
-            add(Codes.INVALID_COLLECTION_TYPE, type.id, "Collection type name must be 1–${Limits.MAX_COLLECTION_NAME} characters.", "Give the type a short name.")
+            add(
+                Codes.INVALID_COLLECTION_TYPE,
+                type.id,
+                "Collection type name must be 1–${Limits.MAX_COLLECTION_NAME} characters.",
+                "Give the type a short name."
+            )
         }
         if (type.fields.size > Limits.MAX_COLLECTION_FIELDS) {
-            add(Codes.LIMIT_EXCEEDED, type.id, "Collection type has ${type.fields.size} fields; the limit is ${Limits.MAX_COLLECTION_FIELDS}.", "Remove a field.")
+            add(
+                Codes.LIMIT_EXCEEDED,
+                type.id,
+                "Collection type has ${type.fields.size} fields; the limit is ${Limits.MAX_COLLECTION_FIELDS}.",
+                "Remove a field."
+            )
         }
         duplicates(type.fields.map { it.key }).forEach {
             add(Codes.DUPLICATE_ID, "${type.id}.$it", "Field key '$it' is used more than once.", "Give every field a unique key.")
         }
         type.fields.forEach { field ->
             if (!ID_PATTERN.matches(field.key)) {
-                add(Codes.INVALID_COLLECTION_TYPE, field.key, "'${field.key}' is not a valid field key.", "Use a letter then up to 39 letters, digits, '_' or '-'.")
+                add(
+                    Codes.INVALID_COLLECTION_TYPE,
+                    field.key,
+                    "'${field.key}' is not a valid field key.",
+                    "Use a letter then up to 39 letters, digits, '_' or '-'."
+                )
             }
             when {
                 field.type == CollectionFieldType.Enum && field.values.isEmpty() ->
-                    add(Codes.INVALID_COLLECTION_TYPE, "${type.id}.${field.key}", "Enum field '${field.key}' needs values.", "List the allowed values.")
+                    add(
+                        Codes.INVALID_COLLECTION_TYPE,
+                        "${type.id}.${field.key}",
+                        "Enum field '${field.key}' needs values.",
+                        "List the allowed values."
+                    )
+
                 field.type != CollectionFieldType.Enum && field.values.isNotEmpty() ->
-                    add(Codes.INVALID_COLLECTION_TYPE, "${type.id}.${field.key}", "Only an enum field has values.", "Remove values or use type enum.")
+                    add(
+                        Codes.INVALID_COLLECTION_TYPE,
+                        "${type.id}.${field.key}",
+                        "Only an enum field has values.",
+                        "Remove values or use type enum."
+                    )
+
                 field.values.size > Limits.MAX_ENUM_VALUES ->
-                    add(Codes.LIMIT_EXCEEDED, "${type.id}.${field.key}", "Enum field has ${field.values.size} values; the limit is ${Limits.MAX_ENUM_VALUES}.", "Use fewer values.")
+                    add(
+                        Codes.LIMIT_EXCEEDED,
+                        "${type.id}.${field.key}",
+                        "Enum field has ${field.values.size} values; the limit is ${Limits.MAX_ENUM_VALUES}.",
+                        "Use fewer values."
+                    )
+
                 field.values.any { it.isBlank() || it.length > 60 } ->
-                    add(Codes.INVALID_COLLECTION_TYPE, "${type.id}.${field.key}", "Enum values must be 1–60 characters.", "Fix the blank or long value.")
+                    add(
+                        Codes.INVALID_COLLECTION_TYPE,
+                        "${type.id}.${field.key}",
+                        "Enum values must be 1–60 characters.",
+                        "Fix the blank or long value."
+                    )
+
                 duplicates(field.values).isNotEmpty() ->
-                    add(Codes.INVALID_COLLECTION_TYPE, "${type.id}.${field.key}", "Enum values must be unique.", "Remove the duplicate value.")
+                    add(
+                        Codes.INVALID_COLLECTION_TYPE,
+                        "${type.id}.${field.key}",
+                        "Enum values must be unique.",
+                        "Remove the duplicate value."
+                    )
             }
         }
     }
@@ -242,16 +366,31 @@ object ExperienceValidator {
     private fun checkWorkflowShape(workflow: Workflow, add: Add) {
         checkId(workflow.id, "workflow", add)
         if (workflow.name.isBlank() || workflow.name.length > Limits.MAX_WORKFLOW_NAME) {
-            add(Codes.INVALID_WORKFLOW, workflow.id, "Workflow name must be 1–${Limits.MAX_WORKFLOW_NAME} characters.", "Give the workflow a short name.")
+            add(
+                Codes.INVALID_WORKFLOW,
+                workflow.id,
+                "Workflow name must be 1–${Limits.MAX_WORKFLOW_NAME} characters.",
+                "Give the workflow a short name."
+            )
         }
         if (workflow.actions.isEmpty()) {
             add(Codes.INVALID_WORKFLOW, workflow.id, "A workflow needs at least one action.", "Add an action.")
         }
         if (workflow.actions.size > Limits.MAX_WORKFLOW_ACTIONS) {
-            add(Codes.LIMIT_EXCEEDED, workflow.id, "${workflow.actions.size} actions; the limit is ${Limits.MAX_WORKFLOW_ACTIONS}.", "Split the workflow.")
+            add(
+                Codes.LIMIT_EXCEEDED,
+                workflow.id,
+                "${workflow.actions.size} actions; the limit is ${Limits.MAX_WORKFLOW_ACTIONS}.",
+                "Split the workflow."
+            )
         }
         if (workflow.conditions.size > Limits.MAX_WORKFLOW_CONDITIONS) {
-            add(Codes.LIMIT_EXCEEDED, workflow.id, "${workflow.conditions.size} conditions; the limit is ${Limits.MAX_WORKFLOW_CONDITIONS}.", "Remove a condition.")
+            add(
+                Codes.LIMIT_EXCEEDED,
+                workflow.id,
+                "${workflow.conditions.size} conditions; the limit is ${Limits.MAX_WORKFLOW_CONDITIONS}.",
+                "Remove a condition."
+            )
         }
         workflow.conditions.forEach { condition -> checkCondition(workflow.id, condition, add) }
     }
@@ -261,33 +400,48 @@ object ExperienceValidator {
             is WorkflowCondition.InCollectionOfType -> if (condition.type.isBlank()) {
                 add(Codes.INVALID_WORKFLOW, workflowId, "inCollectionOfType needs a type.", "Name a declared collection type.")
             }
+
             is WorkflowCondition.InCollection -> if (condition.collectionId.isBlank()) {
                 add(Codes.INVALID_WORKFLOW, workflowId, "inCollection needs a collectionId.", "Use a real collection id.")
             }
+
             is WorkflowCondition.FieldEquals -> {
                 if (condition.key.isBlank() || condition.value.isBlank()) {
                     add(Codes.INVALID_WORKFLOW, workflowId, "fieldEquals needs a key and a value.", "Fill both in.")
                 }
             }
+
             is WorkflowCondition.SettingEnabled -> if (condition.key !in WorkflowSettingsKeys.all) {
                 add(
                     Codes.UNKNOWN_SETTING,
                     workflowId,
                     "Unknown setting '${condition.key}'.",
-                    "Use one of: ${WorkflowSettingsKeys.all.joinToString()}.",
+                    "Use one of: ${WorkflowSettingsKeys.all.joinToString()}."
                 )
             }
+
             is WorkflowCondition.WatchStateIs -> Unit
+
             WorkflowCondition.NotInAnyCollection -> Unit
         }
     }
 
     private fun checkVideoScreen(spec: VideoScreenSpec, add: Add) {
         if (spec.sections.isEmpty()) {
-            add(Codes.INVALID_VIDEO_SCREEN, "videoScreen.sections", "The video screen needs at least one section.", "Keep player and at least one more.")
+            add(
+                Codes.INVALID_VIDEO_SCREEN,
+                "videoScreen.sections",
+                "The video screen needs at least one section.",
+                "Keep player and at least one more."
+            )
         }
         if (VideoSection.Player !in spec.sections) {
-            add(Codes.MISSING_PLAYER_SECTION, "videoScreen.sections", "The video screen needs the player section.", "Add player to sections.")
+            add(
+                Codes.MISSING_PLAYER_SECTION,
+                "videoScreen.sections",
+                "The video screen needs the player section.",
+                "Add player to sections."
+            )
         }
         duplicates(spec.sections.map { it.name.lowercase() }).forEach {
             add(Codes.DUPLICATE_ID, "videoScreen.sections", "Section '$it' is listed more than once.", "Keep one entry per section.")
@@ -306,10 +460,20 @@ object ExperienceValidator {
         val descriptor = ComponentRegistry.container(node.kind)
         val title = node.title
         if (title != null && !descriptor.acceptsTitle) {
-            add(Codes.INVALID_CONTAINER, node.id, "A ${node.kind.name.lowercase()} has no title.", "Wrap the children in a section to give them a title.")
+            add(
+                Codes.INVALID_CONTAINER,
+                node.id,
+                "A ${node.kind.name.lowercase()} has no title.",
+                "Wrap the children in a section to give them a title."
+            )
         }
         if (descriptor.requiresTitle && (title.isNullOrBlank() || title.length > ComponentRegistry.MAX_SECTION_TITLE)) {
-            add(Codes.INVALID_CONTAINER, node.id, "A section needs a title of 1–${ComponentRegistry.MAX_SECTION_TITLE} characters.", "Set title on the section.")
+            add(
+                Codes.INVALID_CONTAINER,
+                node.id,
+                "A section needs a title of 1–${ComponentRegistry.MAX_SECTION_TITLE} characters.",
+                "Set title on the section."
+            )
         }
         val columns = node.columns
         if (columns != null && !descriptor.acceptsColumns) {
@@ -330,7 +494,7 @@ object ExperienceValidator {
                     Codes.INVALID_TABS,
                     node.id,
                     "A tabs container needs ${descriptor.minChildren}–${descriptor.maxChildren} sections, not ${node.children.size}.",
-                    "Add or remove a section.",
+                    "Add or remove a section."
                 )
             }
             node.children.filterNot { it is Node.Container && it.kind == ContainerKind.Section }.forEach {
@@ -342,13 +506,27 @@ object ExperienceValidator {
     private fun checkComponent(node: Node.Component, add: Add) {
         val descriptor = ComponentRegistry.component(node.component)
         if (descriptor == null) {
-            add(Codes.UNKNOWN_COMPONENT, node.id, "Unknown component '${node.component}'.", "Use one of: ${ComponentRegistry.components.joinToString { it.name }}.")
+            add(
+                Codes.UNKNOWN_COMPONENT,
+                node.id,
+                "Unknown component '${node.component}'.",
+                "Use one of: ${ComponentRegistry.components.joinToString {
+                    it.name
+                }}."
+            )
             return
         }
         node.props.forEach { (name, value) ->
             val prop = descriptor.prop(name)
             if (prop == null) {
-                add(Codes.UNKNOWN_PROP, node.id, "${descriptor.name} has no prop '$name'.", "Props: ${descriptor.props.joinToString { it.name }}.")
+                add(
+                    Codes.UNKNOWN_PROP,
+                    node.id,
+                    "${descriptor.name} has no prop '$name'.",
+                    "Props: ${descriptor.props.joinToString {
+                        it.name
+                    }}."
+                )
             } else {
                 PropChecks.check(prop.type, value)?.let { (code, message) ->
                     add(code, node.id, "Prop '$name': $message", PropChecks.hint(prop))
@@ -368,11 +546,21 @@ object ExperienceValidator {
             add(Codes.UNEXPECTED_ITEM_ACTION, node.id, "${descriptor.name} has no item overflow menu.", "Remove itemActions.")
         }
         if (node.itemActions.size > ComponentRegistry.MAX_ITEM_ACTIONS) {
-            add(Codes.LIMIT_EXCEEDED, node.id, "${node.itemActions.size} item actions; the limit is ${ComponentRegistry.MAX_ITEM_ACTIONS}.", "Keep at most three.")
+            add(
+                Codes.LIMIT_EXCEEDED,
+                node.id,
+                "${node.itemActions.size} item actions; the limit is ${ComponentRegistry.MAX_ITEM_ACTIONS}.",
+                "Keep at most three."
+            )
         }
         node.itemActions.forEach { item ->
             if (item.label.isBlank() || item.label.length > ComponentRegistry.MAX_ACTION_LABEL) {
-                add(Codes.INVALID_ITEM_ACTION, node.id, "Item action label must be 1–${ComponentRegistry.MAX_ACTION_LABEL} characters.", "Use a short label.")
+                add(
+                    Codes.INVALID_ITEM_ACTION,
+                    node.id,
+                    "Item action label must be 1–${ComponentRegistry.MAX_ACTION_LABEL} characters.",
+                    "Use a short label."
+                )
             }
         }
     }
@@ -391,7 +579,7 @@ object ExperienceValidator {
                     Codes.INVALID_QUERY,
                     name,
                     "Data source '$name' has a param that is neither a string nor a {\"ref\": ...} object.",
-                    "Write a literal string or a screen.param reference.",
+                    "Write a literal string or a screen.param reference."
                 )
             } else {
                 val effective = e.contentRules.applyTo(resolved)
@@ -400,7 +588,7 @@ object ExperienceValidator {
                         Codes.INVALID_QUERY,
                         name,
                         "Data source '$name' ${problem.field}: ${problem.message} (${problem.code})",
-                        problem.hint,
+                        problem.hint
                     )
                 }
                 validateCollectionTypeParam(spec, e, name, add)
@@ -424,7 +612,12 @@ object ExperienceValidator {
                 if (dataName != null && descriptor.rowTypes.isNotEmpty()) {
                     val spec = e.dataSources[dataName]
                     if (spec == null) {
-                        add(Codes.UNKNOWN_DATA_SOURCE, node.id, "Data source '$dataName' does not exist.", "Add it with set_data_source or use one of: ${e.dataSources.keys.joinToString()}.")
+                        add(
+                            Codes.UNKNOWN_DATA_SOURCE,
+                            node.id,
+                            "Data source '$dataName' does not exist.",
+                            "Add it with set_data_source or use one of: ${e.dataSources.keys.joinToString()}."
+                        )
                     } else {
                         val produced = catalog.source(spec.source)?.rowTypes.orEmpty().toSet()
                         if (produced.isNotEmpty() && produced.intersect(descriptor.rowTypes).isEmpty()) {
@@ -432,7 +625,7 @@ object ExperienceValidator {
                                 Codes.ROW_TYPE_MISMATCH,
                                 node.id,
                                 "${descriptor.name} shows ${descriptor.rowTypes.names()} but '$dataName' (${spec.source}) returns ${produced.names()}.",
-                                "Bind a source that returns ${descriptor.rowTypes.names()}.",
+                                "Bind a source that returns ${descriptor.rowTypes.names()}."
                             )
                         }
                         checkQueryRefs(spec, screen, declared, dataName, add)
@@ -441,7 +634,7 @@ object ExperienceValidator {
                                 Codes.WRONG_DATA_SOURCE,
                                 node.id,
                                 "CollectionProgress needs a collection source, but '$dataName' is '${spec.source}'.",
-                                "Bind a data source whose source is collection.",
+                                "Bind a data source whose source is collection."
                             )
                         }
                         if (spec.source == Sources.COLLECTION) itemRefs += Refs.ITEM_COLLECTION_ID
@@ -452,23 +645,45 @@ object ExperienceValidator {
                 node.onItemClick?.let { spec -> checkAction(spec, node.id, refs, e, catalog, add) }
                 node.itemActions.forEach { item -> checkAction(item.action, node.id, refs, e, catalog, add) }
                 emptyAndButtonActions(node, paramRefs, e, catalog, add)
+                if (node.component == ComponentNames.SEARCH_BAR) {
+                    SearchBarSpec.of(node).writes?.let { name ->
+                        val param = screen.param(name)
+                        when {
+                            param == null -> add(
+                                Codes.UNKNOWN_SCREEN_PARAM,
+                                node.id,
+                                "SearchBar writes '$name', but screen '${screen.id}' has no such param.",
+                                "Declare params.$name on the screen."
+                            )
+
+                            param.required -> add(
+                                Codes.INVALID_SCREEN_PARAM,
+                                node.id,
+                                "SearchBar writes required param '$name'.",
+                                "Make the param optional."
+                            )
+
+                            param.default == null -> add(
+                                Codes.INVALID_SCREEN_PARAM,
+                                node.id,
+                                "SearchBar writes '$name', which has no default.",
+                                "Give params.$name a default (an empty string shows all rows)."
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
-    private fun checkWorkflowReferential(
-        workflow: Workflow,
-        e: Experience,
-        catalog: CapabilityCatalog,
-        add: Add,
-    ) {
+    private fun checkWorkflowReferential(workflow: Workflow, e: Experience, catalog: CapabilityCatalog, add: Add) {
         val event = catalog.events.firstOrNull { it.name == workflow.trigger.event }
         if (event == null) {
             add(
                 Codes.UNKNOWN_EVENT,
                 workflow.id,
                 "Unknown event '${workflow.trigger.event}'.",
-                "Use one of: ${catalog.events.joinToString { it.name }}.",
+                "Use one of: ${catalog.events.joinToString { it.name }}."
             )
             return
         }
@@ -478,7 +693,7 @@ object ExperienceValidator {
                     Codes.UNKNOWN_COLLECTION_TYPE,
                     workflow.id,
                     "Collection type '${condition.type}' is not declared.",
-                    "Declare it in collectionTypes or use one of: ${e.collectionTypes.joinToString { it.id }}.",
+                    "Declare it in collectionTypes or use one of: ${e.collectionTypes.joinToString { it.id }}."
                 )
             }
             if (condition is WorkflowCondition.FieldEquals) {
@@ -493,7 +708,7 @@ object ExperienceValidator {
                 Codes.WORKFLOW_SELF_TRIGGER,
                 workflow.id,
                 "These actions only re-emit '${workflow.trigger.event}', so the workflow would loop.",
-                "Trigger on a different event or add an action that changes state.",
+                "Trigger on a different event or add an action that changes state."
             )
         }
     }
@@ -506,7 +721,7 @@ object ExperienceValidator {
                 Codes.UNKNOWN_COLLECTION_TYPE,
                 name,
                 "Collection type '$type' is not declared.",
-                "Declare it in collectionTypes or use one of: ${e.collectionTypes.joinToString { it.id }}.",
+                "Declare it in collectionTypes or use one of: ${e.collectionTypes.joinToString { it.id }}."
             )
         }
     }
@@ -519,26 +734,21 @@ object ExperienceValidator {
                     Codes.UNKNOWN_REF,
                     dataName,
                     "Data source param '$param' references '$ref'; only screen.param.* is available here.",
-                    "Use {\"ref\": \"screen.param.<name>\"}.",
+                    "Use {\"ref\": \"screen.param.<name>\"}."
                 )
+
                 name !in declared -> add(
                     Codes.UNKNOWN_SCREEN_PARAM,
                     dataName,
                     "Screen '${screen.id}' binds '$dataName' which uses screen.param.$name, but the screen does not declare it.",
-                    "Declare the param on the screen or use another data source.",
+                    "Declare the param on the screen or use another data source."
                 )
             }
         }
     }
 
     /** Button and EmptyHint carry actions inside props, not in `onItemClick`. */
-    private fun emptyAndButtonActions(
-        node: Node.Component,
-        refs: Set<String>,
-        e: Experience,
-        catalog: CapabilityCatalog,
-        add: Add,
-    ) {
+    private fun emptyAndButtonActions(node: Node.Component, refs: Set<String>, e: Experience, catalog: CapabilityCatalog, add: Add) {
         when (node.component) {
             ComponentNames.VIDEO_LIST ->
                 VideoListSpec.of(node).emptyAction?.let { checkAction(it.action, node.id, refs, e, catalog, add) }
@@ -558,14 +768,14 @@ object ExperienceValidator {
                 Codes.UNKNOWN_NATIVE_SCREEN,
                 target,
                 "'$screen' is not a native screen.",
-                "Native screens: ${NativeScreens.all.joinToString()}.",
+                "Native screens: ${NativeScreens.all.joinToString()}."
             )
         } else {
             add(
                 Codes.UNKNOWN_SCREEN,
                 target,
                 "Screen '$screen' does not exist.",
-                "Use a screen id (${screenIds.joinToString()}) or a native screen.",
+                "Use a screen id (${screenIds.joinToString()}) or a native screen."
             )
         }
     }
@@ -577,11 +787,18 @@ object ExperienceValidator {
         refs: Set<String>,
         experience: Experience,
         catalog: CapabilityCatalog,
-        add: Add,
+        add: Add
     ) {
         val capability = catalog.action(spec.action)
         if (capability == null) {
-            add(Codes.UNKNOWN_ACTION, target, "Unknown action '${spec.action}'.", "Use one of: ${catalog.actions.joinToString { it.name }}.")
+            add(
+                Codes.UNKNOWN_ACTION,
+                target,
+                "Unknown action '${spec.action}'.",
+                "Use one of: ${catalog.actions.joinToString {
+                    it.name
+                }}."
+            )
             return
         }
         val params = capability.params
@@ -590,7 +807,7 @@ object ExperienceValidator {
                 Codes.UNKNOWN_ARG,
                 target,
                 "Action '${spec.action}' has no argument '$key'.",
-                "Arguments: ${params.joinToString { it.name }.ifEmpty { "none" }}.",
+                "Arguments: ${params.joinToString { it.name }.ifEmpty { "none" }}."
             )
         }
         params.filter { it.required && it.name !in spec.args }.forEach { param ->
@@ -616,7 +833,7 @@ object ExperienceValidator {
                     Codes.UNKNOWN_COLLECTION_TYPE,
                     target,
                     "Collection type '$type' is not declared.",
-                    "Declare it in collectionTypes or use one of: ${experience.collectionTypes.joinToString { it.id }}.",
+                    "Declare it in collectionTypes or use one of: ${experience.collectionTypes.joinToString { it.id }}."
                 )
             }
             return
@@ -636,7 +853,7 @@ object ExperienceValidator {
                 Codes.UNKNOWN_COLLECTION_FIELD,
                 target,
                 "Collection type '${type.id}' has no field '$key'.",
-                "Fields: ${type.fields.joinToString { it.key }}.",
+                "Fields: ${type.fields.joinToString { it.key }}."
             )
             return
         }
@@ -652,7 +869,13 @@ object ExperienceValidator {
                 Codes.INVALID_ARG,
                 target,
                 "Value '$value' does not fit '${type.id}.$key' (${field.type.name.lowercase()}).",
-                if (field.type == CollectionFieldType.Enum) "Use one of: ${field.values.joinToString()}." else "Use a ${field.type.name.lowercase()} value.",
+                if (field.type ==
+                    CollectionFieldType.Enum
+                ) {
+                    "Use one of: ${field.values.joinToString()}."
+                } else {
+                    "Use a ${field.type.name.lowercase()} value."
+                }
             )
         }
     }
@@ -662,24 +885,20 @@ object ExperienceValidator {
         when {
             ref != null && param.type != "string" ->
                 add(Codes.INVALID_ARG, target, "Argument '${param.name}' cannot be a reference.", "Use a literal ${param.type}.")
+
             ref != null && ref !in refs -> add(
                 Codes.UNKNOWN_REF,
                 target,
                 "Reference '$ref' is not available here.",
-                if (refs.isEmpty()) "No refs exist here; use a literal." else "Available refs: ${refs.joinToString()}.",
+                if (refs.isEmpty()) "No refs exist here; use a literal." else "Available refs: ${refs.joinToString()}."
             )
+
             ref == null && !literalMatches(param, value) ->
                 add(Codes.INVALID_ARG, target, "Argument '${param.name}' must be a ${param.type}.", "Write a literal ${param.type}.")
         }
     }
 
-    private fun checkNavigate(
-        spec: ActionSpec,
-        target: String,
-        refs: Set<String>,
-        experience: Experience,
-        add: Add,
-    ) {
+    private fun checkNavigate(spec: ActionSpec, target: String, refs: Set<String>, experience: Experience, add: Add) {
         val screenArg = spec.args["screen"]
         val screenRef = refOf(screenArg)
         if (screenArg != null && screenRef != null) {
@@ -708,7 +927,7 @@ object ExperienceValidator {
                 Codes.INVALID_ARG,
                 target,
                 "Only a definition screen with declared params can receive navigate.params.",
-                "Point navigate at a screen that declares params, or remove params.",
+                "Point navigate at a screen that declares params, or remove params."
             )
         }
         destination?.let { dest ->
@@ -718,7 +937,7 @@ object ExperienceValidator {
                     Codes.UNKNOWN_SCREEN_PARAM,
                     target,
                     "Screen '${dest.id}' has no param '$key'.",
-                    "Params: ${declared.keys.joinToString().ifEmpty { "none" }}.",
+                    "Params: ${declared.keys.joinToString().ifEmpty { "none" }}."
                 )
             }
             dest.params.filter { it.required && it.name !in params }.forEach { param ->
@@ -732,10 +951,16 @@ object ExperienceValidator {
                     Codes.UNKNOWN_REF,
                     target,
                     "Reference '$ref' is not available here.",
-                    "Available refs: ${refs.joinToString()}.",
+                    "Available refs: ${refs.joinToString()}."
                 )
+
                 ref == null && (value as? JsonPrimitive)?.takeIf { it.isString } == null ->
-                    add(Codes.INVALID_ARG, target, "navigate.params.$key must be a string or a reference.", "Write a literal or {\"ref\": ...}.")
+                    add(
+                        Codes.INVALID_ARG,
+                        target,
+                        "navigate.params.$key must be a string or a reference.",
+                        "Write a literal or {\"ref\": ...}."
+                    )
             }
         }
     }
@@ -747,11 +972,16 @@ object ExperienceValidator {
         val primitive = value as? JsonPrimitive ?: return false
         if (primitive is JsonNull) return false
         return when (param.type) {
-            "string", "enum" -> primitive.isString &&
-                (param.values.isEmpty() || primitive.content in param.values)
+            "string", "enum" ->
+                primitive.isString &&
+                    (param.values.isEmpty() || primitive.content in param.values)
+
             "int" -> !primitive.isString && primitive.intOrNull != null
+
             "long" -> !primitive.isString && primitive.longOrNull != null
+
             "bool" -> !primitive.isString && primitive.booleanOrNull != null
+
             else -> false
         }
     }
@@ -765,41 +995,51 @@ object ExperienceValidator {
             add(Codes.NO_TABS, "navigation.tabs", "Navigation needs at least one tab.", "Add a tab for the home screen.")
         }
         if (tabs.none { it.screen == e.navigation.startScreen }) {
-            add(Codes.START_SCREEN_NOT_TAB, "navigation.startScreen", "Start screen '${e.navigation.startScreen}' is not a tab.", "Use the screen of one of the tabs.")
+            add(
+                Codes.START_SCREEN_NOT_TAB,
+                "navigation.startScreen",
+                "Start screen '${e.navigation.startScreen}' is not a tab.",
+                "Use the screen of one of the tabs."
+            )
         }
 
         e.screens.forEach { screen ->
-          // A tabs screen shows one tab at a time, so each tab may have its own paginating list.
-          screen.paginationScopes().forEach { scope ->
-            val paginating = mutableListOf<Node.Component>()
-            scope.walk { node, _, ancestors ->
-                if (node !is Node.Component || node.component != ComponentNames.VIDEO_LIST) return@walk
-                val spec = VideoListSpec.of(node)
-                if (!spec.paginate) return@walk
-                paginating += node
-                val blocked = ancestors.firstOrNull { it.kind == ContainerKind.Row || it.kind == ContainerKind.Grid }
-                if (blocked != null) {
+            // A tabs screen shows one tab at a time, so each tab may have its own paginating list.
+            screen.paginationScopes().forEach { scope ->
+                val paginating = mutableListOf<Node.Component>()
+                scope.walk { node, _, ancestors ->
+                    if (node !is Node.Component || node.component != ComponentNames.VIDEO_LIST) return@walk
+                    val spec = VideoListSpec.of(node)
+                    if (!spec.paginate) return@walk
+                    paginating += node
+                    val blocked = ancestors.firstOrNull { it.kind == ContainerKind.Row || it.kind == ContainerKind.Grid }
+                    if (blocked != null) {
+                        add(
+                            Codes.PAGINATE_NOT_FLATTENABLE,
+                            node.id,
+                            "A paginating list cannot sit inside a ${blocked.kind.name.lowercase()} ('${blocked.id}').",
+                            "Move it under a column or section, or set paginate false."
+                        )
+                    }
+                    if (spec.layout == ListLayout.Carousel) {
+                        add(
+                            Codes.PAGINATE_NOT_FLATTENABLE,
+                            node.id,
+                            "A carousel cannot paginate.",
+                            "Use layout list or grid, or set paginate false."
+                        )
+                    }
+                }
+                if (paginating.size > 1) {
+                    val where = if (scope === screen.root) "Screen '${screen.id}'" else "Tab '${scope.id}' of screen '${screen.id}'"
                     add(
-                        Codes.PAGINATE_NOT_FLATTENABLE,
-                        node.id,
-                        "A paginating list cannot sit inside a ${blocked.kind.name.lowercase()} ('${blocked.id}').",
-                        "Move it under a column or section, or set paginate false.",
+                        Codes.MULTIPLE_PAGINATING,
+                        screen.id,
+                        "$where has ${paginating.size} paginating lists (${paginating.joinToString { it.id }}).",
+                        "Keep paginate true on one list only${if (scope === screen.root) "" else " in this tab"}."
                     )
                 }
-                if (spec.layout == ListLayout.Carousel) {
-                    add(Codes.PAGINATE_NOT_FLATTENABLE, node.id, "A carousel cannot paginate.", "Use layout list or grid, or set paginate false.")
-                }
             }
-            if (paginating.size > 1) {
-                val where = if (scope === screen.root) "Screen '${screen.id}'" else "Tab '${scope.id}' of screen '${screen.id}'"
-                add(
-                    Codes.MULTIPLE_PAGINATING,
-                    screen.id,
-                    "$where has ${paginating.size} paginating lists (${paginating.joinToString { it.id }}).",
-                    "Keep paginate true on one list only${if (scope === screen.root) "" else " in this tab"}.",
-                )
-            }
-          }
         }
     }
 
@@ -812,9 +1052,9 @@ object ExperienceValidator {
     // -----------------------------------------------------------------------------------------
     // Warnings
 
-    /** Advice, not rules: a definition with warnings still commits. */
     /**
-     * Workflows that can trigger each other in a loop (A's actions emit B's trigger, B's emit A's).
+     * Advice, not rules: a definition with warnings still commits. Workflows that can trigger each
+     * other in a loop (A's actions emit B's trigger, B's emit A's).
      * A warning, not an error: conditions often break the loop, and the runtime stops a chain after
      * each workflow has run once. One warning per cycle, on its first workflow in definition order.
      */
@@ -841,7 +1081,7 @@ object ExperienceValidator {
                             Codes.WORKFLOW_CYCLE,
                             start.id,
                             "Workflows ${(path + start.id).joinToString(" → ")} can trigger each other in a loop.",
-                            "Each runs at most once per chain. Add a condition or change a trigger if the loop is not intended.",
+                            "Each runs at most once per chain. Add a condition or change a trigger if the loop is not intended."
                         )
                     }
                     break
@@ -854,24 +1094,26 @@ object ExperienceValidator {
     private fun warningPass(e: Experience, warn: Add) {
         workflowCycles(e, warn)
         e.screens.forEach { screen ->
-          screen.paginationScopes().forEach { scope ->
-            val order = scope.allNodes()
-            order.filterIsInstance<Node.Component>().forEach { node ->
-                val spec = if (node.component == ComponentNames.VIDEO_LIST) VideoListSpec.of(node) else null
-                if (spec?.paginate != true || spec.layout == ListLayout.Carousel) return@forEach
-                val rest = order.dropWhile { it !== node }.drop(1)
-                val after = rest.filter { it.hasContent() }
-                if (after.isNotEmpty()) {
-                    warn(
-                        Codes.CONTENT_AFTER_PAGINATING_LIST,
-                        node.id,
-                        "Content follows the paginating list '${node.id}' (${after.joinToString { it.id }}); it sits below a list that can grow to hundreds of rows.",
-                        "Move the paginating list last on the screen.",
-                    )
+            screen.paginationScopes().forEach { scope ->
+                val order = scope.allNodes()
+                order.filterIsInstance<Node.Component>().forEach { node ->
+                    val spec = if (node.component == ComponentNames.VIDEO_LIST) VideoListSpec.of(node) else null
+                    if (spec?.paginate != true || spec.layout == ListLayout.Carousel) return@forEach
+                    val rest = order.dropWhile { it !== node }.drop(1)
+                    val after = rest.filter { it.hasContent() }
+                    if (after.isNotEmpty()) {
+                        warn(
+                            Codes.CONTENT_AFTER_PAGINATING_LIST,
+                            node.id,
+                            "Content follows the paginating list '${node.id}' (${after.joinToString {
+                                it.id
+                            }}); it sits below a list that can grow to hundreds of rows.",
+                            "Move the paginating list last on the screen."
+                        )
+                    }
                 }
             }
         }
-          }
     }
 
     /** Whether a node can render something, ignoring decorations and blank text. */
@@ -881,6 +1123,7 @@ object ExperienceValidator {
             ComponentNames.TEXT -> TextSpec.of(this).text.isNotBlank()
             else -> true
         }
+
         is Node.Container -> children.any { it.hasContent() }
     }
 
@@ -890,12 +1133,18 @@ object ExperienceValidator {
         if (id.startsWith(NativeScreens.PREFIX)) {
             add(Codes.RESERVED_ID, id, "The '${NativeScreens.PREFIX}' prefix is reserved for native screens.", "Choose another $what id.")
         } else if (!ID_PATTERN.matches(id)) {
-            add(Codes.INVALID_ID, id.ifEmpty { "(empty)" }, "'$id' is not a valid $what id.", "Use a letter then up to 39 letters, digits, '_' or '-'.")
+            add(
+                Codes.INVALID_ID,
+                id.ifEmpty {
+                    "(empty)"
+                },
+                "'$id' is not a valid $what id.",
+                "Use a letter then up to 39 letters, digits, '_' or '-'."
+            )
         }
     }
 
-    private fun duplicates(ids: List<String>): Set<String> =
-        ids.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+    private fun duplicates(ids: List<String>): Set<String> = ids.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
 
     private fun Set<RowType>.names() = joinToString("/") { it.name.lowercase() }
 }

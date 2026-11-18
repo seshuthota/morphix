@@ -1,16 +1,16 @@
 package com.morphix.runtime.definition
 
-import com.morphix.core.api.SortSpec
 import com.morphix.core.api.RowType
+import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchState
+import kotlin.random.Random
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.random.Random
 
 /**
  * Seeded generators for property tests. [validExperience] is legal by construction (every
@@ -28,7 +28,7 @@ class RandomExperiences(seed: Long) {
         "related" to QuerySpec.of(Sources.RELATED, params = mapOf("videoId" to "dQw4w9WgXcQ"), limit = 10),
         "history" to QuerySpec.of(Sources.HISTORY, limit = 50),
         "subscriptions" to QuerySpec.of(Sources.SUBSCRIPTIONS, limit = 50),
-        "collections" to QuerySpec.of(Sources.COLLECTIONS, limit = 50),
+        "collections" to QuerySpec.of(Sources.COLLECTIONS, limit = 50)
     )
 
     private var counter = 0
@@ -49,7 +49,7 @@ class RandomExperiences(seed: Long) {
                 id = "screen$index",
                 title = "Screen $index",
                 params = if (index == 1) listOf(ScreenParam("p")) else emptyList(),
-                root = container(ContainerKind.Column, depth = 1, budget, dataSources.keys.toList(), paginated, flattenable = true),
+                root = container(ContainerKind.Column, depth = 1, budget, dataSources.keys.toList(), paginated, flattenable = true)
             )
         }
         val tabs = buildList {
@@ -65,53 +65,54 @@ class RandomExperiences(seed: Long) {
                 seedColor = if (random.nextBoolean()) "#%06X".format(random.nextInt(0x1000000)) else null,
                 density = pick(Density.entries),
                 cornerRadius = pick(CornerRadius.entries),
-                typeScale = pick(TypeScale.entries),
+                typeScale = pick(TypeScale.entries)
             ),
             navigation = Navigation(tabs, screens.first().id),
             contentRules = ContentRules(
                 hideShorts = random.nextBoolean(),
                 blockedKeywords = if (random.nextBoolean()) listOf("spoiler") else emptyList(),
                 blockedChannels = if (random.nextBoolean()) listOf("UC_blocked") else emptyList(),
-                minDurationSec = if (random.nextInt(4) == 0) 60L else null,
+                minDurationSec = if (random.nextInt(4) == 0) 60L else null
             ),
             dataSources = dataSources,
             screens = screens,
-            workflows = List(random.nextInt(3)) { index -> randomWorkflow("wf$index") },
+            workflows = List(random.nextInt(3)) { index -> randomWorkflow("wf$index") }
         )
     }
 
-    private fun randomWorkflow(id: String): Workflow =
-        when (random.nextInt(3)) {
-            0 -> Workflow(
-                id = id,
-                name = "Continue",
-                trigger = WorkflowTrigger("playback.completed"),
-                conditions = listOf(WorkflowCondition.SettingEnabled(WorkflowSettingsKeys.AUTOPLAY_NEXT)),
-                actions = listOf(
-                    ActionSpec(
-                        "history.markCompleted",
-                        buildJsonObject { put("videoId", buildJsonObject { put("ref", "event.videoId") }) },
-                    ),
-                ),
+    private fun randomWorkflow(id: String): Workflow = when (random.nextInt(3)) {
+        0 -> Workflow(
+            id = id,
+            name = "Continue",
+            trigger = WorkflowTrigger("playback.completed"),
+            conditions = listOf(WorkflowCondition.SettingEnabled(WorkflowSettingsKeys.AUTOPLAY_NEXT)),
+            actions = listOf(
+                ActionSpec(
+                    "history.markCompleted",
+                    buildJsonObject { put("videoId", buildJsonObject { put("ref", "event.videoId") }) }
+                )
             )
-            1 -> Workflow(
-                id = id,
-                name = "Refresh",
-                trigger = WorkflowTrigger("collection.changed"),
-                actions = listOf(ActionSpec("feed.refresh")),
+        )
+
+        1 -> Workflow(
+            id = id,
+            name = "Refresh",
+            trigger = WorkflowTrigger("collection.changed"),
+            actions = listOf(ActionSpec("feed.refresh"))
+        )
+
+        else -> Workflow(
+            id = id,
+            name = "Message",
+            trigger = WorkflowTrigger("screen.opened"),
+            actions = listOf(
+                ActionSpec(
+                    "showMessage",
+                    buildJsonObject { put("text", "Screen ${'$'}id") }
+                )
             )
-            else -> Workflow(
-                id = id,
-                name = "Message",
-                trigger = WorkflowTrigger("screen.opened"),
-                actions = listOf(
-                    ActionSpec(
-                        "showMessage",
-                        buildJsonObject { put("text", "Screen ${'$'}id") },
-                    ),
-                ),
-            )
-        }
+        )
+    }
 
     private class NodeBudget(var remaining: Int)
 
@@ -121,7 +122,7 @@ class RandomExperiences(seed: Long) {
         budget: NodeBudget,
         sources: List<String>,
         paginated: BooleanArray,
-        flattenable: Boolean,
+        flattenable: Boolean
     ): Node.Container {
         budget.remaining--
         val children = mutableListOf<Node>()
@@ -131,7 +132,18 @@ class RandomExperiences(seed: Long) {
             if (budget.remaining <= 0) return@repeat
             val makeContainer = depth < Limits.MAX_DEPTH - 1 && random.nextInt(3) == 0
             children += if (makeContainer) {
-                container(pick(ContainerKind.entries.filter { it != ContainerKind.Tabs }), depth + 1, budget, sources, paginated, childFlattenable)
+                container(
+                    pick(
+                        ContainerKind.entries.filter {
+                            it != ContainerKind.Tabs
+                        }
+                    ),
+                    depth + 1,
+                    budget,
+                    sources,
+                    paginated,
+                    childFlattenable
+                )
             } else {
                 component(budget, sources, paginated, childFlattenable)
             }
@@ -139,33 +151,36 @@ class RandomExperiences(seed: Long) {
         return Node.Container(
             id = id(kind.name.lowercase()),
             kind = kind,
-            title = if (kind == ContainerKind.Section) "Section ${counter}" else null,
+            title = if (kind == ContainerKind.Section) "Section $counter" else null,
             columns = if (kind == ContainerKind.Grid) 1 + random.nextInt(4) else null,
-            children = children,
+            children = children
         )
     }
 
-    private fun component(
-        budget: NodeBudget,
-        sources: List<String>,
-        paginated: BooleanArray,
-        flattenable: Boolean,
-    ): Node.Component {
+    private fun component(budget: NodeBudget, sources: List<String>, paginated: BooleanArray, flattenable: Boolean): Node.Component {
         budget.remaining--
         val kind = if (sources.isEmpty()) random.nextInt(2) + 1 else random.nextInt(8)
         return when (kind) {
             1 -> Node.Component(id("text"), ComponentNames.TEXT, randomProps(ComponentRegistry.text))
+
             2 -> Node.Component(id("spacer"), ComponentNames.SPACER, randomProps(ComponentRegistry.spacer))
+
             3 -> Node.Component(id("search"), ComponentNames.SEARCH_BAR, randomProps(ComponentRegistry.searchBar))
+
             5 -> Node.Component(id("stat"), ComponentNames.STAT, randomProps(ComponentRegistry.stat), data = pick(sources))
+
             6 -> Node.Component(id("hint"), ComponentNames.EMPTY_HINT, randomProps(ComponentRegistry.emptyHint), data = pick(sources))
+
             7 -> Node.Component(
                 id("button"),
                 ComponentNames.BUTTON,
-                JsonObject(randomProps(ComponentRegistry.button).toMutableMap().apply {
-                    if ("action" !in this) put("action", navigateToSettings())
-                }),
+                JsonObject(
+                    randomProps(ComponentRegistry.button).toMutableMap().apply {
+                        if ("action" !in this) put("action", navigateToSettings())
+                    }
+                )
             )
+
             else -> {
                 val source = pick(sources)
                 when (rowTypeOf(source)) {
@@ -173,14 +188,16 @@ class RandomExperiences(seed: Long) {
                         id = id("channels"),
                         component = ComponentNames.CHANNEL_LIST,
                         props = randomProps(ComponentRegistry.channelList),
-                        data = source,
+                        data = source
                     )
+
                     RowType.Collection -> Node.Component(
                         id = id("collections"),
                         component = ComponentNames.COLLECTION_LIST,
                         props = randomProps(ComponentRegistry.collectionList),
-                        data = source,
+                        data = source
                     )
+
                     else -> {
                         val props = randomProps(ComponentRegistry.videoList).toMutableMap()
                         val carousel = (props["layout"] as? JsonPrimitive)?.content == "carousel"
@@ -198,10 +215,20 @@ class RandomExperiences(seed: Long) {
                                 null
                             },
                             itemActions = if (random.nextInt(4) == 0) {
-                                listOf(ItemAction("Open channel", ActionSpec("openChannel", buildJsonObject { put("url", buildJsonObject { put("ref", "item.channelUrl") }) })))
+                                listOf(
+                                    ItemAction(
+                                        "Open channel",
+                                        ActionSpec(
+                                            "openChannel",
+                                            buildJsonObject {
+                                                put("url", buildJsonObject { put("ref", "item.channelUrl") })
+                                            }
+                                        )
+                                    )
+                                )
                             } else {
                                 emptyList()
-                            },
+                            }
                         )
                     }
                 }
@@ -218,20 +245,26 @@ class RandomExperiences(seed: Long) {
 
     /** A random legal value for a subset of the descriptor's props. */
     fun randomProps(descriptor: ComponentDescriptor): JsonObject = JsonObject(
-        descriptor.props.filter { random.nextBoolean() }.mapNotNull { prop ->
+        // `writes` names a screen param, so a random one would almost never resolve.
+        descriptor.props.filter { it.name != "writes" && random.nextBoolean() }.mapNotNull { prop ->
             randomValue(prop.type)?.let { prop.name to it }
-        }.toMap(),
+        }.toMap()
     )
 
     private fun randomValue(type: PropType): JsonElement? = when (type) {
         PropType.Bool -> JsonPrimitive(random.nextBoolean())
+
         is PropType.IntRange -> JsonPrimitive(type.min + random.nextInt(type.max - type.min + 1))
+
         is PropType.Enum -> JsonPrimitive(pick(type.values))
+
         is PropType.Text -> JsonPrimitive(pick(listOf("", "Hello", "A longer line of text to wrap", "x".repeat(type.maxLength))))
+
         is PropType.LabelledAction -> buildJsonObject {
             put("label", "Open settings")
             put("action", navigateToSettings())
         }
+
         PropType.Action -> navigateToSettings()
     }
 
@@ -250,38 +283,59 @@ class RandomExperiences(seed: Long) {
             when (random.nextInt(16)) {
                 0 -> PatchOp.SetProps(
                     if (components.isEmpty()) anyId() else pick(components).id,
-                    randomProps(pick(ComponentRegistry.components)),
+                    randomProps(pick(ComponentRegistry.components))
                 )
+
                 1 -> PatchOp.Insert(
                     if (containers.isEmpty()) anyId() else pick(containers).id,
                     component(NodeBudget(1), experience.dataSources.keys.toList(), BooleanArray(1), flattenable = false)
                         .let { it.copy(id = "n${random.nextInt(100_000)}") },
-                    random.nextInt(-2, 6),
+                    random.nextInt(-2, 6)
                 )
+
                 2 -> PatchOp.Move(anyId(), if (containers.isEmpty()) anyId() else pick(containers).id, random.nextInt(-1, 5))
+
                 3 -> PatchOp.Remove(anyId())
+
                 4 -> PatchOp.SetTheme(buildJsonObject { put("mode", pick(listOf("dark", "light", "system", "neon"))) })
+
                 5 -> PatchOp.SetContentRules(buildJsonObject { put("hideShorts", random.nextBoolean()) })
+
                 6 -> PatchOp.SetDataSource(pick(sourcePool.keys.toList()), pick(sourcePool.values.toList()))
+
                 7 -> PatchOp.RemoveDataSource(pick(sourcePool.keys.toList()))
+
                 8 -> PatchOp.AddScreen(
-                    Screen("s${random.nextInt(1000)}", "Added", root = Node.Container("r${random.nextInt(100_000)}", ContainerKind.Column)),
+                    Screen("s${random.nextInt(1000)}", "Added", root = Node.Container("r${random.nextInt(100_000)}", ContainerKind.Column))
                 )
+
                 9 -> PatchOp.RemoveScreen(if (experience.screens.isEmpty()) "ghost" else pick(experience.screens).id)
-                10 -> PatchOp.SetVideoScreen(buildJsonObject { put("player", buildJsonObject { put("defaultSpeed", pick(listOf(0.5, 1.0, 1.5, 2.0))) }) })
+
+                10 -> PatchOp.SetVideoScreen(
+                    buildJsonObject {
+                        put("player", buildJsonObject { put("defaultSpeed", pick(listOf(0.5, 1.0, 1.5, 2.0))) })
+                    }
+                )
+
                 11 -> PatchOp.UpsertCollectionType(
                     CollectionType(
                         id = "type${random.nextInt(1000)}",
                         name = "Type",
-                        fields = listOf(CollectionField("field${random.nextInt(1000)}", pick(CollectionFieldType.entries))),
-                    ),
+                        fields = listOf(CollectionField("field${random.nextInt(1000)}", pick(CollectionFieldType.entries)))
+                    )
                 )
-                12 -> PatchOp.RemoveCollectionType(if (experience.collectionTypes.isEmpty()) "ghost" else pick(experience.collectionTypes).id)
+
+                12 -> PatchOp.RemoveCollectionType(
+                    if (experience.collectionTypes.isEmpty()) "ghost" else pick(experience.collectionTypes).id
+                )
+
                 13 -> PatchOp.UpsertWorkflow(randomWorkflow("w${random.nextInt(100_000)}"))
+
                 14 -> PatchOp.RemoveWorkflow(if (experience.workflows.isEmpty()) "ghost" else pick(experience.workflows).id)
+
                 else -> PatchOp.SetProps(
                     if (containers.isEmpty()) anyId() else pick(containers).id,
-                    buildJsonObject { put("title", pick(listOf("New title", ""))) },
+                    buildJsonObject { put("title", pick(listOf("New title", ""))) }
                 )
             }
         }

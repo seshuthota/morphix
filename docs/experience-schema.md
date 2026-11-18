@@ -94,10 +94,12 @@ type never deletes collections or their fields (D6).
 
 ### Screen params
 
-A screen may declare `params: [{name, required}]` (≤10, unique, id syntax). Values are passed by
-`navigate.params`. A data source param and an action arg accept `{"ref": "screen.param.<name>"}`.
-A screen's data source that uses a param must be bound only on screens that declare it. `Text.text`
-is literal, never a ref.
+A screen may declare `params: [{name, required, default?}]` (≤10, unique, id syntax). Values are
+passed by `navigate.params`. A data source param and an action arg accept
+`{"ref": "screen.param.<name>"}`. A screen's data source that uses a param must be bound only on
+screens that declare it. Only an optional param may have a `default` (≤200 characters); it fills the
+param when the screen opens without a value, so the source binds from the start. A `SearchBar` with
+`writes` may only name a defaulted optional param on its screen. `Text.text` is literal, never a ref.
 
 ### Screens and nodes
 
@@ -181,7 +183,10 @@ query's limit. Props: `label` (≤60), `icon` star \| play \| channel \| collect
 **EmptyHint** — optional `data`. With data it shows only while that source is empty; without data
 it always shows. Props: `title` (≤80), `message` (≤200), `action` (`{label ≤40, action}`, optional).
 
-**SearchBar** — `placeholder` (≤60). Submitting opens `native.search` with the text.
+**SearchBar** — `placeholder` (≤60). By default submitting opens `native.search` with the text.
+`writes` names a defaulted optional screen param: typing writes the text there after a short pause
+(and submitting writes at once), the screen's data sources rebind, and clearing the text restores
+the default. The history source's `q` param is the first use.
 
 **Text** — `text` (≤200, literal), `style` title \| body \| caption, `align` start \| center \| end.
 
@@ -455,6 +460,11 @@ collection.
     },
     "libraryHistory": {
       "source": "history",
+      "params": {
+        "q": {
+          "ref": "screen.param.q"
+        }
+      },
       "sort": {
         "field": "lastWatchedAt"
       },
@@ -706,6 +716,15 @@ collection.
             "children": [
               {
                 "type": "component",
+                "id": "library_history_search",
+                "component": "SearchBar",
+                "props": {
+                  "placeholder": "Search your history",
+                  "writes": "q"
+                }
+              },
+              {
+                "type": "component",
                 "id": "library_history_list",
                 "component": "VideoList",
                 "props": {
@@ -783,7 +802,13 @@ collection.
             ]
           }
         ]
-      }
+      },
+      "params": [
+        {
+          "name": "q",
+          "default": ""
+        }
+      ]
     },
     {
       "id": "collection",
