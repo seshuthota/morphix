@@ -54,5 +54,11 @@ interface PlaybackController {
     /** Plays only the audio track (or restores video) without losing the position. */
     suspend fun setAudioOnly(enabled: Boolean) {}
 
+    /**
+     * Saves the current video's muxed stream, or removes a completed download. Does nothing when
+     * the current stream is split video+audio (the first version saves muxed streams only).
+     */
+    fun toggleDownload() {}
+
     fun stop()
 }

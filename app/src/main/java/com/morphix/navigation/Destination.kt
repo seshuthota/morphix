@@ -9,10 +9,7 @@ sealed interface Destination : NavKey
 
 /** A screen rendered from the Experience Definition. [params] fill its declared screen params. */
 @Serializable
-data class DynamicDestination(
-    val screenId: String,
-    val params: Map<String, String> = emptyMap(),
-) : Destination
+data class DynamicDestination(val screenId: String, val params: Map<String, String> = emptyMap()) : Destination
 
 @Serializable
 data object SearchDestination : Destination
@@ -28,6 +25,10 @@ data object WorkflowRunsDestination : Destination
 @Serializable
 data object VersionHistoryDestination : Destination
 
+/** Native list of videos saved for offline playback. */
+@Serializable
+data object DownloadsDestination : Destination
+
 /** Debug-build-only proof screen for Contract 1. */
 @Serializable
 data object DebugDestination : Destination
@@ -37,10 +38,7 @@ data object DebugDestination : Destination
 data object ExperienceDebugDestination : Destination
 
 @Serializable
-data class VideoDestination(
-    val videoId: String,
-    val startMs: Long = 0L,
-) : Destination
+data class VideoDestination(val videoId: String, val startMs: Long = 0L) : Destination
 
 @Serializable
 data class ChannelDestination(val url: String) : Destination

@@ -8,8 +8,10 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -27,30 +29,55 @@ import okhttp3.OkHttpClient
 @UnstableApi
 @Singleton
 class StreamCache @Inject constructor(@ApplicationContext private val context: Context, private val okHttpClient: OkHttpClient) {
-    private val cache: SimpleCache? by lazy {
+    private val database by lazy { StandaloneDatabaseProvider(context) }
+
+    /** Whether downloads can be stored; both caches share the provider but not their folders. */
+    val downloadIndex: DefaultDownloadIndex by lazy { DefaultDownloadIndex(database) }
+
+    /** Segments replayed by streaming, capped and evicted least-recently-used. */
+    val cache: SimpleCache? by lazy {
         runCatching {
-            SimpleCache(
-                File(context.cacheDir, DIRECTORY),
-                LeastRecentlyUsedCacheEvictor(MAX_BYTES),
-                StandaloneDatabaseProvider(context)
-            )
+            SimpleCache(File(context.cacheDir, DIRECTORY), LeastRecentlyUsedCacheEvictor(MAX_BYTES), database)
         }.getOrNull()
     }
 
+    /**
+     * Completed downloads. A separate folder and no evictor: a saved video must not disappear
+     * because playback filled its cache. Only explicit removal frees it.
+     */
+    val downloadCache: SimpleCache? by lazy {
+        runCatching {
+            SimpleCache(File(context.cacheDir, DOWNLOAD_DIRECTORY), NoOpCacheEvictor(), database)
+        }.getOrNull()
+    }
+
+    /**
+     * Playback reads the download cache first (without writing to it), then the stream cache, then
+     * the network. A saved video therefore plays from disk while ordinary replays still cache.
+     */
     val dataSourceFactory: DataSource.Factory by lazy {
         val upstream: DataSource.Factory = OkHttpDataSource.Factory(okHttpClient)
             .setUserAgent(USER_AGENT)
             .setDefaultRequestProperties(mapOf("Accept-Language" to "en-US,en;q=0.9"))
-        val simple = cache ?: return@lazy upstream
+        val playback = cache?.let { simple ->
+            CacheDataSource.Factory()
+                .setCache(simple)
+                .setCacheKeyFactory(VideoCacheKeyFactory())
+                .setUpstreamDataSourceFactory(upstream)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } ?: upstream
+        val saved = downloadCache ?: return@lazy playback
         CacheDataSource.Factory()
-            .setCache(simple)
+            .setCache(saved)
             .setCacheKeyFactory(VideoCacheKeyFactory())
-            .setUpstreamDataSourceFactory(upstream)
+            .setUpstreamDataSourceFactory(playback)
+            .setCacheWriteDataSinkFactory(null)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
     private companion object {
         const val DIRECTORY = "stream_cache"
+        const val DOWNLOAD_DIRECTORY = "downloads"
         const val MAX_BYTES = 256L * 1024 * 1024
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0"

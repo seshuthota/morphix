@@ -1,9 +1,9 @@
 package com.morphix.media
 
 import android.os.Bundle
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
 import com.morphix.core.model.CaptionTrack
 import com.morphix.core.model.StreamDetails
@@ -19,10 +19,12 @@ object MediaItemFactory {
     internal const val KEY_VIDEO_MANIFEST = "morphix.video.manifest"
     internal const val KEY_VIDEO_DELIVERY = "morphix.video.delivery"
     internal const val KEY_VIDEO_MIME = "morphix.video.mime"
+    internal const val KEY_VIDEO_CACHE_KEY = "morphix.video.cacheKey"
     internal const val KEY_AUDIO_URL = "morphix.audio.url"
     internal const val KEY_AUDIO_MANIFEST = "morphix.audio.manifest"
     internal const val KEY_AUDIO_DELIVERY = "morphix.audio.delivery"
     internal const val KEY_AUDIO_MIME = "morphix.audio.mime"
+    internal const val KEY_AUDIO_CACHE_KEY = "morphix.audio.cacheKey"
     internal const val KEY_LIVE = "morphix.live"
     internal const val KEY_HLS_URL = "morphix.live.hls"
     internal const val KEY_DASH_URL = "morphix.live.dash"
@@ -37,7 +39,7 @@ object MediaItemFactory {
         details: StreamDetails,
         selection: StreamSelection,
         captionsEnabled: Boolean,
-        preferredCaption: CaptionChoice? = null,
+        preferredCaption: CaptionChoice? = null
     ): MediaItem {
         val caption = if (captionsEnabled) pickCaption(details.captions, preferredCaption) else null
         val bundle = Bundle().apply {
@@ -50,12 +52,15 @@ object MediaItemFactory {
                 putString(KEY_VIDEO_MANIFEST, video.manifestXml)
                 putString(KEY_VIDEO_DELIVERY, video.delivery.name)
                 putString(KEY_VIDEO_MIME, video.mimeType)
+                // Same key the downloader uses, even if the signed URL hides the id or itag.
+                if (video.itag >= 0) putString(KEY_VIDEO_CACHE_KEY, "${details.video.id}:${video.itag}")
             }
             selection.audio?.let { audio ->
                 putString(KEY_AUDIO_URL, audio.url)
                 putString(KEY_AUDIO_MANIFEST, audio.manifestXml)
                 putString(KEY_AUDIO_DELIVERY, audio.delivery.name)
                 putString(KEY_AUDIO_MIME, audio.mimeType)
+                if (audio.itag >= 0) putString(KEY_AUDIO_CACHE_KEY, "${details.video.id}:${audio.itag}")
             }
             caption?.let {
                 putString(KEY_CAPTION_URL, it.url)

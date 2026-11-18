@@ -71,7 +71,8 @@ class VideoViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val playbackQueue: com.morphix.media.PlaybackQueue,
     private val sleepTimer: com.morphix.media.SleepTimer,
-    private val diagnostics: com.morphix.media.PlaybackDiagnostics
+    private val diagnostics: com.morphix.media.PlaybackDiagnostics,
+    private val downloads: com.morphix.media.MediaDownloadStore
 ) : ViewModel() {
 
     /** The recent playback failures, for the error card's Copy log. */
@@ -89,6 +90,8 @@ class VideoViewModel @Inject constructor(
     fun setAudioOnly(enabled: Boolean) {
         viewModelScope.launch { playbackController.setAudioOnly(enabled) }
     }
+
+    fun toggleDownload() = playbackController.toggleDownload()
 
     /** "Play next" / "Add to queue" picks; they play before autoplay when the video ends. */
     val queue: StateFlow<List<com.morphix.core.model.VideoItem>> = playbackQueue.items
@@ -175,6 +178,8 @@ class VideoViewModel @Inject constructor(
                 ?: runCatching { historyRepository.getPosition(newVideoId) }.getOrNull()
                 ?: 0L
             runCatching { videoSource.streamDetails(newVideoId) }
+                // A saved video plays without extraction: its metadata and tracks are on disk.
+                .recoverCatching { error -> downloads.offlineDetails(newVideoId) ?: throw error }
                 .onSuccess { details ->
                     detailsState.value = DetailsState(details = details, isLoading = false)
                     details.video.channelId?.let { channelId ->
@@ -191,6 +196,8 @@ class VideoViewModel @Inject constructor(
                             details = details
                         )
                     }
+                    // Comments are not part of a download; the empty state is expected offline.
+                    loadComments(newVideoId)
                 }
                 .onFailure { error ->
                     detailsState.value = DetailsState(
@@ -200,7 +207,6 @@ class VideoViewModel @Inject constructor(
                     )
                 }
         }
-        loadComments(newVideoId)
     }
 
     private fun loadComments(forVideoId: String) {

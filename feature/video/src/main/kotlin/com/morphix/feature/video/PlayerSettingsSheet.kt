@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Repeat
@@ -62,6 +63,7 @@ internal fun PlayerSettingsSheet(
     onSelectCaption: (String?) -> Unit,
     onSetLooping: (Boolean) -> Unit,
     onSetAudioOnly: (Boolean) -> Unit = {},
+    onToggleDownload: () -> Unit = {},
     sleep: com.morphix.media.SleepTimer.State = com.morphix.media.SleepTimer.State(),
     onStartSleep: (Int) -> Unit = {},
     onStartEndOfItemSleep: () -> Unit = {},
@@ -114,6 +116,18 @@ internal fun PlayerSettingsSheet(
                         value = playbackValue,
                         onClick = { page = SettingsPage.Playback }
                     )
+                    if (playback.canDownload || playback.isDownloaded) {
+                        SettingsRow(
+                            icon = if (playback.isDownloaded) Icons.Filled.Check else Icons.Filled.Add,
+                            title = if (playback.isDownloaded) "Downloaded" else "Download",
+                            value = if (playback.isDownloaded) {
+                                "Saved for offline"
+                            } else {
+                                playback.selectedQualityHeight?.let { "${it}p" } ?: "Best"
+                            },
+                            onClick = onToggleDownload
+                        )
+                    }
                 }
 
                 SettingsPage.Playback -> {

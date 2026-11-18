@@ -40,6 +40,7 @@ dependencies {
     implementation(libs.androidx.media3.database)
 
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
 
     implementation(libs.hilt.android)

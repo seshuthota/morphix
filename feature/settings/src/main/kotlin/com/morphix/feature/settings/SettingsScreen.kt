@@ -51,6 +51,7 @@ fun SettingsScreen(
     onOpenDebug: (() -> Unit)? = null,
     onOpenExperienceDebug: (() -> Unit)? = null,
     onOpenWorkflowRuns: (() -> Unit)? = null,
+    onOpenDownloads: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
@@ -125,6 +126,7 @@ fun SettingsScreen(
         onOpenDebug = onOpenDebug,
         onOpenExperienceDebug = onOpenExperienceDebug,
         onOpenWorkflowRuns = onOpenWorkflowRuns,
+        onOpenDownloads = onOpenDownloads,
         modifier = modifier,
         menu = menu,
         forYou = {
@@ -219,6 +221,7 @@ internal fun SettingsContent(
     onOpenDebug: (() -> Unit)? = null,
     onOpenExperienceDebug: (() -> Unit)? = null,
     onOpenWorkflowRuns: (() -> Unit)? = null,
+    onOpenDownloads: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
     forYou: @Composable () -> Unit = {}
@@ -345,6 +348,13 @@ internal fun SettingsContent(
                     TextButton(onClick = onClearSearch) { Text("Clear") }
                 }
             )
+            if (onOpenDownloads != null) {
+                ListItem(
+                    headlineContent = { Text("Downloads") },
+                    supportingContent = { Text("Videos saved for offline playback") },
+                    modifier = Modifier.clickable(onClick = onOpenDownloads).testTag("settings-downloads")
+                )
+            }
             HorizontalDivider()
             SettingsSection("Workflows")
             if (onOpenWorkflowRuns != null) {

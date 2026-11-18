@@ -9,11 +9,14 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.morphix.core.model.AudioStreamOption
+import com.morphix.core.model.DownloadMetadata
 import com.morphix.core.model.PlaybackFailure
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoQuality
+import com.morphix.core.model.VideoStreamOption
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.youtube.VideoSource
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -43,7 +46,8 @@ class PlaybackControllerImpl @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val videoRepository: com.morphix.data.local.VideoRepository,
     private val networkMonitor: NetworkMonitor,
-    private val diagnostics: PlaybackDiagnostics
+    private val diagnostics: PlaybackDiagnostics,
+    private val downloads: MediaDownloadStore
 ) : PlaybackController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -96,6 +100,13 @@ class PlaybackControllerImpl @Inject constructor(
                 delay(500)
             }
         }
+        scope.launch {
+            downloads.items.collect { items ->
+                val id = _playback.value.videoId ?: return@collect
+                val saved = items.any { it.metadata.videoId == id && it.state == DownloadState.Completed }
+                _playback.update { it.copy(isDownloaded = saved) }
+            }
+        }
     }
 
     override suspend fun play(videoId: String, startPositionMs: Long, audioOnly: Boolean, details: com.morphix.core.model.StreamDetails?) {
@@ -115,8 +126,10 @@ class PlaybackControllerImpl @Inject constructor(
         _playback.update { it.copy(isBuffering = true, errorMessage = null, failure = null) }
 
         val settings = settingsRepository.settings.first()
+        val offline = downloads.offlineDetails(videoId)
         val details = try {
             preloadedDetails?.takeIf { it.video.id == videoId }
+                ?: offline
                 ?: videoSource.streamDetails(videoId)
         } catch (e: SourceException) {
             val failure = PlaybackFailure.from(e.error)
@@ -149,6 +162,12 @@ class PlaybackControllerImpl @Inject constructor(
 
         lastDetails = details
         lastSelection = selection
+        _playback.update {
+            it.copy(
+                canDownload = selection.video != null || selection.audio != null,
+                isDownloaded = offline != null
+            )
+        }
         val item = MediaItemFactory.create(details, selection, captionsEnabled, preferredCaption)
         val c = awaitController()
         withContext(Dispatchers.Main.immediate) {
@@ -226,6 +245,88 @@ class PlaybackControllerImpl @Inject constructor(
             start(id, _playback.value.positionMs)
         }
     }
+
+    override fun toggleDownload() {
+        val id = _playback.value.videoId ?: return
+        if (downloads.find(id) != null) {
+            downloads.remove(id)
+            return
+        }
+        val details = lastDetails ?: return
+        val pair = details.downloadPair() ?: return
+        if (pair.audio == null) {
+            val video = pair.video
+            downloads.enqueue(
+                downloadOf(
+                    id,
+                    details,
+                    video.url,
+                    video.mimeType,
+                    video.width,
+                    video.height,
+                    video.itag,
+                    video.qualityLabel
+                )
+            )
+            return
+        }
+        val video = pair.video
+        val audio = pair.audio
+        downloads.enqueue(
+            downloadOf(
+                id, details, video.url, video.mimeType, video.width, video.height, video.itag,
+                video.qualityLabel, role = "video"
+            )
+        )
+        downloads.enqueue(
+            downloadOf(
+                id, details, audio.url, audio.mimeType, 0, 0, audio.itag,
+                if (audioOnly) "Audio only" else "", role = "audio"
+            )
+        )
+    }
+
+    private data class DownloadPair(val video: VideoStreamOption, val audio: AudioStreamOption?)
+
+    /**
+     * The best progressive pair to save. The playing stream may be a generated DASH manifest, which
+     * cannot be saved as one file, so this looks at the progressive list instead: a muxed stream when
+     * there is one, else the highest video-only track plus the best audio.
+     */
+    private fun StreamDetails.downloadPair(): DownloadPair? {
+        val muxed = videoStreams.filter { !it.isVideoOnly }.maxByOrNull { it.height }
+        if (muxed != null) return DownloadPair(muxed, null)
+        val video = videoOnlyStreams.maxByOrNull { it.height } ?: videoStreams.maxByOrNull { it.height } ?: return null
+        val audio = audioStreams.maxByOrNull { it.averageBitrate ?: 0 } ?: return null
+        return DownloadPair(video, audio)
+    }
+
+    private fun downloadOf(
+        videoId: String,
+        details: StreamDetails,
+        url: String,
+        mimeType: String,
+        width: Int,
+        height: Int,
+        itag: Int,
+        quality: String,
+        role: String = "muxed"
+    ) = DownloadMetadata(
+        videoId = videoId,
+        title = details.video.title,
+        channelId = details.video.channelId,
+        channelName = details.video.channelName,
+        channelUrl = details.video.channelUrl,
+        thumbnailUrl = details.video.thumbnailUrl,
+        durationMs = (details.video.durationSec ?: 0) * 1000,
+        url = url,
+        mimeType = mimeType,
+        width = width,
+        height = height,
+        itag = itag,
+        qualityLabel = quality,
+        role = role
+    )
 
     override fun stop() {
         val last = _playback.value
@@ -366,7 +467,9 @@ class PlaybackControllerImpl @Inject constructor(
             isEnded = player.playbackState == Player.STATE_ENDED,
             errorMessage = lastError,
             failure = lastFailure,
-            audioOnly = audioOnly
+            audioOnly = audioOnly,
+            canDownload = lastDetails?.downloadPair() != null,
+            isDownloaded = lastDetails?.video?.id?.let { downloads.find(it) } != null
         )
     }
 

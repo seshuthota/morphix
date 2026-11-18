@@ -31,7 +31,11 @@ data class PlaybackInfo(
     /** The structured reason behind [errorMessage]; null while playback is healthy. */
     val failure: PlaybackFailure? = null,
     /** True while only the audio track is played (no video surface). */
-    val audioOnly: Boolean = false
+    val audioOnly: Boolean = false,
+    /** A completed download exists for this video. */
+    val isDownloaded: Boolean = false,
+    /** The selected stream is muxed, so it can be saved as one file. */
+    val canDownload: Boolean = false
 ) {
     val hasVideo: Boolean get() = videoId != null
 }
