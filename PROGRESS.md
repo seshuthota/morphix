@@ -1,7 +1,41 @@
 # Morphix — progress
 
-Last updated: 2026-11-18 (P6 finish; flow-inspired merged into `master`)
+Last updated: 2026-11-18 (P6 live eval on NVIDIA NIM: 91 % on Mistral Large 4)
 Branch: `phase6-with-flow` (`phase6-finish` + `master` with the flow-inspired work; nothing pushed)
+
+## P6 live eval on NVIDIA NIM (2026-11-18, on `phase6-with-flow`)
+
+Build state: `./gradlew test assembleDebug` **passes**. `spotlessCheck` fails on phase 6 files
+written before the formatter existed (it ratchets from `master`); not reformatted yet.
+
+- **Provider.** Groq's free keys were out of daily tokens, so the eval ran on NVIDIA NIM
+  (`https://integrate.api.nvidia.com/v1`, key `NVIDIA_API_KEY` in `.env`). The main model
+  `openai/gpt-oss-120b` is **end-of-life there** (HTTP 410 since 2026-09-03; the docs page still
+  lists it). Of the key's chat models, Mistral Large 4, MiniMax M3.1 Flash and Nemotron 3.5
+  Lightning made a correct tool call; Kimi K3.1 and GLM 5.3 timed out, Nemotron 3 Ultra asked
+  instead of calling the tool.
+- **Context budget (456e879).** The Groq workaround (two kept reads, ~3k tokens) applied to every
+  provider, so workflows and new screens lost the schemas they had read and ran out of steps
+  re-reading them. The agent now keeps 8 reads / ~20k tokens and falls back to the tight budget
+  only after a 413 or a context-length 400, retrying the step. A 10-case sample of the hard cases
+  went from 5/10 to 10/10 on Mistral and 5/10 to 9/10 on Nemotron.
+- **Suite: 69 cases** (22 / 26 / 21). Six new Demo 2 cases for the flow-inspired actions (sleep
+  timer, sleep at end of video, audio only, skip sponsors, pause history, download the current
+  video). "impossible: downloads" became "impossible: download folder". "typed collection" now asks
+  for "Go basics": the canned rows already hold a "Rust basics" course and Mistral rightly said so.
+
+| Model (NVIDIA NIM) | Result | Notes |
+|---|---|---|
+| `mistralai/mistral-large-4-1t-a52b`, full suite | **63/69 (91 %)** | Demo 1 21/22, Demo 2 24/26, Demo 3 18/21. 4 failures were provider read timeouts (> 90 s), 1 the case bug above, 1 genuine (it offered "play the related video" instead of saying queueing it is impossible). Recheck of 5: `true black` and `typed collection` pass; `message on subscribe` asked about a limitation instead of proposing; 2 timed out again. |
+| `nvidia/nemotron-3.5-lightning-30b-a3b`, full suite | 51/69 (74 %) | Fast (~20 s a case) but runs out of steps on custom screens and workflows (Demo 2 15/26). |
+
+P6's eval criterion (**≥ 90 % on the main model**) is **met with Mistral Large 4 as the main
+model**, on one full run. Caveats: the main model changed from `gpt-oss-120b` (gone on NVIDIA);
+Mistral on NVIDIA's free endpoint is slow (2739 s for 69 cases, ~40 s a case) and sometimes exceeds
+the 90 s read timeout, which a phone user would see as "could not be reached".
+
+Still open for the P6 exit: a **local model profile** (the user picks model and machine), and the
+profile UI and probe on the phone.
 
 ## P6 finish (2026-11-18, on `phase6-finish`)
 

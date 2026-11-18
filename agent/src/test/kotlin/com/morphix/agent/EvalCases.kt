@@ -274,10 +274,11 @@ object EvalCases {
         EvalCase(
             "typed collection",
             DemoFamily.Create,
-            "Create a Course collection called Rust basics",
+            // Not "Rust basics": the canned rows already have that course, and a good model says so.
+            "Create a Course collection called Go basics",
             Expectation.Actions { actions ->
                 val create = actions.singleOrNull() as? Action.CollectionCreate
-                create != null && create.type == "course" && create.name.contains("Rust", ignoreCase = true)
+                create != null && create.type == "course" && create.name.contains("Go", ignoreCase = true)
             },
             start = demo2,
             scripted = false,

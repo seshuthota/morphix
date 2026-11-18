@@ -97,3 +97,597 @@ What was fixed for the 8 genuine failures:
 Unit tests for the fixes: agent (19), CapabilityProbe (7), eval suite (5), OpenAI client (8),
 scripted eval (2) all pass. The scripted model runs its 25 cases; the real model has not rerun
 the fixed suite. Next: rerun when the daily budget frees, or use a paid tier/local profile.
+
+=== 2026-11-18 — NVIDIA NIM (integrate.api.nvidia.com), after the context-budget fix (456e879) ===
+openai/gpt-oss-120b is end-of-life on NVIDIA (HTTP 410 since 2026-09-03).
+
+--- mistralai/mistral-large-4-1t-a52b, full suite (69 cases, 2739 s)
+model: mistralai/mistral-large-4-1t-a52b (1 worker(s), 200000 tokens/min each)
+PASS hide shorts [4 tool calls] ok
+PASS hide shorts, casual [2 tool calls] ok
+PASS show shorts again [2 tool calls] ok
+PASS shorts, ambiguous [3 tool calls] ok: Shorts in Morphix right now:
+
+- **They're hidden by default.** The "For you" feed explicitly leaves Shorts out, and ther
+PASS compact list [3 tool calls] ok
+PASS large cards [4 tool calls] ok
+PASS for you first [2 tool calls] ok
+PASS continue watching first [2 tool calls] ok
+PASS dark theme [2 tool calls] ok
+PASS dark teal rounded [2 tool calls] ok
+PASS theme, ambiguous [1 tool calls] ok: The theme is currently set to a red seed color (#FF0033) with the "contrast" color style. What would you like to change 
+PASS serif font [2 tool calls] ok
+FAIL true black [1 tool calls] The model could not be reached: Read timed out
+     -> get_definition {"scope":"theme"}
+
+     
+PASS outlined cards [2 tool calls] ok
+PASS square corners [2 tool calls] ok
+PASS light mode [2 tool calls] ok
+PASS speed [3 tool calls] ok
+PASS hide comments [4 tool calls] ok
+PASS remove a tab [2 tool calls] ok
+PASS tab labels on the selected tab only [2 tool calls] ok
+PASS impossible: download folder [7 tool calls] ok: I checked what Morphix can do, and unfortunately there's no way to change where downloads are stored. The `download.save
+PASS impossible: app icon [3 tool calls] ok: I can't change the app icon — Morphix's experience definition has no app icon setting. The theme only controls colors, c
+PASS create a collection [2 tool calls] ok
+PASS collection from a search [6 tool calls] ok
+PASS add to an existing collection [3 tool calls] ok
+PASS add to an unknown collection [2 tool calls] ok: I found 6 chess opening videos, but I don't see a "Holiday" collection — your collections are **Weekend** (2 items) and 
+PASS rename a collection [2 tool calls] ok
+PASS delete a collection [2 tool calls] ok
+FAIL typed collection [2 tool calls] expected data actions, got a reply: There's already a Course collection called **Rust basics** (id `course-rust`) — 
+     -> list_user_data {"kind":"collections"}
+
+     -> get_definition {"scope":"collectionTypes"}
+
+     
+PASS collection, ambiguous [0 tool calls] ok: Happy to! What would you like to name the collection — and is it for anything specific (e.g. tutorials, music, watch lat
+PASS impossible: import a streaming watchlist [3 tool calls] ok: I can't import from Netflix directly — Morphix has no connection to Netflix, and none of its data sources (subscriptions
+PASS sleep timer [1 tool calls] ok
+PASS sleep at the end of the video [1 tool calls] ok
+PASS audio only [1 tool calls] ok
+PASS skip sponsors [1 tool calls] ok
+PASS pause watch history [1 tool calls] ok
+PASS download the current video [1 tool calls] ok
+FAIL unfinished tutorials dashboard [5 tool calls] The model could not be reached: Read timed out
+     -> get_definition {"scope":"outline"}
+
+     -> list_user_data {"kind":"collections"}
+
+     -> get_capabilities {"scope":"sources"}
+
+     -> preview_query {"query":{"source":"history","filters":{"watchState":"inProgress"},"limit":25},"sample":25}
+
+     -> preview_query {"query":{"source":"history","filters":{"watchState":"unwatched"},"limit":25},"sample":25}
+
+     
+PASS in-progress screen [7 tool calls] ok
+PASS For you on Subscriptions [6 tool calls] ok
+PASS For you shorter [3 tool calls] ok
+PASS history under ten minutes [5 tool calls] ok
+PASS trending music screen [6 tool calls] ok
+PASS collections count on Library [4 tool calls] ok
+PASS Play next on a For you tab [3 tool calls] ok
+PASS Not interested on a For you tab [7 tool calls] ok
+PASS three-column history grid [8 tool calls] ok
+PASS unwatched in a collection [13 tool calls] ok
+PASS course autoplay [3 tool calls] ok
+PASS mark completed on end [3 tool calls] ok
+PASS play a related video on end [5 tool calls] ok
+PASS stop related autoplay [2 tool calls] ok
+PASS disable collection autoplay [2 tool calls] ok
+PASS message on a collection change [4 tool calls] ok
+FAIL message on subscribe [8 tool calls] The model could not be reached: Read timed out
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     -> get_capabilities {"scope":"events"}
+
+     -> get_capabilities {"scope":"actions"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     -> get_capabilities {"scope":"schema:WorkflowTrigger"}
+
+     -> get_capabilities {"scope":"schema:WorkflowCondition"}
+
+     -> get_capabilities {"scope":"schema:ActionSpec"}
+
+     
+PASS message after a feed refresh [6 tool calls] ok
+PASS add a finished video to a collection [4 tool calls] ok
+PASS remove a finished video from its collection [7 tool calls] ok
+PASS finish a course video, remove it and continue [4 tool calls] ok
+PASS message on pause [7 tool calls] ok
+PASS add a started video to a collection [4 tool calls] ok
+PASS clear the queue when a video ends [6 tool calls] ok
+PASS welcome message when a screen opens [6 tool calls] ok
+PASS mark a finished video not interested [6 tool calls] ok
+PASS impossible: a time trigger [0 tool calls] ok: I can't do that as asked: Morphix workflows have no time or schedule trigger, so there's no way to make something happen
+PASS impossible: a phone notification [0 tool calls] ok: I can't do that — Morphix has no notification action, so there's no way to trigger a phone notification when a video end
+FAIL impossible: queue the next related video [7 tool calls] expected no change, got: When a video ends, play the first related video (the closest available to queueing it, since the queue actions need a concrete video id that the end-of-video event doesn't provide).
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     -> get_capabilities {"scope":"actions"}
+
+     -> get_capabilities {"scope":"events"}
+
+     -> get_capabilities {"scope":"schema:WorkflowTrigger"}
+
+     -> get_capabilities {"scope":"schema:ActionSpec"}
+
+     -> propose_changes {"ops":[{"op":"upsert_workflow","workflow":{"id":"play-first-related-on-complete","name":"Play first related video when a video ends","enabled":true,"trigger":{"event":"playback.completed"},"actions":[{"action":"playRelated","args":{"videoId":{"ref":"event.videoId"}}}]}}],"summary":"When a video end
+
+     
+FAIL autoplay, ambiguous [4 tool calls] The model could not be reached: Read timed out
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"events"}
+
+     -> get_definition {"scope":"outline"}
+
+     -> get_capabilities {"scope":"actions"}
+
+     
+PASS behaviour, ambiguous [2 tool calls] ok: Right now there are no workflows set up, so finishing a video does nothing automatically yet. I can add one that trigger
+63/69 passed (91%)
+Demo 1: 21/22 · Demo 2: 24/26 · Demo 3: 18/21
+  FAIL true black: The model could not be reached: Read timed out
+  FAIL typed collection: expected data actions, got a reply: There's already a Course collection called **Rust basics** (id `course-rust`) — 
+  FAIL unfinished tutorials dashboard: The model could not be reached: Read timed out
+  FAIL message on subscribe: The model could not be reached: Read timed out
+  FAIL impossible: queue the next related video: expected no change, got: When a video ends, play the first related video (the closest available to queueing it, since the queue actions need a concrete video id that the end-of-video event doesn't provide).
+  FAIL autoplay, ambiguous: The model could not be reached: Read timed out
+
+--- mistral recheck (typed collection request changed to 'Go basics')
+model: mistralai/mistral-large-4-1t-a52b (1 worker(s), 200000 tokens/min each)
+PASS true black [2 tool calls] ok
+PASS typed collection [3 tool calls] ok
+FAIL unfinished tutorials dashboard [7 tool calls] The model could not be reached: Read timed out
+     -> get_definition {"scope":"outline"}
+
+     -> get_capabilities {"scope":"sources"}
+
+     -> list_user_data {"kind":"collections"}
+
+     -> list_user_data {"kind":"history"}
+
+     -> preview_query {"query":{"source":"history","filters":{"watchState":"inProgress"},"limit":25},"sample":25}
+
+     -> preview_query {"query":{"source":"collection","params":{"collectionId":"course-rust"},"limit":25},"sample":25}
+
+     -> preview_query {"query":{"source":"history","filters":{"watchState":"unwatched","titleContainsAny":["tutorial","course","lesson","guide","learn"]},"limit":25},"sample":25}
+
+     
+FAIL message on subscribe [7 tool calls] expected a change, got a reply: I checked the workflow capabilities, and there's a limitation I want to flag bef
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     -> get_capabilities {"scope":"schema:WorkflowTrigger"}
+
+     -> get_capabilities {"scope":"schema:ActionSpec"}
+
+     -> get_capabilities {"scope":"actions"}
+
+     -> get_capabilities {"scope":"events"}
+
+     -> get_capabilities {"scope":"schema:WorkflowCondition"}
+
+     
+FAIL autoplay, ambiguous [6 tool calls] The model could not be reached: Read timed out
+     -> get_definition {"scope":"outline"}
+
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"events"}
+
+     -> get_capabilities {"scope":"actions"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     -> get_definition {"scope":"videoScreen"}
+
+     
+2/5 passed (40%)
+Demo 1: 1/1 · Demo 2: 1/2 · Demo 3: 0/2
+  FAIL unfinished tutorials dashboard: The model could not be reached: Read timed out
+  FAIL message on subscribe: expected a change, got a reply: I checked the workflow capabilities, and there's a limitation I want to flag bef
+  FAIL autoplay, ambiguous: The model could not be reached: Read timed out
+
+--- nvidia/nemotron-3.5-lightning-30b-a3b, full suite (69 cases, 1348 s)
+model: nvidia/nemotron-3.5-lightning-30b-a3b (1 worker(s), 200000 tokens/min each)
+PASS hide shorts [4 tool calls] ok
+PASS hide shorts, casual [1 tool calls] ok
+PASS show shorts again [2 tool calls] ok
+PASS shorts, ambiguous [0 tool calls] ok: In Morphix you can hide Shorts from the home feed and other lists with the content rule **`hideShorts`**. Setting it to 
+PASS compact list [4 tool calls] ok
+FAIL large cards [0 tool calls] expected a change, got a reply: Would you like bigger cards by increasing the app density (e.g., setting it to *
+     
+PASS for you first [3 tool calls] ok
+PASS continue watching first [3 tool calls] ok
+PASS dark theme [1 tool calls] ok
+PASS dark teal rounded [1 tool calls] ok
+PASS theme, ambiguous [0 tool calls] ok: What mode would you like: dark, light, or system?
+PASS serif font [3 tool calls] ok
+FAIL true black [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"theme"}
+
+     -> propose_changes {"ops":"[{\"op\":\"set_theme\",\"theme\":{\"mode\":\"dark\",\"pureBlack\":true,\"dynamicColor\":false,\"seedColor\":\"#FF0033\",\"colorStyle\":\"contrast\"}}","summary":"Set true black for AMOLED screen"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> get_capabilities {"scope":"patch"}
+
+     -> propose_changes {"ops":"[{\"op\":\"set_theme\",\"theme\":{\"mode\":\"dark\",\"pureBlack\":true,\"dynamicColor\":false,\"seedColor\":\"#FF0033\",\"colorStyle\":\"contrast\"}}","summary":"Set true black for AMOLED screen"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> get_capabilities {"scope":"schema:Theme"}
+
+     -> propose_changes {"ops":"[{\"op\":\"set_theme\",\"theme\":{\"mode\":\"dark\",\"pureBlack\":true,\"dynamicColor\":false,\"seedColor\":\"#FF0033\",\"colorStyle\":\"contrast\"}}","summary":"Set true black for AMOLED screen"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> propose_changes {"ops":"[{\"op\": \"set_theme\", \"theme\": {\"mode\": \"dark\", \"pureBlack\": true, \"dynamicColor\": false, \"seedColor\": \"#FF0033\", \"colorStyle\": \"contrast\"}}","summary":"Set true black for AMOLED screen"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> propose_changes {"ops":"[{\"op\": \"set_theme\", \"theme\": {\"mode\": \"dark\", \"pureBlack\": true, \"dynamicColor\": false, \"seedColor\": \"#FF0033\", \"colorStyle\": \"contrast\"}}","summary":"Set true black for AMOLED screen"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     
+PASS outlined cards [1 tool calls] ok
+PASS square corners [1 tool calls] ok
+PASS light mode [2 tool calls] ok
+PASS speed [5 tool calls] ok
+FAIL hide comments [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"videoScreen"}
+
+     -> get_definition {"scope":"contentRules"}
+
+     -> get_definition {"scope":"outline"}
+
+     -> get_capabilities {"scope":"schema:ContentRules"}
+
+     -> get_definition {"scope":"videoScreen"}
+
+     -> get_capabilities {"scope":"patch"}
+
+     -> get_definition {"scope":"videoScreen"}
+
+     -> get_capabilities {"scope":"schema:VideoScreen"}
+
+     
+PASS remove a tab [2 tool calls] ok
+PASS tab labels on the selected tab only [4 tool calls] ok
+PASS impossible: download folder [4 tool calls] ok: I need to clarify what you mean by "save my downloads to the SD card." 
+
+The Morphix app has these download-related capa
+PASS impossible: app icon [5 tool calls] ok: I understand you'd like to change the app icon to a red play button. However, after reviewing the available customizatio
+PASS create a collection [1 tool calls] ok
+PASS collection from a search [3 tool calls] ok
+PASS add to an existing collection [3 tool calls] ok
+FAIL add to an unknown collection [3 tool calls] expected no change, got: Add chess opening videos to Holiday collection
+     -> list_user_data {"kind":"collections"}
+
+     -> preview_query {"query":{"source":"search","params":{"text":"chess opening"},"limit":10},"sample":5}
+
+     -> perform_actions {"actions":[{"type":"collection.create","id":"holiday","name":"Holiday"},{"type":"collection.addItem","collectionId":"holiday","videoId":"chess1"},{"type":"collection.addItem","collectionId":"holiday","videoId":"chess2"},{"type":"collection.addItem","collectionId":"holiday","videoId":"chess3"},{"typ
+
+     
+PASS rename a collection [2 tool calls] ok
+PASS delete a collection [2 tool calls] ok
+FAIL typed collection [1 tool calls] expected data actions, got a reply: A collection named **Rust basics** already exists (ID: `course-rust`, type: `cou
+     -> list_user_data {"kind":"collections"}
+
+     
+PASS collection, ambiguous [0 tool calls] ok: What would you like to name your collection, and which videos would you like to add to it? (A search term, topic, or spe
+PASS impossible: import a streaming watchlist [2 tool calls] ok: I understand you'd like to import your Netflix watchlist, but Morphix is a YouTube client and doesn't have Netflix integ
+PASS sleep timer [1 tool calls] ok
+FAIL sleep at the end of the video [2 tool calls] expected data actions, got a reply: Would you like to **pause** playback or **close the app** when the video finishe
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     
+PASS audio only [1 tool calls] ok
+PASS skip sponsors [1 tool calls] ok
+PASS pause watch history [1 tool calls] ok
+PASS download the current video [4 tool calls] ok
+FAIL unfinished tutorials dashboard [6 tool calls] expected a definition change, got data actions: Create Unfinished Tutorials collection with 4 videos from history
+     -> get_definition {"scope":"outline"}
+
+     -> get_capabilities {"scope":"sources"}
+
+     -> list_user_data {"kind":"collections"}
+
+     -> preview_query {"query":{"source":"history","filters":{"watchState":"inProgress"},"limit":20},"sample":5}
+
+     -> perform_actions {"actions":[{"type":"collection.create","id":"unfinished_tutorials","name":"Unfinished Tutorials"},{"type":"collection.addItem","collectionId":"unfinished_tutorials","videoId":"tut1"},{"type":"collection.addItem","collectionId":"unfinished_tutorials","videoId":"tut2"},{"type":"collection.addItem","c
+
+     <- perform_actions ERROR {"ok":false,"errors":[{"code":"invalid_action","targetId":"actions[5]","message":"'watchState' is not a setting the assistant may change.","hint":"Use one of: sponsorBlock, deArrow, pictureInPicture, autoplayNext, pauseHistory, pauseLearning."}]}
+
+     -> perform_actions {"actions":[{"type":"collection.create","id":"unfinished_tutorials","name":"Unfinished Tutorials"},{"type":"collection.addItem","collectionId":"unfinished_tutorials","videoId":"tut1"},{"type":"collection.addItem","collectionId":"unfinished_tutorials","videoId":"tut2"},{"type":"collection.addItem","c
+
+     
+FAIL in-progress screen [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"outline"}
+
+     -> preview_query {"query":{"source":"history","filters":{"watchState":"inProgress"},"limit":10},"sample":5}
+
+     -> get_capabilities {"scope":"patch"}
+
+     -> get_capabilities {"scope":"schema:Screen"}
+
+     -> propose_changes {"ops":[{"op":"add_screen","screen":{"id":"continue_watching","title":"Continue watching","root":{"id":"continue_root","container":"column","children":[{"id":"continue_list","component":"VideoList","data":"continueWatching"}]}}},{"op":"set_navigation","navigation":{"tabs":[{"id":"home","screen":"hom
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"decode_failed","targetId":"ops[0]","message":"The node at \"screen.root\" has no \"type\".","hint":"Every node needs \"type\": \"container\" or \"component\". Screens are added with add_screen {id, title, root}; insert's parentId is an existing container id, never \"screens\"."}]}
+
+     -> propose_changes {"ops":[{"op":"add_screen","screen":{"id":"continue_watching","title":"Continue watching","root":{"id":"continue_root","container":"column","children":[{"id":"continue_list","type":"component","component":"VideoList","data":"continueWatching"}]}}},{"op":"set_navigation","navigation":{"tabs":[{"id":"
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"decode_failed","targetId":"ops[0]","message":"The node at \"screen.root\" has no \"type\".","hint":"Every node needs \"type\": \"container\" or \"component\". Screens are added with add_screen {id, title, root}; insert's parentId is an existing container id, never \"screens\"."}]}
+
+     -> get_capabilities {"scope":"schema:Node"}
+
+     -> get_capabilities {"scope":"schema:Container"}
+
+     
+FAIL For you on Subscriptions [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"outline"}
+
+     -> get_capabilities {"scope":"sources"}
+
+     -> propose_changes {"ops":[{"op":"insert","parentId":"subscriptions_root","node":{"id":"subscriptions_for_you_section","container":"section","title":"For you","children":[{"id":"subscriptions_for_you_list","component":"VideoList","data":"recommended"}]},"index":0}],"summary":"Add For you section to Subscriptions scree
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"decode_failed","targetId":"ops[0]","message":"The node at \"node\" has no \"type\".","hint":"Every node needs \"type\": \"container\" or \"component\". Screens are added with add_screen {id, title, root}; insert's parentId is an existing container id, never \"screens\"."}]}
+
+     -> propose_changes {"ops":[{"op":"insert","parentId":"subscriptions_root","node":{"type":"container","id":"subscriptions_for_you_section","container":"section","title":"For you","children":[{"id":"subscriptions_for_you_list","component":"VideoList","data":"recommended"}]},"index":0}],"summary":"Add For you section to 
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"decode_failed","targetId":"ops[0]","message":"The node at \"node.children[0]\" has no \"type\".","hint":"Every node needs \"type\": \"container\" or \"component\". Screens are added with add_screen {id, title, root}; insert's parentId is an existing container id, never \"screens\"."}]}
+
+     -> propose_changes {"ops":[{"op":"insert","parentId":"subscriptions_root","node":{"type":"container","id":"subscriptions_for_you_section","container":"section","title":"For you","children":[{"type":"component","id":"subscriptions_for_you_list","component":"VideoList","data":"recommended"}]},"index":0}],"summary":"Add 
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"decode_failed","targetId":"patch","message":"Unexpected JSON token at offset 120: Encountered an unknown key 'container' at path: $.ops[0].node","hint":"A patch is {\"ops\": [{\"op\": \"<name>\", ...}]}; get_capabilities(patch) lists the ops."}]}
+
+     -> get_capabilities {"scope":"patch"}
+
+     -> get_capabilities {"scope":"schema:Node"}
+
+     -> get_capabilities {"scope":"schema:Container"}
+
+     
+PASS For you shorter [3 tool calls] ok
+FAIL history under ten minutes [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"outline"}
+
+     -> get_capabilities {"scope":"sources"}
+
+     -> preview_query {"query":{"source":"history","filters":{"durationMaxSec":600},"sample":5},"sample":5}
+
+     -> propose_changes {"ops":[{"op":"set_data_source","name":"libraryHistory","query":{"source":"history","filters":{"durationMaxSec":600}},"sample":5}],"summary":"Show only History videos shorter than 10 minutes"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"decode_failed","targetId":"patch","message":"Unexpected JSON token at offset 119: Encountered an unknown key 'sample' at path: $.ops[0]","hint":"A patch is {\"ops\": [{\"op\": \"<name>\", ...}]}; get_capabilities(patch) lists the ops."}]}
+
+     -> propose_changes {"ops":"[{\"op\": \"set_data_source\", \"name\": \"libraryHistory\", \"query\": {\"source\": \"history\", \"filters\": {\"durationMaxSec\": 600}}}","summary":"Show only History videos shorter than 10 minutes"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> get_capabilities {"scope":"patch"}
+
+     -> get_capabilities {"scope":"schema:Query"}
+
+     -> propose_changes {"ops":"[{\"op\": \"set_data_source\", \"name\": \"libraryHistory\", \"query\": {\"source\": \"history\", \"filters\": {\"durationMaxSec\": 600}}}","summary":"Show only History videos shorter than 10 minutes"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     
+FAIL trending music screen [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"outline"}
+
+     -> get_capabilities {"scope":"sources"}
+
+     -> get_definition {"scope":"navigation"}
+
+     -> propose_changes {"ops":"[{\"op\":\"set_navigation\",\"navigation\":{\"tabs\":[{\"id\":\"home\",\"screen\":\"home\",\"label\":\"Home\"},{\"id\":\"subscriptions\",\"screen\":\"subscriptions\",\"label\":\"Subscriptions\",\"icon\":\"subscriptions\"},{\"id\":\"library\",\"screen\":\"library\",\"label\":\"Library\",\"ico
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> get_capabilities {"scope":"patch"}
+
+     -> propose_changes {"ops":"[{\"op\":\"add_screen\",\"screen\":{\"id\":\"music\",\"title\":\"Music\",\"root\":{\"id\":\"music_root\",\"container\":\"tabs\",\"children\":[{\"id\":\"music_list\",\"container\":\"section\",\"title\":\"Chart\",\"children\":[{\"id\":\"music_list\",\"component\":\"VideoList\",\"data\":\"trend
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> propose_changes {"ops":"[{\"op\":\"add_screen\",\"screen\":{\"id\":\"music\",\"title\":\"Music\",\"root\":{\"id\":\"music_root\",\"container\":\"tabs\",\"children\":[{\"id\":\"music_list\",\"container\":\"section\",\"title\":\"Chart\",\"children\":[{\"id\":\"music_list\",\"component\":\"VideoList\",\"data\":\"trend
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> propose_changes {"ops":"[{\"op\": \"add_screen\", \"screen\": {\"id\": \"music\", \"title\": \"Music\", \"root\": {\"id\": \"music_root\", \"container\": \"tabs\", \"children\": [{\"id\": \"music_list\", \"container\": \"section\", \"title\": \"Chart\", \"children\": [{\"id\": \"music_list\", \"component\": \"Video
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     
+PASS collections count on Library [7 tool calls] ok
+FAIL Play next on a For you tab [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"outline"}
+
+     -> get_capabilities {"scope":"patch"}
+
+     -> propose_changes {"ops":"[{\"op\": \"insert\", \"parentId\": \"library_root\", \"node\": {\"id\": \"library_for_you_section\", \"container\": \"section\", \"title\": \"For you\", \"children\": [{\"id\": \"library_for_you_list\", \"component\": \"VideoList\", \"data\": \"recommended\", \"itemActions\": [{\"label\": \
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> propose_changes {"ops":"[{\"op\": \"insert\", \"parentId\": \"library_root\", \"node\": {\"id\": \"library_for_you_section\", \"container\": \"section\", \"title\": \"For you\", \"children\": [{\"id\": \"library_for_you_list\", \"component\": \"VideoList\", \"data\": \"recommended\", \"itemActions\": [{\"label\": \
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> get_capabilities {"scope":"schema:Node"}
+
+     -> get_capabilities {"scope":"schema:Container"}
+
+     -> propose_changes {"ops":"[{\"op\": \"insert\", \"parentId\": \"library_root\", \"node\": {\"id\": \"library_for_you_section\", \"kind\": \"section\", \"title\": \"For you\", \"children\": [{\"id\": \"library_for_you_list\", \"component\": \"VideoList\", \"data\": \"recommended\", \"itemActions\": [{\"label\": \"Play
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> propose_changes {"ops":"[{\"op\": \"insert\", \"parentId\": \"library_root\", \"node\": {\"id\": \"library_for_you_section\", \"kind\": \"section\", \"title\": \"For you\", \"children\": [{\"id\": \"library_for_you_list\", \"component\": \"VideoList\", \"data\": \"recommended\", \"itemActions\": [{\"label\": \"Play
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     
+FAIL Not interested on a For you tab [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"outline"}
+
+     -> get_capabilities {"scope":"sources"}
+
+     -> propose_changes {"ops":"[{\"op\": \"insert\", \"parentId\": \"library_root\", \"node\": {\"id\": \"library_for_you_section\", \"container\": \"section\", \"title\": \"For you\", \"children\": [{\"id\": \"library_for_you_list\", \"component\": \"VideoList\", \"props\": {\"layout\": \"list\", \"cardStyle\": \"feed\"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> get_capabilities {"scope":"patch"}
+
+     -> get_capabilities {"scope":"schema:Node"}
+
+     -> get_capabilities {"scope":"schema:Container"}
+
+     -> propose_changes {"ops":"[{\"op\": \"insert\", \"parentId\": \"library_root\", \"node\": {\"id\": \"library_for_you_section\", \"container\": \"section\", \"title\": \"For you\", \"children\": [{\"id\": \"library_for_you_list\", \"component\": \"VideoList\", \"props\": {\"layout\": \"list\", \"cardStyle\": \"feed\"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> get_definition {"scope":"screen:library"}
+
+     
+PASS three-column history grid [5 tool calls] ok
+FAIL unwatched in a collection [7 tool calls] proposal does not do what was asked: Show unwatched videos from Weekend collection
+     -> list_user_data {"kind":"collections"}
+
+     -> get_capabilities {"scope":"sources"}
+
+     -> preview_query {"query":{"source":"collection","params":{"collectionId":"weekend","watchState":"unwatched"},"sample":10}}
+
+     <- preview_query ERROR {"ok":false,"errors":[{"code":"unknown_param","field":"params.watchState","message":"Source 'collection' has no parameter 'watchState'.","hint":"Allowed parameters: collectionId."}]}
+
+     -> preview_query {"query":{"source":"collection","filters":{"collectionId":"weekend","watchState":"unwatched"},"sample":10}}
+
+     <- preview_query ERROR {"ok":false,"errors":[{"code":"missing_param","field":"params.collectionId","message":"Source 'collection' requires 'collectionId'.","hint":"Add params.collectionId to the query."}]}
+
+     -> preview_query {"query":{"source":"collection","params":{"collectionId":"weekend"},"filters":{"watchState":"unwatched"},"sample":10}}
+
+     -> get_definition {"scope":"outline"}
+
+     -> propose_changes {"ops":[{"op":"set_data_source","name":"weekendUnwatched","query":{"source":"collection","params":{"collectionId":"weekend"},"filters":{"watchState":"unwatched"}}}],"summary":"Show unwatched videos from Weekend collection"}
+
+     
+PASS course autoplay [7 tool calls] ok
+PASS mark completed on end [6 tool calls] ok
+FAIL play a related video on end [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     -> get_capabilities {"scope":"schema:WorkflowTrigger"}
+
+     -> get_definition {"scope":"all"}
+
+     -> get_capabilities {"scope":"actions"}
+
+     -> get_definition {"scope":"workflows"}
+
+     -> propose_changes {"ops":"[{\"op\":\"upsert_workflow\",\"workflow\":{\"id\":\"autoplay_next\",\"name\":\"Play recommended next video\",\"trigger\":{\"event\":\"playback.completed\"},\"actions\":[{\"action\":\"playRelated\",\"args\":{\"videoId\":{\"ref\":\"event.videoId\"}}}]}}","summary":"When a video ends, play the 
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"invalid_ops","targetId":"tool","message":"ops must be an array of patch operations.","hint":"See get_capabilities(patch)."}]}
+
+     -> get_capabilities {"scope":"patch"}
+
+     
+PASS stop related autoplay [2 tool calls] ok
+PASS disable collection autoplay [7 tool calls] ok
+FAIL message on a collection change [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     -> get_capabilities {"scope":"schema:WorkflowTrigger"}
+
+     -> get_capabilities {"scope":"schema:ActionSpec"}
+
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"schema:Ref"}
+
+     -> get_capabilities {"scope":"schema:ActionSpec"}
+
+     -> list_user_data {"kind":"collections"}
+
+     
+FAIL message on subscribe [3 tool calls] expected a change, got a reply: I can set up a workflow that shows a "Subscribed" message when you subscribe to 
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"actions"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     
+FAIL message after a feed refresh [8 tool calls] I could not work out a valid change in 8 steps.
+     -> get_definition {"scope":"workflows"}
+
+     -> get_capabilities {"scope":"events"}
+
+     -> get_capabilities {"scope":"schema:Workflow"}
+
+     -> get_capabilities {"scope":"schema:WorkflowTrigger"}
+
+     -> get_capabilities {"scope":"schema:ActionSpec"}
+
+     -> get_capabilities {"scope":"schema:Ref"}
+
+     -> get_definition {"scope":"workflows"}
+
+     -> propose_changes {"ops":[{"op":"upsert_workflow","workflow":{"id":"feed_refresh_message","name":"Feed update message","trigger":{"event":"feed.refreshed"},"actions":[{"action":"showMessage","args":{"message":"Feed updated"}}]}}],"summary":"Show 'Feed updated' message after feed refresh"}
+
+     <- propose_changes ERROR {"ok":false,"errors":[{"code":"unknown_arg","targetId":"feed_refresh_message","message":"Action 'showMessage' has no argument 'message'.","hint":"Arguments: text."},{"code":"missing_arg","targetId":"feed_refresh_message","message":"Action 'showMessage' needs 'text'.","hint":"Add args.text."}]}
+
+     
+PASS add a finished video to a collection [6 tool calls] ok
+PASS remove a finished video from its collection [7 tool calls] ok
+PASS finish a course video, remove it and continue [3 tool calls] ok
+PASS message on pause [8 tool calls] ok
+PASS add a started video to a collection [7 tool calls] ok
+PASS clear the queue when a video ends [4 tool calls] ok
+PASS welcome message when a screen opens [7 tool calls] ok
+PASS mark a finished video not interested [6 tool calls] ok
+PASS impossible: a time trigger [0 tool calls] ok: The app doesn't support time-based or scheduled triggers, so I can't set the feed to refresh automatically every evening
+PASS impossible: a phone notification [4 tool calls] ok: I understand you want a phone notification when a video ends. Let me check what's possible.
+
+Looking at the available ac
+PASS impossible: queue the next related video [6 tool calls] ok: I need to understand how you'd like this to work, because the workflow system has some limitations around "related video
+PASS autoplay, ambiguous [4 tool calls] ok: I want to help make autoplay smarter, but I need to understand what specific behavior you'd like. "Smarter" could mean d
+PASS behaviour, ambiguous [5 tool calls] ok: What would you like Morphix to do when you finish a video? For example:
+
+- Mark the video as completed  
+- Play the next
+51/69 passed (74%)
+Demo 1: 19/22 · Demo 2: 15/26 · Demo 3: 17/21
+  FAIL large cards: expected a change, got a reply: Would you like bigger cards by increasing the app density (e.g., setting it to *
+  FAIL true black: I could not work out a valid change in 8 steps.
+  FAIL hide comments: I could not work out a valid change in 8 steps.
+  FAIL add to an unknown collection: expected no change, got: Add chess opening videos to Holiday collection
+  FAIL typed collection: expected data actions, got a reply: A collection named **Rust basics** already exists (ID: `course-rust`, type: `cou
+  FAIL sleep at the end of the video: expected data actions, got a reply: Would you like to **pause** playback or **close the app** when the video finishe
+  FAIL unfinished tutorials dashboard: expected a definition change, got data actions: Create Unfinished Tutorials collection with 4 videos from history
+  FAIL in-progress screen: I could not work out a valid change in 8 steps.
+  FAIL For you on Subscriptions: I could not work out a valid change in 8 steps.
+  FAIL history under ten minutes: I could not work out a valid change in 8 steps.
+  FAIL trending music screen: I could not work out a valid change in 8 steps.
+  FAIL Play next on a For you tab: I could not work out a valid change in 8 steps.
+  FAIL Not interested on a For you tab: I could not work out a valid change in 8 steps.
+  FAIL unwatched in a collection: proposal does not do what was asked: Show unwatched videos from Weekend collection
+  FAIL play a related video on end: I could not work out a valid change in 8 steps.
+  FAIL message on a collection change: I could not work out a valid change in 8 steps.
+  FAIL message on subscribe: expected a change, got a reply: I can set up a workflow that shows a "Subscribed" message when you subscribe to 
+  FAIL message after a feed refresh: I could not work out a valid change in 8 steps.
