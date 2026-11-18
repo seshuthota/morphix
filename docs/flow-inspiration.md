@@ -368,8 +368,13 @@ Slice 3, done:
    minutes. Verified on the API 35 emulator: the rows are reachable and Audio only gives a black
    video with the pill.
 
-Still open in this slice: the close-app/stop-playback timer, background and PiP policy, and PiP
-actions.
+4. **Close-app sleep mode** (`08ea81a`). A countdown can stop playback and finish the task; the
+   activity collects `SleepTimer.closeRequests`. The sleep page offers 15, 30 and 60 minutes.
+5. **Picture-in-picture policy and actions** (`08ea81a`). Auto-enter is a setting (on by default),
+   and the window has back-10-seconds and play/pause actions through a Hilt receiver.
+
+Verified: `spotlessCheck test assembleDebug` passes; the timer test covers the stop and request.
+Not replayed on a device.
 
 Slice 4, in progress:
 
