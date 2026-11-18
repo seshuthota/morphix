@@ -28,6 +28,8 @@ data class PlaybackInfo(
     val isLooping: Boolean = false,
     val isEnded: Boolean = false,
     val errorMessage: String? = null,
+    /** The structured reason behind [errorMessage]; null while playback is healthy. */
+    val failure: PlaybackFailure? = null
 ) {
     val hasVideo: Boolean get() = videoId != null
 }
