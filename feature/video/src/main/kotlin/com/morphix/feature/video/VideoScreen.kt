@@ -205,6 +205,7 @@ fun VideoScreen(
             onToggleCaptions = viewModel::setCaptionsEnabled,
             onSelectCaption = viewModel::selectCaption,
             onSetLooping = viewModel::setLooping,
+            onSetAudioOnly = viewModel::setAudioOnly,
             onRetry = viewModel::retryPlayback,
             onCopyDiagnostics = copyDiagnostics,
             player = player,
@@ -216,6 +217,7 @@ fun VideoScreen(
             chapters = chapters,
             sleep = sleep,
             onStartSleep = viewModel::startSleep,
+            onStartEndOfItemSleep = viewModel::startSleepAtEndOfVideo,
             onCancelSleep = viewModel::cancelSleep,
             showControls = !inPip
         )
@@ -273,6 +275,7 @@ fun VideoScreen(
                         onToggleCaptions = viewModel::setCaptionsEnabled,
                         onSelectCaption = viewModel::selectCaption,
                         onSetLooping = viewModel::setLooping,
+                        onSetAudioOnly = viewModel::setAudioOnly,
                         onRetry = viewModel::retryPlayback,
                         onCopyDiagnostics = copyDiagnostics,
                         player = player,
@@ -284,6 +287,7 @@ fun VideoScreen(
                         chapters = chapters,
                         sleep = sleep,
                         onStartSleep = viewModel::startSleep,
+                        onStartEndOfItemSleep = viewModel::startSleepAtEndOfVideo,
                         onCancelSleep = viewModel::cancelSleep,
                         onChaptersClick = if (descriptionInSheet) {
                             { descriptionOpen = true }

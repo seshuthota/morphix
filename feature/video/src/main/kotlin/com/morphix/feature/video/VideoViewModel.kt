@@ -82,7 +82,13 @@ class VideoViewModel @Inject constructor(
 
     fun startSleep(minutes: Int) = sleepTimer.start(minutes)
 
+    fun startSleepAtEndOfVideo() = sleepTimer.startEndOfItem()
+
     fun cancelSleep() = sleepTimer.cancel()
+
+    fun setAudioOnly(enabled: Boolean) {
+        viewModelScope.launch { playbackController.setAudioOnly(enabled) }
+    }
 
     /** "Play next" / "Add to queue" picks; they play before autoplay when the video ends. */
     val queue: StateFlow<List<com.morphix.core.model.VideoItem>> = playbackQueue.items

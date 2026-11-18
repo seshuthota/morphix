@@ -45,7 +45,7 @@ import com.morphix.core.designsystem.text.Formatters
 import com.morphix.core.model.CaptionTrack
 import com.morphix.core.model.PlaybackInfo
 
-private enum class SettingsPage { Main, Quality, Speed, Captions, Sleep }
+private enum class SettingsPage { Main, Quality, Speed, Captions, Playback, Sleep }
 
 /**
  * The player's settings, laid out like YouTube's: a list of rows with the current value on the
@@ -61,20 +61,28 @@ internal fun PlayerSettingsSheet(
     onSetQuality: (Int?) -> Unit,
     onSelectCaption: (String?) -> Unit,
     onSetLooping: (Boolean) -> Unit,
+    onSetAudioOnly: (Boolean) -> Unit = {},
     sleep: com.morphix.media.SleepTimer.State = com.morphix.media.SleepTimer.State(),
     onStartSleep: (Int) -> Unit = {},
+    onStartEndOfItemSleep: () -> Unit = {},
     onCancelSleep: () -> Unit = {}
 ) {
     var page by remember { mutableStateOf(SettingsPage.Main) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val captions = remember(playback.captionTracks) { sortedCaptions(playback.captionTracks) }
     val selectedCaption = captions.firstOrNull { it.url == playback.selectedCaptionUrl }
+    val playbackValue = listOfNotNull(
+        if (playback.isLooping) "Loop" else null,
+        if (playback.audioOnly) "Audio only" else null,
+        sleep.label?.let { "Sleep: $it" }
+    ).joinToString(" · ").ifEmpty { "Defaults" }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .heightIn(max = 320.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 8.dp)
         ) {
@@ -100,11 +108,32 @@ internal fun PlayerSettingsSheet(
                             onClick = { page = SettingsPage.Captions }
                         )
                     }
+                    SettingsRow(
+                        icon = Icons.Filled.Tune,
+                        title = "Playback",
+                        value = playbackValue,
+                        onClick = { page = SettingsPage.Playback }
+                    )
+                }
+
+                SettingsPage.Playback -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        IconButton(onClick = { page = SettingsPage.Main }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                        Text("Playback", style = MaterialTheme.typography.titleMedium)
+                    }
                     ToggleRow(
                         icon = Icons.Filled.Repeat,
                         title = "Loop video",
                         checked = playback.isLooping,
                         onCheckedChange = onSetLooping
+                    )
+                    ToggleRow(
+                        icon = Icons.Filled.Tune,
+                        title = "Audio only",
+                        checked = playback.audioOnly,
+                        onCheckedChange = onSetAudioOnly
                     )
                     SettingsRow(
                         icon = Icons.Filled.Tune,
@@ -151,13 +180,22 @@ internal fun PlayerSettingsSheet(
 
                 SettingsPage.Sleep -> ChoicePage(
                     title = "Sleep timer",
-                    onBack = { page = SettingsPage.Main },
-                    choices = listOf("Off" to 0) + listOf(5, 10, 15, 30, 45, 60).map { "$it minutes" to it },
+                    onBack = { page = SettingsPage.Playback },
+                    choices = listOf("Off" to 0, "End of this video" to -1) +
+                        listOf(5, 10, 15, 30, 45, 60).map { "$it minutes" to it },
                     isSelected = { minutes ->
-                        if (minutes == 0) !sleep.active else sleep.minutes == minutes
+                        when (minutes) {
+                            0 -> !sleep.active
+                            -1 -> sleep.mode == com.morphix.media.SleepTimer.Mode.EndOfItem
+                            else -> sleep.mode == com.morphix.media.SleepTimer.Mode.Countdown && sleep.minutes == minutes
+                        }
                     },
                     onChoose = { minutes ->
-                        if (minutes == 0) onCancelSleep() else onStartSleep(minutes)
+                        when (minutes) {
+                            0 -> onCancelSleep()
+                            -1 -> onStartEndOfItemSleep()
+                            else -> onStartSleep(minutes)
+                        }
                         onDismiss()
                     }
                 )

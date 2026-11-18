@@ -146,8 +146,10 @@ fun PlayerSection(
     /** Picks a caption track by url; null turns captions off. */
     onSelectCaption: (String?) -> Unit = { onToggleCaptions(it != null) },
     onSetLooping: (Boolean) -> Unit = {},
+    onSetAudioOnly: (Boolean) -> Unit = {},
     sleep: com.morphix.media.SleepTimer.State = com.morphix.media.SleepTimer.State(),
     onStartSleep: (Int) -> Unit = {},
+    onStartEndOfItemSleep: () -> Unit = {},
     onCancelSleep: () -> Unit = {}
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
@@ -312,6 +314,16 @@ fun PlayerSection(
                 }
         )
 
+        if (playback.audioOnly) {
+            OverlayPill(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 12.dp)
+            ) {
+                Text("Audio only", color = Color.White, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
         if (playback.isBuffering || (!playback.isReady && playback.errorMessage == null)) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center).size(40.dp),
@@ -463,8 +475,10 @@ fun PlayerSection(
             onSetQuality = onSetQuality,
             onSelectCaption = onSelectCaption,
             onSetLooping = onSetLooping,
+            onSetAudioOnly = onSetAudioOnly,
             sleep = sleep,
             onStartSleep = onStartSleep,
+            onStartEndOfItemSleep = onStartEndOfItemSleep,
             onCancelSleep = onCancelSleep
         )
     }
