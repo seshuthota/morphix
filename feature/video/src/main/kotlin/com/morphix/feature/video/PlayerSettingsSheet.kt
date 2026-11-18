@@ -1,6 +1,8 @@
 package com.morphix.feature.video
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -69,7 +71,13 @@ internal fun PlayerSettingsSheet(
     val selectedCaption = captions.firstOrNull { it.url == playback.selectedCaptionUrl }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
+        ) {
             when (page) {
                 SettingsPage.Main -> {
                     SettingsRow(
