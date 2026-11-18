@@ -275,8 +275,8 @@ class MorphixKernelTest {
                     durationMs = 600_000,
                     positionMs = 600_000,
                     lastWatchedAt = System.currentTimeMillis() - 60_000,
-                    completedAt = 1,
-                ),
+                    completedAt = 1
+                )
             )
         }
         val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
