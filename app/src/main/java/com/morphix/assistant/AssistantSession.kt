@@ -53,6 +53,7 @@ data class SavedEntry(
     fun toEntry(): AssistantEntry = when (kind) {
         USER -> AssistantEntry.User(id, text)
         CHANGE -> AssistantEntry.Change(id, text, lines, warnings, status, failure, isData, isPlayer)
+        REMEMBERED -> AssistantEntry.Remembered(id, failure.orEmpty(), text, forgotten = isError)
         else -> AssistantEntry.Reply(id, text, isError)
     }
 
@@ -61,10 +62,15 @@ data class SavedEntry(
         const val REPLY = "reply"
         const val CHANGE = "change"
 
+        /** The note id rides in `failure` and "forgotten" in `isError`, to keep one flat shape. */
+        const val REMEMBERED = "remembered"
+
         fun of(entry: AssistantEntry): SavedEntry = when (entry) {
             is AssistantEntry.User -> SavedEntry(entry.id, USER, entry.text)
 
             is AssistantEntry.Reply -> SavedEntry(entry.id, REPLY, entry.text, isError = entry.isError)
+
+            is AssistantEntry.Remembered -> SavedEntry(entry.id, REMEMBERED, entry.text, isError = entry.forgotten, failure = entry.noteId)
 
             is AssistantEntry.Change -> SavedEntry(
                 entry.id,

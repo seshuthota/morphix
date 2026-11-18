@@ -347,6 +347,53 @@ class AgentTest {
         assertTrue(second.conversation.size > first.conversation.size)
     }
 
+    @Test
+    fun `remember keeps a note the next request sees, and forget removes it`() = runTest {
+        val memory = InMemoryNotes { 1L }
+        val tools = AgentTools(FakeCore(), { defaultExperience() }, memory = memory)
+        val requests = mutableListOf<ChatRequest>()
+        val model = ChatModel { request ->
+            requests += request
+            when (requests.size) {
+                1 -> ChatReply(null, listOf(ToolCall("a", AgentTools.REMEMBER, buildJsonObject { put("text", "Learning Rust") })))
+                2 -> ChatReply("I'll keep that in mind.")
+                3 -> ChatReply(null, listOf(ToolCall("b", AgentTools.FORGET, buildJsonObject { put("id", "m0") })))
+                else -> ChatReply("Forgotten.")
+            }
+        }
+        val agent = Agent(model, tools)
+        val first = agent.run("remember that I'm learning Rust")
+        assertEquals("I'll keep that in mind.", assertIs<AgentOutcome.Reply>(first.outcome).text)
+        assertEquals(listOf("Learning Rust"), memory.all().map { it.text })
+        val system = (requests[1].messages.first() as ChatMessage.System).text
+        assertTrue(system.contains("- [m0] Learning Rust"), system)
+        assertTrue(requests[0].tools.any { it.name == AgentTools.REMEMBER })
+
+        agent.run("forget that", first.conversation)
+        assertTrue(memory.all().isEmpty())
+        assertTrue((requests.last().messages.first() as ChatMessage.System).text.contains("Notes the user").not())
+    }
+
+    @Test
+    fun `memory refuses blanks, duplicates, long notes and a full store, and no memory means no tools`() = runTest {
+        val memory = InMemoryNotes()
+        val tools = AgentTools(FakeCore(), { defaultExperience() }, memory = memory)
+        suspend fun remember(
+            text: String
+        ) = tools.execute(ToolCall("x", AgentTools.REMEMBER, buildJsonObject { put("text", text) })).content
+        assertTrue(remember("Likes chess").contains("\"ok\":true"))
+        assertTrue(remember("likes chess").contains("already remembered"))
+        assertTrue(remember(" ").contains("empty"))
+        assertTrue(remember("x".repeat(MemoryNotes.MAX_LENGTH + 1)).contains("under"))
+        repeat(MemoryNotes.MAX_NOTES) { memory.add("note $it") }
+        assertTrue(remember("one more").contains("full"))
+        assertTrue(tools.execute(ToolCall("y", AgentTools.FORGET, buildJsonObject { put("id", "nope") })).content.contains("unknown_note"))
+
+        val plain = AgentTools(FakeCore(), { defaultExperience() })
+        assertTrue(plain.specs.none { it.name == AgentTools.REMEMBER || it.name == AgentTools.FORGET })
+        assertEquals(null, plain.memoryPrompt())
+    }
+
     /** Rejects the first request as too large, as Groq's free tier does, then answers normally. */
     private fun tooLargeOnce(model: ChatModel): ChatModel {
         var rejected = false

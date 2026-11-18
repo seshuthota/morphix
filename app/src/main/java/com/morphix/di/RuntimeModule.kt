@@ -87,6 +87,12 @@ object RuntimeModule {
     fun provideAssistantSessionStore(@ApplicationContext context: Context): com.morphix.assistant.AssistantSessionStore =
         com.morphix.assistant.FileAssistantSessionStore(context)
 
+    /** The Assistant's user-visible, deletable memory notes (P7). */
+    @Provides
+    @Singleton
+    fun provideMemoryNoteStore(@ApplicationContext context: Context): com.morphix.assistant.MemoryNoteStore =
+        com.morphix.assistant.FileMemoryNoteStore(context)
+
     /**
      * The model behind the assistant: the endpoint the user configured, or the scripted stand-in
      * when none is set.

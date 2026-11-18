@@ -119,7 +119,8 @@ class Agent(
      * rejects a request over 8k tokens with HTTP 413). The UI still gets the full conversation.
      */
     private suspend fun completeWithin(conversation: List<ChatMessage>): ChatReply {
-        fun request() = ChatRequest(listOf(ChatMessage.System(systemPrompt)) + modelView(conversation), tools.specs)
+        val system = tools.memoryPrompt()?.let { "$systemPrompt\n\n$it" } ?: systemPrompt
+        fun request() = ChatRequest(listOf(ChatMessage.System(system)) + modelView(conversation), tools.specs)
         return try {
             model.complete(request())
         } catch (e: ModelException) {

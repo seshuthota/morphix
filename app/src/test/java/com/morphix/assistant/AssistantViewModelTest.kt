@@ -107,6 +107,8 @@ class AssistantViewModelTest {
     /** A real file, so every test also round-trips the session through JSON. */
     private val sessionFile = kotlin.io.path.createTempFile("assistant-session", ".json").toFile().apply { delete() }
     private val sessionStore = FileAssistantSessionStore(sessionFile)
+    private val memoryFile = kotlin.io.path.createTempFile("assistant-memory", ".json").toFile().apply { delete() }
+    private val memory = FileMemoryNoteStore(memoryFile)
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -114,10 +116,10 @@ class AssistantViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private suspend fun viewModel(): AssistantViewModel {
+    private suspend fun viewModel(model: com.morphix.agent.ChatModel = ScriptedChatModel()): AssistantViewModel {
         engine.start()
         // The scripted model keeps unit tests off the network; the profile list is still real.
-        return AssistantViewModel(core, engine, ScriptedChatModel(), modelStore, prober, sessionStore)
+        return AssistantViewModel(core, engine, model, modelStore, prober, sessionStore, memory)
     }
 
     private fun AssistantViewModel.change() = state.value.entries.filterIsInstance<AssistantEntry.Change>().last()
@@ -149,6 +151,44 @@ class AssistantViewModelTest {
         assertEquals(head.id, store.headId)
         engine.undoLast()
         assertFalse(engine.current!!.contentRules.hideShorts)
+    }
+
+    @Test
+    fun `a kept note is shown in the chat, listed, forgettable, and survives a restart`() = runTest {
+        var turn = 0
+        val model = com.morphix.agent.ChatModel {
+            turn++
+            if (turn == 1) {
+                com.morphix.agent.ChatReply(
+                    null,
+                    listOf(
+                        com.morphix.agent.ToolCall(
+                            "r",
+                            com.morphix.agent.AgentTools.REMEMBER,
+                            kotlinx.serialization.json.buildJsonObject {
+                                put("text", kotlinx.serialization.json.JsonPrimitive("Learning Rust"))
+                            },
+                        ),
+                    ),
+                )
+            } else {
+                com.morphix.agent.ChatReply("Noted.")
+            }
+        }
+        val viewModel = viewModel(model)
+        viewModel.send("remember I'm learning Rust")
+        val line = viewModel.state.value.entries.filterIsInstance<AssistantEntry.Remembered>().single()
+        assertEquals("Learning Rust", line.text)
+        assertEquals(listOf("Learning Rust"), viewModel.state.value.memory.map { it.text })
+
+        val resumed = viewModel()
+        assertEquals(listOf("Learning Rust"), resumed.state.value.memory.map { it.text })
+        assertEquals(line.noteId, resumed.state.value.entries.filterIsInstance<AssistantEntry.Remembered>().single().noteId)
+
+        resumed.forgetNote(line.noteId)
+        assertTrue(resumed.state.value.memory.isEmpty())
+        assertTrue(resumed.state.value.entries.filterIsInstance<AssistantEntry.Remembered>().single().forgotten)
+        assertTrue(FileMemoryNoteStore(memoryFile).all().isEmpty())
     }
 
     @Test

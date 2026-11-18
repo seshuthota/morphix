@@ -77,6 +77,7 @@ fun AssistantSheet(onDismiss: () -> Unit, viewModel: AssistantViewModel = hiltVi
     val listState = rememberLazyListState()
     var input by rememberSaveable { mutableStateOf("") }
     var modelDialog by rememberSaveable { mutableStateOf(false) }
+    var memoryDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.entries.size, state.busy) {
         val last = state.entries.size + (if (state.busy) 1 else 0) - 1
@@ -107,6 +108,7 @@ fun AssistantSheet(onDismiss: () -> Unit, viewModel: AssistantViewModel = hiltVi
                         modifier = Modifier.testTag("assistant-model-note"),
                     )
                 }
+                TextButton(onClick = { memoryDialog = true }, modifier = Modifier.testTag("assistant-memory")) { Text("Memory") }
                 TextButton(onClick = { modelDialog = true }, modifier = Modifier.testTag("assistant-model")) { Text("Model") }
                 if (state.entries.isNotEmpty()) {
                     TextButton(onClick = viewModel::clear, enabled = !state.busy) { Text("Clear") }
@@ -136,6 +138,8 @@ fun AssistantSheet(onDismiss: () -> Unit, viewModel: AssistantViewModel = hiltVi
                         is AssistantEntry.User -> Bubble(entry.text, mine = true)
 
                         is AssistantEntry.Reply -> Bubble(entry.text, mine = false, isError = entry.isError)
+
+                        is AssistantEntry.Remembered -> RememberedLine(entry, onForget = { viewModel.forgetNote(entry.noteId) })
 
                         is AssistantEntry.Change -> ChangeCard(
                             entry,
@@ -179,6 +183,10 @@ fun AssistantSheet(onDismiss: () -> Unit, viewModel: AssistantViewModel = hiltVi
                 }
             }
         }
+    }
+
+    if (memoryDialog) {
+        MemoryDialog(notes = state.memory, onForget = viewModel::forgetNote, onDismiss = { memoryDialog = false })
     }
 
     if (modelDialog) {
@@ -531,3 +539,55 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
 }
 
 private const val MAX_INPUT = 500
+
+/** "Remembered: …" in the chat, with Forget; struck through once the note is deleted. */
+@Composable
+private fun RememberedLine(entry: AssistantEntry.Remembered, onForget: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("remembered:${entry.noteId}"),
+    ) {
+        Text(
+            text = if (entry.forgotten) "Forgotten: ${entry.text}" else "Remembered: ${entry.text}",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.tertiary,
+            textDecoration = if (entry.forgotten) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+            modifier = Modifier.weight(1f),
+        )
+        if (!entry.forgotten) TextButton(onClick = onForget) { Text("Forget") }
+    }
+}
+
+/** Everything the Assistant remembers, each with Delete. Notes are sent to the model with requests. */
+@Composable
+private fun MemoryDialog(notes: List<com.morphix.agent.MemoryNote>, onForget: (String) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Memory") },
+        text = {
+            Column(Modifier.testTag("memory-dialog")) {
+                Text(
+                    "Notes the Assistant keeps about you. They are sent to the model with each request; delete any of them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (notes.isEmpty()) {
+                    Text("Nothing remembered yet.", modifier = Modifier.padding(top = 12.dp))
+                }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(notes, key = { it.id }) { note ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(note.text, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { onForget(note.id) }, modifier = Modifier.testTag("memory-delete:${note.id}")) {
+                                Text("Delete")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}

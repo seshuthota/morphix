@@ -32,6 +32,9 @@ sealed interface AssistantEntry {
 
     data class Reply(override val id: Int, val text: String, val isError: Boolean = false) : AssistantEntry
 
+    /** A note the Assistant kept; [forgotten] once the user deletes it. */
+    data class Remembered(override val id: Int, val noteId: String, val text: String, val forgotten: Boolean = false) : AssistantEntry
+
     /** A proposed change. Nothing is committed until [ChangeStatus.Applied]. */
     data class Change(
         override val id: Int,
@@ -53,6 +56,8 @@ data class AssistantState(
     val model: ModelSettings = ModelSettings(),
     /** The profile whose capability probe is running right now. */
     val checkingProfile: String? = null,
+    /** Everything the Assistant remembers about the user; each note can be deleted. */
+    val memory: List<com.morphix.agent.MemoryNote> = emptyList(),
 ) {
     /** Shown in the sheet: which model answers, or that it is the scripted stand-in. */
     val modelNote: String get() = model.modelNote
@@ -72,8 +77,9 @@ class AssistantViewModel @Inject constructor(
     private val modelStore: ModelProfileStore,
     private val prober: CapabilityProber,
     private val sessionStore: AssistantSessionStore,
+    private val memory: MemoryNoteStore,
 ) : ViewModel() {
-    private val agent = Agent(model, AgentTools(core, { engine.current }))
+    private val agent = Agent(model, AgentTools(core, { engine.current }, memory = memory))
     private var conversation: List<ChatMessage> = emptyList()
 
     /** Layout changes waiting for Apply, kept as patch JSON so they survive a restart. */
@@ -92,6 +98,25 @@ class AssistantViewModel @Inject constructor(
         viewModelScope.launch {
             modelStore.settings.collect { settings -> _state.update { it.copy(model = settings) } }
         }
+        viewModelScope.launch {
+            memory.notes.collect { notes ->
+                val ids = notes.map { it.id }.toSet()
+                _state.update { state ->
+                    state.copy(
+                        memory = notes,
+                        entries = state.entries.map { entry ->
+                            if (entry is AssistantEntry.Remembered && entry.noteId !in ids) entry.copy(forgotten = true) else entry
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    /** Deletes a memory note, from the Memory list or the "Remembered" line in the chat. */
+    fun forgetNote(noteId: String) {
+        memory.remove(noteId)
+        persist()
     }
 
     /** Brings back the last session: the conversation, and pending changes still to confirm. */
@@ -185,10 +210,15 @@ class AssistantViewModel @Inject constructor(
         inFlight = request
         add(AssistantEntry.User(nextId++, request))
         _state.update { it.copy(busy = true) }
+        val knownNotes = memory.all().map { it.id }.toSet()
         viewModelScope.launch {
             val result = agent.run(request, conversation)
             conversation = result.conversation.takeLast(MAX_HISTORY)
             inFlight = null
+            // Say what was kept, so nothing is remembered without the user seeing it.
+            memory.all().filter { it.id !in knownNotes }.forEach { note ->
+                add(AssistantEntry.Remembered(nextId++, note.id, note.text))
+            }
             when (val outcome = result.outcome) {
                 is AgentOutcome.Reply -> add(AssistantEntry.Reply(nextId++, outcome.text))
 

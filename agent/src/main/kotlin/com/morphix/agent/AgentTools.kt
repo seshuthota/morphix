@@ -66,11 +66,44 @@ class AgentTools(
     private val currentExperience: () -> Experience?,
     private val catalog: CapabilityCatalog = core.catalog,
     private val queryTimeoutMs: Long = 10_000,
+    /** The user's memory notes; null leaves out the remember and forget tools. */
+    private val memory: MemoryNotes? = null,
 ) {
     /** Video ids the model has been shown, with their titles. `perform_actions` accepts only these. */
     private val seenVideos = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    val specs: List<ToolSpec> = listOf(
+    val specs: List<ToolSpec> get() = baseSpecs + memorySpecs
+
+    private val memorySpecs: List<ToolSpec> = if (memory == null) {
+        emptyList()
+    } else {
+        listOf(
+            ToolSpec(
+                REMEMBER,
+                "Keep a short note about the user for later conversations, e.g. \"Learning Rust\" or " +
+                    "\"Prefers short videos\". Only for a lasting preference the user states or asks you to " +
+                    "remember, never for a one-off request, and never health, money, passwords or other " +
+                    "sensitive details. The user sees and can delete every note. Under " +
+                    "${MemoryNotes.MAX_LENGTH} characters.",
+                params("text" to "string"),
+            ),
+            ToolSpec(
+                FORGET,
+                "Delete one memory note by its id (the ids are listed in the system prompt), when the user " +
+                    "asks you to forget it or it is no longer true.",
+                params("id" to "string"),
+            ),
+        )
+    }
+
+    /** The notes as a system-prompt section, or null when there are none. */
+    fun memoryPrompt(): String? {
+        val notes = memory?.all()?.takeIf { it.isNotEmpty() } ?: return null
+        return "Notes the user let you keep about them (use them; do not repeat them back unless asked):\n" +
+            notes.joinToString("\n") { "- [${it.id}] ${it.text}" }
+    }
+
+    private val baseSpecs: List<ToolSpec> = listOf(
         ToolSpec(
             GET_DEFINITION,
             "Read the current experience definition. scope: outline (screen and node ids, the cheapest " +
@@ -170,6 +203,8 @@ class AgentTools(
             PREVIEW_QUERY -> ToolOutcome(previewQuery(call.arguments["query"], call.arguments["sample"]))
             PERFORM_ACTIONS -> performActions(call.arguments)
             PROPOSE_CHANGES -> proposeChanges(call.arguments)
+            REMEMBER -> ToolOutcome(remember(call.arguments.text("text").orEmpty()))
+            FORGET -> ToolOutcome(forget(call.arguments.text("id").orEmpty()))
             else -> ToolOutcome(error("unknown_tool", "There is no tool '${call.name}'.", "Use one of: ${specs.joinToString { it.name }}."))
         }
     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -179,6 +214,23 @@ class AgentTools(
     }
 
     // -----------------------------------------------------------------------------------------
+
+    private fun remember(text: String): String {
+        val notes = memory ?: return error("unknown_tool", "Memory is off.", "Answer without it.")
+        MemoryNotes.problem(notes.all(), text)?.let { return error("invalid_note", it, "Shorten or rephrase it, or skip it.") }
+        val note = notes.add(text) ?: return error("invalid_note", "The note was not kept.", "Skip it.")
+        return buildJsonObject {
+            put("ok", true)
+            put("id", note.id)
+            put("status", "Remembered. The user can see and delete it.")
+        }.toString()
+    }
+
+    private fun forget(id: String): String {
+        val notes = memory ?: return error("unknown_tool", "Memory is off.", "Answer without it.")
+        if (!notes.remove(id)) return error("unknown_note", "There is no note '$id'.", "Use an id from the notes in the system prompt.")
+        return buildJsonObject { put("ok", true) }.toString()
+    }
 
     private fun getDefinition(scope: String): String {
         val experience = currentExperience() ?: return error("not_loaded", "The definition is not loaded yet.", "Try again.")
@@ -752,6 +804,8 @@ class AgentTools(
         const val PREVIEW_QUERY = "preview_query"
         const val PROPOSE_CHANGES = "propose_changes"
         const val PERFORM_ACTIONS = "perform_actions"
+        const val REMEMBER = "remember"
+        const val FORGET = "forget"
 
         const val MAX_SUMMARY = 200
         const val MAX_ACTIONS = 30
