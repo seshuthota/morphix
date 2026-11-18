@@ -16,6 +16,7 @@ import com.morphix.core.api.UiCommand
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchState
 import com.morphix.core.model.AppSettings
+import com.morphix.core.model.HistoryEntry
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.data.local.WatchSnapshot
 import kotlinx.coroutines.CoroutineScope
@@ -262,6 +263,27 @@ class MorphixKernelTest {
         val guard = kernel.perform(Action.PlayRelated("q1")) as? ActionResult.Rejected
         assertTrue(guard == null || guard.message != "the queue plays next")
         kernelScope.cancel()
+    }
+
+    @Test
+    fun `recommended rows carry a why-this reason`() = runTest {
+        val history = FakeHistoryRepository().apply {
+            historyFlow.value = listOf(
+                HistoryEntry(
+                    videoId = "seed",
+                    title = "A seed video",
+                    durationMs = 600_000,
+                    positionMs = 600_000,
+                    lastWatchedAt = System.currentTimeMillis() - 60_000,
+                    completedAt = 1,
+                ),
+            )
+        }
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        val kernel = testKernel(history = history, videoSource = source)
+        val state = kernel.observe(Query(Sources.RECOMMENDED, limit = 10)).first { it is QueryState.Data }
+        val row = (state as QueryState.Data).rows.filterIsInstance<Row.Video>().first { it.id == "r1" }
+        assertEquals("Because you watched A seed video", row.reason)
     }
 
     @Test
