@@ -157,7 +157,7 @@ The behavioural reference:
 
 Storage/recovery (reinstall scans, SAF trees, tombstones) is **M/L** and should come after the queue
 works. Avoid `MANAGE_EXTERNAL_STORAGE`; SAF-only is the safer path. For the download engine itself,
-use Media3 `DownloadManager`/`DownloadService` on the shared `SimpleCache` (Branch 2) and keep
+use Media3 `DownloadManager`/`DownloadService` on the shared `SimpleCache` (Slice 2) and keep
 Flow's queue policy, stall detector and validator as the behavioural reference.
 
 ### Feeds, subscriptions, history
@@ -292,36 +292,36 @@ Hilt-injected player are the better base.
 
 ## 5. Suggested order for Morphix
 
-**Branch 1 — `flow-inspired` (done):** persisted queue, chapter controls, countdown sleep timer,
+**Slice 1 — `flow-inspired` (done):** persisted queue, chapter controls, countdown sleep timer,
 Spotless/ktlint ratchet and CI.
 
-**Branch 2 — playback resilience (done):** named playback failures with capped recovery (Flow's
+**Slice 2 — playback resilience (done):** named playback failures with capped recovery (Flow's
 `ResolvedPlayback`/`StreamDenialRecovery`: 3 tries, 1.5 s debounce), one shared `SimpleCache` owner
 with per-video keys, an in-flight request coalescer, and a diagnostics ring buffer. Claude Code
 ranks this above new surfaces, and the cache must exist before downloads.
 
-**Branch 3 — listening modes (next):** sleep timer's end-of-item and close-app modes, audio-only mode plus
-wake-mode split and keep-after-swipe, background/PiP policy and PiP actions.
+**Slice 3 — listening modes (done):** end-of-video sleep mode, audio-only as a mode with a Playback
+sub-page, and network wake mode. The close-app timer, background/PiP policy and PiP actions remain.
 
-**Branch 4 — personalization and history (P7):** "Why this" origins, feed invalidation bus,
+**Slice 4 — personalization and history (P7, next):** "Why this" origins, feed invalidation bus,
 pause-learning/history gate, a definition-driven "Your taste" screen, history keyset paging/search,
 per-channel subscription refresh TTL.
 
-**Branch 5 — offline and breadth:** Media3 `DownloadManager` downloads on the shared cache (Flow's
+**Slice 5 — offline and breadth:** Media3 `DownloadManager` downloads on the shared cache (Flow's
 queue/validation/resume *behaviour* only), read-only SponsorBlock/DeArrow, local media, baseline
 profile + startup benchmark.
 
 **Later / only with a requirement:** sync/export, casting, Shorts pool, lyrics, ambient mode.
 **Never:** a second InnerTube extraction stack, the sync2 protocol, or tuned Neuro constants.
 
-## 6. What the branches contain
+## 6. What the slices contain
 
 `flow-inspired` starts from `master` (it does not depend on the unreviewed P6 work). Commits:
 `bad8872` queue, `72c8170` chapter scrub, `d8a7909` ktlint/CI, `0a4b6c7` countdown sleep, `1cfb086`
 previous chapter, `6c4a315` failure naming/recovery, `5a8bbe5` coalescer, `a261477` stream cache,
-`012a924` diagnostics, `db14b3b` settings scroll (plus docs commits).
+`012a924` diagnostics, `db14b3b` settings scroll, `fb7ff65` end-of-video sleep, `9347db1` audio-only/wake mode, `abc705b` Playback settings page (plus docs commits).
 
-Branch 1, done:
+Slice 1, done:
 
 1. **Persisted playback queue** (`media` `QueueStore` + app `PrefsQueueStore`): two or more queued
    videos survive process death; fewer are deliberately not kept. Tests cover load/save, clearing,
@@ -335,7 +335,7 @@ Branch 1, done:
    `.editorconfig`, LF `.gitattributes`, and a GitHub Actions job that runs `spotlessCheck`, `test`
    and `assembleDebug`.
 
-Branch 2, done:
+Slice 2, done:
 
 1. **Named playback failures with capped recovery.** `PlaybackFailure` (extraction, network,
    refused, format, decoder, no streams, unknown) backs `PlaybackInfo.failure`; a refused or dropped
@@ -354,5 +354,19 @@ Verified: `./gradlew spotlessCheck test assembleDebug` passes; on the API 35 emu
 sheet scrolls, the Sleep timer offers 5–60 minutes and shows the countdown (4:55). Not verified on a
 device: a cache hit, the recovery retries, and the Copy log button (no failure was triggered).
 
-Next (Branch 3): the end-of-item and close-app sleep modes, audio-only plus wake-mode/keep-after-swipe,
-and the background/PiP policy. Then Branch 4 personalization/history and Branch 5 offline.
+Slice 3, done:
+
+1. **End-of-video sleep mode.** The sleep timer has Off / Countdown / EndOfItem; the kernel checks
+   the mode in the completion handler and skips the queue, autoplay workflows and completion event,
+   then clears the mode. Tests cover arming/consuming and a queued video staying queued.
+2. **Audio-only as a mode.** `PlaybackInfo.audioOnly`, `setAudioOnly` re-resolves at the same
+   position, the mode survives the next video until video is turned back on, and an "Audio only"
+   pill marks the black player. The service now uses `WAKE_MODE_NETWORK` for screen-off streaming.
+3. **A Playback settings page.** Loop video, Audio only and the sleep timer moved off the main page;
+   the sheet is height-capped and scrolls. The sleep page offers Off, End of this video and 5–60
+   minutes. Verified on the API 35 emulator: the rows are reachable and Audio only gives a black
+   video with the pill.
+
+Still open in this slice: the close-app/stop-playback timer, background and PiP policy, and PiP
+actions. Next is Slice 4 (personalization/history), then Slice 5 (offline).
+
