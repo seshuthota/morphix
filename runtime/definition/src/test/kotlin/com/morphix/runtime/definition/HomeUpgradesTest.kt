@@ -161,6 +161,49 @@ class HomeUpgradesTest {
         assertNull(HomeUpgrades.historySearch(upgraded), "nothing left to do")
     }
 
+    private fun Experience.applied(patch: Patch): Experience =
+        assertIs<PatchResult.Applied>(DefinitionPipeline.apply(this, patch)).experience
+
+    private val withDemos = defaultExperience().applied(DemoPatches.unfinishedTutorials).applied(DemoPatches.learningTracks)
+
+    @Test
+    fun `demo screens without a tab are removed with their sources`() {
+        val untabbed = withDemos.copy(navigation = defaultExperience().navigation)
+        val patch = assertIs<Patch>(HomeUpgrades.removeDemoScreens(untabbed))
+        val cleaned = untabbed.applied(patch)
+        listOf("tutorials", "learn", "learnTrack").forEach { assertNull(cleaned.screen(it), it) }
+        listOf("unfinishedTutorials", "learningTracks", "trackItems").forEach { assertNull(cleaned.dataSources[it], it) }
+        assertEquals(defaultExperience().screens.map { it.id }, cleaned.screens.map { it.id })
+        assertNull(HomeUpgrades.removeDemoScreens(cleaned), "nothing left to do")
+    }
+
+    @Test
+    fun `a demo screen that is still a tab stays with the screen it opens`() {
+        val tabs = defaultExperience().navigation.tabs + NavTab("learn", "learn", "Learn")
+        val learnTab = withDemos.copy(navigation = defaultExperience().navigation.copy(tabs = tabs))
+        val cleaned = learnTab.applied(assertIs<Patch>(HomeUpgrades.removeDemoScreens(learnTab)))
+        assertNull(cleaned.screen("tutorials"))
+        assertNull(cleaned.dataSources["unfinishedTutorials"])
+        assertIs<Screen>(cleaned.screen("learn"))
+        assertIs<Screen>(cleaned.screen("learnTrack"))
+        assertIs<QuerySpec>(cleaned.dataSources["trackItems"])
+    }
+
+    @Test
+    fun `the stock layout has no demo screens and groups history already`() {
+        assertNull(HomeUpgrades.removeDemoScreens(defaultExperience()))
+        assertNull(HomeUpgrades.historyByDate(defaultExperience()))
+    }
+
+    @Test
+    fun `an ungrouped history list gets day headings`() {
+        val ungrouped = defaultExperience().applied(
+            Patch(listOf(PatchOp.SetProps(DefaultIds.LIBRARY_HISTORY_LIST, buildJsonObject { put("groupByDate", false) })))
+        )
+        val grouped = ungrouped.applied(assertIs<Patch>(HomeUpgrades.historyByDate(ungrouped)))
+        assertEquals(true, VideoListSpec.of(grouped.findNode(DefaultIds.LIBRARY_HISTORY_LIST)!!.second as Node.Component).groupByDate)
+    }
+
     @Test
     fun `the stock Library already searches history`() {
         assertNull(HomeUpgrades.historySearch(defaultExperience()))

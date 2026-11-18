@@ -46,6 +46,7 @@ data class VideoListSpec(
     val showChannelAvatar: Boolean,
     val showProgress: Boolean,
     val showMenu: Boolean,
+    val groupByDate: Boolean,
     val titleMaxLines: Int,
     val thumbnailRatio: ThumbnailRatio,
     val maxItems: Int,
@@ -78,6 +79,7 @@ data class VideoListSpec(
                 showChannelAvatar = p.bool("showChannelAvatar"),
                 showProgress = p.bool("showProgress"),
                 showMenu = p.bool("showMenu"),
+                groupByDate = p.bool("groupByDate"),
                 titleMaxLines = p.int("titleMaxLines"),
                 thumbnailRatio = when (p.string("thumbnailRatio")) {
                     "4:3" -> ThumbnailRatio.Classic

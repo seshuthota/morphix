@@ -146,7 +146,9 @@ fun SettingsScreen(
                 onAddYourTaste = viewModel::addYourTaste,
                 onResetForYou = { confirmResetForYou = true },
                 onClearNotInterested = viewModel::clearNotInterested,
-                onUpgradeHome = viewModel::upgradeHome
+                onUpgradeHome = viewModel::upgradeHome,
+                onGroupHistoryByDate = viewModel::groupHistoryByDate,
+                onRemoveDemoScreens = viewModel::removeDemoScreens
             )
         }
     )
@@ -433,7 +435,9 @@ internal fun ForYouSection(
     onAddYourTaste: () -> Unit,
     onResetForYou: () -> Unit,
     onClearNotInterested: () -> Unit,
-    onUpgradeHome: () -> Unit = {}
+    onUpgradeHome: () -> Unit = {},
+    onGroupHistoryByDate: () -> Unit = {},
+    onRemoveDemoScreens: () -> Unit = {}
 ) {
     SettingsSection("For you")
     if (state.homeUpgradeAvailable) {
@@ -524,6 +528,22 @@ internal fun ForYouSection(
         ListItem(
             headlineContent = { Text("Show all ${state.hiddenVideos.size} again") },
             trailingContent = { TextButton(onClick = onClearNotInterested) { Text("Clear") } }
+        )
+    }
+    if (state.historyByDateAvailable) {
+        ListItem(
+            headlineContent = { Text("Group history by day") },
+            supportingContent = { Text("Adds Today, Yesterday and date headings to the Library History list.") },
+            trailingContent = { TextButton(onClick = onGroupHistoryByDate) { Text("Add") } }
+        )
+    }
+    if (state.demoCleanupAvailable) {
+        ListItem(
+            headlineContent = { Text("Remove unused demo screens") },
+            supportingContent = {
+                Text("The early Tutorials and Learning tracks screens have no tab any more. Undo from Version history.")
+            },
+            trailingContent = { TextButton(onClick = onRemoveDemoScreens) { Text("Remove") } }
         )
     }
     ListItem(

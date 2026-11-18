@@ -90,6 +90,11 @@ sealed interface Action {
     @SerialName("queue.remove")
     data class QueueRemove(val videoId: String) : Action
 
+    /** Moves a queued video to [index] (0 plays next); clamped to the queue's length. */
+    @Serializable
+    @SerialName("queue.move")
+    data class QueueMove(val videoId: String, val index: Int) : Action
+
     @Serializable
     @SerialName("queue.clear")
     data object QueueClear : Action

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,13 +24,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,8 +36,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -73,6 +73,8 @@ fun SearchScreen(
     menu: @Composable () -> Unit = {},
     /** Shows a back arrow before the field; null when Search is the first screen of its stack. */
     onBack: (() -> Unit)? = null,
+    /** Entries for a video's ⋮ menu (queue, collection); empty hides the menu. */
+    videoMenu: (videoId: String) -> List<Pair<String, () -> Unit>> = { emptyList() },
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -113,6 +115,7 @@ fun SearchScreen(
         modifier = modifier,
         menu = menu,
         onBack = onBack,
+        videoMenu = videoMenu,
     )
 }
 
@@ -135,6 +138,8 @@ internal fun SearchContent(
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
     onBack: (() -> Unit)? = null,
+    /** Entries for a video's ⋮ menu (queue, collection); empty hides the menu. */
+    videoMenu: (videoId: String) -> List<Pair<String, () -> Unit>> = { emptyList() },
 ) {
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
@@ -236,6 +241,7 @@ internal fun SearchContent(
                     listState = listState,
                     onVideoClick = onVideoClick,
                     onChannelClick = onChannelClick,
+                    videoMenu = videoMenu,
                 )
             }
         }
@@ -248,6 +254,7 @@ private fun SearchResults(
     listState: androidx.compose.foundation.lazy.LazyListState,
     onVideoClick: (String) -> Unit,
     onChannelClick: (String) -> Unit,
+    videoMenu: (videoId: String) -> List<Pair<String, () -> Unit>>,
 ) {
     val channels = state.results.filterIsInstance<SearchResultItem.Channel>()
     val videos = state.results.filterIsInstance<SearchResultItem.Video>()
@@ -279,6 +286,9 @@ private fun SearchResults(
                     onClick = { onVideoClick(result.item.id) },
                     onChannelClick = result.item.channelUrl?.let { url -> { onChannelClick(url) } },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    menu = videoMenu(result.item.id).takeIf { it.isNotEmpty() }?.let { entries ->
+                        { com.morphix.core.designsystem.component.VideoItemMenu(entries) }
+                    },
                 )
             }
         }

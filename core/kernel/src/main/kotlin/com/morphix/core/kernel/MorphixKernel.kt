@@ -550,6 +550,12 @@ class MorphixKernel @Inject constructor(
                 ActionResult.Ok()
             }
 
+            is Action.QueueMove -> if (queue.move(action.videoId, action.index)) {
+                ActionResult.Ok()
+            } else {
+                reject("not_queued", "That video is not in the queue.")
+            }
+
             Action.QueueClear -> {
                 queue.clear()
                 ActionResult.Ok()

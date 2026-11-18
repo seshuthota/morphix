@@ -31,6 +31,8 @@ fun ChannelScreen(
     onBack: () -> Unit,
     onVideoClick: (videoId: String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Entries for a video's ⋮ menu (queue, collection); empty hides the menu. */
+    videoMenu: (videoId: String) -> List<Pair<String, () -> Unit>> = { emptyList() },
     viewModel: ChannelViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -45,6 +47,7 @@ fun ChannelScreen(
         onRetry = viewModel::retry,
         onLoadMore = viewModel::loadMore,
         modifier = modifier,
+        videoMenu = videoMenu,
     )
 }
 
@@ -57,6 +60,8 @@ internal fun ChannelContent(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Entries for a video's ⋮ menu (queue, collection); empty hides the menu. */
+    videoMenu: (videoId: String) -> List<Pair<String, () -> Unit>> = { emptyList() },
 ) {
     val listState = rememberLazyListState()
 
@@ -97,6 +102,9 @@ internal fun ChannelContent(
                             video = video,
                             onClick = { onVideoClick(video.id) },
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            menu = videoMenu(video.id).takeIf { it.isNotEmpty() }?.let { entries ->
+                                { com.morphix.core.designsystem.component.VideoItemMenu(entries) }
+                            },
                         )
                     }
                     if (state.isLoadingMore) {

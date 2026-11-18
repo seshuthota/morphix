@@ -54,10 +54,19 @@ class SettingsViewModel @Inject constructor(
         interestProfile.interests,
         feedback.feedback,
         settingsRepository.settings,
-        definitionEngine.state.map { state -> state.experience?.let(HomeUpgrades::forYouMainFeed) != null }
-    ) { interests, fb, settings, upgradable ->
+        definitionEngine.state.map { state ->
+            val experience = state.experience
+            LayoutOffers(
+                home = experience?.let(HomeUpgrades::forYouMainFeed) != null,
+                historyByDate = experience?.let(HomeUpgrades::historyByDate) != null,
+                demoCleanup = experience?.let(HomeUpgrades::removeDemoScreens) != null
+            )
+        }
+    ) { interests, fb, settings, offers ->
         ForYouSettings(
-            homeUpgradeAvailable = upgradable,
+            homeUpgradeAvailable = offers.home,
+            historyByDateAvailable = offers.historyByDate,
+            demoCleanupAvailable = offers.demoCleanup,
             aiLabels = settings.aiInterestLabels,
             pauseHistory = settings.pauseHistory,
             pauseLearning = settings.pauseLearning,
@@ -94,6 +103,42 @@ class SettingsViewModel @Inject constructor(
             _message.value = when (result) {
                 is ApplyResult.Rejected -> "Library not changed: ${result.errors.first().message}"
                 else -> "Your taste is now a Library tab. Undo from the menu or Version history."
+            }
+        }
+    }
+
+    /** Day headings in Library History; undoable from version history. */
+    fun groupHistoryByDate() = applyUpgrade(
+        HomeUpgrades::historyByDate,
+        HomeUpgrades.HISTORY_BY_DATE_SUMMARY,
+        done = "History is grouped by day. Undo from the menu or Version history.",
+        nothing = "History is already grouped by day"
+    )
+
+    /** Removes the unused demo screens; undoable from version history. */
+    fun removeDemoScreens() = applyUpgrade(
+        HomeUpgrades::removeDemoScreens,
+        HomeUpgrades.DEMO_CLEANUP_SUMMARY,
+        done = "Removed the unused demo screens. Undo from the menu or Version history.",
+        nothing = "There are no unused demo screens"
+    )
+
+    private fun applyUpgrade(
+        upgrade: (com.morphix.runtime.definition.Experience) -> com.morphix.runtime.definition.Patch?,
+        summary: String,
+        done: String,
+        nothing: String
+    ) {
+        viewModelScope.launch {
+            val patch = definitionEngine.current?.let(upgrade)
+            if (patch == null) {
+                _message.value = nothing
+                return@launch
+            }
+            val result = definitionEngine.apply(patch, source = VersionSource.Manual, summary = summary)
+            _message.value = when (result) {
+                is ApplyResult.Rejected -> "Layout not changed: ${result.errors.first().message}"
+                else -> done
             }
         }
     }
@@ -314,9 +359,15 @@ class SettingsViewModel @Inject constructor(
     }
 }
 
+private data class LayoutOffers(val home: Boolean, val historyByDate: Boolean, val demoCleanup: Boolean)
+
 data class ForYouSettings(
     /** The saved Home still has the old Latest/Trending layout. */
     val homeUpgradeAvailable: Boolean = false,
+    /** Library History has no day headings yet. */
+    val historyByDateAvailable: Boolean = false,
+    /** The saved layout still has the demo Tutorials / Learning tracks screens, unreached. */
+    val demoCleanupAvailable: Boolean = false,
     val aiLabels: Boolean = true,
     val pauseHistory: Boolean = false,
     val pauseLearning: Boolean = false,

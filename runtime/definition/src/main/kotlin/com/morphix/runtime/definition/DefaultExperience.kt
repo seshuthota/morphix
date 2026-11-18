@@ -305,6 +305,7 @@ fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenS
                                     put("layout", "list")
                                     put("cardStyle", "compact")
                                     put("showUploadDate", false)
+                                    put("groupByDate", true)
                                     put("maxItems", 50)
                                     put("whenEmpty", "message")
                                     put("emptyMessage", "Videos you watch appear here.")

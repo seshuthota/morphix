@@ -44,6 +44,13 @@ sealed interface GridItem {
         override val contentType = "header"
     }
 
+    /** A day heading inside a list grouped by watch date. */
+    data class DateHeader(val nodeId: String, val label: String) : GridItem {
+        override val key = "d:$nodeId/$label"
+        override val span = GRID_TRACKS
+        override val contentType = "date-header"
+    }
+
     data class Video(
         val nodeId: String,
         val row: Row.Video,
@@ -55,7 +62,12 @@ sealed interface GridItem {
         override val contentType = if (spec.layout == ListLayout.Grid) "video-grid" else "video-${spec.cardStyle}"
     }
 
-    data class Carousel(val nodeId: String, val rows: List<Row.Video>, val spec: VideoListSpec, val actions: List<LabelledActionSpec> = emptyList()) : GridItem {
+    data class Carousel(
+        val nodeId: String,
+        val rows: List<Row.Video>,
+        val spec: VideoListSpec,
+        val actions: List<LabelledActionSpec> = emptyList()
+    ) : GridItem {
         override val key = "carousel:$nodeId"
         override val span = GRID_TRACKS
         override val contentType = "carousel"
@@ -229,8 +241,10 @@ object ScreenLayout {
             if (rows.isEmpty()) {
                 when {
                     state.isInitialLoading -> return ScreenBody.FullLoading
+
                     state.error != null -> return ScreenBody.FullError(state.error!!)
-                    items.all { it is GridItem.Empty && it.nodeId == paginating.id || it is GridItem.Header } ->
+
+                    items.all { (it is GridItem.Empty && it.nodeId == paginating.id) || it is GridItem.Header } ->
                         return ScreenBody.FullEmpty(paginating.id, spec.emptyMessage, spec.emptyAction?.label)
                 }
             }
@@ -240,8 +254,10 @@ object ScreenLayout {
 
     fun flatten(node: Node, sources: Map<String, SourceState>): List<GridItem> = when (node) {
         is Node.Component -> component(node, sources)
+
         is Node.Container -> when (node.kind) {
             ContainerKind.Column -> node.children.flatMap { flatten(it, sources) }
+
             ContainerKind.Section -> {
                 if (isEmpty(node, sources)) {
                     emptyList()
@@ -249,8 +265,10 @@ object ScreenLayout {
                     listOf(GridItem.Header(node.id, node.title.orEmpty())) + node.children.flatMap { flatten(it, sources) }
                 }
             }
+
             ContainerKind.Row, ContainerKind.Grid ->
                 if (isEmpty(node, sources)) emptyList() else listOf(GridItem.Inline(node))
+
             // A tabs container is only legal as a root, where body() selects one section.
             ContainerKind.Tabs -> emptyList()
         }
@@ -260,15 +278,21 @@ object ScreenLayout {
         val state = sources[node.id] ?: SourceState()
         return when (node.component) {
             ComponentNames.VIDEO_LIST -> videoList(node, state)
+
             ComponentNames.CHANNEL_LIST -> channelList(node, state)
+
             ComponentNames.COLLECTION_LIST -> collectionList(node, state)
+
             ComponentNames.COLLECTION_PROGRESS -> {
                 val rows = state.rows.filterIsInstance<Row.Video>()
                 val watched = rows.count { it.watchState == WatchState.Completed }
                 listOf(GridItem.Progress(node.id, watched, rows.size, CollectionProgressSpec.of(node)))
             }
+
             ComponentNames.STAT -> listOf(GridItem.StatItem(node.id, state.rows.size, StatSpec.of(node)))
+
             ComponentNames.BUTTON -> listOf(GridItem.ButtonItem(node.id, ButtonSpec.of(node)))
+
             ComponentNames.EMPTY_HINT -> {
                 val show = node.data == null || (state.hasLoaded && state.rows.isEmpty())
                 if (show) {
@@ -278,6 +302,7 @@ object ScreenLayout {
                     emptyList()
                 }
             }
+
             else -> if (isEmpty(node, sources) && node.component == ComponentNames.TEXT) emptyList() else listOf(GridItem.Leaf(node))
         }
     }
@@ -299,10 +324,33 @@ object ScreenLayout {
         }
         val items: List<GridItem> = when (spec.layout) {
             ListLayout.Carousel -> listOf(GridItem.Carousel(node.id, rows, spec, actions))
-            ListLayout.List -> rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS) }
-            ListLayout.Grid -> rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS / spec.columns.coerceIn(1, 4)) }
+
+            ListLayout.List -> rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS) }.dated(node.id, spec)
+
+            ListLayout.Grid ->
+                rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS / spec.columns.coerceIn(1, 4)) }.dated(node.id, spec)
         }
         return if (spec.paginate && state.isLoadingMore) items + GridItem.LoadingMore(node.id) else items
+    }
+
+    /** The clock date headings are measured against; tests replace it. */
+    internal var clock: () -> Long = System::currentTimeMillis
+
+    /** Puts a day heading before the first video of each day, when the list asks for it. */
+    private fun List<GridItem.Video>.dated(nodeId: String, spec: VideoListSpec): List<GridItem> {
+        if (!spec.groupByDate || none { it.row.watchedAt != null }) return this
+        val now = clock()
+        val zone = java.time.ZoneId.systemDefault()
+        var previous: String? = null
+        return flatMap { item ->
+            val label = item.row.watchedAt?.let { DateGroups.label(it, now, zone) } ?: previous
+            if (label != null && label != previous) {
+                previous = label
+                listOf(GridItem.DateHeader(nodeId, label), item)
+            } else {
+                listOf(item)
+            }
+        }
     }
 
     private fun channelList(node: Node.Component, state: SourceState): List<GridItem> {
@@ -355,24 +403,30 @@ object ScreenLayout {
      */
     fun isEmpty(node: Node, sources: Map<String, SourceState>): Boolean = when (node) {
         is Node.Container -> node.children.all { isEmpty(it, sources) }
+
         is Node.Component -> when (node.component) {
             ComponentNames.VIDEO_LIST -> {
                 val spec = VideoListSpec.of(node)
                 spec.whenEmpty == WhenEmpty.Hide &&
                     sources[node.id]?.rows.orEmpty().none { it is Row.Video }
             }
+
             ComponentNames.CHANNEL_LIST -> {
                 val spec = ChannelListSpec.of(node)
                 spec.whenEmpty == WhenEmpty.Hide &&
                     sources[node.id]?.rows.orEmpty().none { it is Row.Channel }
             }
+
             ComponentNames.COLLECTION_LIST -> {
                 val spec = CollectionListSpec.of(node)
                 spec.whenEmpty == WhenEmpty.Hide &&
                     sources[node.id]?.rows.orEmpty().none { it is Row.Collection }
             }
+
             ComponentNames.TEXT -> TextSpec.of(node).text.isBlank()
+
             ComponentNames.SPACER -> true
+
             else -> false
         }
     }
@@ -383,6 +437,7 @@ object ScreenLayout {
      */
     private fun isPending(node: Node, sources: Map<String, SourceState>): Boolean = when (node) {
         is Node.Container -> node.children.any { isPending(it, sources) }
+
         is Node.Component -> {
             val state = sources[node.id]
             val hides = when (node.component) {
@@ -408,6 +463,7 @@ object ScreenLayout {
                     val spec = VideoListSpec.of(node)
                     if (spec.paginate && spec.layout != ListLayout.Carousel) found = node
                 }
+
                 is Node.Container -> node.children.forEach {
                     visit(it, flattenable && node.kind != ContainerKind.Row && node.kind != ContainerKind.Grid)
                 }

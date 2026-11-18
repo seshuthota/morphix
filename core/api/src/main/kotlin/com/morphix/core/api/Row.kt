@@ -36,7 +36,9 @@ sealed interface Row {
         /** Collection item fields, empty outside the `collection` source. */
         val fields: Map<String, String> = emptyMap(),
         /** Optional "Why this" line, set by the For you source. */
-        val reason: String? = null
+        val reason: String? = null,
+        /** When the user last watched it, in epoch millis; set by the history source only. */
+        val watchedAt: Long? = null
     ) : Row
 
     @Serializable

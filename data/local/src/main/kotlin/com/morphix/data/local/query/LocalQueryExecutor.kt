@@ -183,7 +183,8 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                         completedAt = longOrNull("completedAt"),
                         positionMs = longOrNull("positionMs")
                     ),
-                    positionMs = longOrNull("positionMs") ?: 0L
+                    positionMs = longOrNull("positionMs") ?: 0L,
+                    watchedAt = longIfPresent("watchedAt")
                 )
             }
         }
@@ -295,7 +296,8 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                        COALESCE(v.isLive, f.isLive) AS isLive,
                        h.positionMs AS positionMs,
                        h.durationMs AS durationMs,
-                       h.completedAt AS completedAt
+                       h.completedAt AS completedAt,
+                       h.lastWatchedAt AS watchedAt
                 FROM watch_history h
                 LEFT JOIN videos v ON v.id = h.videoId
                 LEFT JOIN feed_items f ON f.videoId = h.videoId
@@ -617,6 +619,12 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
     }
 
     private fun Cursor.long(column: String): Long = getLong(getColumnIndexOrThrow(column))
+
+    /** For a column only some sources select (history's `watchedAt`). */
+    private fun Cursor.longIfPresent(column: String): Long? {
+        val index = getColumnIndex(column)
+        return if (index < 0 || isNull(index)) null else getLong(index)
+    }
 
     private fun Cursor.longOrNull(column: String): Long? {
         val index = getColumnIndexOrThrow(column)

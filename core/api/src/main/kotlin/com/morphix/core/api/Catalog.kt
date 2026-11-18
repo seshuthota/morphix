@@ -329,6 +329,12 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "Put a video at the end of the playback queue. When nothing is playing the video opens now.",
     ),
     ActionCapability("queue.remove", listOf(ParamCapability("videoId", "string")), "Take a video out of the playback queue."),
+    ActionCapability(
+        "queue.move",
+        listOf(ParamCapability("videoId", "string"), ParamCapability("index", "int")),
+        "Move a queued video to a new place; index 0 plays next. Rejected with not_queued when the " +
+            "video is not in the queue.",
+    ),
     ActionCapability("queue.clear", emptyList(), "Empty the playback queue."),
     ActionCapability(
         "queue.skip",

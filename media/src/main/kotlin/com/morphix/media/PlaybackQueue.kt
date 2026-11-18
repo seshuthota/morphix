@@ -37,6 +37,21 @@ class PlaybackQueue @Inject constructor(private val store: QueueStore) {
     @Synchronized
     fun remove(videoId: String) = set(_items.value.filterNot { it.id == videoId })
 
+    /**
+     * Moves the queued [videoId] to [toIndex] (clamped to the queue). Returns false, and changes
+     * nothing, when the video is not queued.
+     */
+    @Synchronized
+    fun move(videoId: String, toIndex: Int): Boolean {
+        val list = _items.value
+        val from = list.indexOfFirst { it.id == videoId }
+        if (from < 0) return false
+        val to = toIndex.coerceIn(0, list.lastIndex)
+        if (from == to) return true
+        set(list.toMutableList().apply { add(to, removeAt(from)) })
+        return true
+    }
+
     @Synchronized
     fun clear() = set(emptyList())
 

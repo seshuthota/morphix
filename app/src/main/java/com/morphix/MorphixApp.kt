@@ -423,6 +423,15 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                     { stack.removeAt(stack.lastIndex) }
                                 } else {
                                     null
+                                },
+                                videoMenu = { videoId ->
+                                    com.morphix.core.designsystem.component.videoMenuEntries(
+                                        videoId = videoId,
+                                        onQueue = { id, next ->
+                                            viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
+                                        },
+                                        onAddToCollection = { id -> addToCollectionVideo = id }
+                                    )
                                 }
                             )
                         }
@@ -488,7 +497,16 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                             ChannelScreen(
                                 channelUrl = destination.url,
                                 onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) }
+                                onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
+                                videoMenu = { videoId ->
+                                    com.morphix.core.designsystem.component.videoMenuEntries(
+                                        videoId = videoId,
+                                        onQueue = { id, next ->
+                                            viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
+                                        },
+                                        onAddToCollection = { id -> addToCollectionVideo = id }
+                                    )
+                                }
                             )
                         }
                     }

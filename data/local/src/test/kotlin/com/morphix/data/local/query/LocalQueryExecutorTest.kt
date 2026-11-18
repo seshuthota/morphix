@@ -145,6 +145,9 @@ class LocalQueryExecutorTest {
     fun `history sorts by last watched and filters by state`() = runTest {
         val all = data(Query(Sources.HISTORY, limit = 50))
         assertEquals(listOf("v2", "v1"), all.rows.ids())
+        // Only history carries the watch time; the list's date headings read it.
+        assertEquals(listOf(now, now - 1000), all.rows.map { (it as Row.Video).watchedAt })
+        assertEquals(null, (data(Query(Sources.FEED)).rows.firstOrNull() as? Row.Video)?.watchedAt)
 
         val completed = data(
             Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.Completed))

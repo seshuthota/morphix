@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
@@ -63,7 +65,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -74,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.morphix.core.designsystem.component.CommentRow
@@ -355,18 +361,14 @@ fun VideoScreen(
                                             key = { "queue_${it.id}" },
                                             contentType = { "queue" }
                                         ) { queued ->
-                                            VideoCard(
-                                                props = VideoCardProps(
-                                                    style = com.morphix.core.designsystem.component.CardStyle.Compact
-                                                ),
-                                                video = if (queued.title.isBlank()) queued.copy(title = "Loading…") else queued,
+                                            QueuedVideoRow(
+                                                video = queued,
+                                                index = queue.indexOf(queued),
+                                                count = queue.size,
                                                 onClick = { playQueued(queued) },
-                                                modifier = Modifier.testTag("queue:${queued.id}"),
-                                                menu = {
-                                                    QueueItemMenu(
-                                                        entries = listOf("Remove from queue" to { viewModel.removeFromQueue(queued.id) })
-                                                    )
-                                                }
+                                                onRemove = { viewModel.removeFromQueue(queued.id) },
+                                                onMove = { to -> viewModel.moveInQueue(queued.id, to) },
+                                                modifier = Modifier.animateItem()
                                             )
                                         }
                                     }
@@ -382,15 +384,12 @@ fun VideoScreen(
                                             video = related,
                                             onClick = { onVideoClick(related.id) },
                                             modifier = Modifier.padding(bottom = 4.dp),
-                                            menu = onQueue?.let { enqueue ->
-                                                {
-                                                    QueueItemMenu(
-                                                        entries = listOf(
-                                                            "Play next" to { enqueue(related.id, true) },
-                                                            "Add to queue" to { enqueue(related.id, false) }
-                                                        )
-                                                    )
-                                                }
+                                            menu = com.morphix.core.designsystem.component.videoMenuEntries(
+                                                videoId = related.id,
+                                                onQueue = onQueue,
+                                                onAddToCollection = onAddToCollection
+                                            ).takeIf { it.isNotEmpty() }?.let { entries ->
+                                                { com.morphix.core.designsystem.component.VideoItemMenu(entries) }
                                             }
                                         )
                                     }
@@ -817,29 +816,94 @@ private fun QueueHeader(count: Int, onClear: () -> Unit) {
     }
 }
 
-/** A card's three-dot menu with native entries only. */
+/**
+ * One "Up next" video: swipe it sideways to remove it, or drag the handle to move it. The drag
+ * moves the item one place each time it passes half a row, so the list reorders under the finger.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QueueItemMenu(entries: List<Pair<String, () -> Unit>>) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp).testTag("queue-menu")) {
-            Icon(
-                Icons.Filled.MoreVert,
-                contentDescription = "More",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            entries.forEach { (label, handler) ->
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                        open = false
-                        handler()
-                    }
+private fun QueuedVideoRow(
+    video: com.morphix.core.model.VideoItem,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    onMove: (toIndex: Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentIndex by androidx.compose.runtime.rememberUpdatedState(index)
+    val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState()
+    androidx.compose.runtime.LaunchedEffect(dismiss.currentValue) {
+        if (dismiss.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) onRemove()
+    }
+    var dragY by remember { mutableStateOf(0f) }
+    var rowHeight by remember { mutableStateOf(1) }
+    androidx.compose.material3.SwipeToDismissBox(
+        state = dismiss,
+        backgroundContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Text("Remove", color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        },
+        modifier = modifier
+            .testTag("queue:${video.id}")
+            .onSizeChanged { rowHeight = it.height.coerceAtLeast(1) }
+            .zIndex(if (dragY != 0f) 1f else 0f)
+            .graphicsLayer { translationY = dragY }
+    ) {
+        Row(
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("queue-drag:${video.id}")
+                    .pointerInput(video.id) {
+                        detectDragGestures(
+                            onDragEnd = { dragY = 0f },
+                            onDragCancel = { dragY = 0f }
+                        ) { change, amount ->
+                            change.consume()
+                            dragY += amount.y
+                            val half = rowHeight / 2f
+                            if (dragY > half && currentIndex < count - 1) {
+                                onMove(currentIndex + 1)
+                                dragY -= rowHeight
+                            } else if (dragY < -half && currentIndex > 0) {
+                                onMove(currentIndex - 1)
+                                dragY += rowHeight
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.DragHandle,
+                    contentDescription = "Drag to reorder",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            VideoCard(
+                props = VideoCardProps(style = com.morphix.core.designsystem.component.CardStyle.Compact),
+                video = if (video.title.isBlank()) video.copy(title = "Loading…") else video,
+                onClick = onClick,
+                modifier = Modifier.weight(1f),
+                menu = {
+                    com.morphix.core.designsystem.component.VideoItemMenu(
+                        entries = buildList {
+                            if (index > 0) add("Move to top" to { onMove(0) })
+                            add("Remove from queue" to onRemove)
+                        }
+                    )
+                }
+            )
         }
     }
 }

@@ -109,6 +109,8 @@ class VideoViewModel @Inject constructor(
 
     fun clearQueue() = playbackQueue.clear()
 
+    fun moveInQueue(videoId: String, toIndex: Int) = playbackQueue.move(videoId, toIndex)
+
     private data class DetailsState(
         val details: StreamDetails? = null,
         /** Community branding is a display overlay; [details] keeps the real title for history. */

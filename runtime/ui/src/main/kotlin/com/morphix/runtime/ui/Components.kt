@@ -626,6 +626,14 @@ internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
     when (item) {
         is GridItem.Header -> SectionHeader(title = item.title, modifier = Modifier.padding(top = 8.dp).testTag("section:${item.nodeId}"))
 
+        is GridItem.DateHeader -> Text(
+            text = item.label,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+                .testTag("date:${item.label}")
+        )
+
         is GridItem.Video -> {
             // The feed card runs edge to edge and carries its own insets and bottom gap; in a
             // multi-column feed (landscape) it becomes a rounded card in a padded cell.

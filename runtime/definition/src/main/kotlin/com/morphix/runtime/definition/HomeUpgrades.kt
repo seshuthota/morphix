@@ -136,6 +136,64 @@ object HomeUpgrades {
         return Patch(ops)
     }
 
+    /** Turns on day headings in Library History. Null when the list is gone or already grouped. */
+    fun historyByDate(experience: Experience): Patch? {
+        val list = experience.findNode(DefaultIds.LIBRARY_HISTORY_LIST)?.second as? Node.Component ?: return null
+        if (list.component != ComponentNames.VIDEO_LIST || VideoListSpec.of(list).groupByDate) return null
+        return Patch(
+            listOf(
+                PatchOp.SetProps(
+                    list.id,
+                    kotlinx.serialization.json.buildJsonObject { put("groupByDate", kotlinx.serialization.json.JsonPrimitive(true)) }
+                )
+            )
+        )
+    }
+
+    /** The screens and data sources the early demo patches added (Demo 2: tutorials, learning tracks). */
+    private val DEMO_SCREENS = listOf("tutorials", "learn", "learnTrack")
+    private val DEMO_SOURCES = listOf("unfinishedTutorials", "learningTracks", "trackItems")
+
+    /**
+     * Removes the demo Tutorials and Learning-tracks screens and their data sources when nothing
+     * reaches them: no bottom-bar tab and no navigation from a screen that stays. A demo screen the
+     * user still opens from a tab is kept, with whatever it links to. Null when there is nothing to
+     * remove.
+     */
+    fun removeDemoScreens(experience: Experience): Patch? {
+        val present = DEMO_SCREENS.filter { experience.screen(it) != null }
+        if (present.isEmpty() && DEMO_SOURCES.none { it in experience.dataSources }) return null
+        val tabScreens = experience.navigation.tabs.map { it.screen }.toSet() + experience.navigation.startScreen
+
+        fun mentions(screen: Screen, name: String) =
+            DefinitionJson.encodeToString(Screen.serializer(), screen).contains("\"$name\"")
+
+        // Keep a demo screen that is a tab, or that a kept screen links to, until nothing changes.
+        val kept = present.filter { it in tabScreens }.toMutableSet()
+        var changed = true
+        while (changed) {
+            changed = false
+            val keptScreens = experience.screens.filter { it.id !in present || it.id in kept }
+            present.filter { it !in kept }.forEach { id ->
+                if (keptScreens.any { screen -> screen.id != id && mentions(screen, id) }) changed = kept.add(id) || changed
+            }
+        }
+        val removedScreens = present.filterNot { it in kept }
+        val remaining = experience.screens.filterNot { it.id in removedScreens }
+        val workflowsJson = experience.workflows.joinToString { DefinitionJson.encodeToString(Workflow.serializer(), it) }
+        val removedSources = DEMO_SOURCES.filter { name ->
+            name in experience.dataSources &&
+                remaining.none { mentions(it, name) } &&
+                !workflowsJson.contains("\"$name\"")
+        }
+        if (removedScreens.isEmpty() && removedSources.isEmpty()) return null
+        return Patch(removedScreens.map { PatchOp.RemoveScreen(it) } + removedSources.map { PatchOp.RemoveDataSource(it) })
+    }
+
+    const val HISTORY_BY_DATE_SUMMARY = "Library: History grouped by day"
+
+    const val DEMO_CLEANUP_SUMMARY = "Removed the unused demo Tutorials and Learning tracks screens"
+
     const val HISTORY_SEARCH_SUMMARY = "Library: History has a search field"
 
     const val YOUR_TASTE_SUMMARY = "Library: a Your taste tab lists hidden videos and channels"

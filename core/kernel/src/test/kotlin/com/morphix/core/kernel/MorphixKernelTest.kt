@@ -223,6 +223,11 @@ class MorphixKernelTest {
         assertEquals(listOf("b", "c", "a"), queue.items.value.map { it.id })
         kernel.perform(Action.QueueRemove("c"))
         assertEquals(listOf("b", "a"), queue.items.value.map { it.id })
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.QueueMove("a", 0)))
+        assertEquals(listOf("a", "b"), queue.items.value.map { it.id })
+        kernel.perform(Action.QueueMove("a", 1))
+        assertEquals(listOf("b", "a"), queue.items.value.map { it.id })
+        assertEquals("not_queued", (kernel.perform(Action.QueueMove("zz", 0)) as ActionResult.Rejected).code)
 
         val playing = kernel.perform(Action.QueueAdd("v0"))
         assertEquals(RejectCodes.INVALID_ARGUMENT, (playing as ActionResult.Rejected).code)

@@ -21,6 +21,26 @@ class PlaybackQueueTest {
     }
 
     @Test
+    fun `move reorders, clamps the index and is saved`() {
+        val store = FakeQueueStore()
+        val queue = PlaybackQueue(store)
+        listOf("a", "b", "c", "d").forEach { queue.add(video(it)) }
+
+        assertTrue(queue.move("d", 0))
+        assertEquals(listOf("d", "a", "b", "c"), queue.items.value.map { it.id })
+        assertTrue(queue.move("a", 99))
+        assertEquals(listOf("d", "b", "c", "a"), queue.items.value.map { it.id })
+        assertTrue(queue.move("b", -3))
+        assertEquals(listOf("b", "d", "c", "a"), queue.items.value.map { it.id })
+        assertEquals(listOf("b", "d", "c", "a"), store.saved.last().map { it.id })
+
+        val saves = store.saved.size
+        assertFalse(queue.move("zz", 0))
+        assertTrue(queue.move("b", 0))
+        assertEquals(saves, store.saved.size, "a missing video or a no-op move writes nothing")
+    }
+
+    @Test
     fun `holds each video once and polls in order`() {
         val queue = PlaybackQueue()
         assertTrue(queue.add(video("a")))

@@ -166,6 +166,12 @@ object ComponentRegistry {
             bool("showChannelAvatar", true, "Channel avatar next to the title (standard and large cards)."),
             bool("showProgress", true, "Watched-progress bar on the thumbnail."),
             bool("showMenu", true, "The three-dot menu on each card (item actions and Add to collection)."),
+            bool(
+                "groupByDate",
+                false,
+                "Day headings (Today, Yesterday, Monday, Nov 3) by when each video was watched. Only " +
+                    "the history source has watch times; list and grid layouts only."
+            ),
             int("titleMaxLines", 1, 3, 2, "Maximum title lines."),
             enum("thumbnailRatio", listOf("16:9", "4:3", "1:1"), "16:9", "Thumbnail aspect ratio."),
             int("maxItems", 1, 50, 20, "How many rows to show when not paginating."),
