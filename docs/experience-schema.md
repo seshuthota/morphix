@@ -128,6 +128,7 @@ All list props and defaults are also in the generated JSON Schema.
 | `cardStyle` | standard \| feed (square thumbnail edge to edge, avatar, title and one line of channel, views and age) \| compact \| large \| tile (v5: thumbnail above, no avatar; 220dp wide in a carousel) | standard |
 | `showMenu` | bool (v5) — the three-dot menu beside the title | true |
 | `groupByDate` | bool — day headings (Today, Yesterday, Monday, Nov 3) by watch time; history source only, list and grid layouts | false |
+| `noteField` | key of a text item field (e.g. `note`): shown under each card and editable by the user via `item.setField`; collection source only | "" |
 | `showDuration`, `showViews`, `showUploadDate`, `showChannelName`, `showChannelAvatar`, `showProgress` | bool | true |
 | `titleMaxLines` | 1–3 | 2 |
 | `thumbnailRatio` | 16:9 \| 4:3 \| 1:1 | 16:9 |

@@ -111,7 +111,9 @@ class RenderActions(
     /** The playback queue: "Play next" ([next] true) or "Add to queue"; null hides both menu rows. */
     val onQueue: ((row: DataRow.Video, next: Boolean) -> Unit)? = null,
     /** The native rename and delete dialogs for a collection row; null hides both menu rows. */
-    val onManageCollection: ((row: DataRow.Collection, change: CollectionChangeKind) -> Unit)? = null
+    val onManageCollection: ((row: DataRow.Collection, change: CollectionChangeKind) -> Unit)? = null,
+    /** Saves a card's note for a list with `noteField`. */
+    val onSetNote: (nodeId: String, row: DataRow.Video, text: String) -> Unit = { _, _, _ -> }
 )
 
 /** What the user picked in a collection row's overflow menu. */
@@ -176,6 +178,31 @@ internal fun RenderedVideo(
     val addToCollection = actions.onAddToCollection
     val queue = actions.onQueue
     val hasMenu = spec.showMenu && (itemActions.isNotEmpty() || addToCollection != null || queue != null)
+    val noteKey = spec.noteField
+    if (noteKey != null) {
+        androidx.compose.foundation.layout.Column(modifier) {
+            RenderedVideoCard(nodeId, row, spec, actions, Modifier, itemActions, inset, hasMenu)
+            NoteLine(nodeId, row, note = row.fields[noteKey].orEmpty(), onSave = { text -> actions.onSetNote(nodeId, row, text) })
+        }
+    } else {
+        RenderedVideoCard(nodeId, row, spec, actions, modifier, itemActions, inset, hasMenu)
+    }
+}
+
+@Composable
+private fun RenderedVideoCard(
+    nodeId: String,
+    row: DataRow.Video,
+    spec: VideoListSpec,
+    actions: RenderActions,
+    modifier: Modifier,
+    itemActions: List<LabelledActionSpec>,
+    inset: Boolean,
+    hasMenu: Boolean
+) {
+    val tokens = LocalThemeTokens.current
+    val addToCollection = actions.onAddToCollection
+    val queue = actions.onQueue
     VideoCard(
         props = spec.cardProps(tokens.cornerRadius).copy(reason = row.reason).let { if (inset) it.copy(inset = true) else it },
         video = row.toVideoItem(),
@@ -803,3 +830,43 @@ private fun InlineVideoList(node: Node.Component, state: SourceState, actions: R
         }
     }
 }
+
+/** A collection item's note under its card (`noteField`): tap to add or edit it. */
+@Composable
+private fun NoteLine(nodeId: String, row: DataRow.Video, note: String, onSave: (String) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    Text(
+        text = note.ifBlank { "Add a note" },
+        style = MaterialTheme.typography.bodySmall,
+        color = if (note.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { editing = true }
+            .padding(horizontal = Gutter, vertical = 6.dp)
+            .testTag("note:$nodeId:${row.id}")
+    )
+    if (editing) {
+        var text by remember { mutableStateOf(note) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("Note") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= MAX_NOTE) text = it },
+                    placeholder = { Text("What to remember about this video") },
+                    modifier = Modifier.testTag("note-input")
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    onSave(text)
+                    editing = false
+                }) { Text("Save") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { editing = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+private const val MAX_NOTE = 500

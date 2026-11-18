@@ -97,7 +97,8 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         onApplyUpdates = controller::applyUpdates,
         onAddToCollection = onAddToCollection,
         onManageCollection = onManageCollection,
-        onQueue = onQueue
+        onQueue = onQueue,
+        onSetNote = { nodeId, row, text -> viewModelScope.launch { controller.setNote(nodeId, row, text) } }
     )
 }
 

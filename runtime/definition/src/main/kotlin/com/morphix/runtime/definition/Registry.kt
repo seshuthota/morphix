@@ -130,6 +130,7 @@ object ComponentRegistry {
     const val MAX_HINT_TITLE = 80
     const val MAX_ITEM_ACTIONS = 3
     const val MAX_ACTION_LABEL = 40
+    const val MAX_FIELD_KEY = 40
 
     private fun bool(name: String, default: Boolean, description: String) =
         PropDescriptor(name, PropType.Bool, JsonPrimitive(default), description)
@@ -166,6 +167,13 @@ object ComponentRegistry {
             bool("showChannelAvatar", true, "Channel avatar next to the title (standard and large cards)."),
             bool("showProgress", true, "Watched-progress bar on the thumbnail."),
             bool("showMenu", true, "The three-dot menu on each card (item actions and Add to collection)."),
+            PropDescriptor(
+                "noteField",
+                PropType.Text(MAX_FIELD_KEY),
+                JsonPrimitive(""),
+                "Key of a text item field, e.g. \"note\": each card shows that field under it and the user " +
+                    "can edit it (item.setField). Only on a list bound to the collection source; empty hides it."
+            ),
             bool(
                 "groupByDate",
                 false,

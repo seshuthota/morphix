@@ -637,6 +637,16 @@ object ExperienceValidator {
                                 "Bind a data source whose source is collection."
                             )
                         }
+                        if (node.component == ComponentNames.VIDEO_LIST && VideoListSpec.of(node).noteField != null &&
+                            spec.source != Sources.COLLECTION
+                        ) {
+                            add(
+                                Codes.WRONG_DATA_SOURCE,
+                                node.id,
+                                "noteField edits a collection item's field, but '$dataName' is '${spec.source}'.",
+                                "Bind a collection source, or set noteField to \"\"."
+                            )
+                        }
                         if (spec.source == Sources.COLLECTION) itemRefs += Refs.ITEM_COLLECTION_ID
                     }
                 }

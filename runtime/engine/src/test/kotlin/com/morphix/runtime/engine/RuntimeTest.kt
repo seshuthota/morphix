@@ -15,6 +15,8 @@ import com.morphix.runtime.definition.DemoPatches
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.NativeScreens
 import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.Patch
+import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.QuerySpec
 import com.morphix.runtime.definition.defaultExperience
@@ -381,6 +383,31 @@ class ScreenControllerTest {
             Action.Navigate(DefaultIds.COLLECTION_SCREEN, mapOf(DefaultIds.COLLECTION_PARAM to "c42")),
             core.performed.last()
         )
+        scope.cancel()
+    }
+
+    @Test
+    fun `a noteField list saves notes through item setField, and other lists refuse`() = runTest(UnconfinedTestDispatcher()) {
+        val noted = DefinitionPipeline.apply(
+            defaultExperience(),
+            Patch(listOf(PatchOp.SetProps(DefaultIds.COLLECTION_LIST, buildJsonObject { put("noteField", "note") })))
+        )
+        val experience = (noted as PatchResult.Applied).experience
+        val (core, flow) = setup(experience)
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller = ScreenController(core, flow, DefaultIds.COLLECTION_SCREEN, scope, mapOf(DefaultIds.COLLECTION_PARAM to "c7"))
+        assertIs<ActionResult.Ok>(controller.setNote(DefaultIds.COLLECTION_LIST, video("v9"), "  chapter 3 is the key part "))
+        assertEquals(Action.ItemSetField("c7", "v9", "note", "chapter 3 is the key part"), core.performed.last())
+
+        val plain =
+            ScreenController(
+                core,
+                MutableStateFlow(defaultExperience()),
+                DefaultIds.COLLECTION_SCREEN,
+                scope,
+                mapOf(DefaultIds.COLLECTION_PARAM to "c7")
+            )
+        assertIs<ActionResult.Rejected>(plain.setNote(DefaultIds.COLLECTION_LIST, video("v9"), "x"))
         scope.cancel()
     }
 

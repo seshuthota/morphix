@@ -223,6 +223,14 @@ class ScreenController(
         return dispatch(spec.action, row, nodeId)
     }
 
+    /** Saves the note a list's `noteField` shows for [row], through `item.setField`. */
+    suspend fun setNote(nodeId: String, row: Row.Video, text: String): ActionResult {
+        val node = component(nodeId) ?: return rejected("Unknown component '$nodeId'")
+        val key = VideoListSpec.of(node).noteField ?: return rejected("List '$nodeId' has no noteField")
+        val collectionId = itemRefs(nodeId)[Refs.ITEM_COLLECTION_ID] ?: return rejected("List '$nodeId' is not a collection")
+        return core.perform(Action.ItemSetField(collectionId, row.id, key, text.trim()))
+    }
+
     suspend fun emptyAction(nodeId: String): ActionResult {
         val node = component(nodeId) ?: return rejected("Unknown component '$nodeId'")
         val action = when (node.component) {

@@ -245,8 +245,9 @@ class RandomExperiences(seed: Long) {
 
     /** A random legal value for a subset of the descriptor's props. */
     fun randomProps(descriptor: ComponentDescriptor): JsonObject = JsonObject(
-        // `writes` names a screen param, so a random one would almost never resolve.
-        descriptor.props.filter { it.name != "writes" && random.nextBoolean() }.mapNotNull { prop ->
+        // `writes` names a screen param, so a random one would almost never resolve; `noteField`
+        // is legal only on a collection-bound list, which a random binding rarely is.
+        descriptor.props.filter { it.name !in setOf("writes", "noteField") && random.nextBoolean() }.mapNotNull { prop ->
             randomValue(prop.type)?.let { prop.name to it }
         }.toMap()
     )

@@ -667,6 +667,21 @@ class ValidatorTest {
 
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("p", ComponentNames.COLLECTION_PROGRESS, data = "feed")), sources)
             .assertError(Codes.WRONG_DATA_SOURCE, "p")
+        // A note edits a collection item's field, so it needs a collection source.
+        withHomeRoot(
+            column(Ids.HOME_ROOT, Node.Component("l", ComponentNames.VIDEO_LIST, props("noteField" to "note"), data = "feed")),
+            sources
+        )
+            .assertError(Codes.WRONG_DATA_SOURCE, "l")
+        defaultExperience().let { stock ->
+            (
+                DefinitionPipeline.apply(
+                    stock,
+                    Patch(listOf(PatchOp.SetProps(Ids.COLLECTION_LIST, props("noteField" to "note"))))
+                ) as PatchResult.Applied
+                )
+                .experience.assertValid()
+        }
         withHomeRoot(
             column(
                 Ids.HOME_ROOT,
