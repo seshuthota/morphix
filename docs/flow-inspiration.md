@@ -307,9 +307,9 @@ sub-page, and network wake mode. The close-app timer, background/PiP policy and 
 dismissed rows, pause-learning/history gate, a definition-driven "Your taste" tab, history search,
 per-channel subscription refresh TTL. Keyset paging and date grouping are deferred with reasons.
 
-**Slice 5 — offline and breadth:** Media3 `DownloadManager` downloads on the shared cache (Flow's
-queue/validation/resume *behaviour* only), read-only SponsorBlock/DeArrow, local media, baseline
-profile + startup benchmark.
+**Slice 5 — offline and breadth (in progress):** Media3 `DownloadManager` downloads with a dedicated
+cache (queue/validation/resume *behaviour* from Flow, not its transfer code), read-only
+SponsorBlock/DeArrow, local media, baseline profile + startup benchmark.
 
 **Later / only with a requirement:** sync/export, casting, Shorts pool, lyrics, ambient mode.
 **Never:** a second InnerTube extraction stack, the sync2 protocol, or tuned Neuro constants.
