@@ -108,6 +108,8 @@ fun VideoScreen(
     val player by viewModel.player.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
     val sleep by viewModel.sleep.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
+    val copyDiagnostics = { clipboard.setText(AnnotatedString(viewModel.playbackLog())) }
     val listState = rememberLazyListState()
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -204,6 +206,7 @@ fun VideoScreen(
             onSelectCaption = viewModel::selectCaption,
             onSetLooping = viewModel::setLooping,
             onRetry = viewModel::retryPlayback,
+            onCopyDiagnostics = copyDiagnostics,
             player = player,
             modifier = modifier.fillMaxSize(),
             doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
@@ -271,6 +274,7 @@ fun VideoScreen(
                         onSelectCaption = viewModel::selectCaption,
                         onSetLooping = viewModel::setLooping,
                         onRetry = viewModel::retryPlayback,
+                        onCopyDiagnostics = copyDiagnostics,
                         player = player,
                         modifier = Modifier.fillMaxWidth(),
                         doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,

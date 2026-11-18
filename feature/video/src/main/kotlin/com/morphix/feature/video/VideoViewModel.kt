@@ -70,8 +70,12 @@ class VideoViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
     private val playbackController: PlaybackController,
     private val playbackQueue: com.morphix.media.PlaybackQueue,
-    private val sleepTimer: com.morphix.media.SleepTimer
+    private val sleepTimer: com.morphix.media.SleepTimer,
+    private val diagnostics: com.morphix.media.PlaybackDiagnostics
 ) : ViewModel() {
+
+    /** The recent playback failures, for the error card's Copy log. */
+    fun playbackLog(): String = diagnostics.asText()
 
     /** The app-wide sleep timer, so it keeps running after this screen is closed. */
     val sleep: kotlinx.coroutines.flow.StateFlow<com.morphix.media.SleepTimer.State> = sleepTimer.state

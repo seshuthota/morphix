@@ -42,7 +42,8 @@ class PlaybackControllerImpl @Inject constructor(
     private val videoSource: VideoSource,
     private val settingsRepository: SettingsRepository,
     private val videoRepository: com.morphix.data.local.VideoRepository,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val diagnostics: PlaybackDiagnostics
 ) : PlaybackController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -117,10 +118,14 @@ class PlaybackControllerImpl @Inject constructor(
             preloadedDetails?.takeIf { it.video.id == videoId }
                 ?: videoSource.streamDetails(videoId)
         } catch (e: SourceException) {
-            fail(PlaybackFailure.from(e.error))
+            val failure = PlaybackFailure.from(e.error)
+            diagnostics.record(videoId, failure)
+            fail(failure)
             return
         } catch (e: Exception) {
-            fail(PlaybackFailure(PlaybackFailure.Kind.Extraction, e.message))
+            val failure = PlaybackFailure(PlaybackFailure.Kind.Extraction, e.message)
+            diagnostics.record(videoId, failure)
+            fail(failure)
             return
         }
         // Stream details carry the authoritative duration; feed rows read it from `videos`.
@@ -135,7 +140,9 @@ class PlaybackControllerImpl @Inject constructor(
             maxHeightOverride = qualityHeightOverride
         )
         if (selection.isEmpty) {
-            fail(PlaybackFailure(PlaybackFailure.Kind.NoStreams))
+            val failure = PlaybackFailure(PlaybackFailure.Kind.NoStreams)
+            diagnostics.record(videoId, failure)
+            fail(failure)
             return
         }
 
@@ -265,9 +272,11 @@ class PlaybackControllerImpl @Inject constructor(
                 val failure = failureFor(error)
                 val id = _playback.value.videoId
                 if (id == null) {
+                    diagnostics.record(null, failure)
                     fail(failure)
                     return
                 }
+                diagnostics.record(id, failure)
                 when (val decision = recovery.onFailure(id, failure)) {
                     is PlaybackRecoveryPolicy.Decision.Stop -> fail(decision.failure)
 

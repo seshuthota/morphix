@@ -20,5 +20,9 @@ abstract class MediaModule {
         @Provides
         @Singleton
         fun sleepTimer(controller: PlaybackController): SleepTimer = SleepTimer(controller)
+
+        @Provides
+        @Singleton
+        fun playbackDiagnostics(): PlaybackDiagnostics = PlaybackDiagnostics()
     }
 }

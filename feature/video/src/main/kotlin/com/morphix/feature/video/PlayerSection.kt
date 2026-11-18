@@ -129,6 +129,8 @@ fun PlayerSection(
     onSetQuality: (Int?) -> Unit,
     onToggleCaptions: (Boolean) -> Unit,
     onRetry: () -> Unit,
+    /** Copies the recent playback failures; null hides the button. */
+    onCopyDiagnostics: (() -> Unit)? = null,
     player: Player?,
     modifier: Modifier = Modifier,
     doubleTapSeekSec: Int = 10,
@@ -378,7 +380,12 @@ fun PlayerSection(
             ) {
                 Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = onRetry) { Text("Retry") }
+                Row {
+                    Button(onClick = onRetry) { Text("Retry") }
+                    if (onCopyDiagnostics != null) {
+                        TextButton(onClick = onCopyDiagnostics) { Text("Copy log", color = Color.White) }
+                    }
+                }
             }
         }
 
