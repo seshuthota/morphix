@@ -114,6 +114,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setSponsorBlock(enabled: Boolean) = update { it.copy(sponsorBlock = enabled) }
+
+    fun setDeArrow(enabled: Boolean) = update { it.copy(deArrow = enabled) }
+
     fun setAiInterestLabels(enabled: Boolean) = update { it.copy(aiInterestLabels = enabled) }
 
     fun removeInterest(label: String) {

@@ -9,7 +9,9 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.youtube.DeArrowClient
 import com.morphix.data.youtube.VideoSource
 import com.morphix.media.PlaybackController
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -72,7 +75,9 @@ class VideoViewModel @Inject constructor(
     private val playbackQueue: com.morphix.media.PlaybackQueue,
     private val sleepTimer: com.morphix.media.SleepTimer,
     private val diagnostics: com.morphix.media.PlaybackDiagnostics,
-    private val downloads: com.morphix.media.MediaDownloadStore
+    private val downloads: com.morphix.media.MediaDownloadStore,
+    private val deArrow: DeArrowClient,
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     /** The recent playback failures, for the error card's Copy log. */
@@ -198,6 +203,23 @@ class VideoViewModel @Inject constructor(
                     }
                     // Comments are not part of a download; the empty state is expected offline.
                     loadComments(newVideoId)
+                    if (settingsRepository.settings.first().deArrow) {
+                        viewModelScope.launch {
+                            val branding = deArrow.branding(newVideoId) ?: return@launch
+                            detailsState.update { state ->
+                                state.details?.let { current ->
+                                    state.copy(
+                                        details = current.copy(
+                                            video = current.video.copy(
+                                                title = branding.title ?: current.video.title,
+                                                thumbnailUrl = branding.thumbnailUrl ?: current.video.thumbnailUrl
+                                            )
+                                        )
+                                    )
+                                } ?: state
+                            }
+                        }
+                    }
                 }
                 .onFailure { error ->
                     detailsState.value = DetailsState(

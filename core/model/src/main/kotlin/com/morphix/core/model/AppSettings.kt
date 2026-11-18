@@ -31,5 +31,9 @@ data class AppSettings(
      * Name "For you" interests with the Assistant's language model. Sends the titles, channels,
      * categories and tags of the most-watched recent videos to that model's provider.
      */
-    val aiInterestLabels: Boolean = true
+    val aiInterestLabels: Boolean = true,
+    /** Skip community-marked sponsor segments (read-only SponsorBlock lookup). */
+    val sponsorBlock: Boolean = false,
+    /** Show DeArrow community titles and thumbnails on the video screen. */
+    val deArrow: Boolean = false
 )

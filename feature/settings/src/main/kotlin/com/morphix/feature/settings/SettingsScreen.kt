@@ -127,6 +127,8 @@ fun SettingsScreen(
         onOpenExperienceDebug = onOpenExperienceDebug,
         onOpenWorkflowRuns = onOpenWorkflowRuns,
         onOpenDownloads = onOpenDownloads,
+        onSponsorBlock = viewModel::setSponsorBlock,
+        onDeArrow = viewModel::setDeArrow,
         modifier = modifier,
         menu = menu,
         forYou = {
@@ -222,6 +224,8 @@ internal fun SettingsContent(
     onOpenExperienceDebug: (() -> Unit)? = null,
     onOpenWorkflowRuns: (() -> Unit)? = null,
     onOpenDownloads: (() -> Unit)? = null,
+    onSponsorBlock: (Boolean) -> Unit = {},
+    onDeArrow: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
     forYou: @Composable () -> Unit = {}
@@ -304,6 +308,21 @@ internal fun SettingsContent(
                 subtitle = "When a video ends, play the next one in its collection, or a related video",
                 checked = settings.autoplayNext,
                 onCheckedChange = onAutoplayNext
+            )
+
+            HorizontalDivider()
+            SettingsSection("Community")
+            SwitchRow(
+                title = "Skip sponsors",
+                subtitle = "Uses the read-only SponsorBlock database (sponsor.ajay.app). Nothing is submitted.",
+                checked = settings.sponsorBlock,
+                onCheckedChange = onSponsorBlock
+            )
+            SwitchRow(
+                title = "Community titles and thumbnails",
+                subtitle = "DeArrow submissions, credited to their contributors. Off by default.",
+                checked = settings.deArrow,
+                onCheckedChange = onDeArrow
             )
 
             HorizontalDivider()

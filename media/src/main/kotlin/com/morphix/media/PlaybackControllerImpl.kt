@@ -14,10 +14,13 @@ import com.morphix.core.model.DownloadMetadata
 import com.morphix.core.model.PlaybackFailure
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceException
+import com.morphix.core.model.SponsorSegment
+import com.morphix.core.model.SponsorSegments
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoQuality
 import com.morphix.core.model.VideoStreamOption
 import com.morphix.data.local.SettingsRepository
+import com.morphix.data.youtube.SponsorBlockClient
 import com.morphix.data.youtube.VideoSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -47,7 +50,8 @@ class PlaybackControllerImpl @Inject constructor(
     private val videoRepository: com.morphix.data.local.VideoRepository,
     private val networkMonitor: NetworkMonitor,
     private val diagnostics: PlaybackDiagnostics,
-    private val downloads: MediaDownloadStore
+    private val downloads: MediaDownloadStore,
+    private val sponsorBlock: SponsorBlockClient
 ) : PlaybackController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -73,6 +77,12 @@ class PlaybackControllerImpl @Inject constructor(
     /** Caps and debounces automatic retries for the current video. */
     private val recovery = PlaybackRecoveryPolicy()
     private var recoveryJob: Job? = null
+
+    /** Community segments for the current video and the ones already skipped in this run. */
+    private var sponsorSegments: List<SponsorSegment> = emptyList()
+    private val skippedSponsors = mutableSetOf<String>()
+    private var sponsorJob: Job? = null
+    private val sponsorCache = mutableMapOf<String, List<SponsorSegment>>()
     private var lastError: String? = null
     private var lastFailure: PlaybackFailure? = null
 
@@ -96,7 +106,10 @@ class PlaybackControllerImpl @Inject constructor(
     init {
         scope.launch {
             while (isActive) {
-                controller?.let { updateState(it) }
+                controller?.let {
+                    maybeSkipSponsor(it)
+                    updateState(it)
+                }
                 delay(500)
             }
         }
@@ -162,6 +175,17 @@ class PlaybackControllerImpl @Inject constructor(
 
         lastDetails = details
         lastSelection = selection
+        sponsorJob?.cancel()
+        sponsorSegments = sponsorCache[videoId].orEmpty()
+        skippedSponsors.clear()
+        if (settings.sponsorBlock && videoId !in sponsorCache) {
+            sponsorJob = scope.launch {
+                val fetched = sponsorBlock.segments(videoId)
+                if (sponsorCache.size >= MAX_SPONSOR_CACHE) sponsorCache.clear()
+                sponsorCache[videoId] = fetched
+                if (_playback.value.videoId == videoId) sponsorSegments = fetched
+            }
+        }
         _playback.update {
             it.copy(
                 canDownload = selection.video != null || selection.audio != null,
@@ -179,6 +203,12 @@ class PlaybackControllerImpl @Inject constructor(
             c.setPlaybackSpeed(settings.defaultSpeed.coerceIn(0.25f, 3f))
             c.play()
         }
+    }
+
+    private fun maybeSkipSponsor(player: Player) {
+        val segment = SponsorSegments.skipAt(sponsorSegments, player.currentPosition, skippedSponsors) ?: return
+        skippedSponsors += segment.uuid
+        player.seekTo(SponsorSegments.targetFor(segment))
     }
 
     private fun fail(failure: PlaybackFailure) {
@@ -336,6 +366,9 @@ class PlaybackControllerImpl @Inject constructor(
             it.clearMediaItems()
         }
         recoveryJob?.cancel()
+        sponsorJob?.cancel()
+        sponsorSegments = emptyList()
+        skippedSponsors.clear()
         recovery.reset()
         audioOnly = false
         lastDetails = null
@@ -501,5 +534,9 @@ class PlaybackControllerImpl @Inject constructor(
             else -> PlaybackFailure.Kind.Unknown
         }
         return PlaybackFailure(kind, "code ${error.errorCode}: ${error.message}")
+    }
+
+    private companion object {
+        const val MAX_SPONSOR_CACHE = 50
     }
 }
