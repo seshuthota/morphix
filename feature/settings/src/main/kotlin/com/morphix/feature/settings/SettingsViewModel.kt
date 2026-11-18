@@ -64,7 +64,9 @@ class SettingsViewModel @Inject constructor(
             interests = interests,
             removedTopics = fb.mutedTopics.sorted(),
             hiddenChannels = fb.hiddenChannels.map { it to (fb.hiddenChannelNames[it] ?: it) }.sortedBy { it.second.lowercase() },
-            notInterestedCount = fb.notInterested.size
+            hiddenVideos = fb.notInterestedTitles
+                .map { (id, title) -> id to title.orEmpty().ifBlank { id } }
+                .sortedBy { it.second.lowercase() }
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouSettings())
 
@@ -95,6 +97,10 @@ class SettingsViewModel @Inject constructor(
 
     fun showChannelAgain(channelId: String) {
         viewModelScope.launch { feedback.unhideChannel(channelId) }
+    }
+
+    fun showVideoAgain(videoId: String) {
+        viewModelScope.launch { feedback.restoreVideo(videoId) }
     }
 
     fun clearNotInterested() {
@@ -270,5 +276,6 @@ data class ForYouSettings(
     val removedTopics: List<String> = emptyList(),
     /** Channel id to name. */
     val hiddenChannels: List<Pair<String, String>> = emptyList(),
-    val notInterestedCount: Int = 0
+    /** Video id to title, for the reversible hidden list. */
+    val hiddenVideos: List<Pair<String, String>> = emptyList()
 )

@@ -135,6 +135,7 @@ fun SettingsScreen(
                 onRemoveInterest = viewModel::removeInterest,
                 onRestoreInterest = viewModel::restoreInterest,
                 onShowChannel = viewModel::showChannelAgain,
+                onShowVideo = viewModel::showVideoAgain,
                 onClearNotInterested = viewModel::clearNotInterested,
                 onUpgradeHome = viewModel::upgradeHome
             )
@@ -364,6 +365,7 @@ internal fun ForYouSection(
     onRemoveInterest: (String) -> Unit,
     onRestoreInterest: (String) -> Unit,
     onShowChannel: (String) -> Unit,
+    onShowVideo: (String) -> Unit,
     onClearNotInterested: () -> Unit,
     onUpgradeHome: () -> Unit = {}
 ) {
@@ -440,10 +442,21 @@ internal fun ForYouSection(
             )
         }
     }
-    if (state.notInterestedCount > 0) {
+    if (state.hiddenVideos.isNotEmpty()) {
+        Text(
+            text = "Videos marked Not interested",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp)
+        )
+        state.hiddenVideos.forEach { (id, title) ->
+            ListItem(
+                headlineContent = { Text(title, maxLines = 1) },
+                supportingContent = { Text("Hidden from For you") },
+                trailingContent = { TextButton(onClick = { onShowVideo(id) }) { Text("Show again") } }
+            )
+        }
         ListItem(
-            headlineContent = { Text("Videos marked Not interested") },
-            supportingContent = { Text("${state.notInterestedCount} hidden from For you") },
+            headlineContent = { Text("Show all ${state.hiddenVideos.size} again") },
             trailingContent = { TextButton(onClick = onClearNotInterested) { Text("Clear") } }
         )
     }

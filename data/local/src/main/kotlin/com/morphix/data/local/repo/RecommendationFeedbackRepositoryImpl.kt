@@ -12,25 +12,24 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 @Singleton
-class RecommendationFeedbackRepositoryImpl @Inject constructor(
-    private val dao: RecommendationFeedbackDao,
-) : RecommendationFeedbackRepository {
+class RecommendationFeedbackRepositoryImpl @Inject constructor(private val dao: RecommendationFeedbackDao) :
+    RecommendationFeedbackRepository {
 
     override val feedback: Flow<RecommendationFeedback> = dao.observeAll().map { rows ->
         val videos = rows.filter { it.kind == KIND_VIDEO }
         RecommendationFeedback(
             notInterested = videos.map { it.key }.toSet(),
             notInterestedChannels = videos.mapNotNull { it.channelKey }.toSet(),
+            notInterestedTitles = videos.associate { it.key to it.label },
             hiddenChannels = rows.filter { it.kind == KIND_CHANNEL }.map { it.key }.toSet(),
             hiddenChannelNames = rows.filter { it.kind == KIND_CHANNEL }.associate { it.key to it.label },
-            mutedTopics = rows.filter { it.kind == KIND_TOPIC }.map { it.key }.toSet(),
+            mutedTopics = rows.filter { it.kind == KIND_TOPIC }.map { it.key }.toSet()
         )
     }
 
-    override suspend fun notInterested(videoId: String, channelId: String?, title: String?): Unit =
-        withContext(Dispatchers.IO) {
-            dao.upsert(RecommendationFeedbackEntity(KIND_VIDEO, videoId, channelId, title, System.currentTimeMillis()))
-        }
+    override suspend fun notInterested(videoId: String, channelId: String?, title: String?): Unit = withContext(Dispatchers.IO) {
+        dao.upsert(RecommendationFeedbackEntity(KIND_VIDEO, videoId, channelId, title, System.currentTimeMillis()))
+    }
 
     override suspend fun hideChannel(channelId: String, channelName: String?): Unit = withContext(Dispatchers.IO) {
         dao.upsert(RecommendationFeedbackEntity(KIND_CHANNEL, channelId, channelId, channelName, System.currentTimeMillis()))
