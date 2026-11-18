@@ -29,8 +29,9 @@ written before the formatter existed (it ratchets from `master`); not reformatte
 | `mistralai/mistral-large-4-1t-a52b`, full suite | **63/69 (91 %)** | Demo 1 21/22, Demo 2 24/26, Demo 3 18/21. 4 failures were provider read timeouts (> 90 s), 1 the case bug above, 1 genuine (it offered "play the related video" instead of saying queueing it is impossible). Recheck of 5: `true black` and `typed collection` pass; `message on subscribe` asked about a limitation instead of proposing; 2 timed out again. |
 | `nvidia/nemotron-3.5-lightning-30b-a3b`, full suite | 51/69 (74 %) | Fast (~20 s a case) but runs out of steps on custom screens and workflows (Demo 2 15/26). |
 
-P6's eval criterion (**≥ 90 % on the main model**) is **met with Mistral Large 4 as the main
-model**, on one full run. Caveats: the main model changed from `gpt-oss-120b` (gone on NVIDIA);
+The user does not fix a "main model": cloud models are stand-ins that keep changing, and the
+long-term goal is a small model on the phone. Read the scores as a benchmark of the tooling: a
+strong cloud model clears 90 % (one full run), a small fast one does not yet. Caveats: `gpt-oss-120b` is gone on NVIDIA;
 Mistral on NVIDIA's free endpoint is slow (2739 s for 69 cases, ~40 s a case) and sometimes exceeds
 the 90 s read timeout, which a phone user would see as "could not be reached".
 
