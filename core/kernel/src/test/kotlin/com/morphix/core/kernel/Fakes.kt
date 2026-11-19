@@ -42,11 +42,14 @@ internal class FakeVideoSource(private val searchPages: List<List<SearchResultIt
 
     val searchQueries = mutableListOf<String>()
 
+    /** Pages for a query that must answer differently from [searchPages]; null keeps the default. */
+    var pagesForQuery: (String) -> List<List<SearchResultItem>>? = { null }
+
     override suspend fun search(query: String, filter: SearchFilter): PagedResult<SearchResultItem> {
         searchCalls++
         searchQueries += query
         pagesFetched++
-        return FakePaged(searchPages) { pagesFetched++ }
+        return FakePaged(pagesForQuery(query) ?: searchPages) { pagesFetched++ }
     }
 
     override suspend fun suggestions(query: String): List<String> = emptyList()

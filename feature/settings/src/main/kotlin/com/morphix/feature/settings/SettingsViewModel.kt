@@ -1,6 +1,8 @@
 package com.morphix.feature.settings
 
+import android.content.Context
 import android.net.Uri
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.morphix.core.api.UsageStore
@@ -31,6 +33,7 @@ import com.morphix.runtime.definition.VersionSource
 import com.morphix.runtime.engine.ApplyResult
 import com.morphix.runtime.engine.DefinitionEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,8 +59,19 @@ class SettingsViewModel @Inject constructor(
     private val relatedCache: RelatedCacheRepository,
     private val importedHistory: ImportedHistoryRepository,
     private val usage: UsageStore,
+    @ApplicationContext private val context: Context,
     private val segmentModelStore: com.morphix.media.SegmentModelStore
 ) : ViewModel() {
+
+    /** Notification access is what lets the "Continue in Morphix" tile read YouTube's session. */
+    private val _handoff = MutableStateFlow(HandoffSettings())
+    val handoff: StateFlow<HandoffSettings> = _handoff
+
+    fun refreshHandoff() {
+        val granted = NotificationManagerCompat.getEnabledListenerPackages(context)
+            .contains(context.packageName)
+        _handoff.value = HandoffSettings(notificationAccess = granted)
+    }
 
     /** The on-device segment model: missing, downloading or ready. */
     val segmentModel: StateFlow<com.morphix.media.SegmentModelState> = segmentModelStore.state
@@ -201,14 +215,15 @@ class SettingsViewModel @Inject constructor(
 
     /** The snackbar's Undo: puts a forgotten import back, or removes one just applied. */
     fun undoLastAction() {
-        val undo = _undo ?: return
-        _undo = null
+        val undo = undoAction ?: return
+        undoAction = null
         viewModelScope.launch {
             when (undo) {
                 is Undoable.RestoreImport -> {
                     importedHistory.restore(undo.forgotten)
                     _message.value = "Imported history restored"
                 }
+
                 is Undoable.ForgetImport -> {
                     importedHistory.forget(undo.batchId)
                     interestProfile.publish(
@@ -222,7 +237,7 @@ class SettingsViewModel @Inject constructor(
 
     /** The snackbar went away without Undo being tapped. */
     fun dismissUndo() {
-        _undo = null
+        undoAction = null
         _undoAvailable.value = false
     }
 
@@ -231,12 +246,12 @@ class SettingsViewModel @Inject constructor(
         data class ForgetImport(val batchId: String) : Undoable
     }
 
-    private var _undo: Undoable? = null
+    private var undoAction: Undoable? = null
     private val _undoAvailable = MutableStateFlow(false)
     val undoAvailable: StateFlow<Boolean> = _undoAvailable
 
     private fun message(text: String, undo: Undoable? = null) {
-        _undo = undo
+        undoAction = undo
         _undoAvailable.value = undo != null
         _message.value = text
     }
@@ -546,6 +561,9 @@ class SettingsViewModel @Inject constructor(
 }
 
 data class UsageSettings(val enabled: Boolean = false, val suggestions: List<Suggestion> = emptyList())
+
+/** P9d: whether the tile may read what the YouTube app is playing. */
+data class HandoffSettings(val notificationAccess: Boolean = false)
 
 private data class LayoutOffers(val home: Boolean, val historyByDate: Boolean, val demoCleanup: Boolean, val searchAndChannel: Boolean)
 

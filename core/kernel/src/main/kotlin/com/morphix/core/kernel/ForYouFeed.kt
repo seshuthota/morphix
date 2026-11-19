@@ -90,6 +90,7 @@ internal class ForYouFeed(
         // Real watching gets the seed slots first; the import fills the rest, so a week of use
         // visibly outweighs it.
         val slots = candidates.take(ForYouRanker.SEED_COUNT) + importedSeeds.take(IMPORTED_SEEDS)
+
         // A removed interest stops feeding the feed: its seeds are dropped and the next strongest
         // watches take their place (fetched in a second pass, then checked again).
         fun topicKnown(signals: Map<String, VideoSignals>, id: String): String? =

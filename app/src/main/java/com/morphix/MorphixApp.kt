@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,7 +39,9 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -48,6 +51,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -87,6 +91,7 @@ import com.morphix.core.api.UiCommand
 import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.MorphixTheme
 import com.morphix.core.designsystem.ThemeProps
+import com.morphix.core.designsystem.text.Formatters
 import com.morphix.core.model.ParsedLink
 import com.morphix.debug.DebugScreen
 import com.morphix.debug.ExperienceDebugScreen
@@ -209,6 +214,8 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
     val player by viewModel.player.collectAsStateWithLifecycle()
     val inPip = rememberInPictureInPicture()
     val pendingLink by viewModel.pendingLink.collectAsStateWithLifecycle()
+    val resumeOffer by viewModel.resumeOffer.collectAsStateWithLifecycle()
+    val handoff by viewModel.handoff.collectAsStateWithLifecycle()
     run {
         val tabs: List<NavTab> = experience.navigation.tabs
         // One back stack per tab, keyed by tab id and target so a retargeted tab gets a fresh root.
@@ -302,6 +309,36 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                     duration = SnackbarDuration.Long
                 )
                 if (result == SnackbarResult.ActionPerformed) viewModel.undoDefinition()
+            }
+        }
+
+        val offer = resumeOffer
+        LaunchedEffect(offer) {
+            if (offer == null) return@LaunchedEffect
+            viewModel.consumeResumeOffer()
+            val at = Formatters.formatDurationMs(offer.positionMs) ?: return@LaunchedEffect
+            val result = snackbar.showSnackbar(
+                message = "You left this video at $at",
+                actionLabel = "Resume at $at",
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) stack.openVideo(offer.videoId, offer.positionMs)
+        }
+
+        // The Quick Settings tile found the video: open it, or ask which one it was.
+        LaunchedEffect(handoff) {
+            when (val state = handoff) {
+                is HandoffState.Open -> {
+                    stack.openVideo(state.videoId, state.startMs)
+                    viewModel.consumeHandoff()
+                }
+
+                HandoffState.NotFound -> {
+                    viewModel.consumeHandoff()
+                    snackbar.showSnackbar("Couldn't find that video in Morphix")
+                }
+
+                else -> Unit
             }
         }
 
@@ -620,6 +657,39 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
 
         managedCollection?.let { (collection, change) ->
             ManageCollectionDialog(collection = collection, change = change, onDismiss = { managedCollection = null })
+        }
+
+        when (val state = handoff) {
+            HandoffState.Searching -> AlertDialog(
+                onDismissRequest = viewModel::consumeHandoff,
+                title = { Text("Continue in Morphix") },
+                text = { Text("Finding the video you were watching…") },
+                confirmButton = {}
+            )
+
+            is HandoffState.Choose -> AlertDialog(
+                onDismissRequest = viewModel::consumeHandoff,
+                title = { Text("Which video was playing?") },
+                text = {
+                    Column {
+                        state.candidates.forEach { video ->
+                            ListItem(
+                                headlineContent = { Text(video.title, maxLines = 2) },
+                                supportingContent = { video.channelName?.let { Text(it) } },
+                                modifier = Modifier.clickable {
+                                    viewModel.consumeHandoff()
+                                    stack.openVideo(video.id, state.request.positionMs)
+                                }
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = viewModel::consumeHandoff) { Text("Cancel") }
+                }
+            )
+
+            else -> Unit
         }
     }
 }

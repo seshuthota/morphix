@@ -185,6 +185,7 @@ abstract class MorphixDatabase : RoomDatabase() {
                 )
             }
         }
+
         /**
          * v4 stores Experience Definition versions and a single-row head pointer. It only creates
          * tables; no existing row is touched.

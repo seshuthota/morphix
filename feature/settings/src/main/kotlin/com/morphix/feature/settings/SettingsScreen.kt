@@ -64,10 +64,15 @@ fun SettingsScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val forYou by viewModel.forYou.collectAsStateWithLifecycle()
     val historyPreview by viewModel.historyPreview.collectAsStateWithLifecycle()
+    val handoff by viewModel.handoff.collectAsStateWithLifecycle()
     val undoAvailable by viewModel.undoAvailable.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val segmentModel by viewModel.segmentModel.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshHandoff()
+    }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var confirmResetForYou by remember { mutableStateOf(false) }
 
@@ -183,6 +188,12 @@ fun SettingsScreen(
         onExport = { exportLauncher.launch("morphix-subscriptions.json") },
         onImportHistory = { historyLauncher.launch(arrayOf("*/*")) },
         onForgetImported = viewModel::forgetImportedHistory,
+        handoffAccess = handoff.notificationAccess,
+        onNotificationAccess = {
+            val intent = android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }
+        },
         busy = busy,
         onOpenDebug = onOpenDebug,
         onOpenExperienceDebug = onOpenExperienceDebug,
@@ -303,6 +314,8 @@ internal fun SettingsContent(
     onExport: () -> Unit,
     onImportHistory: () -> Unit = {},
     onForgetImported: () -> Unit = {},
+    handoffAccess: Boolean = false,
+    onNotificationAccess: () -> Unit = {},
     busy: Boolean = false,
     onOpenDebug: (() -> Unit)? = null,
     onOpenExperienceDebug: (() -> Unit)? = null,
@@ -427,6 +440,30 @@ internal fun SettingsContent(
                 subtitle = "Shrink a playing video when you leave the app",
                 checked = settings.pictureInPicture,
                 onCheckedChange = onPictureInPicture
+            )
+
+            HorizontalDivider()
+            SettingsSection("YouTube app")
+            ListItem(
+                headlineContent = { Text("Continue in Morphix") },
+                supportingContent = {
+                    Text(
+                        if (handoffAccess) {
+                            "Add the \"Continue in Morphix\" tile from the Quick Settings editor. It reads " +
+                                "what YouTube is playing and opens the same video here, at the same spot."
+                        } else {
+                            "Notification access lets the Quick Settings tile read what YouTube is playing, " +
+                                "so it can continue the video here. It reads only the active media session; " +
+                                "nothing is sent anywhere."
+                        }
+                    )
+                },
+                trailingContent = {
+                    TextButton(onClick = onNotificationAccess) {
+                        Text(if (handoffAccess) "Allowed" else "Allow")
+                    }
+                },
+                modifier = Modifier.testTag("handoff-access")
             )
 
             HorizontalDivider()

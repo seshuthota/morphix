@@ -155,7 +155,9 @@ internal object TakeoutJson {
                     } else {
                         when (next.toChar()) {
                             '"' -> inString = true
+
                             '{', '[' -> depth++
+
                             '}', ']' -> {
                                 depth--
                                 if (depth == 0) return out.toString()

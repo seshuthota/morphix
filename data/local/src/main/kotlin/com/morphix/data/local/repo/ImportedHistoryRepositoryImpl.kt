@@ -218,7 +218,9 @@ class ImportedHistoryRepositoryImpl @Inject constructor(
                 val reader = BufferedReader(InputStreamReader(zip, Charsets.UTF_8))
                 when (documentKind(name)) {
                     Document.Watches -> TakeoutHistory.readJson(reader, Takeout.Kind.Watches, accumulator)
+
                     Document.Searches -> TakeoutHistory.readJson(reader, Takeout.Kind.Searches, accumulator)
+
                     Document.Playlist -> TakeoutHistory.readPlaylist(
                         name.substringAfterLast('/'),
                         readCapped(reader, accumulator, name),
@@ -298,9 +300,12 @@ class ImportedHistoryRepositoryImpl @Inject constructor(
 
     private fun documentKind(name: String): Document? = when {
         name.endsWith("history/watch-history.json", ignoreCase = true) -> Document.Watches
+
         name.endsWith("history/search-history.json", ignoreCase = true) -> Document.Searches
+
         name.substringBeforeLast('/').substringAfterLast('/').equals("playlists", ignoreCase = true) &&
             name.endsWith(".csv", ignoreCase = true) -> Document.Playlist
+
         else -> null
     }
 

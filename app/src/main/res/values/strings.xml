@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Morphix</string>
+    <string name="handoff_tile_label">Continue in Morphix</string>
+    <string name="handoff_tile_idle">Nothing playing in YouTube</string>
+    <string name="handoff_tile_needs_access">Needs notification access</string>
 </resources>

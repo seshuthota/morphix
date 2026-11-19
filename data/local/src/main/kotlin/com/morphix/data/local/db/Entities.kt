@@ -199,7 +199,6 @@ data class DefinitionHeadEntity(
     val versionId: String,
 )
 
-
 /** One workflow attempt (P5). Pruned to the newest 200 by the runtime's store. */
 @Entity(
     tableName = "workflow_runs",
