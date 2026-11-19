@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -388,11 +389,31 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
 
         NotificationPermissionRequest()
 
+        // Like X and YouTube: scrolling down slides the bottom bar away, scrolling up brings it back.
+        var barShown by remember { mutableStateOf(true) }
+        LaunchedEffect(tab.id, current) { barShown = true }
+        val barOnScroll = remember {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPreScroll(
+                    available: androidx.compose.ui.geometry.Offset,
+                    source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+                ): androidx.compose.ui.geometry.Offset {
+                    if (available.y < -BAR_SCROLL_SLOP) barShown = false
+                    if (available.y > BAR_SCROLL_SLOP) barShown = true
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+            }
+        }
+
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (!fullscreen && !onVideoScreen && !inPip) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !fullscreen && !onVideoScreen && !inPip && barShown,
+                    enter = androidx.compose.animation.expandVertically(expandFrom = Alignment.Top),
+                    exit = androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Top)
+                ) {
                     Column {
                         ShellBottomBar(
                             tabs = tabs,
@@ -415,7 +436,12 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
             }
         ) { padding ->
             val contentPadding = if (fullscreen) PaddingValues(0.dp) else padding
-            Box(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding)
+                    .nestedScroll(barOnScroll)
+            ) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.morphix.runtime.ui.LocalSearchAssist provides viewModel.searchAssist
                 ) {
@@ -632,3 +658,6 @@ private fun Context.findActivity(): Activity? {
     }
     return null
 }
+
+/** Scroll distance (px per frame) that counts as a deliberate scroll for hiding the bottom bar. */
+private const val BAR_SCROLL_SLOP = 6f

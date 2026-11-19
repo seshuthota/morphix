@@ -54,7 +54,8 @@ import com.morphix.runtime.definition.TabIcon
 
 /**
  * The bottom bar, in the plain video-app style: no pill behind the selected tab, which shows a
- * filled icon in the text colour while the others are outlined. Without labels the bar is short.
+ * filled icon in the text colour while the others are outlined. Kept low, like YouTube's; without
+ * labels it is lower still.
  */
 @Composable
 fun ShellBottomBar(
@@ -67,7 +68,7 @@ fun ShellBottomBar(
     Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier) {
         Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().height(if (labels == NavLabels.Never) 52.dp else 60.dp)) {
+            Row(Modifier.fillMaxWidth().height(if (labels == NavLabels.Never) 44.dp else 52.dp)) {
                 tabs.forEach { item ->
                     val selected = item.id == selectedId
                     val showLabel = labels == NavLabels.Always || (labels == NavLabels.Selected && selected)
@@ -89,7 +90,7 @@ fun ShellBottomBar(
                             imageVector = if (selected) item.icon.vector() else item.icon.outlined(),
                             contentDescription = item.label,
                             tint = tint,
-                            modifier = Modifier.size(26.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                         if (showLabel) {
                             Text(

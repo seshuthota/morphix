@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -178,9 +179,11 @@ fun ScreenContent(
     val headerName = screen?.root?.components()
         ?.firstOrNull { it.component == com.morphix.runtime.definition.ComponentNames.CHANNEL_HEADER }
         ?.let { node -> snapshot.sources[node.id]?.rows?.filterIsInstance<com.morphix.core.api.Row.Channel>()?.firstOrNull()?.name }
+    // The top bar slides away while scrolling down and comes back on the first scroll up.
+    val topBarScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
     androidx.compose.runtime.CompositionLocalProvider(LocalScreenParams provides snapshot.params) {
         Scaffold(
-            modifier = modifier,
+            modifier = modifier.nestedScroll(topBarScroll.nestedScrollConnection),
             topBar = {
                 // Pull down to refresh; the bar keeps only the title and the shell's actions.
                 TopAppBar(
@@ -209,7 +212,8 @@ fun ScreenContent(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surface,
                         scrolledContainerColor = MaterialTheme.colorScheme.surface
-                    )
+                    ),
+                    scrollBehavior = topBarScroll
                 )
             }
         ) { padding ->
