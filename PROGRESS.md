@@ -28,7 +28,7 @@ Plan committed first (`ad3997b`), then one commit per step: `1214a6d` (P9a), `ae
   creates tables). Nothing is written to `watch_history`, so History is unchanged.
 - Community posts (`/post/...`) and playables in the watch history are skipped, not reported as
   unreadable: the real export has ~1.6k of them.
-- Tests: `TakeoutHistoryTest` (11), `ImportedHistoryRepositoryTest` (5, Robolectric with a real zip),
+- Tests: `TakeoutHistoryTest` (10), `ImportedHistoryRepositoryTest` (5, Robolectric with a real zip),
   the v6→v7 migration test, and the schema table check.
 
 ### P9b — Starting profile (`core/kernel`)
@@ -49,6 +49,8 @@ Plan committed first (`ad3997b`), then one commit per step: `1214a6d` (P9a), `ae
   one mutes its seeds like any other interest.
 - Format words ("news", "live", "podcast", "world") are not interests, and a plural folds into its
   singular ("ufos" → "ufo"); both were visible on the real export before they were filtered.
+- Tests: `ImportedProfileTest` (10) and `HandoffTest` (7), plus three `ForYouFeedTest` cases for the
+  imported seeds, their exclusion and their fade.
 
 ### P9c — Blending
 
