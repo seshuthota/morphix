@@ -20,6 +20,7 @@ import com.morphix.core.model.VideoItem
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.ImportedHistoryRepository
 import com.morphix.data.local.RecommendationFeedback
 import com.morphix.data.local.RecommendationFeedbackRepository
 import com.morphix.data.local.SubscriptionRepository
@@ -52,6 +53,8 @@ internal class RemoteQueryRunner(
     private val feedRepository: FeedRepository? = null,
     private val feedbackRepository: RecommendationFeedbackRepository? = null,
     private val subscriptions: SubscriptionRepository? = null,
+    /** A new, changed or forgotten Takeout import rebuilds the feed. */
+    private val importedHistory: ImportedHistoryRepository? = null,
     capacity: Int = CURSOR_CAPACITY
 ) {
     private val cursors = CursorCache(capacity)
@@ -86,13 +89,18 @@ internal class RemoteQueryRunner(
         val feedIds = feedRepository?.feed?.map { items -> items.take(FEED_SIGNATURE_ITEMS).map { it.id } }
             ?: flowOf(emptyList())
         val feedback = feedbackRepository?.feedback ?: flowOf(RecommendationFeedback())
+        val imports = importedHistory?.batches
+            ?.map { batches -> batches.joinToString("|") { it.id + ":" + it.importedAt } }
+            ?: flowOf("")
         return combine(
             historyRepository.history.map(::seedSignature).distinctUntilChanged(),
             feedIds.distinctUntilChanged(),
-            feedback.distinctUntilChanged()
-        ) { seeds, feed, fb -> Triple(seeds, feed, fb) }
+            feedback.distinctUntilChanged(),
+            imports.distinctUntilChanged()
+        ) { seeds, feed, fb, imports -> RecommendedInputs(seeds, feed, fb, imports) }
             .distinctUntilChanged()
-            .transformLatest { (_, _, fb) ->
+            .transformLatest { input ->
+                val fb = input.feedback
                 // Feedback ("Not interested") applies at once; a new watch waits a moment so the
                 // rebuild does not compete with the video that just started.
                 val feedbackOnly = lastFeedback != null && lastFeedback != fb
@@ -162,6 +170,14 @@ internal class RemoteQueryRunner(
         subscriberCount = subscriberCount,
         description = description,
         subscribedAt = null
+    )
+
+    /** Everything "For you" is built from; a change to any of it rebuilds the list. */
+    private data class RecommendedInputs(
+        val seeds: List<String>,
+        val feed: List<String>,
+        val feedback: RecommendationFeedback,
+        val imports: String,
     )
 
     private fun seedSignature(history: List<com.morphix.core.model.HistoryEntry>): List<String> = if (forYou == null) {

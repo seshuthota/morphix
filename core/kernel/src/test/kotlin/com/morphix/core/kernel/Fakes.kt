@@ -332,6 +332,7 @@ internal fun testKernel(
     feedback: FakeFeedbackRepository = FakeFeedbackRepository(),
     labeler: InterestLabeler = InterestLabeler.None,
     interests: com.morphix.data.local.InterestProfileStore = com.morphix.data.local.repo.InterestProfileStoreImpl(),
+    imported: com.morphix.data.local.ImportedHistoryRepository = FakeImportedHistoryRepository(),
     queue: com.morphix.media.PlaybackQueue = com.morphix.media.PlaybackQueue(),
     sleepTimer: com.morphix.media.SleepTimer = com.morphix.media.SleepTimer(playback),
     downloads: FakeVideoDownloads = FakeVideoDownloads(),
@@ -349,6 +350,7 @@ internal fun testKernel(
     feedbackRepository = feedback,
     interestLabeler = labeler,
     interestProfile = interests,
+    importedHistory = imported,
     queue = queue,
     sleepTimer = sleepTimer,
     downloads = downloads,
@@ -403,6 +405,28 @@ internal class FakeRelatedCacheRepository : com.morphix.data.local.RelatedCacheR
         lastFeed = emptyList()
         shown = emptyMap()
     }
+}
+
+internal class FakeImportedHistoryRepository(
+    var state: com.morphix.data.local.ImportedHistory? = null
+) : com.morphix.data.local.ImportedHistoryRepository {
+    val batchState = MutableStateFlow(state?.batches.orEmpty())
+
+    override val batches: Flow<List<com.morphix.data.local.ImportedBatch>> = batchState
+
+    override suspend fun history(): com.morphix.data.local.ImportedHistory? = state
+
+    override suspend fun preview(uris: List<Uri>): com.morphix.data.local.TakeoutPreview =
+        throw UnsupportedOperationException()
+
+    override suspend fun apply(id: String): com.morphix.data.local.ImportedBatch? =
+        throw UnsupportedOperationException()
+
+    override fun discard(id: String) = Unit
+
+    override suspend fun forget(batchId: String?): com.morphix.data.local.ForgottenImport? = null
+
+    override suspend fun restore(forgotten: com.morphix.data.local.ForgottenImport) = Unit
 }
 
 internal class FakeFeedbackRepository : com.morphix.data.local.RecommendationFeedbackRepository {

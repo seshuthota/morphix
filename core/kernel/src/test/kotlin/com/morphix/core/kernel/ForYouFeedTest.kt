@@ -1,7 +1,11 @@
 package com.morphix.core.kernel
 
 import com.morphix.core.model.HistoryEntry
+import com.morphix.data.local.ImportedBatch
+import com.morphix.data.local.ImportedHistory
+import com.morphix.data.local.InterestSource
 import com.morphix.data.local.RecommendationFeedback
+import com.morphix.data.local.imports.ImportedWatch
 import com.morphix.data.local.repo.InterestProfileStoreImpl
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -231,5 +235,89 @@ class ForYouFeedTest {
         val first = feed().build(history).take(6).map { it.item.id }
         val afterRestart = feed().build(history).take(6).map { it.item.id }
         assertTrue("$first then $afterRestart", afterRestart.none { it in first })
+    }
+
+    @Test
+    fun `an imported profile feeds For you but never returns its own videos`() = runTest {
+        val imported = importedHistory(importedAt = now - 60_000)
+        val source = FakeVideoSource().apply {
+            relatedVideos = listOf(testVideo("r1").item, testVideo("rust0").item)
+        }
+        val profile = InterestProfileStoreImpl()
+        val feed = ForYouFeed(
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            interestProfile = profile,
+            importedHistory = FakeImportedHistoryRepository(imported),
+            clock = { now }
+        )
+
+        val result = feed.build(emptyList())
+
+        assertEquals(listOf("r1"), result.map { it.item.id })
+        assertTrue("imported seeds are read from YouTube", source.detailCalls > 0)
+        assertEquals("From your YouTube history", result.first().reason)
+        assertEquals(
+            setOf("rust", "blender", "camera"),
+            profile.interests.value.filter { it.source == InterestSource.Imported }.map { it.label }.toSet()
+        )
+    }
+
+    @Test
+    fun `an import that has faded no longer fetches its seeds`() = runTest {
+        val day = 24 * 60 * 60 * 1000L
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        val feed = ForYouFeed(
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            importedHistory = FakeImportedHistoryRepository(importedHistory(importedAt = now - 90 * day)),
+            clock = { now }
+        )
+
+        val result = feed.build(emptyList())
+
+        assertTrue(result.isEmpty())
+        assertEquals("no related lists are fetched for a faded import", 0, source.detailCalls)
+    }
+
+    @Test
+    fun `real watches keep the seed slots and the import fills the rest`() = runTest {
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        val feed = ForYouFeed(
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            importedHistory = FakeImportedHistoryRepository(importedHistory(importedAt = now - 60_000)),
+            clock = { now }
+        )
+        val history = (0 until 15).map { watched("real$it", it.toLong() + 1) }
+
+        val result = feed.build(history)
+
+        assertTrue(result.isNotEmpty())
+        assertTrue(
+            "both the real seeds and the import are read",
+            source.detailCalls >= ForYouRanker.SEED_COUNT + 1
+        )
+    }
+
+    private fun importedHistory(importedAt: Long): ImportedHistory {
+        val rows = buildList {
+            repeat(3) { i ->
+                add(ImportedWatch("rust$i", "Rust ownership $i", "UCRust", "RustHub", importedAt, 1, 1, 4, false))
+                add(ImportedWatch("blender$i", "Blender nodes $i", "UCBlender", "BlenderHub", importedAt, 1, 1, 4, false))
+                add(ImportedWatch("camera$i", "Camera reviews $i", "UCCamera", "CameraHub", importedAt, 1, 1, 4, false))
+            }
+        }
+        return ImportedHistory(
+            batches = listOf(ImportedBatch("batch", importedAt, rows.size, 3, 0, 0)),
+            watches = rows,
+            searches = emptyList()
+        )
     }
 }

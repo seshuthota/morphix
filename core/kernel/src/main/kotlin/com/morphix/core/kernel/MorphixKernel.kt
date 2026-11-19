@@ -22,6 +22,7 @@ import com.morphix.core.model.VideoItem
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.ImportedHistoryRepository
 import com.morphix.data.local.InterestProfileStore
 import com.morphix.data.local.RecommendationFeedbackRepository
 import com.morphix.data.local.RelatedCacheRepository
@@ -68,6 +69,7 @@ class MorphixKernel @Inject constructor(
     private val feedbackRepository: RecommendationFeedbackRepository,
     private val interestLabeler: InterestLabeler,
     private val interestProfile: InterestProfileStore,
+    private val importedHistory: ImportedHistoryRepository,
     private val queue: PlaybackQueue,
     private val sleepTimer: com.morphix.media.SleepTimer,
     private val downloads: VideoDownloads,
@@ -87,6 +89,7 @@ class MorphixKernel @Inject constructor(
             subscriptionRepository,
             labeler = interestLabeler,
             interestProfile = interestProfile,
+            importedHistory = importedHistory,
             labelsEnabled = {
                 val settings = settingsRepository.settings.first()
                 settings.aiInterestLabels && !settings.pauseLearning
@@ -96,6 +99,7 @@ class MorphixKernel @Inject constructor(
         feedRepository = feedRepository,
         feedbackRepository = feedbackRepository,
         subscriptions = subscriptionRepository,
+        importedHistory = importedHistory,
     )
 
     private val _events = MutableSharedFlow<AppEvent>(

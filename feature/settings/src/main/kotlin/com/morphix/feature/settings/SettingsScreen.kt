@@ -63,6 +63,8 @@ fun SettingsScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val forYou by viewModel.forYou.collectAsStateWithLifecycle()
+    val historyPreview by viewModel.historyPreview.collectAsStateWithLifecycle()
+    val undoAvailable by viewModel.undoAvailable.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val segmentModel by viewModel.segmentModel.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -79,12 +81,64 @@ fun SettingsScreen(
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let(viewModel::exportSubscriptions) }
+    val historyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> if (uris.isNotEmpty()) viewModel.previewHistory(uris) }
 
     LaunchedEffect(message) {
         message?.let {
-            snackbar.showSnackbar(it)
             viewModel.consumeMessage()
+            if (undoAvailable) {
+                val result = snackbar.showSnackbar(it, actionLabel = "Undo", withDismissAction = true)
+                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                    viewModel.undoLastAction()
+                } else {
+                    viewModel.dismissUndo()
+                }
+            } else {
+                snackbar.showSnackbar(it)
+            }
         }
+    }
+
+    historyPreview?.let { summary ->
+        AlertDialog(
+            onDismissRequest = viewModel::cancelHistoryImport,
+            title = { Text("Import YouTube history?") },
+            text = {
+                Column {
+                    Text(
+                        "${summary.watches} watches of ${summary.videos} videos, " +
+                            "from ${summary.channels} channels" +
+                            (if (summary.saved > 0) ", and ${summary.saved} saved in playlists" else "") +
+                            "."
+                    )
+                    if (summary.rewatches > 0) {
+                        Text("${summary.rewatches} videos were watched more than once.")
+                    }
+                    if (summary.searches > 0) {
+                        Text("${summary.searches} searches add interest words.")
+                    }
+                    if (summary.musicSkipped > 0) {
+                        Text("${summary.musicSkipped} YouTube Music entries are left out.")
+                    }
+                    if (summary.removedTitles > 0) {
+                        Text("${summary.removedTitles} videos are no longer on YouTube; they still count as watched.")
+                    }
+                    if (summary.failures > 0) {
+                        Text("${summary.failures} entries could not be read.")
+                    }
+                    summary.errors.firstOrNull()?.let { Text(it) }
+                    Text("This shapes For you only. Nothing is uploaded, and History is not changed.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::applyHistoryImport) { Text("Import") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::cancelHistoryImport) { Text("Cancel") }
+            }
+        )
     }
 
     SettingsContent(
@@ -127,6 +181,8 @@ fun SettingsScreen(
             )
         },
         onExport = { exportLauncher.launch("morphix-subscriptions.json") },
+        onImportHistory = { historyLauncher.launch(arrayOf("*/*")) },
+        onForgetImported = viewModel::forgetImportedHistory,
         busy = busy,
         onOpenDebug = onOpenDebug,
         onOpenExperienceDebug = onOpenExperienceDebug,
@@ -157,6 +213,8 @@ fun SettingsScreen(
                 onAddHistorySearch = viewModel::addHistorySearch,
                 onAddYourTaste = viewModel::addYourTaste,
                 onResetForYou = { confirmResetForYou = true },
+                onImportHistory = { historyLauncher.launch(arrayOf("*/*")) },
+                onForgetImported = viewModel::forgetImportedHistory,
                 onClearNotInterested = viewModel::clearNotInterested,
                 onUpgradeHome = viewModel::upgradeHome,
                 onGroupHistoryByDate = viewModel::groupHistoryByDate,
@@ -243,6 +301,8 @@ internal fun SettingsContent(
     onClearHistory: () -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
+    onImportHistory: () -> Unit = {},
+    onForgetImported: () -> Unit = {},
     busy: Boolean = false,
     onOpenDebug: (() -> Unit)? = null,
     onOpenExperienceDebug: (() -> Unit)? = null,
@@ -517,12 +577,45 @@ internal fun ForYouSection(
     onAddYourTaste: () -> Unit,
     onResetForYou: () -> Unit,
     onClearNotInterested: () -> Unit,
+    onImportHistory: () -> Unit = {},
+    onForgetImported: () -> Unit = {},
     onUpgradeHome: () -> Unit = {},
     onGroupHistoryByDate: () -> Unit = {},
     onRemoveDemoScreens: () -> Unit = {},
     onUseLayoutSearchAndChannel: () -> Unit = {}
 ) {
     SettingsSection("For you")
+    ListItem(
+        headlineContent = { Text(if (state.imported == null) "Start from your YouTube history" else "YouTube history") },
+        supportingContent = {
+            Text(
+                state.imported?.let { batch ->
+                    val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                        .format(java.util.Date(batch.importedAt))
+                    "Imported $date: ${batch.watches} watches from ${batch.channels} channels" +
+                        (if (batch.saved > 0) ", ${batch.saved} saved in playlists" else "") +
+                        ". For you starts from them and History is not changed."
+                } ?: "Import a Google Takeout export (the zip, or the files in it): watch history, playlists " +
+                    "and searches. The file is read on this phone; nothing is uploaded."
+            )
+        },
+        trailingContent = {
+            TextButton(onClick = onImportHistory) {
+                Text(if (state.imported == null) "Import" else "Replace")
+            }
+        },
+        modifier = Modifier.testTag("import-history")
+    )
+    if (state.imported != null) {
+        ListItem(
+            headlineContent = { Text("Forget imported history") },
+            supportingContent = {
+                Text("For you keeps what you watched in Morphix; the imported videos and searches are deleted.")
+            },
+            trailingContent = { TextButton(onClick = onForgetImported) { Text("Forget") } },
+            modifier = Modifier.testTag("forget-imported")
+        )
+    }
     if (state.homeUpgradeAvailable) {
         ListItem(
             headlineContent = { Text("Make For you Home's main feed") },
@@ -569,8 +662,18 @@ internal fun ForYouSection(
     }
     state.interests.forEach { interest ->
         ListItem(
-            headlineContent = { Text(interest.label) },
-            supportingContent = { Text("${(interest.share * 100).toInt().coerceAtLeast(1)}% of recent watching") },
+            headlineContent = { Text(interest.label.replaceFirstChar { it.uppercase() }) },
+            supportingContent = {
+                Text(
+                    when (interest.source) {
+                        com.morphix.data.local.InterestSource.Watching ->
+                            "${(interest.share * 100).toInt().coerceAtLeast(1)}% of recent watching"
+
+                        com.morphix.data.local.InterestSource.Imported ->
+                            "From your YouTube history"
+                    }
+                )
+            },
             trailingContent = { TextButton(onClick = { onRemoveInterest(interest.label) }) { Text("Remove") } },
             modifier = Modifier.testTag("interest-${interest.label}")
         )

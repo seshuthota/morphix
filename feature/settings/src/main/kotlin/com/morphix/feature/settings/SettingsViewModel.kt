@@ -10,6 +10,8 @@ import com.morphix.core.model.ThemeMode
 import com.morphix.core.model.VideoQuality
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.ImportedBatch
+import com.morphix.data.local.ImportedHistoryRepository
 import com.morphix.data.local.Interest
 import com.morphix.data.local.InterestProfileStore
 import com.morphix.data.local.RecommendationFeedbackRepository
@@ -17,6 +19,7 @@ import com.morphix.data.local.RelatedCacheRepository
 import com.morphix.data.local.SearchHistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
+import com.morphix.data.local.TakeoutSummary
 import com.morphix.runtime.definition.HomeUpgrades
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
@@ -51,6 +54,7 @@ class SettingsViewModel @Inject constructor(
     private val feedback: RecommendationFeedbackRepository,
     private val interestProfile: InterestProfileStore,
     private val relatedCache: RelatedCacheRepository,
+    private val importedHistory: ImportedHistoryRepository,
     private val usage: UsageStore,
     private val segmentModelStore: com.morphix.media.SegmentModelStore
 ) : ViewModel() {
@@ -115,8 +119,9 @@ class SettingsViewModel @Inject constructor(
                 demoCleanup = experience?.let(HomeUpgrades::removeDemoScreens) != null,
                 searchAndChannel = experience?.let(SearchAndChannel::upgrade) != null
             )
-        }
-    ) { interests, fb, settings, offers ->
+        },
+        importedHistory.batches
+    ) { interests, fb, settings, offers, batches ->
         ForYouSettings(
             homeUpgradeAvailable = offers.home,
             historyByDateAvailable = offers.historyByDate,
@@ -130,9 +135,111 @@ class SettingsViewModel @Inject constructor(
             hiddenChannels = fb.hiddenChannels.map { it to (fb.hiddenChannelNames[it] ?: it) }.sortedBy { it.second.lowercase() },
             hiddenVideos = fb.notInterestedTitles
                 .map { (id, title) -> id to title.orEmpty().ifBlank { id } }
-                .sortedBy { it.second.lowercase() }
+                .sortedBy { it.second.lowercase() },
+            imported = batches.firstOrNull()
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouSettings())
+
+    /** The Takeout import waiting for a decision, with its counts. */
+    private val _historyPreview = MutableStateFlow<TakeoutSummary?>(null)
+    val historyPreview: StateFlow<TakeoutSummary?> = _historyPreview
+
+    /**
+     * Reads the picked files (or the Takeout zip) without writing anything, then shows what was
+     * found. The import runs on this device only.
+     */
+    fun previewHistory(uris: List<Uri>) {
+        if (_busy.value || uris.isEmpty()) return
+        _busy.value = true
+        viewModelScope.launch {
+            val preview = runCatching { importedHistory.preview(uris) }.getOrNull()
+            _busy.value = false
+            val summary = preview?.summary
+            if (summary == null) {
+                _message.value = preview?.error ?: "That file could not be read"
+            } else {
+                _historyPreview.value = summary
+            }
+        }
+    }
+
+    fun cancelHistoryImport() {
+        _historyPreview.value?.let { importedHistory.discard(it.id) }
+        _historyPreview.value = null
+    }
+
+    /** Writes the previewed history as a starting profile; one snackbar undoes the whole import. */
+    fun applyHistoryImport() {
+        val preview = _historyPreview.value ?: return
+        _historyPreview.value = null
+        _busy.value = true
+        viewModelScope.launch {
+            val batch = runCatching { importedHistory.apply(preview.id) }.getOrNull()
+            _busy.value = false
+            if (batch == null) {
+                _message.value = "The import could not be saved"
+            } else {
+                message(
+                    "Imported ${batch.watches} watches from ${batch.channels} channels. For you starts from them.",
+                    Undoable.ForgetImport(batch.id)
+                )
+            }
+        }
+    }
+
+    /** Forgets every Takeout import; For you keeps what real watching taught it. */
+    fun forgetImportedHistory() {
+        viewModelScope.launch {
+            val forgotten = importedHistory.forget() ?: return@launch
+            interestProfile.publish(interestProfile.interests.value.filter { it.source != com.morphix.data.local.InterestSource.Imported })
+            message(
+                "Imported history forgotten (${forgotten.watches.size} videos)",
+                Undoable.RestoreImport(forgotten)
+            )
+        }
+    }
+
+    /** The snackbar's Undo: puts a forgotten import back, or removes one just applied. */
+    fun undoLastAction() {
+        val undo = _undo ?: return
+        _undo = null
+        viewModelScope.launch {
+            when (undo) {
+                is Undoable.RestoreImport -> {
+                    importedHistory.restore(undo.forgotten)
+                    _message.value = "Imported history restored"
+                }
+                is Undoable.ForgetImport -> {
+                    importedHistory.forget(undo.batchId)
+                    interestProfile.publish(
+                        interestProfile.interests.value.filter { it.source != com.morphix.data.local.InterestSource.Imported }
+                    )
+                    _message.value = "Import removed"
+                }
+            }
+        }
+    }
+
+    /** The snackbar went away without Undo being tapped. */
+    fun dismissUndo() {
+        _undo = null
+        _undoAvailable.value = false
+    }
+
+    private sealed interface Undoable {
+        data class RestoreImport(val forgotten: com.morphix.data.local.ForgottenImport) : Undoable
+        data class ForgetImport(val batchId: String) : Undoable
+    }
+
+    private var _undo: Undoable? = null
+    private val _undoAvailable = MutableStateFlow(false)
+    val undoAvailable: StateFlow<Boolean> = _undoAvailable
+
+    private fun message(text: String, undo: Undoable? = null) {
+        _undo = undo
+        _undoAvailable.value = undo != null
+        _message.value = text
+    }
 
     /** Applies [HomeUpgrades.forYouMainFeed] to the saved layout; undoable from version history. */
     fun upgradeHome() {
@@ -456,6 +563,8 @@ data class ForYouSettings(
     val pauseLearning: Boolean = false,
     val interests: List<Interest> = emptyList(),
     val removedTopics: List<String> = emptyList(),
+    /** The Takeout import feeding For you, when there is one. */
+    val imported: ImportedBatch? = null,
     /** Channel id to name. */
     val hiddenChannels: List<Pair<String, String>> = emptyList(),
     /** Video id to title, for the reversible hidden list. */

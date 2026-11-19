@@ -137,7 +137,7 @@ internal object ForYouRanker {
         return min(total, 1.0)
     }
 
-    private fun words(text: String): List<String> =
+    internal fun words(text: String): List<String> =
         text.lowercase().split(NON_WORD).filter { it.length >= MIN_TAG_LENGTH && it !in GENERIC_WORDS && !it.all(Char::isDigit) }
 
     /**

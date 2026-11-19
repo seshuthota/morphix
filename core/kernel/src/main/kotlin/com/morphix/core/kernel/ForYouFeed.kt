@@ -5,8 +5,11 @@ import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.VideoItem
 import com.morphix.data.local.FeedRepository
+import com.morphix.data.local.ImportedHistory
+import com.morphix.data.local.ImportedHistoryRepository
 import com.morphix.data.local.Interest
 import com.morphix.data.local.InterestProfileStore
+import com.morphix.data.local.InterestSource
 import com.morphix.data.local.RecommendationFeedback
 import com.morphix.data.local.RelatedCacheRepository
 import com.morphix.data.local.SubscriptionRepository
@@ -37,6 +40,8 @@ internal class ForYouFeed(
     private val subscriptionRepository: SubscriptionRepository,
     private val labeler: InterestLabeler = InterestLabeler.None,
     private val interestProfile: InterestProfileStore? = null,
+    /** The Takeout import, when there is one: a starting profile, never history. */
+    private val importedHistory: ImportedHistoryRepository? = null,
     private val labelsEnabled: suspend () -> Boolean = { true },
     private val learningEnabled: suspend () -> Boolean = { true },
     private val clock: () -> Long = System::currentTimeMillis
@@ -51,6 +56,10 @@ internal class ForYouFeed(
     /** When the last list was built and its top ids: what a refresh moves down. */
     private var recentTop: Pair<Long, Set<String>> = 0L to emptySet()
 
+    /** The derived starting profile, rebuilt only when the import changes. */
+    private var importedKey: String? = null
+    private var importedProfile: ImportedProfile.Profile? = null
+
     suspend fun build(
         history: List<HistoryEntry>,
         feedback: RecommendationFeedback = RecommendationFeedback(),
@@ -61,26 +70,50 @@ internal class ForYouFeed(
         ttl = if (fresh) FRESH_TTL_MS else Long.MAX_VALUE
         FeedLog.d("build: start, ${history.size} watches")
         val now = clock()
+        // The Takeout import, if any, is a base layer: its seeds and channels fade as real
+        // watching grows (P9c), and its videos never come back as recommendations.
+        val imported = runCatching { importedHistory?.history() }.getOrNull()
+        val profile = startingProfile(imported)
+        val importedShare = imported?.importedAt?.let { ImportedProfile.share(it, now) } ?: 0.0
+        val importedSeeds = profile?.seeds.orEmpty()
+            .map { it.copy(weight = it.weight * importedShare) }
+            .filter { it.weight >= ImportedProfile.MIN_SEED_WEIGHT }
+        val importedTopics = profile?.topics.orEmpty()
         val candidates = ForYouRanker.seeds(history, now, count = ForYouRanker.SEED_COUNT * 2)
-        val affinity = ForYouRanker.channelAffinity(history, now)
+        val affinity = mergedAffinity(
+            ForYouRanker.channelAffinity(history, now),
+            profile?.affinity.orEmpty().map { it.copy(score = it.score * importedShare) }
+        )
         val subscriptions = subscriptionRepository.subscriptions.first()
         val subscribed = subscriptions.map { it.channelId }.toSet()
 
+        // Real watching gets the seed slots first; the import fills the rest, so a week of use
+        // visibly outweighs it.
+        val slots = candidates.take(ForYouRanker.SEED_COUNT) + importedSeeds.take(IMPORTED_SEEDS)
         // A removed interest stops feeding the feed: its seeds are dropped and the next strongest
         // watches take their place (fetched in a second pass, then checked again).
+        fun topicKnown(signals: Map<String, VideoSignals>, id: String): String? =
+            importedTopics[id]?.label ?: signals[id]?.let(::topicOf)
         fun muted(signals: Map<String, VideoSignals>, seed: ForYouRanker.Seed) =
-            signals[seed.videoId]?.let(::topicOf)?.let { it in feedback.mutedTopics } == true
-        var signals = withLabels(seedSignals(candidates.take(ForYouRanker.SEED_COUNT).map { it.videoId }), history)
-        var seeds = candidates.filterNot { muted(signals, it) }.take(ForYouRanker.SEED_COUNT)
+            topicKnown(signals, seed.videoId)?.let { it in feedback.mutedTopics } == true
+        var signals = withLabels(seedSignals(slots.map { it.videoId }), history, importedTopics.keys)
+        var seeds = slots.filterNot { muted(signals, it) }
         val unfetched = seeds.map { it.videoId }.filter { it !in signals }
         if (unfetched.isNotEmpty()) {
-            signals = signals + withLabels(seedSignals(unfetched), history)
+            signals = signals + withLabels(seedSignals(unfetched), history, importedTopics.keys)
             seeds = seeds.filterNot { muted(signals, it) }
         }
-        val titles = history.associate { it.videoId to it.title }
-        val topics = signals.mapValues { (id, s) -> ForYouRanker.SeedTopics(s.category, s.tags, s.topic, titles[id].orEmpty()) }
-        val interests = ForYouRanker.interests(seeds, topics)
-        interestProfile?.publish(interests.map { (label, share) -> Interest(label, share) })
+        val titles = history.associate { it.videoId to it.title } +
+            imported?.watches.orEmpty().associate { it.videoId to it.title }
+        val topics = signals.mapValues { (id, s) ->
+            ForYouRanker.SeedTopics(s.category, s.tags, s.topic, titles[id].orEmpty())
+        }.toMutableMap()
+        importedTopics.forEach { (id, topic) -> if (id in topics) topics[id] = topic }
+        val interests = ForYouRanker.interests(seeds.filter { it.videoId !in importedTopics }, topics)
+        interestProfile?.publish(
+            interests.map { (label, share) -> Interest(label, share, InterestSource.Watching) } +
+                publishedImportedInterests(profile, seeds, importedTopics, importedShare)
+        )
 
         val uploads = mutableListOf<ForYouRanker.Candidate>()
         feedRepository.feed.first()
@@ -90,7 +123,8 @@ internal class ForYouFeed(
             .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.FrequentChannel) }
         trending(now).forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
         // What watching says you like decides the topics; what is new decides the videos.
-        val channelNames = history.associate { it.videoId to it.channelName.orEmpty() }
+        val channelNames = history.associate { it.videoId to it.channelName.orEmpty() } +
+            imported?.watches.orEmpty().associate { it.videoId to it.channelName.orEmpty() }
         val topicWords = ForYouRanker.topicWords(seeds, topics, channelNames)
         val searches = interests.filter { it.first !in feedback.mutedTopics }.take(TOPIC_QUERIES)
             .map { (label, share) -> Triple(label, share, ForYouRanker.topicQuery(label, topicWords[label].orEmpty())) }
@@ -99,7 +133,8 @@ internal class ForYouFeed(
 
         // What was offered near the top on earlier days and not watched makes room for the rest.
         val today = Math.floorDiv(now, DAY_MS)
-        val watched = history.map { it.videoId }.toSet()
+        val importedIds = profile?.watchedIds.orEmpty()
+        val watched = history.map { it.videoId }.toSet() + importedIds
         val shown = runCatching { relatedCache.shownDays() }.getOrDefault(emptyMap())
             .mapValues { (_, days) -> days.filter { it > today - SHOWN_KEEP_DAYS } }
             .filter { (id, days) -> days.isNotEmpty() && id !in watched }
@@ -117,7 +152,7 @@ internal class ForYouFeed(
             uploads = uploads,
             affinity = affinity,
             subscribed = subscribed,
-            excluded = history.map { it.videoId }.toSet() + feedback.notInterested,
+            excluded = history.map { it.videoId }.toSet() + feedback.notInterested + importedIds,
             now = now,
             topics = topics,
             hiddenChannels = feedback.hiddenChannels,
@@ -128,7 +163,9 @@ internal class ForYouFeed(
             justShown = justShown
         )
         val (unseen, seen) = ranked.partition { it.item.id !in justShown }
-        val result = (unseen + seen).map { scored -> RankedVideo(scored.item, reasonFor(scored, titles)) }
+        val result = (unseen + seen).map { scored ->
+            RankedVideo(scored.item, reasonFor(scored, titles, importedTopics.keys))
+        }
         runCatching { relatedCache.saveLastFeed(result.map { it.item }) }
         val top = result.take(SHOWN_TOP).map { it.item.id }
         synchronized(this) {
@@ -144,7 +181,58 @@ internal class ForYouFeed(
         return result
     }
 
-    private fun reasonFor(scored: ForYouRanker.Scored, titles: Map<String, String>): String? = when (scored.origin) {
+    /** The derived import profile, kept until the import changes. */
+    private fun startingProfile(imported: ImportedHistory?): ImportedProfile.Profile? {
+        if (imported == null) {
+            importedKey = null
+            importedProfile = null
+            return null
+        }
+        val key = imported.batches.joinToString("|") { it.id + ":" + it.importedAt }
+        if (key != importedKey) {
+            importedKey = key
+            importedProfile = ImportedProfile.build(imported)
+        }
+        return importedProfile
+    }
+
+    /** Real watching and the import, per channel: the stronger of the two wins. */
+    private fun mergedAffinity(
+        watched: List<ForYouRanker.ChannelAffinity>,
+        imported: List<ForYouRanker.ChannelAffinity>
+    ): List<ForYouRanker.ChannelAffinity> {
+        if (imported.isEmpty()) return watched
+        return (watched + imported).groupBy { it.key }.map { (_, group) ->
+            val best = group.maxByOrNull { it.score }!!
+            best.copy(
+                channelId = group.firstNotNullOfOrNull { it.channelId },
+                channelName = group.firstNotNullOfOrNull { it.channelName }
+            )
+        }.sortedByDescending { it.score }
+    }
+
+    /**
+     * The imported interests that still have a seed in the feed. One the user never touches fades
+     * out with its seeds; a muted one is already gone.
+     */
+    private fun publishedImportedInterests(
+        profile: ImportedProfile.Profile?,
+        seeds: List<ForYouRanker.Seed>,
+        topics: Map<String, ForYouRanker.SeedTopics>,
+        share: Double
+    ): List<Interest> {
+        if (profile == null || share < PUBLISHED_IMPORTED_SHARE) return emptyList()
+        val live = seeds.mapNotNull { topics[it.videoId]?.label }.toSet()
+        return profile.interests
+            .filter { it.label in live && it.share > 0 }
+            .map { Interest(it.label, it.share, InterestSource.Imported) }
+    }
+
+    private fun reasonFor(
+        scored: ForYouRanker.Scored,
+        titles: Map<String, String>,
+        importedSeeds: Set<String>
+    ): String? = when (scored.origin) {
         ForYouRanker.Origin.Subscription -> "From your subscriptions"
 
         ForYouRanker.Origin.FrequentChannel -> "From a channel you watch"
@@ -157,6 +245,7 @@ internal class ForYouFeed(
             val seed = scored.group.removePrefix("seed:").takeIf { scored.group.startsWith("seed:") }
             val title = seed?.let { titles[it] }?.takeIf { it.isNotBlank() }
             when {
+                seed != null && seed in importedSeeds -> "From your YouTube history"
                 title == null -> "Because you watched a related video"
                 title.length > 60 -> "Because you watched ${title.take(57)}…"
                 else -> "Because you watched $title"
@@ -169,7 +258,8 @@ internal class ForYouFeed(
      * dismissed since. Shown at start while a new one is built.
      */
     suspend fun lastFeed(history: List<HistoryEntry>, feedback: RecommendationFeedback): List<VideoItem> {
-        val gone = history.map { it.videoId }.toSet() + feedback.notInterested
+        val imported = runCatching { importedHistory?.history() }.getOrNull()
+        val gone = history.map { it.videoId }.toSet() + feedback.notInterested + imported?.watchedIds.orEmpty()
         return runCatching { relatedCache.lastFeed() }.getOrDefault(emptyList())
             .filter { item ->
                 item.id !in gone &&
@@ -266,9 +356,13 @@ internal class ForYouFeed(
      * Asks the labeller to name the topic of seeds that have none yet, at most once per video
      * (labels are stored with the cached signals). Failures and timeouts leave them unlabelled.
      */
-    private suspend fun withLabels(signals: Map<String, VideoSignals>, history: List<HistoryEntry>): Map<String, VideoSignals> {
+    private suspend fun withLabels(
+        signals: Map<String, VideoSignals>,
+        history: List<HistoryEntry>,
+        knownTopics: Set<String> = emptySet()
+    ): Map<String, VideoSignals> {
         if (labeler === InterestLabeler.None || !labelsEnabled()) return signals
-        val missing = signals.filterValues { it.topic == null }
+        val missing = signals.filter { (id, s) -> s.topic == null && id !in knownTopics }
         if (missing.isEmpty()) return signals
         val byId = history.associateBy { it.videoId }
         val inputs = missing.map { (videoId, s) ->
@@ -319,6 +413,12 @@ internal class ForYouFeed(
         const val TOPIC_TTL_MS = 60 * 60 * 1000L
         const val TOPIC_TIMEOUT_MS = 10_000L
         const val MIN_CHANNEL_AFFINITY = 0.15
+
+        /** Seed slots the Takeout import may fill; real watches always get theirs first. */
+        const val IMPORTED_SEEDS = 18
+
+        /** Below this share of a fresh watch, imported interests stop being listed in Settings. */
+        const val PUBLISHED_IMPORTED_SHARE = 0.35
         const val UPLOADS_PER_CHANNEL = 5
         const val CHANNEL_TTL_MS = 60 * 60 * 1000L
         const val CHANNEL_TIMEOUT_MS = 8_000L
