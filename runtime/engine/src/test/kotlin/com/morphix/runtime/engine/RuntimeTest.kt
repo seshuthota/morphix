@@ -90,9 +90,15 @@ class QueryRuntimeTest {
         results.emit(com.morphix.core.api.QueryState.Data(listOf(video("c"), video("a")), held = true))
         kotlin.test.assertNull(handle.state.value.pending)
 
-        // Pull-to-refresh: the user asked, so the next held result replaces the list.
+        // Pull-to-refresh: the user asked, so the next held result replaces the list. Last
+        // time's saved list, which the kernel sends first, does not replace what is on screen.
         handle.refresh()
+        assertTrue(handle.state.value.isRefreshing)
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("old")), saved = true))
+        assertEquals(listOf("c", "a"), handle.state.value.rows.map { (it as Row.Video).id })
+        assertTrue(handle.state.value.isRefreshing)
         results.emit(com.morphix.core.api.QueryState.Data(listOf(video("d")), held = true))
+        kotlin.test.assertFalse(handle.state.value.isRefreshing)
         assertEquals(listOf("d"), handle.state.value.rows.map { (it as Row.Video).id })
         kotlin.test.assertNull(handle.state.value.pending)
         assertEquals(2, observations.size)

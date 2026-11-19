@@ -23,6 +23,11 @@ sealed interface QueryState {
          * already showing rows offers it ("New videos") instead of swapping the list under them.
          */
         val held: Boolean = false,
+        /**
+         * The list kept on the device from last time, shown only to fill an empty screen while a
+         * new one is built. A screen already showing rows keeps them.
+         */
+        val saved: Boolean = false,
     ) : QueryState
 
     @Serializable

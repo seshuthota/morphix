@@ -45,6 +45,9 @@ internal class ForYouFeed(
     private var trendingCache: Pair<Long, List<VideoItem>>? = null
     private val topicCache = mutableMapOf<String, Pair<Long, List<VideoItem>>>()
 
+    /** When the last list was built and its top ids: what a refresh moves down. */
+    private var recentTop: Pair<Long, Set<String>> = 0L to emptySet()
+
     suspend fun build(history: List<HistoryEntry>, feedback: RecommendationFeedback = RecommendationFeedback()): List<RankedVideo> {
         val now = clock()
         val candidates = ForYouRanker.seeds(history, now, count = ForYouRanker.SEED_COUNT * 2)
@@ -89,7 +92,11 @@ internal class ForYouFeed(
         val shown = runCatching { relatedCache.shownDays() }.getOrDefault(emptyMap())
             .mapValues { (_, days) -> days.filter { it > today - SHOWN_KEEP_DAYS } }
             .filter { (id, days) -> days.isNotEmpty() && id !in watched }
-        val fatigue = shown.mapValues { (_, days) -> days.count { it < today } }.filterValues { it > 0 }
+        val earlier = shown.mapValues { (_, days) -> days.count { it < today } }.filterValues { it > 0 }
+        // A rebuild within a few hours (pull-to-refresh) moves what was just at the top down, so
+        // the next videos come up instead of the same list again.
+        val justShown = synchronized(this) { recentTop }.takeIf { now - it.first < REFRESH_WINDOW_MS }?.second.orEmpty()
+        val fatigue = earlier
 
         val ranked = ForYouRanker.rankScored(
             seeds = seeds,
@@ -104,11 +111,13 @@ internal class ForYouFeed(
             dislikedChannels = feedback.notInterestedChannels,
             fatigue = fatigue,
             jitter = ForYouRanker.DAILY_JITTER,
-            channelNames = channelNames
+            channelNames = channelNames,
+            justShown = justShown
         )
         val result = ranked.map { scored -> RankedVideo(scored.item, reasonFor(scored, titles)) }
         runCatching { relatedCache.saveLastFeed(result.map { it.item }) }
         val top = result.take(SHOWN_TOP).map { it.item.id }
+        synchronized(this) { recentTop = now to top.toSet() }
         val updated = shown.toMutableMap()
         top.forEach { id -> updated[id] = (updated[id].orEmpty() + today).distinct() }
         runCatching { relatedCache.saveShownDays(updated) }
@@ -284,6 +293,7 @@ internal class ForYouFeed(
         const val SUBSCRIPTION_UPLOADS = 60
         const val FREQUENT_CHANNELS = 8
         const val TOPIC_QUERIES = 6
+        const val REFRESH_WINDOW_MS = 6 * 60 * 60 * 1000L
         const val TOPIC_MAX_AGE_DAYS = 30
         const val TOPIC_TTL_MS = 60 * 60 * 1000L
         const val TOPIC_TIMEOUT_MS = 10_000L

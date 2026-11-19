@@ -147,6 +147,7 @@ class MorphixKernelTest {
         // The saved list, without what has been watched since, and no loading state first.
         assertEquals(listOf("old1", "old2"), data(states[0]).rows.map { it.videoIds() })
         assertFalse(data(states[0]).held)
+        assertTrue("marked as last time's list", data(states[0]).saved)
         assertTrue(data(states[1]).held)
         assertTrue("fresh" in data(states[1]).rows.map { it.videoIds() })
         assertTrue(cache.lastFeed.any { it.id == "fresh" })

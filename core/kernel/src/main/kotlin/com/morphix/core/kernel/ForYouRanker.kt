@@ -245,7 +245,9 @@ internal object ForYouRanker {
         /** How far [dailyNoise] may move a score; the feed uses [DAILY_JITTER], tests none. */
         jitter: Double = 0.0,
         /** Seed video id → its channel name, which counts toward [topicWords]. */
-        channelNames: Map<String, String> = emptyMap()
+        channelNames: Map<String, String> = emptyMap(),
+        /** The top of the list built a moment ago: a refresh moves these down. */
+        justShown: Set<String> = emptySet()
     ): List<Scored> {
         val day = Math.floorDiv(now, DAY_MS)
         val interests = interestTags(seeds, topics)
@@ -320,7 +322,8 @@ internal object ForYouRanker {
                     POPULARITY_WEIGHT * popularity(item.viewCount) +
                     TOPIC_WEIGHT * match -
                     (if (key != null && key in dislikedChannels) DISLIKED_CHANNEL_PENALTY else 0.0) -
-                    FATIGUE_PENALTY * min(fatigue[item.id] ?: 0, MAX_FATIGUE_DAYS) +
+                    FATIGUE_PENALTY * min(fatigue[item.id] ?: 0, MAX_FATIGUE_DAYS) -
+                    (if (item.id in justShown) JUST_SHOWN_PENALTY else 0.0) +
                     (if (jitter > 0.0) jitter * dailyNoise(item.id, day) else 0.0) +
                     TOPIC_SEARCH_WEIGHT * ((topicOf[item.id]?.share ?: 0.0) / topShare) -
                     (if (origin == Origin.Related && isStale(item.uploadedAt, now)) STALE_PENALTY else 0.0)
@@ -456,6 +459,7 @@ internal object ForYouRanker {
     private const val TOPIC_SEARCH_WEIGHT = 0.6
     private const val STALE_PENALTY = 0.6
     private const val QUERY_WORDS = 2
+    private const val JUST_SHOWN_PENALTY = 1.5
     private const val UNTIED_FRESH_FACTOR = 0.2
     private const val TOPIC_VOCABULARY = 25
 

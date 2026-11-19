@@ -123,7 +123,8 @@ class ScreenController(
             screen = plan.screen,
             sources = sources,
             usesFeed = plan.usesFeed,
-            isRefreshing = refreshState.isRefreshing,
+            // The spinner stays until every reloading section has its new list on screen.
+            isRefreshing = refreshState.isRefreshing || sources.values.any { it.isRefreshing },
             refreshError = refreshState.error,
             selectedTabId = tab,
             params = plan.params

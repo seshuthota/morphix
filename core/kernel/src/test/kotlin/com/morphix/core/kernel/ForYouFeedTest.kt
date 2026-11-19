@@ -138,8 +138,12 @@ class ForYouFeedTest {
         assertEquals(first.take(ForYouFeed.SHOWN_TOP).toSet(), cache.shown.keys)
         assertTrue(cache.shown.values.all { it == listOf(today) })
 
-        // The same day changes nothing; the next day the top changes, and within a few days of
+        // A rebuild a moment later (pull-to-refresh) brings up the next videos; hours later, the
+        // same day, the list is as it was. The next day the top changes, and within a few days of
         // opening the app the first screenful is new.
+        val refreshed = feed.build(history).map { it.item.id }
+        assertTrue("refresh: $refreshed", refreshed.take(6).none { it in first.take(ForYouFeed.SHOWN_TOP) })
+        clock = now + ForYouFeed.REFRESH_WINDOW_MS + 60_000
         assertEquals(first, feed.build(history).map { it.item.id })
         clock = now + DAY
         val next = feed.build(history).map { it.item.id }
@@ -199,5 +203,19 @@ class ForYouFeedTest {
 
         feed.build(listOf(watched("rust1", 1), watched("cook1", 2)), RecommendationFeedback(mutedTopics = setOf("Cooking")))
         assertEquals("searched once an hour", 1, source.searchQueries.size)
+    }
+
+    @Test
+    fun `a refresh moves the last top videos down so new ones come up`() = runTest {
+        val source = FakeVideoSource().apply {
+            relatedVideos = (1..40).map { testVideo("r$it-rust1", uploadedAt = now - it * 60_000L).item }
+        }
+        var clock = now
+        val feed = ForYouFeed(source, FakeRelatedCacheRepository(), FakeFeedRepository(), FakeSubscriptionRepository(), clock = { clock })
+        val history = listOf(watched("rust1", 1))
+        val first = feed.build(history).take(6).map { it.item.id }
+        clock += 60_000
+        val second = feed.build(history).take(6).map { it.item.id }
+        assertTrue("$first then $second", second.count { it in first } <= 2)
     }
 }

@@ -99,10 +99,11 @@ internal class RemoteQueryRunner(
                 lastFeedback = fb
                 if (first) {
                     first = false
-                    // The last list shows at once; the new one is offered when it is ready.
+                    // The last list fills an empty screen at once; the new one is offered when it
+                    // is ready. A screen already showing a list (pull-to-refresh) keeps it.
                     val last = lastFeed()
                     if (last.isNotEmpty()) {
-                        emit(pageOf(query, last))
+                        emit(pageOf(query, last).let { if (it is QueryState.Data) it.copy(saved = true) else it })
                         emit(firstPage(query).held())
                         return@transformLatest
                     }

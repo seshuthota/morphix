@@ -31,6 +31,8 @@ data class SourceState(
     val pending: PendingRows? = null,
     /** Not observed: a param the source needs is still blank. Renders nothing, not "empty". */
     val idle: Boolean = false,
+    /** Pull-to-refresh is waiting for this source's new result. */
+    val isRefreshing: Boolean = false,
 ) {
     val isInitialLoading: Boolean get() = !hasLoaded && rows.isEmpty()
 }
@@ -105,13 +107,24 @@ class DataSourceHandle internal constructor(
                     // Keep whatever is on screen while a new observation starts.
                     QueryState.Loading -> Unit
 
-                    is QueryState.Failed -> _state.update {
-                        it.copy(hasLoaded = true, error = result.error, isLoadingMore = false, canLoadMore = false)
+                    is QueryState.Failed -> {
+                        applyNextHeld = false
+                        _state.update {
+                            it.copy(
+                                hasLoaded = true,
+                                error = result.error,
+                                isLoadingMore = false,
+                                canLoadMore = false,
+                                isRefreshing = false
+                            )
+                        }
                     }
 
                     is QueryState.Data -> {
                         val rows = result.rows.distinctBy { it.key }
                         val shown = _state.value
+                        // Last time's list only fills an empty screen; what is shown stays.
+                        if (result.saved && shown.rows.isNotEmpty()) return@collect
                         if (result.held && !applyNextHeld && shown.rows.isNotEmpty() &&
                             shown.rows.map { it.key } != rows.map { it.key }
                         ) {
@@ -132,6 +145,7 @@ class DataSourceHandle internal constructor(
                                 error = null,
                                 isLoadingMore = false,
                                 pending = null,
+                                isRefreshing = if (result.saved) it.isRefreshing else false,
                                 canLoadMore = if (isLocal) {
                                     limit < maxLimit && rows.size >= limit
                                 } else {
@@ -208,6 +222,7 @@ class DataSourceHandle internal constructor(
         pageJob?.cancel()
         cursor = null
         applyNextHeld = true
+        _state.update { it.copy(isRefreshing = true) }
         observe()
     }
 
