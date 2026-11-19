@@ -74,6 +74,14 @@ internal class ForYouFeed(
             .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.FrequentChannel) }
         trending(now).forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
 
+        // What was offered near the top on earlier days and not watched makes room for the rest.
+        val today = Math.floorDiv(now, DAY_MS)
+        val watched = history.map { it.videoId }.toSet()
+        val shown = runCatching { relatedCache.shownDays() }.getOrDefault(emptyMap())
+            .mapValues { (_, days) -> days.filter { it > today - SHOWN_KEEP_DAYS } }
+            .filter { (id, days) -> days.isNotEmpty() && id !in watched }
+        val fatigue = shown.mapValues { (_, days) -> days.count { it < today } }.filterValues { it > 0 }
+
         val ranked = ForYouRanker.rankScored(
             seeds = seeds,
             related = signals.mapValues { it.value.related },
@@ -84,10 +92,16 @@ internal class ForYouFeed(
             now = now,
             topics = topics,
             hiddenChannels = feedback.hiddenChannels,
-            dislikedChannels = feedback.notInterestedChannels
+            dislikedChannels = feedback.notInterestedChannels,
+            fatigue = fatigue,
+            jitter = ForYouRanker.DAILY_JITTER
         )
         val result = ranked.map { scored -> RankedVideo(scored.item, reasonFor(scored, titles)) }
         runCatching { relatedCache.saveLastFeed(result.map { it.item }) }
+        val top = result.take(SHOWN_TOP).map { it.item.id }
+        val updated = shown.toMutableMap()
+        top.forEach { id -> updated[id] = (updated[id].orEmpty() + today).distinct() }
+        runCatching { relatedCache.saveShownDays(updated) }
         return result
     }
 
@@ -209,12 +223,19 @@ internal class ForYouFeed(
         return items
     }
 
-    private companion object {
+    internal companion object {
         const val TRENDING_TTL_MS = 60 * 60 * 1000L
         const val LABEL_TIMEOUT_MS = 20_000L
         const val LABEL_TAGS = 10
         const val MAX_LABEL_LENGTH = 40
-        const val RELATED_MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
+
+        /** A seed's related list is fetched again daily, so YouTube's newer suggestions come in. */
+        const val RELATED_MAX_AGE_MS = 24L * 60 * 60 * 1000
+
+        /** The first screenfuls of the feed: what counts as offered. */
+        const val SHOWN_TOP = 12
+        const val SHOWN_KEEP_DAYS = 14
+        private const val DAY_MS = 24L * 60 * 60 * 1000
         const val FETCH_PARALLELISM = 4
         const val FETCH_BUDGET_MS = 25_000L
         const val SUBSCRIPTION_UPLOADS = 60

@@ -122,4 +122,41 @@ class ForYouFeedTest {
         )
         assertTrue(feed.build(listOf(watched("a", 1))).any { it.item.id == "r1" })
     }
+
+    @Test
+    fun `what led the feed yesterday unwatched gives way today, and a watch clears it`() = runTest {
+        val source = FakeVideoSource().apply {
+            relatedVideos = (1..60).map { testVideo("r$it", uploadedAt = now - it * 60_000L).item.copy(title = "Seed part $it") }
+        }
+        val cache = FakeRelatedCacheRepository()
+        var clock = now
+        val feed = ForYouFeed(source, cache, FakeFeedRepository(), FakeSubscriptionRepository(), clock = { clock })
+        val history = listOf(watched("seed", 1))
+
+        val first = feed.build(history).map { it.item.id }
+        val today = Math.floorDiv(now, DAY)
+        assertEquals(first.take(ForYouFeed.SHOWN_TOP).toSet(), cache.shown.keys)
+        assertTrue(cache.shown.values.all { it == listOf(today) })
+
+        // The same day changes nothing; the next day the top changes, and within a few days of
+        // opening the app the first screenful is new.
+        assertEquals(first, feed.build(history).map { it.item.id })
+        clock = now + DAY
+        val next = feed.build(history).map { it.item.id }
+        assertTrue("the top changed: $next", next.first() != first.first())
+        clock = now + 2 * DAY
+        feed.build(history)
+        clock = now + 3 * DAY
+        val later = feed.build(history).map { it.item.id }
+        assertTrue("day one's top left the top: $later", later.take(4).none { it in first.take(4) })
+
+        // A watched video is not tracked any more.
+        clock = now + 4 * DAY
+        feed.build(history + watched(first.first(), 0))
+        assertTrue(first.first() !in cache.shown)
+    }
+
+    private companion object {
+        const val DAY = 24L * 60 * 60 * 1000
+    }
 }

@@ -72,6 +72,14 @@ interface RelatedCacheRepository {
 
     suspend fun lastFeed(): List<com.morphix.core.model.VideoItem> = emptyList()
 
+    /**
+     * Video id → the days (epoch days) it was near the top of "For you", so a video offered
+     * again and again without being watched can make room. [clear] drops it.
+     */
+    suspend fun shownDays(): Map<String, List<Long>> = emptyMap()
+
+    suspend fun saveShownDays(days: Map<String, List<Long>>) {}
+
     suspend fun clear()
 }
 

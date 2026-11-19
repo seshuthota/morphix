@@ -180,9 +180,10 @@ internal object ForYouRanker {
         size: Int = POOL_SIZE,
         topics: Map<String, SeedTopics> = emptyMap(),
         hiddenChannels: Set<String> = emptySet(),
-        dislikedChannels: Set<String> = emptySet()
+        dislikedChannels: Set<String> = emptySet(),
+        fatigue: Map<String, Int> = emptyMap()
     ): List<VideoItem> = rankScored(
-        seeds, related, uploads, affinity, subscribed, excluded, now, size, topics, hiddenChannels, dislikedChannels
+        seeds, related, uploads, affinity, subscribed, excluded, now, size, topics, hiddenChannels, dislikedChannels, fatigue
     ).map { it.item }
 
     /** [rank] keeping the origin and seed, for the card's "Why this" line. */
@@ -197,8 +198,13 @@ internal object ForYouRanker {
         size: Int = POOL_SIZE,
         topics: Map<String, SeedTopics> = emptyMap(),
         hiddenChannels: Set<String> = emptySet(),
-        dislikedChannels: Set<String> = emptySet()
+        dislikedChannels: Set<String> = emptySet(),
+        /** Video id → earlier days it was near the top without being watched. */
+        fatigue: Map<String, Int> = emptyMap(),
+        /** How far [dailyNoise] may move a score; the feed uses [DAILY_JITTER], tests none. */
+        jitter: Double = 0.0
     ): List<Scored> {
+        val day = Math.floorDiv(now, DAY_MS)
         val interests = interestTags(seeds, topics)
         val topSeed = seeds.maxOfOrNull { it.weight }?.takeIf { it > 0 } ?: 1.0
         val affinityByKey = affinity.associate { it.key to it.score }
@@ -252,7 +258,9 @@ internal object ForYouRanker {
                     FRESH_WEIGHT * freshness(item.uploadedAt, now) +
                     POPULARITY_WEIGHT * popularity(item.viewCount) +
                     TOPIC_WEIGHT * match -
-                    (if (key != null && key in dislikedChannels) DISLIKED_CHANNEL_PENALTY else 0.0)
+                    (if (key != null && key in dislikedChannels) DISLIKED_CHANNEL_PENALTY else 0.0) -
+                    FATIGUE_PENALTY * min(fatigue[item.id] ?: 0, MAX_FATIGUE_DAYS) +
+                    (if (jitter > 0.0) jitter * dailyNoise(item.id, day) else 0.0)
                 // Related videos group by the seed that found them and take its category as their
                 // topic; uploads group by channel.
                 val seed = bestSeed[item.id]?.first
@@ -321,6 +329,19 @@ internal object ForYouRanker {
 
     private fun channelOf(s: Scored): String = channelKey(s.item.channelName, s.item.channelUrl, s.item.channelId) ?: s.item.id
 
+    /**
+     * A fixed value in [-1, 1] per video and day: near-equal videos change places from one day to
+     * the next, but the order holds all day, so the list does not move while it is being used.
+     */
+    fun dailyNoise(videoId: String, day: Long): Double {
+        // SplitMix64 over (video, day): neighbouring days give unrelated values.
+        var z = videoId.hashCode().toLong() * -0x61c8864680b583ebL + day * 0x5DEECE66DL
+        z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+        z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+        z = z xor (z ushr 31)
+        return (z ushr 11).toDouble() / (1L shl 53) * 2 - 1
+    }
+
     /** 1 for today, halving every week; 0.3 when the date is unknown. */
     fun freshness(uploadedAt: Long?, now: Long): Double {
         if (uploadedAt == null) return UNKNOWN_FRESHNESS
@@ -354,6 +375,11 @@ internal object ForYouRanker {
     private const val TOPIC_WEIGHT = 0.4
     private const val TRENDING_MIN_MATCH = 0.3
     private const val DISLIKED_CHANNEL_PENALTY = 0.4
+
+    /** Per earlier day a video was offered near the top and not watched, up to [MAX_FATIGUE_DAYS]. */
+    private const val FATIGUE_PENALTY = 0.4
+    private const val MAX_FATIGUE_DAYS = 4
+    const val DAILY_JITTER = 0.15
     private const val TOPIC_SHARE = 0.5
 
     /** Entries of a related list that count without a tie to the user (see [onTopic]). */

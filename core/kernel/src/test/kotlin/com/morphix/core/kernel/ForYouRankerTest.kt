@@ -290,6 +290,47 @@ class ForYouRankerTest {
         assertTrue(ranked.take(5).any { it.id == "fresh" })
         assertFalse(ranked.any { it.id == "short" })
     }
+
+    @Test
+    fun `a video offered for days without a watch makes room for the next`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s", "a")), now)
+        val related = mapOf("s" to (1..6).map { video("v$it", "ch$it") })
+        val fresh = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now)
+        assertEquals("v1", fresh.first().id)
+        val tired = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now, fatigue = mapOf("v1" to 3))
+        assertTrue("v1 moved down: ${tired.map { it.id }}", tired.indexOfFirst { it.id == "v1" } > 1)
+        assertEquals(fresh.toSet(), tired.toSet())
+    }
+
+    @Test
+    fun `the daily shuffle holds all day and changes the next day`() {
+        val seeds = (1..4).map { ForYouRanker.Seed("s$it", "seedch$it", 1.0) }
+        // Many near-equal candidates: four seeds, each listing videos of distinct channels.
+        val related = seeds.associate { seed -> seed.videoId to (1..8).map { video("${seed.videoId}-v$it", "${seed.videoId}-ch$it") } }
+        fun order(at: Long) = ForYouRanker.rank(
+            seeds,
+            related,
+            emptyList(),
+            emptyList(),
+            emptySet(),
+            emptySet(),
+            at
+        ).map { it.id }
+        fun shuffled(at: Long) = ForYouRanker.rankScored(
+            seeds,
+            related,
+            emptyList(),
+            emptyList(),
+            emptySet(),
+            emptySet(),
+            at,
+            jitter = ForYouRanker.DAILY_JITTER
+        ).map { it.item.id }
+        assertEquals("tests and other callers get no noise", order(now), order(now + 3 * DAY))
+        assertEquals("same day, same order", shuffled(now), shuffled(now + DAY / 3))
+        assertTrue("a new day reorders", shuffled(now) != shuffled(now + DAY))
+        assertEquals(shuffled(now).toSet(), shuffled(now + DAY).toSet())
+    }
 }
 
 private const val DAY = 24 * 60 * 60 * 1000L

@@ -172,7 +172,8 @@ class MorphixKernelTest {
             .take(2)
             .toList()
         // The new video's related list joins in; the earlier seed's (now cached) list still counts.
-        assertEquals(listOf(listOf("r1"), listOf("r2", "r1")), results.map { state -> state.rows.map { it.videoIds() } })
+        // Near-equal videos may swap places from day to day, so only membership is fixed here.
+        assertEquals(listOf(setOf("r1"), setOf("r2", "r1")), results.map { state -> state.rows.map { it.videoIds() }.toSet() })
         assertEquals("each seed is extracted once; the cache serves repeats", 2, source.detailCalls)
     }
 
@@ -189,7 +190,7 @@ class MorphixKernelTest {
             }
             .take(2)
             .toList()
-        assertEquals(listOf(listOf("r1", "r2"), listOf("r2")), results.map { state -> state.rows.map { it.videoIds() } })
+        assertEquals(listOf(setOf("r1", "r2"), setOf("r2")), results.map { state -> state.rows.map { it.videoIds() }.toSet() })
     }
 
     @Test

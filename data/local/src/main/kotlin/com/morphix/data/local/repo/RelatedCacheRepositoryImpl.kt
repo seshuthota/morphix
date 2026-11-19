@@ -63,6 +63,16 @@ class RelatedCacheRepositoryImpl @Inject constructor(
     override suspend fun clear(): Unit = withContext(Dispatchers.IO) {
         dao.clear()
         settingsDao.put(com.morphix.data.local.db.SettingsEntity(LAST_FEED_KEY, "[]"))
+        settingsDao.put(com.morphix.data.local.db.SettingsEntity(SHOWN_KEY, "{}"))
+    }
+
+    override suspend fun shownDays(): Map<String, List<Long>> = withContext(Dispatchers.IO) {
+        val stored = settingsDao.get(SHOWN_KEY) ?: return@withContext emptyMap()
+        runCatching { json.decodeFromString(shownSerializer, stored) }.getOrDefault(emptyMap())
+    }
+
+    override suspend fun saveShownDays(days: Map<String, List<Long>>): Unit = withContext(Dispatchers.IO) {
+        settingsDao.put(com.morphix.data.local.db.SettingsEntity(SHOWN_KEY, json.encodeToString(shownSerializer, days)))
     }
 
     override suspend fun saveLastFeed(items: List<VideoItem>): Unit = withContext(Dispatchers.IO) {
@@ -111,5 +121,8 @@ class RelatedCacheRepositoryImpl @Inject constructor(
         const val KEEP_MS = 30L * 24 * 60 * 60 * 1000
         const val LAST_FEED_KEY = "for_you_last_feed"
         const val LAST_FEED_SIZE = 200
+        const val SHOWN_KEY = "for_you_shown"
+        val shownSerializer: kotlinx.serialization.KSerializer<Map<String, List<Long>>> =
+            kotlinx.serialization.serializer<Map<String, List<Long>>>()
     }
 }
