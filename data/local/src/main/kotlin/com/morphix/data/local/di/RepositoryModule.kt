@@ -3,6 +3,7 @@ package com.morphix.data.local.di
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
+import com.morphix.data.local.ImportedHistoryRepository
 import com.morphix.data.local.InterestProfileStore
 import com.morphix.data.local.RecommendationFeedbackRepository
 import com.morphix.data.local.RelatedCacheRepository
@@ -17,6 +18,7 @@ import com.morphix.runtime.definition.DefinitionVersionStore
 import com.morphix.runtime.definition.WorkflowRunStore
 import com.morphix.data.local.repo.FeedRepositoryImpl
 import com.morphix.data.local.repo.HistoryRepositoryImpl
+import com.morphix.data.local.repo.ImportedHistoryRepositoryImpl
 import com.morphix.data.local.repo.InterestProfileStoreImpl
 import com.morphix.data.local.repo.RecommendationFeedbackRepositoryImpl
 import com.morphix.data.local.repo.RelatedCacheRepositoryImpl
@@ -57,6 +59,9 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindRecommendationFeedbackRepository(impl: RecommendationFeedbackRepositoryImpl): RecommendationFeedbackRepository
+
+    @Binds
+    abstract fun bindImportedHistoryRepository(impl: ImportedHistoryRepositoryImpl): ImportedHistoryRepository
 
     @Binds
     abstract fun bindInterestProfileStore(impl: InterestProfileStoreImpl): InterestProfileStore

@@ -6,6 +6,7 @@ import com.morphix.data.local.db.CollectionDao
 import com.morphix.data.local.db.DefinitionDao
 import com.morphix.data.local.db.FeedDao
 import com.morphix.data.local.db.HistoryDao
+import com.morphix.data.local.db.ImportedHistoryDao
 import com.morphix.data.local.db.MorphixDatabase
 import com.morphix.data.local.db.RecommendationFeedbackDao
 import com.morphix.data.local.db.RelatedCacheDao
@@ -65,4 +66,8 @@ object DatabaseModule {
 
     @Provides
     fun provideSettingsDao(database: MorphixDatabase): SettingsDao = database.settingsDao()
+
+    @Provides
+    fun provideImportedHistoryDao(database: MorphixDatabase): ImportedHistoryDao =
+        database.importedHistoryDao()
 }

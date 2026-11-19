@@ -9,6 +9,8 @@ import com.morphix.core.model.HistoryEntry
 import com.morphix.core.model.ImportResult
 import com.morphix.core.model.Subscription
 import com.morphix.core.model.VideoItem
+import com.morphix.data.local.imports.ImportedSearch
+import com.morphix.data.local.imports.ImportedWatch
 import kotlinx.coroutines.flow.Flow
 
 interface SubscriptionRepository {
@@ -84,7 +86,100 @@ interface RelatedCacheRepository {
 }
 
 /** One interest in the "For you" profile: a topic name and its share of recent watching (0..1). */
-data class Interest(val label: String, val share: Double)
+data class Interest(
+    val label: String,
+    val share: Double,
+    /** Where the interest comes from: the user's watching in Morphix, or the Takeout import. */
+    val source: InterestSource = InterestSource.Watching
+)
+
+enum class InterestSource { Watching, Imported }
+
+/** One Takeout import, as Settings and the profile see it. */
+data class ImportedBatch(
+    val id: String,
+    val importedAt: Long,
+    val watches: Int,
+    val channels: Int,
+    val saved: Int,
+    val searches: Int,
+)
+
+/**
+ * Everything the "For you" starting profile is built from: the rows of every import in this
+ * database (de-duplicated by video) and their search queries.
+ */
+data class ImportedHistory(
+    val batches: List<ImportedBatch>,
+    val watches: List<ImportedWatch>,
+    val searches: List<ImportedSearch>,
+) {
+    /** When the newest import ran; null when there is none. */
+    val importedAt: Long? = batches.maxOfOrNull { it.importedAt }
+
+    /** Videos already watched on YouTube: "For you" never offers them again. */
+    val watchedIds: Set<String> = watches.map { it.videoId }.toSet()
+}
+
+/** What a Takeout file or zip would bring, shown before anything is written. */
+data class TakeoutSummary(
+    /** Held by the repository until Apply or Discard. */
+    val id: String,
+    val watches: Int,
+    val videos: Int,
+    val channels: Int,
+    val rewatches: Int,
+    val saved: Int,
+    val searches: Int,
+    val musicSkipped: Int,
+    val removedTitles: Int,
+    val failures: Int,
+    val errors: List<String> = emptyList(),
+)
+
+/** A preview that is ready to apply, or the reason nothing could be read. */
+data class TakeoutPreview(val summary: TakeoutSummary? = null, val error: String? = null)
+
+/** A row of an imported history with the import it came from, kept for Undo. */
+data class ImportedWatchRow(val batchId: String, val watch: ImportedWatch)
+
+/** A query of an imported history with the import it came from, kept for Undo. */
+data class ImportedSearchRow(val batchId: String, val search: ImportedSearch)
+
+/** What "Forget imported history" removed, so the snackbar's Undo can put it back. */
+data class ForgottenImport(
+    val batches: List<ImportedBatch>,
+    val watches: List<ImportedWatchRow>,
+    val searches: List<ImportedSearchRow>,
+)
+
+/**
+ * The Takeout import behind "For you" (P9). Its rows are a base layer for recommendations, kept
+ * apart from [HistoryRepository]: they never show in History, and a whole import can be forgotten
+ * and restored in one step.
+ */
+interface ImportedHistoryRepository {
+    /** Every import in the database, newest first; empty until a file is applied. */
+    val batches: Flow<List<ImportedBatch>>
+
+    /** All imported rows, de-duplicated by video; null when nothing was imported. */
+    suspend fun history(): ImportedHistory?
+
+    /** Parses picked files or a Takeout zip without writing anything. */
+    suspend fun preview(uris: List<Uri>): TakeoutPreview
+
+    /** Writes a previewed import. Null when the preview expired. */
+    suspend fun apply(id: String): ImportedBatch?
+
+    /** Drops a preview the user did not apply. */
+    fun discard(id: String)
+
+    /** Deletes one import, or every import when [batchId] is null; null when there was nothing. */
+    suspend fun forget(batchId: String? = null): ForgottenImport?
+
+    /** Puts a forgotten import back. */
+    suspend fun restore(forgotten: ForgottenImport)
+}
 
 /** The latest interest profile the recommender computed, for Settings to show. In memory only. */
 interface InterestProfileStore {

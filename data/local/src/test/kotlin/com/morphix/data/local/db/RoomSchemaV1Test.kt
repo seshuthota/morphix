@@ -51,6 +51,9 @@ class RoomSchemaV1Test {
                 "workflow_runs",
                 "related_cache",
                 "recommendation_feedback",
+                "imported_batch",
+                "imported_watch",
+                "imported_search",
             ),
             tables,
         )
@@ -337,6 +340,69 @@ class RoomSchemaV1Test {
     }
 
     @Test
+    fun `migration six to seven adds the takeout import and keeps user data`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = openHelper(
+            context,
+            MIGRATION_DATABASE,
+            6,
+            "subscriptions",
+            "feed_items",
+            "watch_history",
+            "videos",
+            "collections",
+            "collection_items",
+            "item_fields",
+            "search_history",
+            "settings",
+            "feed_meta",
+            "definition_versions",
+            "definition_head",
+            "workflow_runs",
+            "related_cache",
+            "recommendation_feedback",
+        )
+        try {
+            val database = helper.writableDatabase
+            database.execSQL(
+                "INSERT INTO watch_history (videoId, title, channelName, channelUrl, thumbnailUrl, " +
+                    "durationMs, positionMs, lastWatchedAt, completedAt) " +
+                    "VALUES ('v1', 'Watched', 'Channel', NULL, NULL, 600000, 300000, 10, NULL)",
+            )
+
+            MorphixDatabase.MIGRATION_6_7.migrate(database)
+
+            assertEquals(
+                setOf("id", "importedAt", "watches", "channels", "saved", "searches"),
+                columns(database, "imported_batch"),
+            )
+            assertEquals(
+                setOf(
+                    "batchId",
+                    "videoId",
+                    "title",
+                    "channelId",
+                    "channelName",
+                    "watchedAt",
+                    "watchCount",
+                    "monthSpread",
+                    "channelMonths",
+                    "saved",
+                ),
+                columns(database, "imported_watch"),
+            )
+            assertEquals(setOf("batchId", "query", "searchedAt"), columns(database, "imported_search"))
+            database.query("SELECT COUNT(*) FROM watch_history").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(1, cursor.getInt(0))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(MIGRATION_DATABASE)
+        }
+    }
+
+    @Test
     fun `generated database opens at the current version and serves queries`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.databaseBuilder(context, MorphixDatabase::class.java, TEST_DATABASE)
@@ -415,7 +481,7 @@ class RoomSchemaV1Test {
     }
 
     private companion object {
-        const val CURRENT_VERSION = 6
+        const val CURRENT_VERSION = 7
         const val TEST_DATABASE = "schema-test.db"
         const val MIGRATION_DATABASE = "migration-test.db"
     }

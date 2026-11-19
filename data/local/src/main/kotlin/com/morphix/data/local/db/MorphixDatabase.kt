@@ -22,8 +22,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WorkflowRunEntity::class,
         RelatedCacheEntity::class,
         RecommendationFeedbackEntity::class,
+        ImportedBatchEntity::class,
+        ImportedWatchEntity::class,
+        ImportedSearchEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class MorphixDatabase : RoomDatabase() {
@@ -48,6 +51,8 @@ abstract class MorphixDatabase : RoomDatabase() {
     abstract fun relatedCacheDao(): RelatedCacheDao
 
     abstract fun recommendationFeedbackDao(): RecommendationFeedbackDao
+
+    abstract fun importedHistoryDao(): ImportedHistoryDao
 
     companion object {
         const val NAME = "morphix.db"
@@ -278,7 +283,58 @@ abstract class MorphixDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v7 adds the Takeout import: batches, the videos of a watch history (kept out of History)
+         * and its search queries. Only creates tables.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `imported_batch` (
+                        `id` TEXT NOT NULL,
+                        `importedAt` INTEGER NOT NULL,
+                        `watches` INTEGER NOT NULL,
+                        `channels` INTEGER NOT NULL,
+                        `saved` INTEGER NOT NULL,
+                        `searches` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `imported_watch` (
+                        `batchId` TEXT NOT NULL,
+                        `videoId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `channelId` TEXT,
+                        `channelName` TEXT,
+                        `watchedAt` INTEGER NOT NULL,
+                        `watchCount` INTEGER NOT NULL,
+                        `monthSpread` INTEGER NOT NULL,
+                        `channelMonths` INTEGER NOT NULL,
+                        `saved` INTEGER NOT NULL,
+                        PRIMARY KEY(`batchId`, `videoId`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_imported_watch_videoId` ON `imported_watch` (`videoId`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_imported_watch_channelId` ON `imported_watch` (`channelId`)")
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `imported_search` (
+                        `batchId` TEXT NOT NULL,
+                        `query` TEXT NOT NULL,
+                        `searchedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`batchId`, `query`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
     }
 }

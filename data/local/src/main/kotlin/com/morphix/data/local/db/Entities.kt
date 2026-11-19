@@ -233,6 +233,55 @@ data class RelatedCacheEntity(
 )
 
 /**
+ * v7: one Google Takeout import. Its videos are a starting profile for "For you", never history;
+ * forgetting the import deletes the batch and everything that points at it.
+ */
+@Entity(tableName = "imported_batch")
+data class ImportedBatchEntity(
+    @PrimaryKey val id: String,
+    val importedAt: Long,
+    /** Non-music watch entries found in the file. */
+    val watches: Int,
+    val channels: Int,
+    /** Distinct videos found in playlists. */
+    val saved: Int,
+    val searches: Int,
+)
+
+/**
+ * v7: one video from an import, aggregated over every time it was watched. Its [batchId] lets a
+ * whole import be forgotten (and restored) at once; it never appears in the History tab.
+ */
+@Entity(
+    tableName = "imported_watch",
+    primaryKeys = ["batchId", "videoId"],
+    indices = [Index(value = ["videoId"]), Index(value = ["channelId"])],
+)
+data class ImportedWatchEntity(
+    val batchId: String,
+    val videoId: String,
+    /** Empty for removed videos and for videos only found in a playlist. */
+    val title: String,
+    val channelId: String?,
+    val channelName: String?,
+    val watchedAt: Long,
+    val watchCount: Int,
+    /** Different months the video was watched in. */
+    val monthSpread: Int,
+    /** Different months its channel was watched in, from the same import. */
+    val channelMonths: Int,
+    val saved: Boolean,
+)
+
+/** v7: a query from the import's search history; it only contributes interest words. */
+@Entity(tableName = "imported_search", primaryKeys = ["batchId", "query"])
+data class ImportedSearchEntity(
+    val batchId: String,
+    val query: String,
+    val searchedAt: Long,
+)
+
+/**
  * v6: what the user told "For you". [kind] is `video` (Not interested; [channelKey] is its channel),
  * `channel` (Don't recommend channel; [key] is the channel id) or `topic` (a removed interest).
  */
