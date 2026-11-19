@@ -85,6 +85,11 @@ Plan committed first (`ad3997b`), then one commit per step: `1214a6d` (P9a), `ae
 - The tile was added to the panel with `cmd statusbar add-tile` for the test; it can be removed with
   `cmd statusbar remove-tile`.
 
+### PiP controls
+
+- The picture-in-picture window now has two buttons: background play (headphones) and play/pause.
+  The back-10-seconds action and its receiver case are gone.
+
 ### Not done / deviations
 
 - **The real 25 MB Takeout export was not imported on the phone.** The user's go-ahead is needed

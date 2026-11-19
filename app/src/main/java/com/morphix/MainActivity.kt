@@ -120,10 +120,9 @@ class MainActivity : ComponentActivity() {
             .setActions(pipActions(playing))
             .build()
 
-    /** Three controls, the most Android shows: background play, back 10 seconds, play/pause. */
+    /** Two controls: keep only the sound playing, and play/pause. */
     private fun pipActions(playing: Boolean): List<RemoteAction> = listOf(
         remoteAction(R.drawable.ic_pip_background, "Background play", PipActionReceiver.ACTION_BACKGROUND, 3),
-        remoteAction(android.R.drawable.ic_media_rew, "Back 10 seconds", PipActionReceiver.ACTION_REWIND, 1),
         if (playing) {
             remoteAction(android.R.drawable.ic_media_pause, "Pause", PipActionReceiver.ACTION_TOGGLE, 2)
         } else {
