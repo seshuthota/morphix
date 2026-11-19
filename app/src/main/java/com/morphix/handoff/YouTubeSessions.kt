@@ -33,6 +33,11 @@ class YouTubeSessions @Inject constructor(@ApplicationContext private val contex
     /** The title YouTube is playing, for the tile's look; releases the controller at once. */
     fun summary(): String? = read(keepController = false)?.title
 
+    /** What YouTube is playing, read without keeping its controller (the share hand-off). */
+    fun info(): YouTubeSessionInfo? = read(keepController = false)?.let {
+        YouTubeSessionInfo(it.title, it.channel, it.positionMs, it.mediaId)
+    }
+
     /** The playing video with its controller, so it can be paused before Morphix opens. */
     fun take(): YouTubePlayback? = read(keepController = true)
 
@@ -46,6 +51,7 @@ class YouTubeSessions @Inject constructor(@ApplicationContext private val contex
         val metadata = playing?.metadata
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
         if (playing == null || metadata == null || title == null) return null
+        val mediaId = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)?.takeIf { it.isNotBlank() }
         val store = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
             ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
             ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)?.takeIf { it.isNotBlank() }
@@ -57,6 +63,7 @@ class YouTubeSessions @Inject constructor(@ApplicationContext private val contex
             channel = store,
             positionMs = position,
             durationMs = duration,
+            mediaId = mediaId,
             controller = if (keepController) playing else null,
         )
     }
@@ -71,12 +78,22 @@ class YouTubeSessions @Inject constructor(@ApplicationContext private val contex
     }
 }
 
+/** Just what a session says, with nothing to release. */
+data class YouTubeSessionInfo(
+    val title: String,
+    val channel: String?,
+    val positionMs: Long,
+    /** YouTube's own id for the video, when it publishes one. */
+    val mediaId: String? = null,
+)
+
 /** A snapshot of YouTube's playback, with the controller that can pause it. */
 class YouTubePlayback internal constructor(
     val title: String,
     val channel: String?,
     val positionMs: Long,
     val durationMs: Long,
+    val mediaId: String? = null,
     private val controller: MediaController?,
 ) {
     /** A live stream has no position to carry over. */

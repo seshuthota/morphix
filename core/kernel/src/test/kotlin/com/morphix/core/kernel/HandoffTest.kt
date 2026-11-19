@@ -92,4 +92,35 @@ class HandoffTest {
         assertEquals(HandoffMatcher.Result.Open("r1", 120_000), result)
         assertEquals(2, source.searchCalls)
     }
+
+    @Test
+    fun `a session is the same video by id or by the title YouTube shares`() {
+        assertTrue(
+            HandoffMatcher.sameVideo(
+                "abc12345678",
+                null,
+                sessionVideoId = "abc12345678",
+                sessionTitle = "Something else",
+            )
+        )
+        assertTrue(
+            HandoffMatcher.sameVideo(
+                "abc12345678",
+                sharedTitle = "3 Body Problem Season 2 Teaser Breakdown",
+                sessionVideoId = null,
+                sessionTitle = "3 Body Problem Season 2 Teaser Breakdown (Official)",
+            )
+        )
+        assertTrue(
+            !HandoffMatcher.sameVideo(
+                "abc12345678",
+                sharedTitle = "A different video",
+                sessionVideoId = null,
+                sessionTitle = "3 Body Problem Season 2 Teaser Breakdown",
+            )
+        )
+        assertTrue(
+            !HandoffMatcher.sameVideo("abc12345678", null, sessionVideoId = null, sessionTitle = "A video")
+        )
+    }
 }

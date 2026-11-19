@@ -14,11 +14,11 @@ import com.morphix.core.model.AppSettings
 import com.morphix.core.model.ParsedLink
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.VideoItem
-import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.youtube.VideoSource
 import com.morphix.handoff.ACTION_HANDOFF
 import com.morphix.handoff.HandoffRequests
+import com.morphix.handoff.YouTubeSessions
 import com.morphix.media.PlaybackController
 import com.morphix.runtime.engine.ApplyResult
 import com.morphix.runtime.engine.DefinitionEngine
@@ -27,6 +27,7 @@ import com.morphix.runtime.engine.ScreenStateRegistry
 import com.morphix.runtime.engine.UndoResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Shell state only: the definition engine state, playback settings, playback mirror, deep links and the kernel's foreground command
@@ -47,9 +49,9 @@ class AppViewModel @Inject constructor(
     private val videoSource: VideoSource,
     private val kernel: MorphixKernel,
     private val definitionEngine: DefinitionEngine,
-    private val historyRepository: HistoryRepository,
     private val handoffRequests: HandoffRequests,
     private val handoffResolver: HandoffResolver,
+    private val youTubeSessions: YouTubeSessions,
     val screenRegistry: ScreenStateRegistry,
     /** Recent searches and suggestions for definition SearchBars. */
     val searchAssist: com.morphix.search.AppSearchAssist,
@@ -135,19 +137,21 @@ class AppViewModel @Inject constructor(
             resolveHandoff()
             return
         }
-        val candidate = intent.dataString ?: extractUrl(intent.getStringExtra(Intent.EXTRA_TEXT))
+        val text: String? = intent.getStringExtra(Intent.EXTRA_TEXT)
+        val candidate = intent.dataString ?: extractUrl(text)
         if (candidate == null) return
         val link = videoSource.parseLink(candidate) ?: return
-        _pendingLink.value = link
-        // A shared link has no timestamp: if Morphix knows where the video was left, offer to
-        // resume there instead of starting from the beginning.
-        if (link is ParsedLink.Video && link.startMs == 0L) {
-            viewModelScope.launch {
-                val position = runCatching { historyRepository.getPosition(link.videoId) }.getOrNull() ?: 0
-                if (position >= RESUME_MIN_MS) {
-                    _resumeOffer.value = ResumeOffer(link.videoId, position)
-                }
-            }
+        if (link !is ParsedLink.Video || link.startMs > 0) {
+            _pendingLink.value = link
+            return
+        }
+        // A link has no timestamp. The video screen resumes from Morphix's own history; when the
+        // link was shared out of YouTube, YouTube's live position covers a video Morphix has not
+        // seen yet. Share text is "<title> <link>", which is what ties the two together.
+        val sharedTitle = shareTitle(text, candidate)
+        viewModelScope.launch {
+            val position = withContext(Dispatchers.IO) { youtubePosition(link.videoId, sharedTitle) }
+            _pendingLink.value = if (position > RESUME_MIN_MS) link.copy(startMs = position) else link
         }
     }
 
@@ -155,12 +159,18 @@ class AppViewModel @Inject constructor(
         _pendingLink.value = null
     }
 
-    /** Where a shared video was left in Morphix, for the "Resume at 12:34" offer. */
-    private val _resumeOffer = MutableStateFlow<ResumeOffer?>(null)
-    val resumeOffer: StateFlow<ResumeOffer?> = _resumeOffer
+    /** YouTube's position, when what it is playing is the video the link points at. */
+    private fun youtubePosition(videoId: String, sharedTitle: String?): Long {
+        val session = runCatching { youTubeSessions.info() }.getOrNull() ?: return 0
+        if (!HandoffMatcher.sameVideo(videoId, sharedTitle, session.mediaId, session.title)) return 0
+        return session.positionMs.coerceAtLeast(0)
+    }
 
-    fun consumeResumeOffer() {
-        _resumeOffer.value = null
+    /** The title YouTube puts before the link in its share text. */
+    private fun shareTitle(text: String?, url: String): String? {
+        if (text.isNullOrBlank()) return null
+        val before = text.substringBefore(url).trim().trimEnd('-', '|', ':').trim()
+        return before.takeIf { it.length in 4..300 }
     }
 
     /** What the Quick Settings tile found; the shell opens it or asks which video it was. */
@@ -210,13 +220,10 @@ class AppViewModel @Inject constructor(
             ?.trimEnd(',', '.', ')', ']')
 
     private companion object {
-        /** A saved position below this is not worth an offer. */
+        /** A position below this is not worth resuming at. */
         const val RESUME_MIN_MS = 5_000L
     }
 }
-
-/** A shared video Morphix already knows a position for. */
-data class ResumeOffer(val videoId: String, val positionMs: Long)
 
 /** The hand-off's progress: search, open, or ask which video was playing. */
 sealed interface HandoffState {

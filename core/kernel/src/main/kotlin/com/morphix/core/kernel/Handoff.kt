@@ -31,6 +31,22 @@ object HandoffMatcher {
         data object Nothing : Result
     }
 
+    /**
+     * Whether a media session is the video a link points at: the session's own id is best, else
+     * the title YouTube puts before the link when sharing ("<title> https://youtu.be/...").
+     */
+    fun sameVideo(
+        videoId: String,
+        sharedTitle: String?,
+        sessionVideoId: String?,
+        sessionTitle: String?,
+    ): Boolean {
+        if (sessionVideoId != null && sessionVideoId == videoId) return true
+        if (sharedTitle.isNullOrBlank() || sessionTitle.isNullOrBlank()) return false
+        val shared = normalize(sharedTitle)
+        return shared.isNotEmpty() && shared == normalize(sessionTitle)
+    }
+
     fun match(request: HandoffRequest, results: List<VideoItem>): Result {
         val title = normalize(request.title)
         if (title.isEmpty() || results.isEmpty()) return Result.Nothing

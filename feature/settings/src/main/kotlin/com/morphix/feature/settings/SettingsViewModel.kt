@@ -193,7 +193,7 @@ class SettingsViewModel @Inject constructor(
             if (batch == null) {
                 _message.value = "The import could not be saved"
             } else {
-                message(
+                messageWithUndo(
                     "Imported ${batch.watches} watches from ${batch.channels} channels. For you starts from them.",
                     Undoable.ForgetImport(batch.id)
                 )
@@ -206,7 +206,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val forgotten = importedHistory.forget() ?: return@launch
             interestProfile.publish(interestProfile.interests.value.filter { it.source != com.morphix.data.local.InterestSource.Imported })
-            message(
+            messageWithUndo(
                 "Imported history forgotten (${forgotten.watches.size} videos)",
                 Undoable.RestoreImport(forgotten)
             )
@@ -241,6 +241,11 @@ class SettingsViewModel @Inject constructor(
         _undoAvailable.value = false
     }
 
+    /** The snackbar text, taken once by the screen. */
+    fun consumeUndoMessage() {
+        _undoMessage.value = null
+    }
+
     private sealed interface Undoable {
         data class RestoreImport(val forgotten: com.morphix.data.local.ForgottenImport) : Undoable
         data class ForgetImport(val batchId: String) : Undoable
@@ -249,11 +254,14 @@ class SettingsViewModel @Inject constructor(
     private var undoAction: Undoable? = null
     private val _undoAvailable = MutableStateFlow(false)
     val undoAvailable: StateFlow<Boolean> = _undoAvailable
+    private val _undoMessage = MutableStateFlow<String?>(null)
+    val undoMessage: StateFlow<String?> = _undoMessage
 
-    private fun message(text: String, undo: Undoable? = null) {
-        undoAction = undo
-        _undoAvailable.value = undo != null
-        _message.value = text
+    /** Shows [text] with a one-tap Undo; kept apart so another message cannot borrow the Undo. */
+    private fun messageWithUndo(text: String, action: Undoable) {
+        undoAction = action
+        _undoAvailable.value = true
+        _undoMessage.value = text
     }
 
     /** Applies [HomeUpgrades.forYouMainFeed] to the saved layout; undoable from version history. */

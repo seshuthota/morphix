@@ -91,7 +91,6 @@ import com.morphix.core.api.UiCommand
 import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.MorphixTheme
 import com.morphix.core.designsystem.ThemeProps
-import com.morphix.core.designsystem.text.Formatters
 import com.morphix.core.model.ParsedLink
 import com.morphix.debug.DebugScreen
 import com.morphix.debug.ExperienceDebugScreen
@@ -214,7 +213,6 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
     val player by viewModel.player.collectAsStateWithLifecycle()
     val inPip = rememberInPictureInPicture()
     val pendingLink by viewModel.pendingLink.collectAsStateWithLifecycle()
-    val resumeOffer by viewModel.resumeOffer.collectAsStateWithLifecycle()
     val handoff by viewModel.handoff.collectAsStateWithLifecycle()
     run {
         val tabs: List<NavTab> = experience.navigation.tabs
@@ -310,19 +308,6 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                 )
                 if (result == SnackbarResult.ActionPerformed) viewModel.undoDefinition()
             }
-        }
-
-        val offer = resumeOffer
-        LaunchedEffect(offer) {
-            if (offer == null) return@LaunchedEffect
-            viewModel.consumeResumeOffer()
-            val at = Formatters.formatDurationMs(offer.positionMs) ?: return@LaunchedEffect
-            val result = snackbar.showSnackbar(
-                message = "You left this video at $at",
-                actionLabel = "Resume at $at",
-                duration = SnackbarDuration.Long
-            )
-            if (result == SnackbarResult.ActionPerformed) stack.openVideo(offer.videoId, offer.positionMs)
         }
 
         // The Quick Settings tile found the video: open it, or ask which one it was.

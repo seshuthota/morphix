@@ -65,7 +65,7 @@ fun SettingsScreen(
     val forYou by viewModel.forYou.collectAsStateWithLifecycle()
     val historyPreview by viewModel.historyPreview.collectAsStateWithLifecycle()
     val handoff by viewModel.handoff.collectAsStateWithLifecycle()
-    val undoAvailable by viewModel.undoAvailable.collectAsStateWithLifecycle()
+    val undoMessage by viewModel.undoMessage.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val segmentModel by viewModel.segmentModel.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -93,15 +93,18 @@ fun SettingsScreen(
     LaunchedEffect(message) {
         message?.let {
             viewModel.consumeMessage()
-            if (undoAvailable) {
-                val result = snackbar.showSnackbar(it, actionLabel = "Undo", withDismissAction = true)
-                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
-                    viewModel.undoLastAction()
-                } else {
-                    viewModel.dismissUndo()
-                }
+            snackbar.showSnackbar(it)
+        }
+    }
+
+    LaunchedEffect(undoMessage) {
+        undoMessage?.let {
+            viewModel.consumeUndoMessage()
+            val result = snackbar.showSnackbar(it, actionLabel = "Undo", withDismissAction = true)
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                viewModel.undoLastAction()
             } else {
-                snackbar.showSnackbar(it)
+                viewModel.dismissUndo()
             }
         }
     }
