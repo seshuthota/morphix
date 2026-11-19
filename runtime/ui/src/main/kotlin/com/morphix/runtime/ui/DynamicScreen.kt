@@ -359,13 +359,40 @@ private fun NewItemsPill(visible: Boolean, avatars: List<String>, onClick: () ->
 /** A small rounded play mark in the accent colour, shown before a top-level screen's title. */
 @Composable
 private fun BrandMark(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(width = 30.dp, height = 21.dp)
-            .background(LocalThemeTokens.current.accent, RoundedCornerShape(6.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+    val accent = LocalThemeTokens.current.accent
+    // The Morphix mark, as on the launcher icon: a rounded hexagon in the accent with a play triangle.
+    androidx.compose.foundation.Canvas(modifier = modifier.size(26.dp)) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val radius = size.minDimension / 2f
+        // Corners rounded with a quadratic curve through each vertex, as in ic_launcher_foreground.
+        val corners = (0 until 6).map { i ->
+            val angle = Math.toRadians(-90.0 + 60.0 * i)
+            androidx.compose.ui.geometry.Offset(
+                cx + radius * kotlin.math.cos(angle).toFloat(),
+                cy + radius * kotlin.math.sin(angle).toFloat()
+            )
+        }
+        val round = radius * 0.23f
+        fun toward(from: androidx.compose.ui.geometry.Offset, to: androidx.compose.ui.geometry.Offset) =
+            from + (to - from) * (round / (to - from).getDistance())
+        val hexagon = androidx.compose.ui.graphics.Path().apply {
+            corners.forEachIndexed { i, corner ->
+                val start = toward(corner, corners[(i + 5) % 6])
+                val end = toward(corner, corners[(i + 1) % 6])
+                if (i == 0) moveTo(start.x, start.y) else lineTo(start.x, start.y)
+                quadraticTo(corner.x, corner.y, end.x, end.y)
+            }
+            close()
+        }
+        drawPath(hexagon, accent)
+        val play = androidx.compose.ui.graphics.Path().apply {
+            moveTo(cx - radius * 0.23f, cy - radius * 0.42f)
+            lineTo(cx - radius * 0.23f, cy + radius * 0.42f)
+            lineTo(cx + radius * 0.48f, cy)
+            close()
+        }
+        drawPath(play, Color.White)
     }
 }
 

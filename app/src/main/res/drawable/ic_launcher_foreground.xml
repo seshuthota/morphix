@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Morphix mark: a rounded hexagon in the accent red with a play triangle. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FFD0BCFF"
-        android:pathData="M42,34 L42,74 L76,54 Z" />
+        android:fillColor="#FFE8303A"
+        android:pathData="M47.94,26.50 Q54.00,23.00 60.06,26.50 L74.78,35.00 Q80.85,38.50 80.85,45.50 L80.85,62.50 Q80.85,69.50 74.78,73.00 L60.06,81.50 Q54.00,85.00 47.94,81.50 L33.22,73.00 Q27.15,69.50 27.15,62.50 L27.15,45.50 Q27.15,38.50 33.22,35.00 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M47,41 L47,67 L69,54 Z" />
 </vector>
