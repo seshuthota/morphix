@@ -598,11 +598,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                         onExpand = { playback.videoId?.let { stack.openVideo(it) } },
                         onPlayPause = viewModel::togglePlayPause,
                         onClose = viewModel::stopPlayback,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 12.dp, bottom = 12.dp)
-                            .fillMaxWidth(0.5f)
-                            .widthIn(max = 280.dp)
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }

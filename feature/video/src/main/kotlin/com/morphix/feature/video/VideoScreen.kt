@@ -250,19 +250,26 @@ fun VideoScreen(
     val navBottomPx = androidx.compose.foundation.layout.WindowInsets.Companion.navigationBars.getBottom(density)
     val statusTopPx = androidx.compose.foundation.layout.WindowInsets.Companion.statusBars.getTop(density)
     // Where the mini player sits: bottom-right, above the bottom bar, half the width (max 280dp).
-    val target = remember(pageSize, navBottomPx, statusTopPx, density) {
+    val atTop = MiniPlayerPlacement.atTop
+    val onLeft = MiniPlayerPlacement.onLeft
+    val target = remember(pageSize, navBottomPx, statusTopPx, density, atTop, onLeft) {
         with(density) {
             val width = pageSize.width.toFloat()
             val miniWidth = minOf(width * 0.5f, 280.dp.toPx())
             val scale = miniWidth / width
             val miniHeight = width * 9f / 16f * scale
-            val x = width - 12.dp.toPx() - miniWidth
-            val bottom = pageSize.height - navBottomPx - 52.dp.toPx() - 12.dp.toPx()
-            MinimizeTarget(scale, x, (bottom - miniHeight - statusTopPx).coerceAtLeast(1f))
+            val x = if (onLeft) 12.dp.toPx() else width - 12.dp.toPx() - miniWidth
+            val y = if (atTop) {
+                12.dp.toPx()
+            } else {
+                pageSize.height - navBottomPx - 52.dp.toPx() - 12.dp.toPx() - miniHeight - statusTopPx
+            }
+            MinimizeTarget(scale, x, y.coerceAtLeast(1f))
         }
     }
     val onMinimizeDrag: (Float) -> Unit = { delta ->
-        dragScope.launch { minimize.snapTo((minimize.value + delta / target.y).coerceIn(0f, 1f)) }
+        // The finger's travel sets the pace, wherever the mini player sits (top or bottom).
+        dragScope.launch { minimize.snapTo((minimize.value + delta / maxOf(target.y, pageSize.height * 0.4f)).coerceIn(0f, 1f)) }
     }
     val onMinimizeDragEnd: () -> Unit = {
         dragScope.launch {

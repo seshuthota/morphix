@@ -1,21 +1,30 @@
 package com.morphix.feature.video
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -23,8 +32,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -33,11 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
@@ -47,12 +61,27 @@ import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.image.MorphixAsyncImage
 import com.morphix.core.model.PlaybackInfo
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
+ * Where the mini player rests, kept for the whole session: top or bottom, left or right, and
+ * whether it is tucked into that side so only a small tab shows.
+ */
+object MiniPlayerPlacement {
+    var atTop by mutableStateOf(false)
+    var onLeft by mutableStateOf(false)
+    var tucked by mutableStateOf(false)
+}
+
+/**
  * The YouTube-style mini player: the playing video itself in a small floating window, with
- * play/pause and close on top of it. Tap opens the video screen, a sideways swipe closes it.
- * Audio-only playback shows the thumbnail instead of the video.
+ * play/pause and close on top of it. Tap opens the video screen. Drag it anywhere: it settles at
+ * the top or bottom, whichever is nearer; flung sideways past a third of its width it tucks into
+ * that side, leaving only a small arrow tab, and a tap on the tab brings it back. Only the close
+ * button stops playback. Audio-only playback shows the thumbnail instead of the video.
+ *
+ * [modifier] is the area it moves in (the content area above the bottom bar).
  */
 @Composable
 fun FloatingMiniPlayer(
@@ -64,47 +93,137 @@ fun FloatingMiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     if (!info.hasVideo) return
-    val scope = rememberCoroutineScope()
-    val offsetX = remember { Animatable(0f) }
-    var widthPx by remember { mutableIntStateOf(0) }
-    val currentOnClose by rememberUpdatedState(onClose)
+    val placement = MiniPlayerPlacement
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val areaWidth = constraints.maxWidth.toFloat()
+        val areaHeight = constraints.maxHeight.toFloat()
+        val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
+        val margin = with(density) { 12.dp.toPx() }
+        val playerWidth = minOf(areaWidth * 0.5f, with(density) { 280.dp.toPx() })
+        val playerHeight = playerWidth * 9f / 16f
+        val tabWidth = with(density) { 28.dp.toPx() }
+
+        fun restingSpot(atTop: Boolean, onLeft: Boolean) = Offset(
+            if (onLeft) margin else areaWidth - margin - playerWidth,
+            if (atTop) statusTop + margin else areaHeight - margin - playerHeight
+        )
+        fun tuckedSpot(atTop: Boolean, onLeft: Boolean) = restingSpot(atTop, onLeft).copy(
+            x = if (onLeft) -playerWidth else areaWidth
+        )
+
+        val scope = rememberCoroutineScope()
+        val spot = remember { Animatable(restingSpot(placement.atTop, placement.onLeft), Offset.VectorConverter) }
+        // Opening the video and coming back always shows the player, not the tab.
+        LaunchedEffect(Unit) { placement.tucked = false }
+        LaunchedEffect(areaWidth, areaHeight, placement.atTop, placement.onLeft, placement.tucked) {
+            val to = if (placement.tucked) {
+                tuckedSpot(placement.atTop, placement.onLeft)
+            } else {
+                restingSpot(placement.atTop, placement.onLeft)
+            }
+            spot.animateTo(to, spring(stiffness = Spring.StiffnessMediumLow))
+        }
+
+        fun settle() {
+            val now = spot.value
+            val rest = restingSpot(placement.atTop, placement.onLeft)
+            val dx = now.x - rest.x
+            val sideways = abs(dx) > playerWidth * 0.35f && abs(dx) > abs(now.y - rest.y) * 0.6f
+            scope.launch {
+                if (sideways) {
+                    placement.onLeft = dx < 0
+                    placement.atTop = now.y + playerHeight / 2 < areaHeight / 2
+                    placement.tucked = true
+                    spot.animateTo(tuckedSpot(placement.atTop, placement.onLeft), tween(180))
+                } else {
+                    placement.atTop = now.y + playerHeight / 2 < areaHeight / 2
+                    spot.animateTo(restingSpot(placement.atTop, placement.onLeft), spring(stiffness = Spring.StiffnessMediumLow))
+                }
+            }
+        }
+
+        if (!placement.tucked || spot.isRunning) {
+            MiniPlayerWindow(
+                player = player,
+                info = info,
+                onExpand = onExpand,
+                onPlayPause = onPlayPause,
+                onClose = onClose,
+                modifier = Modifier
+                    .offset { IntOffset(spot.value.x.roundToInt(), spot.value.y.roundToInt()) }
+                    .size(with(density) { playerWidth.toDp() }, with(density) { playerHeight.toDp() })
+                    .pointerInput(areaWidth, areaHeight) {
+                        detectDragGestures(
+                            onDrag = { change, amount ->
+                                change.consume()
+                                scope.launch { spot.snapTo(spot.value + amount) }
+                            },
+                            onDragEnd = { settle() },
+                            onDragCancel = { settle() },
+                        )
+                    }
+            )
+        }
+        if (placement.tucked && !spot.isRunning) {
+            // Only a tab with an arrow pointing back in; a tap (or a pull inward) restores it.
+            val tabShape = if (placement.onLeft) {
+                RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
+            } else {
+                RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            if (placement.onLeft) 0 else (areaWidth - tabWidth).roundToInt(),
+                            spot.value.y.roundToInt()
+                        )
+                    }
+                    .size(with(density) { tabWidth.toDp() }, with(density) { playerHeight.toDp() })
+                    .shadow(6.dp, tabShape)
+                    .clip(tabShape)
+                    .background(Color(0xFF1F1F1F))
+                    .pointerInput(placement.onLeft) {
+                        detectHorizontalDragGestures { change, amount ->
+                            change.consume()
+                            if ((placement.onLeft && amount > 8f) || (!placement.onLeft && amount < -8f)) placement.tucked = false
+                        }
+                    }
+                    .clickable { placement.tucked = false }
+            ) {
+                Icon(
+                    imageVector = if (placement.onLeft) {
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight
+                    } else {
+                        Icons.AutoMirrored.Filled.KeyboardArrowLeft
+                    },
+                    contentDescription = "Show mini player",
+                    tint = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerWindow(
+    player: Player?,
+    info: PlaybackInfo,
+    onExpand: () -> Unit,
+    onPlayPause: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(12.dp)
     val progress = if (info.durationMs > 0L) {
         (info.positionMs.toFloat() / info.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
-
     Box(
         modifier = modifier
-            .aspectRatio(16f / 9f)
-            .onSizeChanged { widthPx = it.width }
-            .graphicsLayer {
-                translationX = offsetX.value
-                alpha = if (widthPx > 0) 1f - (abs(offsetX.value) / widthPx).coerceIn(0f, 0.8f) else 1f
-            }
-            .pointerInput(widthPx) {
-                detectHorizontalDragGestures(
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        scope.launch { offsetX.snapTo(offsetX.value + dragAmount) }
-                    },
-                    onDragEnd = {
-                        scope.launch {
-                            val travelled = offsetX.value
-                            if (widthPx > 0 && abs(travelled) >= widthPx * 0.35f) {
-                                val exit = if (travelled < 0f) -widthPx * 1.5f else widthPx * 1.5f
-                                offsetX.animateTo(exit, tween(durationMillis = 160))
-                                currentOnClose()
-                                offsetX.snapTo(0f)
-                            } else {
-                                offsetX.animateTo(0f, spring())
-                            }
-                        }
-                    },
-                    onDragCancel = { scope.launch { offsetX.animateTo(0f, spring()) } },
-                )
-            }
             .shadow(8.dp, shape)
             .clip(shape)
             .background(Color.Black)
