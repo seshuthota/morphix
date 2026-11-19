@@ -1,7 +1,104 @@
 # Morphix — progress
 
-Last updated: 2026-11-19 (P8: search and channel in the definition)
-Branch: `phase8` (from `phase6-with-flow`) (`phase6-finish` + `master` with the flow-inspired work; nothing pushed)
+Last updated: 2026-11-20 (P9: Takeout jump start and hand-off from YouTube)
+Branch: `phase9` (from `phase8`; nothing pushed)
+
+## P9 — Jump start from YouTube, hand-off from the YouTube app (2026-11-19/20, on `phase9`)
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (632 tests, 0 failures, 1 skipped).
+Plan committed first (`ad3997b`), then one commit per step: `1214a6d` (P9a), `aebe2b9` (P9b + P9c),
+`b82499d` (P9d), `4f01b3b` (share carries the position).
+
+### P9a — Takeout import (`data/local`)
+
+- **Streaming reader.** `TakeoutJson` hands over one top-level array element at a time; the 25 MB
+  `watch-history.json` is never held in memory. `TakeoutHistory` aggregates it to one row per video
+  (watch count, first/last watch, months spread, channel, channel months, saved).
+- **Files:** the whole Takeout zip (entries found by their place in the export), or the files
+  picked individually. Playlist CSVs (`Video ID, Playlist video creation timestamp`), search
+  history (one query per spelling, newest wins) and watch history are recognised; the playlist
+  index CSV is ignored, and a subscriptions CSV points at the existing subscriptions importer.
+- **What is skipped:** YouTube Music (header or `music.youtube.com`), `playables`, "Used Shorts
+  creation tools", entries without a link or time, and removed videos (their title is a URL: they
+  keep the id and channel, lose the title).
+- **Preview before writing.** Settings › For you › "Start from your YouTube history" opens the
+  system picker; the dialog shows watches, distinct videos, channels, rewatches, playlist saves,
+  searches, music left out, removed videos and unreadable entries. Import or Cancel.
+- **Room v7:** `imported_batch`, `imported_watch` and `imported_search` (`MIGRATION_6_7`, only
+  creates tables). Nothing is written to `watch_history`, so History is unchanged.
+- Tests: `TakeoutHistoryTest` (9), `ImportedHistoryRepositoryTest` (5, Robolectric with a real zip),
+  the v6→v7 migration test, and the schema table check.
+
+### P9b — Starting profile (`core/kernel`)
+
+- `ImportedProfile` derives, from the imported rows only:
+  - **channel affinity** — rewatches (`1 + 0.6·ln(count)`), months spread, playlist saves, and a
+    channel-level months bonus, so a channel followed for years beats a one-week phase;
+  - **interests** — words from titles and channel names, rare words weighted higher, words that
+    describe mostly the same videos merged ("rust", not "rust"/"ownership"/"borrowing"); search
+    queries lift words the watching already shows but add no interests and no seeds;
+  - **seeds** — two per interest, three per channel, 24 at most, so the first feed is varied and
+    only a few dozen related lists are fetched. A saved video is a seed too.
+- `ForYouFeed` adds the imported seeds after the real ones (18 slots), merges affinity (stronger
+  wins), overrides their topic with the imported interest (so the mix balances by interest), adds
+  every imported id to the already-watched filter (feed and saved last feed), and labels their
+  cards "From your YouTube history".
+- Settings › Your interests lists imported interests with "From your YouTube history"; removing
+  one mutes its seeds like any other interest.
+
+### P9c — Blending
+
+- `ImportedProfile.share` = `0.5^(days / 14)` from the newest import; imported seeds are scaled by
+  it and disappear below 0.05 (about nine weeks). Imported interests leave Settings below 0.35
+  (about four weeks) unless real watching keeps producing seeds.
+- Real watches, skips, "Not interested" and hidden channels apply as before; a new import, a
+  forgotten one or a changed history all rebuild "For you" (`RemoteQueryRunner` watches the import
+  batches too).
+- "Forget imported history" deletes every batch and its rows; the snackbar's Undo restores it.
+  Applying an import offers Undo that removes that whole import.
+
+### P9d — Hand-off from the YouTube app
+
+- **Direct from YouTube: Share → Morphix.** YouTube's share text is `<title> <link>`, so the link
+  is matched to YouTube's media session (by YouTube's media id, else the title) and opened at
+  YouTube's position. A link with no timestamp for a video Morphix knows resumes from Morphix's own
+  history (the video screen already did this; the redundant snackbar offer was removed).
+- **Quick Settings tile** "Continue in Morphix" (optional shortcut): reads the active YouTube
+  session, pauses YouTube, and opens the same video at the same position. An unsure title match
+  shows the top search results instead of guessing. Notification access is the one-time permission;
+  Settings › YouTube app explains it and opens the system screen.
+- `HandoffMatcher` (normalisation, exact title + channel, choices) and `HandoffResolver` (search,
+  retry with the title alone) are pure and tested; the app side (`handoff/`) only reads the session
+  and pauses it.
+
+### Device verification (vivo I2401, Android 16)
+
+- **Upgrade of the real head.** The existing install opened at Room v7; `PRAGMA user_version` = 7 and
+  `imported_batch` / `imported_watch` / `imported_search` exist. The feed still loaded.
+- **Settings** shows "Start from your YouTube history" and the "YouTube app › Continue in Morphix"
+  row; the notification-access screen lists Morphix after it was granted.
+- **Tile hand-off.** YouTube playing "3 Body Problem Season 2 Teaser Breakdown": YouTube stopped at
+  **499,668 ms**; Morphix's session started at **499,668 ms** (inferred from its state) — under a
+  second, same video, opened directly (exact title + channel).
+- **Share hand-off.** YouTube playing Despacito at **281,611 ms**; after Share (intent) to Morphix
+  the video opened at **281,572 ms** — **39 ms** apart. No Quick Settings, no default app.
+- The tile was added to the panel with `cmd statusbar add-tile` for the test; it can be removed with
+  `cmd statusbar remove-tile`.
+
+### Not done / deviations
+
+- **The real 25 MB Takeout export was not imported on the phone.** The user's go-ahead is needed
+  for writing 24.6k imported rows; the parsers were tested on synthetic fixtures and the real file
+  was only inspected offline for its format.
+- **"Resume at 12:34" offer** is an automatic resume instead (Morphix history), plus YouTube's
+  position for shares. Better than an offer, but not the literal wording in the plan.
+- **Default link handling was not changed** (the user does not want Morphix as the default handler
+  for youtube.com). Tapped links therefore still open YouTube; Share is the path that works
+  without any default. The manifest filters are unchanged.
+- Imported interest names are words from titles ("rust", "blender"), not the Assistant's topic
+  labels; the AI labeller is not asked about 24k imported videos.
+- The import's rows are re-read from Room on each feed build (the derived profile is cached); with
+  24k rows that is a few tens of milliseconds on the phone, not measured.
 
 ## P8 — search and channel in the definition (2026-11-19, on `phase8`)
 
