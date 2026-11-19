@@ -31,9 +31,14 @@ internal object ForYouRanker {
     /** A channel the user watches, with its share of all watch weight (0..1). */
     data class ChannelAffinity(val key: String, val channelId: String?, val channelName: String?, val score: Double)
 
-    enum class Origin { Related, Subscription, FrequentChannel, Trending }
+    enum class Origin { Related, Subscription, FrequentChannel, Trending, Topic }
 
-    data class Candidate(val item: VideoItem, val origin: Origin)
+    /**
+     * A candidate that did not come from a related list. A [Origin.Topic] one is a recent upload
+     * found by searching one of the user's interests: [topic] is that interest and [share] its
+     * share of recent watching.
+     */
+    data class Candidate(val item: VideoItem, val origin: Origin, val topic: String? = null, val share: Double = 0.0)
 
     /**
      * [group] is the seed that found a related video (or the channel of an upload); [topic] is the
@@ -234,9 +239,12 @@ internal object ForYouRanker {
         }
         val origins = mutableMapOf<String, Origin>()
         items.keys.forEach { origins[it] = Origin.Related }
+        val topicOf = mutableMapOf<String, Candidate>()
         uploads.forEach { candidate ->
             if (items.putIfAbsent(candidate.item.id, candidate.item) == null) origins[candidate.item.id] = candidate.origin
+            if (candidate.topic != null) topicOf.putIfAbsent(candidate.item.id, candidate)
         }
+        val topShare = uploads.maxOfOrNull { it.share }?.takeIf { it > 0 } ?: 1.0
 
         val scored = items.values
             .filter { it.id !in excluded && !it.isShort }
@@ -260,18 +268,24 @@ internal object ForYouRanker {
                     TOPIC_WEIGHT * match -
                     (if (key != null && key in dislikedChannels) DISLIKED_CHANNEL_PENALTY else 0.0) -
                     FATIGUE_PENALTY * min(fatigue[item.id] ?: 0, MAX_FATIGUE_DAYS) +
-                    (if (jitter > 0.0) jitter * dailyNoise(item.id, day) else 0.0)
+                    (if (jitter > 0.0) jitter * dailyNoise(item.id, day) else 0.0) +
+                    TOPIC_SEARCH_WEIGHT * ((topicOf[item.id]?.share ?: 0.0) / topShare) -
+                    (if (origin == Origin.Related && isStale(item.uploadedAt, now)) STALE_PENALTY else 0.0)
                 // Related videos group by the seed that found them and take its category as their
                 // topic; uploads group by channel.
                 val seed = bestSeed[item.id]?.first
-                val group = seed?.let { "seed:$it" } ?: "channel:${key ?: item.id}"
-                val topic = seed?.let { topics[it]?.topic }?.let { "topic:$it" } ?: group
+                val searched = topicOf[item.id]?.topic
+                val group = seed?.let { "seed:$it" } ?: searched?.let { "topic:$it" } ?: "channel:${key ?: item.id}"
+                val topic = (seed?.let { topics[it]?.topic } ?: searched)?.let { "topic:$it" } ?: group
                 Scored(item, score, origin, group, topic)
             }
             .sortedByDescending { it.score }
 
-        return mix(scored, size)
+        return mix(scored, size, now)
     }
+
+    /** Older than a year: a related list's evergreen pick, not something new. */
+    private fun isStale(uploadedAt: Long?, now: Long): Boolean = uploadedAt != null && now - uploadedAt > STALE_AFTER_DAYS * DAY_MS
 
     /**
      * Past its first few entries a related list drifts into whatever is popular (news clips, kids'
@@ -305,7 +319,7 @@ internal object ForYouRanker {
      * one topic (YouTube category) at most [TOPIC_SHARE] (both relaxed when nothing else is left). Every [UPLOAD_EVERY]th slot prefers an upload. When only
      * a channel that just appeared is left, the feed ends there rather than repeat it.
      */
-    fun mix(scored: List<Scored>, size: Int): List<Scored> {
+    fun mix(scored: List<Scored>, size: Int, now: Long? = null): List<Scored> {
         val remaining = scored.toMutableList()
         val out = mutableListOf<Scored>()
         val groupLimit = max(1, (GROUP_WINDOW * GROUP_SHARE).toInt())
@@ -317,7 +331,10 @@ internal object ForYouRanker {
                 window.count { it.group == s.group } < groupLimit &&
                 window.count { it.topic == s.topic } < topicLimit
             val wantUpload = (out.size + 1) % UPLOAD_EVERY == 0 && out.takeLast(UPLOAD_EVERY - 1).none { it.origin != Origin.Related }
-            val pick = (if (wantUpload) remaining.firstOrNull { it.origin != Origin.Related && allowed(it) } else null)
+            // Every other slot goes to something uploaded this week, when there is one.
+            val wantFresh = now != null && out.size % 2 == 0
+            val pick = (if (wantFresh) remaining.firstOrNull { isFresh(it.item.uploadedAt, now!!) && allowed(it) } else null)
+                ?: (if (wantUpload) remaining.firstOrNull { it.origin != Origin.Related && allowed(it) } else null)
                 ?: remaining.firstOrNull(::allowed)
                 ?: remaining.firstOrNull { channelOf(it) !in recentChannels }
                 ?: break
@@ -326,6 +343,8 @@ internal object ForYouRanker {
         }
         return out
     }
+
+    private fun isFresh(uploadedAt: Long?, now: Long): Boolean = uploadedAt != null && now - uploadedAt <= FRESH_SLOT_DAYS * DAY_MS
 
     private fun channelOf(s: Scored): String = channelKey(s.item.channelName, s.item.channelUrl, s.item.channelId) ?: s.item.id
 
@@ -370,11 +389,17 @@ internal object ForYouRanker {
     private const val RELEVANCE_WEIGHT = 1.0
     private const val CHANNEL_WEIGHT = 0.5
     private const val SUBSCRIBED_BONUS = 0.25
-    private const val FRESH_WEIGHT = 0.35
+    private const val FRESH_WEIGHT = 0.9
     private const val POPULARITY_WEIGHT = 0.1
     private const val TOPIC_WEIGHT = 0.4
     private const val TRENDING_MIN_MATCH = 0.3
     private const val DISLIKED_CHANNEL_PENALTY = 0.4
+
+    /** A recent upload found by searching an interest, scaled by that interest's share. */
+    private const val TOPIC_SEARCH_WEIGHT = 0.6
+    private const val STALE_PENALTY = 0.6
+    private const val STALE_AFTER_DAYS = 365
+    private const val FRESH_SLOT_DAYS = 7
 
     /** Per earlier day a video was offered near the top and not watched, up to [MAX_FATIGUE_DAYS]. */
     private const val FATIGUE_PENALTY = 0.4

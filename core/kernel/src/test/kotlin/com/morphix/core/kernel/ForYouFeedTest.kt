@@ -159,4 +159,38 @@ class ForYouFeedTest {
     private companion object {
         const val DAY = 24L * 60 * 60 * 1000
     }
+
+    @Test
+    fun `interests are searched for recent uploads, old and muted ones left out`() = runTest {
+        val day = 24 * 60 * 60 * 1000L
+        val source = FakeVideoSource(
+            listOf(listOf(testVideo("new1", uploadedAt = now - day), testVideo("old1", uploadedAt = now - 90 * day)))
+        ).apply { relatedVideos = listOf(testVideo("r1").item) }
+        val labeler = InterestLabeler { videos, _ ->
+            videos.associate {
+                it.videoId to
+                    if (it.videoId.startsWith("rust")) "Rust" else "Cooking"
+            }
+        }
+        val feed = ForYouFeed(
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            labeler = labeler,
+            interestProfile = InterestProfileStoreImpl(),
+            clock = { now }
+        )
+        val result = feed.build(
+            listOf(watched("rust1", 1), watched("cook1", 2)),
+            RecommendationFeedback(mutedTopics = setOf("Cooking"))
+        )
+        assertEquals(listOf("Rust"), source.searchQueries)
+        val found = result.first { it.item.id == "new1" }
+        assertEquals("New in Rust", found.reason)
+        assertTrue("a three-month-old upload is not new", result.none { it.item.id == "old1" })
+
+        feed.build(listOf(watched("rust1", 1), watched("cook1", 2)), RecommendationFeedback(mutedTopics = setOf("Cooking")))
+        assertEquals("searched once an hour", 1, source.searchQueries.size)
+    }
 }

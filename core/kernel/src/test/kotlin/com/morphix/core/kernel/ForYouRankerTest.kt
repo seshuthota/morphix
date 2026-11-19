@@ -331,6 +331,30 @@ class ForYouRankerTest {
         assertTrue("a new day reorders", shuffled(now) != shuffled(now + DAY))
         assertEquals(shuffled(now).toSet(), shuffled(now + DAY).toSet())
     }
+
+    @Test
+    fun `a month without watching still leads with this week's uploads`() {
+        val later = now + 30 * DAY
+        // The last watch was a month ago, and its related lists are full of years-old favourites.
+        val seeds = ForYouRanker.seeds(listOf(watched("s1", "a", daysAgo = 30.0)), later)
+        val related = mapOf("s1" to (1..10).map { video("old$it", "oldch$it", views = 5_000_000, uploadedDaysAgo = -30.0 + 800 + it) })
+        val topic = (1..10).map {
+            ForYouRanker.Candidate(video("new$it", "newch$it", uploadedDaysAgo = -30.0 + it % 5), ForYouRanker.Origin.Topic, "Space", 1.0)
+        }
+        val feed = ForYouRanker.rankScored(seeds, related, topic, emptyList(), emptySet(), emptySet(), later)
+        val top = feed.take(6)
+        assertTrue("top: ${top.map { it.item.id }}", top.count { it.item.id.startsWith("new") } >= 4)
+        assertEquals("new", feed.first().item.id.take(3))
+        assertEquals("topic:Space", feed.first { it.origin == ForYouRanker.Origin.Topic }.topic)
+    }
+
+    @Test
+    fun `an old related video ranks below a fresh one from the same list`() {
+        val seeds = ForYouRanker.seeds(listOf(watched("s1", "a")), now)
+        val related = mapOf("s1" to listOf(video("old", "x", uploadedDaysAgo = 900.0), video("fresh", "y", uploadedDaysAgo = 2.0)))
+        val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now)
+        assertEquals(listOf("fresh", "old"), ranked.map { it.id })
+    }
 }
 
 private const val DAY = 24 * 60 * 60 * 1000L

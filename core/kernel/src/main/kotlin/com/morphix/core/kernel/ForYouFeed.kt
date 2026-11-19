@@ -1,6 +1,8 @@
 package com.morphix.core.kernel
 
 import com.morphix.core.model.HistoryEntry
+import com.morphix.core.model.SearchFilter
+import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.VideoItem
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.Interest
@@ -41,6 +43,7 @@ internal class ForYouFeed(
 ) {
     private val channelUploads = mutableMapOf<String, Pair<Long, List<VideoItem>>>()
     private var trendingCache: Pair<Long, List<VideoItem>>? = null
+    private val topicCache = mutableMapOf<String, Pair<Long, List<VideoItem>>>()
 
     suspend fun build(history: List<HistoryEntry>, feedback: RecommendationFeedback = RecommendationFeedback()): List<RankedVideo> {
         val now = clock()
@@ -62,9 +65,8 @@ internal class ForYouFeed(
         }
         val titles = history.associate { it.videoId to it.title }
         val topics = signals.mapValues { (id, s) -> ForYouRanker.SeedTopics(s.category, s.tags, s.topic, titles[id].orEmpty()) }
-        interestProfile?.publish(
-            ForYouRanker.interests(seeds, topics).map { (label, share) -> Interest(label, share) }
-        )
+        val interests = ForYouRanker.interests(seeds, topics)
+        interestProfile?.publish(interests.map { (label, share) -> Interest(label, share) })
 
         val uploads = mutableListOf<ForYouRanker.Candidate>()
         feedRepository.feed.first()
@@ -73,6 +75,9 @@ internal class ForYouFeed(
         frequentChannelUploads(affinity, subscribed + feedback.hiddenChannels, now)
             .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.FrequentChannel) }
         trending(now).forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
+        // What watching says you like decides the topics; what is new decides the videos.
+        topicUploads(interests.filter { it.first !in feedback.mutedTopics }.take(TOPIC_QUERIES), now)
+            .forEach { (label, share, item) -> uploads += ForYouRanker.Candidate(item, ForYouRanker.Origin.Topic, label, share) }
 
         // What was offered near the top on earlier days and not watched makes room for the rest.
         val today = Math.floorDiv(now, DAY_MS)
@@ -111,6 +116,8 @@ internal class ForYouFeed(
         ForYouRanker.Origin.FrequentChannel -> "From a channel you watch"
 
         ForYouRanker.Origin.Trending -> "Trending"
+
+        ForYouRanker.Origin.Topic -> scored.topic.removePrefix("topic:").let { "New in $it" }
 
         ForYouRanker.Origin.Related -> {
             val seed = scored.group.removePrefix("seed:").takeIf { scored.group.startsWith("seed:") }
@@ -164,6 +171,37 @@ internal class ForYouFeed(
         }
         return cached + synchronized(fetched) { fetched.toMap() }
     }
+
+    /**
+     * Recent uploads for each interest: a YouTube search for its name, two pages, keeping what was
+     * uploaded in the last [TOPIC_MAX_AGE_DAYS] days. Cached an hour per interest; a slow or failed
+     * search adds nothing.
+     */
+    private suspend fun topicUploads(interests: List<Pair<String, Double>>, now: Long): List<Triple<String, Double, VideoItem>> =
+        coroutineScope {
+            interests.map { (label, share) ->
+                async {
+                    val hit = synchronized(topicCache) { topicCache[label] }
+                    val items = if (hit != null && now - hit.first < TOPIC_TTL_MS) {
+                        hit.second
+                    } else {
+                        val found = withTimeoutOrNull(TOPIC_TIMEOUT_MS) {
+                            runCatching {
+                                val first = videoSource.search(label, SearchFilter.Videos)
+                                val pages = if (first.hasMore) listOf(first, first.nextPage()) else listOf(first)
+                                pages.flatMap { page -> page.items.filterIsInstance<SearchResultItem.Video>().map { it.item } }
+                            }.getOrNull()
+                        }
+                        val recent = found.orEmpty().filter { item ->
+                            !item.isShort && item.uploadedAt?.let { now - it <= TOPIC_MAX_AGE_DAYS * DAY_MS } == true
+                        }
+                        if (found != null) synchronized(topicCache) { topicCache[label] = now to recent }
+                        recent
+                    }
+                    items.map { Triple(label, share, it) }
+                }
+            }.awaitAll().flatten()
+        }
 
     private suspend fun frequentChannelUploads(
         affinity: List<ForYouRanker.ChannelAffinity>,
@@ -239,7 +277,11 @@ internal class ForYouFeed(
         const val FETCH_PARALLELISM = 4
         const val FETCH_BUDGET_MS = 25_000L
         const val SUBSCRIPTION_UPLOADS = 60
-        const val FREQUENT_CHANNELS = 4
+        const val FREQUENT_CHANNELS = 8
+        const val TOPIC_QUERIES = 6
+        const val TOPIC_MAX_AGE_DAYS = 30
+        const val TOPIC_TTL_MS = 60 * 60 * 1000L
+        const val TOPIC_TIMEOUT_MS = 10_000L
         const val MIN_CHANNEL_AFFINITY = 0.15
         const val UPLOADS_PER_CHANNEL = 5
         const val CHANNEL_TTL_MS = 60 * 60 * 1000L

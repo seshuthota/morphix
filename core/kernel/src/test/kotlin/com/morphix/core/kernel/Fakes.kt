@@ -40,8 +40,11 @@ internal class FakeVideoSource(private val searchPages: List<List<SearchResultIt
     var relatedVideos: List<VideoItem> = emptyList()
     var trendingVideos: List<VideoItem> = emptyList()
 
+    val searchQueries = mutableListOf<String>()
+
     override suspend fun search(query: String, filter: SearchFilter): PagedResult<SearchResultItem> {
         searchCalls++
+        searchQueries += query
         pagesFetched++
         return FakePaged(searchPages) { pagesFetched++ }
     }
