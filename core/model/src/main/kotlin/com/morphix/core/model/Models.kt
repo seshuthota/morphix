@@ -86,10 +86,19 @@ data class AudioStreamOption(
     val sampleRate: Int = 0,
     val languageCode: String? = null,
     val audioTrackId: String? = null,
+    /** YouTube's name for the track, e.g. "English (United States) original". */
+    val audioTrackName: String? = null,
+    val audioTrackKind: AudioTrackKind? = null,
     val isDrc: Boolean = false,
     val manifestXml: String? = null,
     val itag: Int = -1,
 )
+
+/** Original, dubbed (often by AI) or an audio-description track. */
+enum class AudioTrackKind { Original, Dubbed, Descriptive, Secondary }
+
+/** One audio track a video offers, for the player's Audio track menu. */
+data class AudioTrack(val id: String, val label: String, val languageCode: String?, val kind: AudioTrackKind?)
 
 data class CaptionTrack(
     val url: String,

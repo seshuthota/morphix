@@ -108,6 +108,14 @@ internal fun AudioStream.toOption(info: StreamInfo): AudioStreamOption? {
         sampleRate = itagItem?.sampleRate ?: 0,
         languageCode = audioLocale?.language,
         audioTrackId = audioTrackId,
+        audioTrackName = audioTrackName,
+        audioTrackKind = when (audioTrackType) {
+            org.schabi.newpipe.extractor.stream.AudioTrackType.ORIGINAL -> com.morphix.core.model.AudioTrackKind.Original
+            org.schabi.newpipe.extractor.stream.AudioTrackType.DUBBED -> com.morphix.core.model.AudioTrackKind.Dubbed
+            org.schabi.newpipe.extractor.stream.AudioTrackType.DESCRIPTIVE -> com.morphix.core.model.AudioTrackKind.Descriptive
+            org.schabi.newpipe.extractor.stream.AudioTrackType.SECONDARY -> com.morphix.core.model.AudioTrackKind.Secondary
+            null -> null
+        },
         isDrc = itagItem?.isDrc ?: false,
         manifestXml = manifestFor(this, info),
         itag = itag,
@@ -125,7 +133,8 @@ internal fun SubtitlesStream.toCaption(): CaptionTrack? {
     )
 }
 
-internal fun StreamInfo.toStreamDetails(): StreamDetails {    val kind = when (streamType) {
+internal fun StreamInfo.toStreamDetails(): StreamDetails {
+    val kind = when (streamType) {
         StreamType.LIVE_STREAM, StreamType.AUDIO_LIVE_STREAM -> StreamKind.Live
         StreamType.POST_LIVE_STREAM, StreamType.POST_LIVE_AUDIO_STREAM -> StreamKind.PostLive
         else -> StreamKind.Video
@@ -168,7 +177,6 @@ internal fun StreamInfo.toStreamDetails(): StreamDetails {    val kind = when (s
 }
 
 private const val MAX_TAGS = 30
-
 
 internal fun String.cleanDescription(): String {
     val withBreaks = replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")

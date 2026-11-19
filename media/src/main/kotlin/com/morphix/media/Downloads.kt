@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -81,6 +82,7 @@ class MediaDownloadStore @Inject constructor(
     @ApplicationContext private val context: Context,
     streamCache: StreamCache,
     private val resolver: DownloadStreamResolver,
+    private val settingsRepository: com.morphix.data.local.SettingsRepository,
 ) : VideoDownloads {
     private val executor = Executors.newFixedThreadPool(MAX_PARALLEL)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -139,7 +141,10 @@ class MediaDownloadStore @Inject constructor(
     override suspend fun save(videoId: String, details: StreamDetails?): Boolean {
         if (manager == null) return false
         if (isSaved(videoId)) return true
-        val resolved = details?.takeIf { it.video.id == videoId } ?: resolver.details(videoId) ?: return false
+        val fetched = details?.takeIf { it.video.id == videoId } ?: resolver.details(videoId) ?: return false
+        // The saved audio is the track playback would pick: the preferred language, else original.
+        val language = settingsRepository.settings.first().audioLanguage
+        val resolved = fetched.copy(audioStreams = StreamSelector.audioTrackStreams(fetched.audioStreams, null, language))
         val choice = DownloadSelection.pick(resolved, canPlay = DeviceCodecs::canPlay) ?: return false
         enqueue(videoMetadata(videoId, resolved, choice.video, choice.role))
         choice.audio?.let { enqueue(audioMetadata(videoId, resolved, it)) }

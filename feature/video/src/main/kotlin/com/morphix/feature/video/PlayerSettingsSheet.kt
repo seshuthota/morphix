@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SlowMotionVideo
@@ -52,7 +53,7 @@ import com.morphix.core.designsystem.text.Formatters
 import com.morphix.core.model.CaptionTrack
 import com.morphix.core.model.PlaybackInfo
 
-private enum class SettingsPage { Main, Quality, Speed, Captions, More, Sleep }
+private enum class SettingsPage { Main, Quality, Speed, Captions, AudioTrack, More, Sleep }
 
 /**
  * The player's settings, laid out like YouTube's: a floating sheet of rows with thin icons
@@ -67,6 +68,7 @@ internal fun PlayerSettingsSheet(
     onDismiss: () -> Unit,
     onSetSpeed: (Float) -> Unit,
     onSetQuality: (Int?) -> Unit,
+    onSetAudioTrack: (String?) -> Unit = {},
     onSelectCaption: (String?) -> Unit,
     onSetLooping: (Boolean) -> Unit,
     onSetAudioOnly: (Boolean) -> Unit = {},
@@ -117,6 +119,14 @@ internal fun PlayerSettingsSheet(
                         enabled = captionsAvailable,
                         onClick = { page = SettingsPage.Captions }
                     )
+                    if (playback.audioTracks.size > 1) {
+                        SettingsRow(
+                            icon = Icons.Outlined.RecordVoiceOver,
+                            title = "Audio track",
+                            value = playback.audioTracks.firstOrNull { it.id == playback.selectedAudioTrackId }?.label ?: "Default",
+                            onClick = { page = SettingsPage.AudioTrack }
+                        )
+                    }
                     if (playback.canDownload || playback.isDownloaded) {
                         SettingsRow(
                             icon = if (playback.isDownloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download,
@@ -183,6 +193,17 @@ internal fun PlayerSettingsSheet(
                     isSelected = { it == playback.speed },
                     onChoose = {
                         onSetSpeed(it)
+                        onDismiss()
+                    }
+                )
+
+                SettingsPage.AudioTrack -> ChoicePage(
+                    title = "Audio track",
+                    onBack = { page = SettingsPage.Main },
+                    choices = playback.audioTracks.map { it.label to it.id },
+                    isSelected = { it == playback.selectedAudioTrackId },
+                    onChoose = {
+                        onSetAudioTrack(it)
                         onDismiss()
                     }
                 )

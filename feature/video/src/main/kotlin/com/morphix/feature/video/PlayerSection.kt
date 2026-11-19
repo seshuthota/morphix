@@ -123,6 +123,8 @@ fun PlayerSection(
     onSetSpeed: (Float) -> Unit,
     onSetQuality: (Int?) -> Unit,
     onToggleCaptions: (Boolean) -> Unit,
+    /** Picks an audio track by id (several-language videos). */
+    onSetAudioTrack: (String?) -> Unit = {},
     onRetry: () -> Unit,
     /** Copies the recent playback failures; null hides the button. */
     onCopyDiagnostics: (() -> Unit)? = null,
@@ -506,6 +508,7 @@ fun PlayerSection(
             onDismiss = { settingsOpen = false },
             onSetSpeed = onSetSpeed,
             onSetQuality = onSetQuality,
+            onSetAudioTrack = onSetAudioTrack,
             onSelectCaption = onSelectCaption,
             onSetLooping = onSetLooping,
             onSetAudioOnly = onSetAudioOnly,

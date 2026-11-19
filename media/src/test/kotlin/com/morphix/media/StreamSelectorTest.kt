@@ -171,4 +171,38 @@ class StreamSelectorTest {
         assertNull(selection.video)
         assertNull(selection.audio)
     }
+
+    private fun track(id: String, lang: String, kind: com.morphix.core.model.AudioTrackKind, bitrate: Int) = AudioStreamOption(
+        id = "$id-$bitrate",
+        url = "https://a/$id",
+        delivery = Delivery.Progressive,
+        mimeType = "audio/mp4",
+        averageBitrate = bitrate,
+        languageCode = lang,
+        audioTrackId = id,
+        audioTrackKind = kind
+    )
+
+    @Test
+    fun `a dub with a better bitrate does not beat the preferred language`() {
+        val original = track("en.4", "en", com.morphix.core.model.AudioTrackKind.Original, 128)
+        val dub = track("de.3", "de", com.morphix.core.model.AudioTrackKind.Dubbed, 160)
+        val streams = listOf(dub, original)
+        assertEquals(listOf(original), StreamSelector.audioTrackStreams(streams, null, "en"))
+        // Original preferred: the original track; a picked track wins over both.
+        assertEquals(listOf(original), StreamSelector.audioTrackStreams(streams, null, null))
+        assertEquals(listOf(dub), StreamSelector.audioTrackStreams(streams, "de.3", "en"))
+    }
+
+    @Test
+    fun `without the preferred language the original plays, never audio description`() {
+        val original = track("hi.4", "hi", com.morphix.core.model.AudioTrackKind.Original, 128)
+        val described = track("hi.5", "hi", com.morphix.core.model.AudioTrackKind.Descriptive, 200)
+        val englishDub = track("en.3", "en", com.morphix.core.model.AudioTrackKind.Dubbed, 96)
+        assertEquals(listOf(original), StreamSelector.audioTrackStreams(listOf(described, original), null, "en"))
+        assertEquals(listOf(englishDub), StreamSelector.audioTrackStreams(listOf(described, original, englishDub), null, "en"))
+        val menu = StreamSelector.audioTracks(listOf(described, original, englishDub))
+        assertEquals("hi.4", menu.first().id, "the original is listed first")
+        assertEquals(3, menu.size)
+    }
 }

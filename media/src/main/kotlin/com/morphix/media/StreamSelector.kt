@@ -1,6 +1,8 @@
 package com.morphix.media
 
 import com.morphix.core.model.AudioStreamOption
+import com.morphix.core.model.AudioTrack
+import com.morphix.core.model.AudioTrackKind
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoQuality
 import com.morphix.core.model.VideoStreamOption
@@ -33,6 +35,9 @@ object StreamSelector {
         displayHeightPx: Int,
         audioOnly: Boolean = false,
         maxHeightOverride: Int? = null,
+        /** A track the user picked for this video; it wins over [audioLanguage]. */
+        audioTrackId: String? = null,
+        audioLanguage: String? = null,
     ): StreamSelection {
         val live = details.streamKind == com.morphix.core.model.StreamKind.Live ||
             details.streamKind == com.morphix.core.model.StreamKind.PostLive
@@ -47,7 +52,7 @@ object StreamSelector {
             )
         }
 
-        val audio = bestAudio(details.audioStreams)
+        val audio = bestAudio(audioTrackStreams(details.audioStreams, audioTrackId, audioLanguage))
         if (audioOnly) {
             return StreamSelection(null, audio, true, false, null, null)
         }
@@ -68,8 +73,11 @@ object StreamSelector {
     }
 
     private fun videoComparator(ascending: Boolean): Comparator<VideoStreamOption> {
-        val byHeight = if (ascending) compareBy<VideoStreamOption> { it.height }
-        else compareByDescending { it.height }
+        val byHeight = if (ascending) {
+            compareBy<VideoStreamOption> { it.height }
+        } else {
+            compareByDescending { it.height }
+        }
         return byHeight
             .thenBy { codecRank(it.codec) }
             .thenByDescending { it.bitrate ?: 0 }
@@ -83,6 +91,46 @@ object StreamSelector {
         codec.contains("av01", ignoreCase = true) -> 2
         codec.contains("hev", ignoreCase = true) || codec.contains("h265", ignoreCase = true) -> 3
         else -> 5
+    }
+
+    /**
+     * The streams of the one audio track to play. YouTube offers many videos with the original plus
+     * dubbed tracks; the best bitrate alone can land on a dub in a language the user never chose.
+     * Order: the track picked for this video, then [language] (its original track first, then a
+     * dub), then the original track, then any track that is not audio description.
+     */
+    fun audioTrackStreams(streams: List<AudioStreamOption>, trackId: String?, language: String?): List<AudioStreamOption> {
+        val tracks = streams.groupBy { it.audioTrackId }
+        if (tracks.size <= 1) return streams
+        trackId?.let { id -> tracks[id]?.let { return it } }
+        val usable = tracks.values.filter { track -> track.none { it.audioTrackKind == AudioTrackKind.Descriptive } }
+        fun List<AudioStreamOption>.isOriginal() = any { it.audioTrackKind == AudioTrackKind.Original }
+        fun List<AudioStreamOption>.speaks(code: String) = any { it.languageCode.equals(code, ignoreCase = true) }
+        if (language != null) {
+            val inLanguage = usable.filter { it.speaks(language) }
+            (inLanguage.firstOrNull { it.isOriginal() } ?: inLanguage.firstOrNull())?.let { return it }
+        }
+        return usable.firstOrNull { it.isOriginal() } ?: usable.firstOrNull() ?: streams
+    }
+
+    /** The video's audio tracks for a menu, original first, then by name. */
+    fun audioTracks(streams: List<AudioStreamOption>): List<AudioTrack> {
+        val tracks = streams.filter { it.audioTrackId != null }.groupBy { it.audioTrackId!! }
+        if (tracks.size <= 1) return emptyList()
+        return tracks.map { (id, options) ->
+            val first = options.first()
+            val language = first.languageCode?.let { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.ENGLISH) }
+            val label = first.audioTrackName?.takeIf { it.isNotBlank() }
+                ?: listOfNotNull(language, first.audioTrackKind?.let { kindLabel(it) }).joinToString(" ").ifBlank { id }
+            AudioTrack(id, label, first.languageCode, first.audioTrackKind)
+        }.sortedWith(compareBy<AudioTrack> { if (it.kind == AudioTrackKind.Original) 0 else 1 }.thenBy { it.label })
+    }
+
+    private fun kindLabel(kind: AudioTrackKind) = when (kind) {
+        AudioTrackKind.Original -> "(original)"
+        AudioTrackKind.Dubbed -> "(dubbed)"
+        AudioTrackKind.Descriptive -> "(audio description)"
+        AudioTrackKind.Secondary -> ""
     }
 
     private fun bestAudio(streams: List<AudioStreamOption>): AudioStreamOption? {

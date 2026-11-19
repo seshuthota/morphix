@@ -69,6 +69,9 @@ class PlaybackControllerImpl @Inject constructor(
     override val currentDetails: StreamDetails? get() = lastDetails
     private var lastSelection: StreamSelection? = null
     private var qualityHeightOverride: Int? = null
+
+    /** The audio track picked in the player's menu for the current video; null follows the setting. */
+    private var audioTrackOverride: String? = null
     private var audioOnly = false
     private var captionsEnabled = false
 
@@ -135,6 +138,7 @@ class PlaybackControllerImpl @Inject constructor(
             // Audio-only is a mode: a new video keeps it until the user turns video back on.
             this.audioOnly = audioOnly || this.audioOnly
             qualityHeightOverride = null
+            audioTrackOverride = null
             recoveryJob?.cancel()
             recovery.reset(videoId)
             start(videoId, startPositionMs, details)
@@ -173,6 +177,8 @@ class PlaybackControllerImpl @Inject constructor(
             displayHeightPx = displayHeightPx(),
             audioOnly = audioOnly,
             maxHeightOverride = qualityHeightOverride,
+            audioTrackId = audioTrackOverride,
+            audioLanguage = settings.audioLanguage,
         )
         if (selection.isEmpty) {
             val failure = PlaybackFailure(PlaybackFailure.Kind.NoStreams)
@@ -281,6 +287,15 @@ class PlaybackControllerImpl @Inject constructor(
 
     override fun setSpeed(speed: Float) = onController {
         it.setPlaybackSpeed(speed.coerceIn(0.25f, 3f))
+    }
+
+    override suspend fun setAudioTrack(trackId: String?) {
+        playMutex.withLock {
+            audioTrackOverride = trackId
+            recovery.reset()
+            val id = _playback.value.videoId ?: return@withLock
+            start(id, _playback.value.positionMs)
+        }
     }
 
     override suspend fun setQuality(height: Int?) {
@@ -484,6 +499,8 @@ class PlaybackControllerImpl @Inject constructor(
             isDownloaded = lastDetails?.video?.id?.let { downloads.isSaved(it) } == true,
             segments = sponsorSegments,
             detectingSegments = detectingSegments,
+            audioTracks = lastDetails?.let { StreamSelector.audioTracks(it.audioStreams) }.orEmpty(),
+            selectedAudioTrackId = lastSelection?.audio?.audioTrackId,
             skipOffer = SponsorSegments.at(sponsorSegments, player.currentPosition)
                 ?.takeIf { !autoSkipSegments || it.uuid in skippedSponsors },
         )

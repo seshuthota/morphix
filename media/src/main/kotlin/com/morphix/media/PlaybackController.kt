@@ -20,6 +20,9 @@ interface PlaybackController {
     val departures: kotlinx.coroutines.flow.Flow<PlaybackInfo>
         get() = kotlinx.coroutines.flow.emptyFlow()
 
+    /** Plays the current video with another audio track ([trackId] null: back to the default). */
+    suspend fun setAudioTrack(trackId: String?) {}
+
     /** Full details of the video loaded now, so its page can open without fetching them again. */
     val currentDetails: com.morphix.core.model.StreamDetails?
         get() = null

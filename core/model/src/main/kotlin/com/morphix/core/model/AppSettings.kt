@@ -29,6 +29,11 @@ data class AppSettings(
     /** Stop learning new interests / AI interest names; For you keeps what it already has. */
     val pauseLearning: Boolean = false,
     val defaultSpeed: Float = 1f,
+    /**
+     * Audio language to pick when a video has several tracks (ISO 639-1, e.g. "en"); null plays
+     * each video's original track. A video without this language plays its original.
+     */
+    val audioLanguage: String? = "en",
     val captionsEnabled: Boolean = false,
     /**
      * Name "For you" interests with the Assistant's language model. Sends the titles, channels,

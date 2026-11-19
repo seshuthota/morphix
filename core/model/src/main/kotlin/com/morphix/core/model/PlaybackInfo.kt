@@ -41,7 +41,10 @@ data class PlaybackInfo(
     /** True while the on-device model is reading this video's captions. */
     val detectingSegments: Boolean = false,
     /** The segment playing now that is not skipped automatically, for the Skip button. */
-    val skipOffer: SponsorSegment? = null
+    val skipOffer: SponsorSegment? = null,
+    /** Every audio track the video offers (empty or one: nothing to choose). */
+    val audioTracks: List<AudioTrack> = emptyList(),
+    val selectedAudioTrackId: String? = null
 ) {
     val hasVideo: Boolean get() = videoId != null
 }

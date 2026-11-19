@@ -137,6 +137,7 @@ fun SettingsScreen(
         onPictureInPicture = viewModel::setPictureInPicture,
         onHideBarsOnScroll = viewModel::setHideBarsOnScroll,
         onThumbnailQuality = viewModel::setThumbnailQuality,
+        onAudioLanguage = viewModel::setAudioLanguage,
         segmentModel = segmentModel,
         onDetectSegments = viewModel::setDetectSegments,
         onAutoSkipSegments = viewModel::setAutoSkipSegments,
@@ -252,6 +253,7 @@ internal fun SettingsContent(
     onPictureInPicture: (Boolean) -> Unit = {},
     onHideBarsOnScroll: (Boolean) -> Unit = {},
     onThumbnailQuality: (com.morphix.core.model.ThumbnailQuality) -> Unit = {},
+    onAudioLanguage: (String?) -> Unit = {},
     segmentModel: com.morphix.media.SegmentModelState = com.morphix.media.SegmentModelState.Missing,
     onDetectSegments: (Boolean) -> Unit = {},
     onAutoSkipSegments: (Boolean) -> Unit = {},
@@ -332,6 +334,15 @@ internal fun SettingsContent(
                 value = qualityLabel(settings.mobileQuality),
                 options = VideoQuality.entries.map(::qualityLabel),
                 onSelect = { onMobileQuality(VideoQuality.entries[it]) }
+            )
+            val audioLanguages = remember { audioLanguageChoices() }
+            ChoiceRow(
+                title = "Audio language",
+                value = audioLanguages.firstOrNull { it.second == settings.audioLanguage }?.first
+                    ?: settings.audioLanguage?.let { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.ENGLISH) }
+                    ?: "Original",
+                options = audioLanguages.map { it.first },
+                onSelect = { onAudioLanguage(audioLanguages[it].second) }
             )
             ChoiceRow(
                 title = "Default speed",
@@ -750,4 +761,19 @@ private fun thumbnailLabel(quality: com.morphix.core.model.ThumbnailQuality): St
     com.morphix.core.model.ThumbnailQuality.Auto -> "Auto"
     com.morphix.core.model.ThumbnailQuality.High -> "High"
     com.morphix.core.model.ThumbnailQuality.DataSaver -> "Data saver"
+}
+
+/**
+ * Audio language choices for videos with several tracks: each video's original, English, and the
+ * phone's own language when that is not English.
+ */
+private fun audioLanguageChoices(): List<Pair<String, String?>> {
+    val device = java.util.Locale.getDefault()
+    return buildList {
+        add("Original" to null)
+        add("English" to "en")
+        if (device.language.isNotBlank() && device.language != "en") {
+            add(device.getDisplayLanguage(java.util.Locale.ENGLISH) to device.language)
+        }
+    }
 }

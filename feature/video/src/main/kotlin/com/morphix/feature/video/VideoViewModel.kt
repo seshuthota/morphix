@@ -412,6 +412,10 @@ class VideoViewModel @Inject constructor(
 
     fun setSpeed(speed: Float) = playbackController.setSpeed(speed)
 
+    fun setAudioTrack(trackId: String?) {
+        viewModelScope.launch { playbackController.setAudioTrack(trackId) }
+    }
+
     fun setQuality(height: Int?) {
         viewModelScope.launch { playbackController.setQuality(height) }
     }
