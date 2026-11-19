@@ -82,6 +82,9 @@ interface SearchAssist {
 
 val LocalSearchAssist = compositionLocalOf<SearchAssist> { SearchAssist.None }
 
+/** Whether a screen's top bar slides away while scrolling down (the user's setting). */
+val LocalHideBarsOnScroll = compositionLocalOf { true }
+
 /** The params of the screen being rendered, so inputs show what they last wrote. */
 val LocalScreenParams = compositionLocalOf<Map<String, String>> { emptyMap() }
 

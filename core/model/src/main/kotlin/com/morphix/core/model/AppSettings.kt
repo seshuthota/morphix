@@ -38,6 +38,8 @@ data class AppSettings(
     val deArrow: Boolean = false,
     /** Shrink a playing video into picture-in-picture when the app goes to the background. */
     val pictureInPicture: Boolean = true,
+    /** Slide the top and bottom bars away while scrolling down; scrolling up brings them back. */
+    val hideBarsOnScroll: Boolean = true,
     /**
      * Keep an on-device log of which sections are opened and what is searched, to suggest layout
      * changes. Off by default; nothing is recorded or kept while it is off.

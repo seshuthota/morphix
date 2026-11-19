@@ -211,6 +211,8 @@ class SettingsViewModel @Inject constructor(
 
     fun setPictureInPicture(enabled: Boolean) = update { it.copy(pictureInPicture = enabled) }
 
+    fun setHideBarsOnScroll(enabled: Boolean) = update { it.copy(hideBarsOnScroll = enabled) }
+
     fun setAiInterestLabels(enabled: Boolean) = update { it.copy(aiInterestLabels = enabled) }
 
     fun removeInterest(label: String) {

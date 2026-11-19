@@ -180,10 +180,10 @@ fun ScreenContent(
         ?.firstOrNull { it.component == com.morphix.runtime.definition.ComponentNames.CHANNEL_HEADER }
         ?.let { node -> snapshot.sources[node.id]?.rows?.filterIsInstance<com.morphix.core.api.Row.Channel>()?.firstOrNull()?.name }
     // The top bar slides away while scrolling down and comes back on the first scroll up.
-    val topBarScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val topBarScroll = TopAppBarDefaults.enterAlwaysScrollBehavior().takeIf { LocalHideBarsOnScroll.current }
     androidx.compose.runtime.CompositionLocalProvider(LocalScreenParams provides snapshot.params) {
         Scaffold(
-            modifier = modifier.nestedScroll(topBarScroll.nestedScrollConnection),
+            modifier = if (topBarScroll != null) modifier.nestedScroll(topBarScroll.nestedScrollConnection) else modifier,
             topBar = {
                 // Pull down to refresh; the bar keeps only the title and the shell's actions.
                 TopAppBar(

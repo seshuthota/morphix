@@ -55,6 +55,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -119,6 +120,7 @@ import com.morphix.runtime.ui.CollectionChangeKind
 import com.morphix.runtime.ui.DynamicScreen
 import com.morphix.runtime.ui.toThemeProps
 import com.morphix.workflows.WorkflowRunsScreen
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** The shell's back stack root for a tab or navigate target. */
@@ -390,15 +392,18 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         NotificationPermissionRequest()
 
         // Like X and YouTube: scrolling down slides the bottom bar away, scrolling up brings it back.
+        val hideBarsOnScroll by remember { viewModel.settings.map { it.hideBarsOnScroll } }
+            .collectAsStateWithLifecycle(initialValue = viewModel.settings.value.hideBarsOnScroll)
         var barShown by remember { mutableStateOf(true) }
-        LaunchedEffect(tab.id, current) { barShown = true }
+        LaunchedEffect(tab.id, current, hideBarsOnScroll) { barShown = true }
+        val hideOnScroll by rememberUpdatedState(hideBarsOnScroll)
         val barOnScroll = remember {
             object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
                 override fun onPreScroll(
                     available: androidx.compose.ui.geometry.Offset,
                     source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
                 ): androidx.compose.ui.geometry.Offset {
-                    if (available.y < -BAR_SCROLL_SLOP) barShown = false
+                    if (hideOnScroll && available.y < -BAR_SCROLL_SLOP) barShown = false
                     if (available.y > BAR_SCROLL_SLOP) barShown = true
                     return androidx.compose.ui.geometry.Offset.Zero
                 }
@@ -443,7 +448,8 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                     .nestedScroll(barOnScroll)
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
-                    com.morphix.runtime.ui.LocalSearchAssist provides viewModel.searchAssist
+                    com.morphix.runtime.ui.LocalSearchAssist provides viewModel.searchAssist,
+                    com.morphix.runtime.ui.LocalHideBarsOnScroll provides hideBarsOnScroll
                 ) {
                     NavDisplay(
                         backStack = stack,

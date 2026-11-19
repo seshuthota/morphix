@@ -134,6 +134,7 @@ fun SettingsScreen(
         onSponsorBlock = viewModel::setSponsorBlock,
         onDeArrow = viewModel::setDeArrow,
         onPictureInPicture = viewModel::setPictureInPicture,
+        onHideBarsOnScroll = viewModel::setHideBarsOnScroll,
         modifier = modifier,
         menu = menu,
         forYou = {
@@ -243,6 +244,7 @@ internal fun SettingsContent(
     onSponsorBlock: (Boolean) -> Unit = {},
     onDeArrow: (Boolean) -> Unit = {},
     onPictureInPicture: (Boolean) -> Unit = {},
+    onHideBarsOnScroll: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
     forYou: @Composable () -> Unit = {}
@@ -292,6 +294,12 @@ internal fun SettingsContent(
                 value = palette?.label ?: "Custom",
                 options = Palette.entries.map { it.label },
                 onSelect = { onPalette(Palette.entries[it]) }
+            )
+            SwitchRow(
+                title = "Hide bars while scrolling",
+                subtitle = "Scrolling down hides the top and bottom bars; scrolling up brings them back",
+                checked = settings.hideBarsOnScroll,
+                onCheckedChange = onHideBarsOnScroll
             )
 
             HorizontalDivider()
