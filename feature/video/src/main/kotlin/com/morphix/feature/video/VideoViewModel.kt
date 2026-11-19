@@ -8,6 +8,7 @@ import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
+import com.morphix.core.model.VideoPreviews
 import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
@@ -66,6 +67,8 @@ data class VideoUiState(
     val expandedComments: Set<String> = emptySet(),
     val replies: Map<String, RepliesUiState> = emptyMap(),
     val playback: PlaybackInfo = PlaybackInfo(),
+    /** The card's title and thumbnail, shown while [details] load. */
+    val preview: VideoPreviews.Preview? = null,
 )
 
 @HiltViewModel
@@ -117,6 +120,7 @@ class VideoViewModel @Inject constructor(
         val branding: DeArrowBranding? = null,
         val isLoading: Boolean = true,
         val error: SourceError? = null,
+        val preview: VideoPreviews.Preview? = null,
     )
 
     private data class CommentsState(
@@ -153,6 +157,7 @@ class VideoViewModel @Inject constructor(
             details = details.details?.withBranding(details.branding),
             isLoading = details.isLoading,
             error = details.error,
+            preview = details.preview,
             isSubscribed = isSubscribed,
             descriptionExpanded = expanded,
             comments = comments.items,
@@ -182,7 +187,6 @@ class VideoViewModel @Inject constructor(
             return
         }
         videoId = newVideoId
-        detailsState.value = DetailsState(isLoading = true)
         commentsState.value = CommentsState()
         commentsPage = null
         expandedComments.value = emptySet()
@@ -191,36 +195,35 @@ class VideoViewModel @Inject constructor(
         // Comments are independent of stream extraction, so they start at once.
         loadComments(newVideoId)
 
+        // Reopened from the mini player: the player already holds this video's details.
+        val playing = playbackController.currentDetails
+            ?.takeIf { it.video.id == newVideoId && playbackController.playback.value.videoId == newVideoId }
+        if (playing != null) {
+            showDetails(newVideoId, playing)
+            return
+        }
+        // Until the details arrive the page shows the card's thumbnail and title, not a blank.
+        detailsState.value = DetailsState(isLoading = true, preview = VideoPreviews.get(newVideoId))
+
         viewModelScope.launch {
             // A link's own start time wins; otherwise the exact spot where it was left.
             val resumePosition = requestedStartMs.takeIf { it > 0 }
                 ?: runCatching { historyRepository.getPosition(newVideoId) }.getOrNull()
                 ?: 0L
+            val started = android.os.SystemClock.elapsedRealtime()
             runCatching { videoSource.streamDetails(newVideoId) }
                 // A saved video plays without extraction: its metadata and tracks are on disk.
                 .recoverCatching { error -> downloads.offlineDetails(newVideoId) ?: throw error }
                 .onSuccess { details ->
-                    detailsState.value = DetailsState(details = details, isLoading = false)
-                    details.video.channelId?.let { channelId ->
-                        subscriptionJob = viewModelScope.launch {
-                            subscriptionRepository.isSubscribed(channelId).collect {
-                                subscribed.value = it
-                            }
-                        }
-                    }
+                    android.util.Log.i(TAG, "$newVideoId: details in ${android.os.SystemClock.elapsedRealtime() - started} ms")
+                    if (videoId != newVideoId) return@onSuccess
+                    showDetails(newVideoId, details)
                     if (playbackController.playback.value.videoId != newVideoId) {
                         playbackController.play(
                             videoId = newVideoId,
                             startPositionMs = resumePosition,
                             details = details,
                         )
-                    }
-                    if (settingsRepository.settings.first().deArrow) {
-                        viewModelScope.launch {
-                            val branding = deArrow.branding(newVideoId) ?: return@launch
-                            if (videoId != newVideoId) return@launch
-                            detailsState.update { it.copy(branding = branding) }
-                        }
                     }
                 }
                 .onFailure { error ->
@@ -230,6 +233,24 @@ class VideoViewModel @Inject constructor(
                             ?: SourceError.Unknown(error.message),
                     )
                 }
+        }
+    }
+
+    private fun showDetails(forVideoId: String, details: StreamDetails) {
+        detailsState.value = DetailsState(details = details, isLoading = false)
+        VideoPreviews.rememberVideos(details.related)
+        details.video.channelId?.let { channelId ->
+            subscriptionJob = viewModelScope.launch {
+                subscriptionRepository.isSubscribed(channelId).collect {
+                    subscribed.value = it
+                }
+            }
+        }
+        viewModelScope.launch {
+            if (!settingsRepository.settings.first().deArrow) return@launch
+            val branding = deArrow.branding(forVideoId) ?: return@launch
+            if (videoId != forVideoId) return@launch
+            detailsState.update { it.copy(branding = branding) }
         }
     }
 
@@ -432,3 +453,5 @@ private fun StreamDetails.withBranding(branding: DeArrowBranding?): StreamDetail
         ),
     )
 }
+
+private const val TAG = "MorphixVideo"

@@ -48,6 +48,14 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
     /** One extraction per video while it is running; related videos reuse it through [VideoSource.related]. */
     private val detailsInFlight = InFlightCoalescer<String, StreamDetails>()
 
+    /**
+     * The last few videos' details, so reopening a video just watched skips extraction. Stream
+     * URLs stay valid for hours; half an hour keeps well inside that.
+     */
+    private val recentDetails = object : LinkedHashMap<String, Pair<Long, StreamDetails>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, StreamDetails>>?) = size > DETAILS_CACHE_SIZE
+    }
+
     private val rssUnavailable = java.util.concurrent.atomic.AtomicInteger(0)
 
     override suspend fun search(query: String, filter: SearchFilter): PagedResult<SearchResultItem> = guarded {
@@ -126,7 +134,11 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
     }
 
     override suspend fun streamDetails(videoId: String, startPositionMs: Long): StreamDetails {
-        val details = detailsInFlight.run(videoId) { loadStreamDetails(videoId) }
+        val now = System.currentTimeMillis()
+        val cached = synchronized(recentDetails) { recentDetails[videoId] }?.takeIf { now - it.first < DETAILS_CACHE_MS }?.second
+        val details = cached ?: detailsInFlight.run(videoId) { loadStreamDetails(videoId) }.also {
+            synchronized(recentDetails) { recentDetails[videoId] = now to it }
+        }
         return details.copy(
             startPositionMs = if (startPositionMs > 0) startPositionMs else details.startPositionMs
         )
@@ -318,3 +330,6 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
         const val RSS_FAILURE_THRESHOLD = 3
     }
 }
+
+private const val DETAILS_CACHE_SIZE = 12
+private const val DETAILS_CACHE_MS = 30 * 60_000L

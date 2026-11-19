@@ -126,6 +126,7 @@ class DataSourceHandle internal constructor(
                     is QueryState.Data -> {
                         if (!result.saved) fetchedAt = clock()
                         val rows = result.rows.distinctBy { it.key }
+                        rememberPreviews(rows)
                         val shown = _state.value
                         // Last time's list only fills an empty screen; what is shown stays.
                         if (result.saved && shown.rows.isNotEmpty()) return@collect
@@ -183,6 +184,7 @@ class DataSourceHandle internal constructor(
             when (val page = core.loadMore(query, token)) {
                 is PageResult.Page -> {
                     cursor = page.cursor
+                    rememberPreviews(page.rows)
                     _state.update {
                         it.copy(
                             rows = (it.rows + page.rows).distinctBy { row -> row.key },
@@ -274,3 +276,10 @@ class QueryRuntime(
     @Synchronized
     fun active(): Map<Query, DataSourceHandle> = LinkedHashMap(handles)
 }
+
+/** Cards' titles and thumbnails, so a video page can draw them before its details arrive. */
+private fun rememberPreviews(rows: List<Row>) = com.morphix.core.model.VideoPreviews.remember(
+    rows.filterIsInstance<Row.Video>().map {
+        com.morphix.core.model.VideoPreviews.Preview(it.id, it.title, it.channelName, it.channelAvatarUrl, it.thumbnailUrl)
+    }
+)

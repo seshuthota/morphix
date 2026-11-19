@@ -20,6 +20,10 @@ interface PlaybackController {
     val departures: kotlinx.coroutines.flow.Flow<PlaybackInfo>
         get() = kotlinx.coroutines.flow.emptyFlow()
 
+    /** Full details of the video loaded now, so its page can open without fetching them again. */
+    val currentDetails: com.morphix.core.model.StreamDetails?
+        get() = null
+
     /** Resolves streams and starts playback. [startPositionMs] > 0 resumes. */
     suspend fun play(
         videoId: String,

@@ -66,6 +66,7 @@ class PlaybackControllerImpl @Inject constructor(
     private val playMutex = Mutex()
 
     private var lastDetails: StreamDetails? = null
+    override val currentDetails: StreamDetails? get() = lastDetails
     private var lastSelection: StreamSelection? = null
     private var qualityHeightOverride: Int? = null
     private var audioOnly = false

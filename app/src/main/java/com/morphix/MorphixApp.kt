@@ -307,10 +307,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         LaunchedEffect(pendingLink, tab.id) {
             val link = pendingLink ?: return@LaunchedEffect
             when (link) {
-                is ParsedLink.Video -> stack.add(
-                    VideoDestination(link.videoId, link.startMs)
-                )
-
+                is ParsedLink.Video -> stack.openVideo(link.videoId, link.startMs)
                 is ParsedLink.Channel -> stack.add(channelKey(experience, link.url))
             }
             viewModel.consumePendingLink()
@@ -345,9 +342,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                             if (command.screen == NativeScreens.SEARCH && !dynamicSearch && query != null) pendingSearch = query
                         }
 
-                        is UiCommand.OpenVideo -> stack.add(
-                            VideoDestination(command.videoId, command.startMs ?: 0L)
-                        )
+                        is UiCommand.OpenVideo -> stack.openVideo(command.videoId, command.startMs ?: 0L)
 
                         is UiCommand.OpenChannel -> stack.add(channelKey(experience, command.url))
 
@@ -491,7 +486,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                 SearchScreen(
                                     initialQuery = pendingSearch,
                                     onInitialQueryConsumed = { pendingSearch = null },
-                                    onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
+                                    onVideoClick = { videoId -> stack.openVideo(videoId) },
                                     onChannelClick = { url -> stack.add(channelKey(experience, url)) },
                                     // Search is this screen; its menu has no search button.
                                     menu = { shellMenuFor(false) },
@@ -544,7 +539,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                             entry<DownloadsDestination> {
                                 DownloadsScreen(
                                     onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                    onPlay = { videoId -> stack.add(VideoDestination(videoId)) },
+                                    onPlay = { videoId -> stack.openVideo(videoId) },
                                     menu = shellMenu
                                 )
                             }
@@ -560,7 +555,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                     startPositionMs = destination.startMs,
                                     onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
                                     onChannelClick = { url -> stack.add(channelKey(experience, url)) },
-                                    onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
+                                    onVideoClick = { videoId -> stack.openVideo(videoId) },
                                     onFullscreenChange = { fullscreen = it },
                                     videoScreen = experience.videoScreen,
                                     onAddToCollection = { videoId -> addToCollectionVideo = videoId },
@@ -573,7 +568,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                 ChannelScreen(
                                     channelUrl = destination.url,
                                     onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                    onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
+                                    onVideoClick = { videoId -> stack.openVideo(videoId) },
                                     videoMenu = { videoId ->
                                         com.morphix.core.designsystem.component.videoMenuEntries(
                                             videoId = videoId,
@@ -593,7 +588,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                     FloatingMiniPlayer(
                         player = player,
                         info = playback,
-                        onExpand = { playback.videoId?.let { stack.add(VideoDestination(it)) } },
+                        onExpand = { playback.videoId?.let { stack.openVideo(it) } },
                         onPlayPause = viewModel::togglePlayPause,
                         onClose = viewModel::stopPlayback,
                         modifier = Modifier
@@ -667,3 +662,16 @@ private fun Context.findActivity(): Activity? {
 
 /** Scroll distance (px per frame) that counts as a deliberate scroll for hiding the bottom bar. */
 private const val BAR_SCROLL_SLOP = 6f
+
+/**
+ * Opens a video as the only video page on this tab. Any earlier video page goes, with everything
+ * opened from it (a channel page, say), so Back returns to where the first video was opened from
+ * rather than stepping through every video watched.
+ */
+private fun NavBackStack<NavKey>.openVideo(videoId: String, startMs: Long = 0L) {
+    val first = indexOfFirst { it is VideoDestination }
+    if (first >= 0) {
+        while (size > first) removeAt(lastIndex)
+    }
+    add(VideoDestination(videoId, startMs))
+}

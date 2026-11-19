@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
@@ -92,6 +94,7 @@ import com.morphix.core.designsystem.component.VideoCardProps
 import com.morphix.core.designsystem.text.Formatters
 import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.StreamDetails
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -232,10 +235,42 @@ fun VideoScreen(
         return
     }
 
-    Scaffold(modifier = modifier) { padding ->
+    // Swipe down on the video: the page follows the finger, shrinking and fading, and past a
+    // quarter of the screen it minimises into the mini player (the same as Back).
+    val dragY = remember { androidx.compose.animation.core.Animatable(0f) }
+    val dragScope = androidx.compose.runtime.rememberCoroutineScope()
+    var pageHeight by remember { mutableStateOf(1f) }
+    val onMinimizeDrag: (Float) -> Unit = { delta -> dragScope.launch { dragY.snapTo((dragY.value + delta).coerceAtLeast(0f)) } }
+    val onMinimizeDragEnd: () -> Unit = {
+        dragScope.launch {
+            if (dragY.value > pageHeight * 0.25f) {
+                onBack()
+            } else {
+                dragY.animateTo(
+                    0f,
+                    androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
+                )
+            }
+        }
+    }
+    Scaffold(
+        modifier = modifier
+            .onSizeChanged { pageHeight = it.height.toFloat().coerceAtLeast(1f) }
+            .graphicsLayer {
+                val fraction = (dragY.value / pageHeight).coerceIn(0f, 1f)
+                translationY = dragY.value
+                val scale = 1f - 0.35f * fraction
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
+                alpha = 1f - 0.5f * fraction
+            }
+    ) { padding ->
         when {
-            state.isLoading && state.details == null -> LoadingState(
-                Modifier.fillMaxSize().padding(padding)
+            state.isLoading && state.details == null -> PendingVideoPage(
+                preview = state.preview,
+                onBack = onBack,
+                modifier = Modifier.fillMaxSize().padding(padding)
             )
 
             state.details == null -> Column(
@@ -299,6 +334,8 @@ fun VideoScreen(
                         onStartCloseAppSleep = viewModel::startCloseAppSleep,
                         onStartEndOfItemSleep = viewModel::startSleepAtEndOfVideo,
                         onCancelSleep = viewModel::cancelSleep,
+                        onMinimizeDrag = onMinimizeDrag,
+                        onMinimizeDragEnd = onMinimizeDragEnd,
                         onChaptersClick = if (descriptionInSheet) {
                             { descriptionOpen = true }
                         } else {
@@ -906,4 +943,90 @@ private fun QueuedVideoRow(
             )
         }
     }
+}
+
+/**
+ * The video page before its details arrive: the card's thumbnail where the player will be, with a
+ * small spinner, and the title and channel under it. No blank black screen.
+ */
+@Composable
+private fun PendingVideoPage(
+    preview: com.morphix.core.model.VideoPreviews.Preview?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(androidx.compose.ui.graphics.Color.Black)
+        ) {
+            com.morphix.core.designsystem.image.MorphixAsyncImage(
+                url = preview?.thumbnailUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)))
+            CircularProgressIndicator(
+                color = androidx.compose.ui.graphics.Color.White,
+                strokeWidth = 3.dp,
+                modifier = Modifier.align(Alignment.Center).size(40.dp)
+            )
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart)) {
+                Icon(
+                    Icons.Filled.KeyboardArrowDown,
+                    contentDescription = "Minimize",
+                    tint = androidx.compose.ui.graphics.Color.White
+                )
+            }
+        }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+            val title = preview?.title.orEmpty()
+            if (title.isNotBlank()) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else {
+                PlaceholderBar(widthFraction = 0.9f)
+                Spacer(Modifier.height(8.dp))
+                PlaceholderBar(widthFraction = 0.6f)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    preview?.channelAvatarUrl?.let {
+                        com.morphix.core.designsystem.image.MorphixAsyncImage(
+                            url = it,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                val channel = preview?.channelName.orEmpty()
+                if (channel.isNotBlank()) {
+                    Text(channel, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    PlaceholderBar(widthFraction = 0.4f)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaceholderBar(widthFraction: Float) {
+    Box(
+        Modifier
+            .fillMaxWidth(widthFraction)
+            .height(14.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+    )
 }

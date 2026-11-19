@@ -97,7 +97,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-private enum class DragMode { None, Seek, Ignored }
+private enum class DragMode { None, Seek, Minimize, Ignored }
 
 /**
  * The video surface and its controls, shaped like YouTube's: an even dim over the video with a
@@ -144,8 +144,13 @@ fun PlayerSection(
     onStartSleep: (Int) -> Unit = {},
     onStartCloseAppSleep: (Int) -> Unit = {},
     onStartEndOfItemSleep: () -> Unit = {},
-    onCancelSleep: () -> Unit = {}
+    onCancelSleep: () -> Unit = {},
+    /** A downward drag on the video: how far it moved (px), then [onMinimizeDragEnd]. Null: no gesture. */
+    onMinimizeDrag: ((Float) -> Unit)? = null,
+    onMinimizeDragEnd: () -> Unit = {}
 ) {
+    val minimizeDrag by rememberUpdatedState(onMinimizeDrag)
+    val minimizeDragEnd by rememberUpdatedState(onMinimizeDragEnd)
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
     var seekPreview by remember { mutableStateOf<Long?>(null) }
@@ -219,8 +224,9 @@ fun PlayerSection(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Gestures. Taps toggle the controls; a double tap seeks; a sideways drag seeks. A vertical
-        // drag is left alone. The seek bar and the buttons above consume their own gestures.
+        // Gestures. Taps toggle the controls; a double tap seeks; a sideways drag seeks. A downward
+        // drag pulls the page into the mini player (as on YouTube); other vertical drags are left
+        // alone. The seek bar and the buttons above consume their own gestures.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -250,8 +256,16 @@ fun PlayerSection(
                             if (mode == DragMode.None) {
                                 val slop = viewConfiguration.touchSlop
                                 if (abs(total.x) > slop || abs(total.y) > slop) {
-                                    mode = if (abs(total.x) > abs(total.y)) DragMode.Seek else DragMode.Ignored
+                                    mode = when {
+                                        abs(total.x) > abs(total.y) -> DragMode.Seek
+                                        total.y > 0 && minimizeDrag != null -> DragMode.Minimize
+                                        else -> DragMode.Ignored
+                                    }
+                                    if (mode == DragMode.Minimize) minimizeDrag?.invoke(total.y)
                                 }
+                            } else if (mode == DragMode.Minimize) {
+                                minimizeDrag?.invoke(amount.y)
+                                change.consume()
                             }
                             if (mode == DragMode.Seek) {
                                 val length = durationState.value
@@ -265,10 +279,12 @@ fun PlayerSection(
                         onDragEnd = {
                             seekPreview?.let(onSeekTo)
                             seekPreview = null
+                            if (mode == DragMode.Minimize) minimizeDragEnd()
                             mode = DragMode.None
                         },
                         onDragCancel = {
                             seekPreview = null
+                            if (mode == DragMode.Minimize) minimizeDragEnd()
                             mode = DragMode.None
                         }
                     )

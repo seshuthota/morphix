@@ -8,12 +8,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -46,8 +46,8 @@ import androidx.media3.ui.PlayerView
 import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.image.MorphixAsyncImage
 import com.morphix.core.model.PlaybackInfo
-import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 /**
  * The YouTube-style mini player: the playing video itself in a small floating window, with
@@ -121,10 +121,19 @@ fun FloatingMiniPlayer(
             )
         }
 
-        // Light scrim so the white buttons read on bright frames.
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f)))
+        // A soft shade along the top keeps the bare white icons readable on bright frames.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.45f)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)
+                    )
+                )
+        )
 
-        val buttonModifier = Modifier.padding(4.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+        val buttonModifier = Modifier.padding(2.dp).size(36.dp)
         if (info.isBuffering && !info.isPlaying) {
             Box(buttonModifier.align(Alignment.TopStart), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
