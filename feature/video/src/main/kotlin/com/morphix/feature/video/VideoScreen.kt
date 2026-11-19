@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -154,10 +156,12 @@ fun VideoScreen(
 
     DisposableEffect(fullscreen) {
         val activity = context.findActivity()
+        // Fullscreen is landscape; the page itself is upright, as on YouTube, so leaving
+        // fullscreen turns back to portrait even when the phone lies flat.
         activity?.requestedOrientation = if (fullscreen) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
@@ -235,36 +239,60 @@ fun VideoScreen(
         return
     }
 
-    // Swipe down on the video: the page follows the finger, shrinking and fading, and past a
-    // quarter of the screen it minimises into the mini player (the same as Back).
-    val dragY = remember { androidx.compose.animation.core.Animatable(0f) }
+    // Swipe down on the video, as on YouTube: only the video follows the finger, shrinking toward
+    // the mini player's corner while the rest of the page fades away. Past a quarter of the way it
+    // settles into that corner and the page closes into the mini player (the same as Back).
+    val minimize = remember { androidx.compose.animation.core.Animatable(0f) }
     val dragScope = androidx.compose.runtime.rememberCoroutineScope()
-    var pageHeight by remember { mutableStateOf(1f) }
-    val onMinimizeDrag: (Float) -> Unit = { delta -> dragScope.launch { dragY.snapTo((dragY.value + delta).coerceAtLeast(0f)) } }
+    var pageSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize(1, 1)) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val navBottomPx = androidx.compose.foundation.layout.WindowInsets.Companion.navigationBars.getBottom(density)
+    val statusTopPx = androidx.compose.foundation.layout.WindowInsets.Companion.statusBars.getTop(density)
+    // Where the mini player sits: bottom-right, above the bottom bar, half the width (max 280dp).
+    val target = remember(pageSize, navBottomPx, statusTopPx, density) {
+        with(density) {
+            val width = pageSize.width.toFloat()
+            val miniWidth = minOf(width * 0.5f, 280.dp.toPx())
+            val scale = miniWidth / width
+            val miniHeight = width * 9f / 16f * scale
+            val x = width - 12.dp.toPx() - miniWidth
+            val bottom = pageSize.height - navBottomPx - 52.dp.toPx() - 12.dp.toPx()
+            MinimizeTarget(scale, x, (bottom - miniHeight - statusTopPx).coerceAtLeast(1f))
+        }
+    }
+    val onMinimizeDrag: (Float) -> Unit = { delta ->
+        dragScope.launch { minimize.snapTo((minimize.value + delta / target.y).coerceIn(0f, 1f)) }
+    }
     val onMinimizeDragEnd: () -> Unit = {
         dragScope.launch {
-            if (dragY.value > pageHeight * 0.25f) {
+            if (minimize.value > 0.25f) {
+                minimize.animateTo(1f, androidx.compose.animation.core.tween(160))
                 onBack()
             } else {
-                dragY.animateTo(
+                minimize.animateTo(
                     0f,
                     androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
                 )
             }
         }
     }
+    val playerShrink = Modifier.graphicsLayer {
+        val p = minimize.value
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+        val scale = 1f - (1f - target.scale) * p
+        scaleX = scale
+        scaleY = scale
+        translationX = target.x * p
+        translationY = target.y * p
+        if (p > 0f) {
+            shadowElevation = 8.dp.toPx() * p
+            shape = androidx.compose.foundation.shape.RoundedCornerShape((12f * p).dp)
+            clip = true
+        }
+    }
+    val pageFade = Modifier.graphicsLayer { alpha = (1f - minimize.value * 4f).coerceIn(0f, 1f) }
     Scaffold(
-        modifier = modifier
-            .onSizeChanged { pageHeight = it.height.toFloat().coerceAtLeast(1f) }
-            .graphicsLayer {
-                val fraction = (dragY.value / pageHeight).coerceIn(0f, 1f)
-                translationY = dragY.value
-                val scale = 1f - 0.35f * fraction
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
-                alpha = 1f - 0.5f * fraction
-            }
+        modifier = modifier.onSizeChanged { pageSize = it }
     ) { padding ->
         when {
             state.isLoading && state.details == null -> PendingVideoPage(
@@ -323,7 +351,7 @@ fun VideoScreen(
                         onRetry = viewModel::retryPlayback,
                         onCopyDiagnostics = copyDiagnostics,
                         player = player,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().zIndex(1f).then(playerShrink),
                         doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
                         nextTitle = nextVideo?.title,
                         onPlayNext = playNext,
@@ -344,7 +372,7 @@ fun VideoScreen(
                     )
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        modifier = Modifier.fillMaxWidth().weight(1f).then(pageFade),
                         contentPadding = PaddingValues(bottom = 32.dp)
                     ) {
                         sections.forEach { section ->
@@ -1029,3 +1057,6 @@ private fun PlaceholderBar(widthFraction: Float) {
             .background(MaterialTheme.colorScheme.surfaceVariant)
     )
 }
+
+/** Where the inline player ends up when the page is swiped into the mini player. */
+private data class MinimizeTarget(val scale: Float, val x: Float, val y: Float)

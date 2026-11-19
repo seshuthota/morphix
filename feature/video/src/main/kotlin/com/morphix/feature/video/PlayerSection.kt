@@ -97,7 +97,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-private enum class DragMode { None, Seek, Minimize, Ignored }
+/** How far (dp) an up or down swipe must travel to enter or leave fullscreen. */
+private const val FULLSCREEN_SWIPE_DP = 48
+
+private enum class DragMode { None, Seek, Minimize, Fullscreen, Ignored }
 
 /**
  * The video surface and its controls, shaped like YouTube's: an even dim over the video with a
@@ -150,6 +153,8 @@ fun PlayerSection(
     onMinimizeDragEnd: () -> Unit = {}
 ) {
     val minimizeDrag by rememberUpdatedState(onMinimizeDrag)
+    val fullscreenState = rememberUpdatedState(fullscreen)
+    val toggleFullscreen by rememberUpdatedState(onToggleFullscreen)
     val minimizeDragEnd by rememberUpdatedState(onMinimizeDragEnd)
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -258,13 +263,22 @@ fun PlayerSection(
                                 if (abs(total.x) > slop || abs(total.y) > slop) {
                                     mode = when {
                                         abs(total.x) > abs(total.y) -> DragMode.Seek
-                                        total.y > 0 && minimizeDrag != null -> DragMode.Minimize
+
+                                        // Inline: down minimises, up goes fullscreen. Fullscreen: down leaves it.
+                                        !fullscreenState.value && total.y > 0 && minimizeDrag != null -> DragMode.Minimize
+
+                                        !fullscreenState.value && total.y < 0 -> DragMode.Fullscreen
+
+                                        fullscreenState.value && total.y > 0 -> DragMode.Fullscreen
+
                                         else -> DragMode.Ignored
                                     }
                                     if (mode == DragMode.Minimize) minimizeDrag?.invoke(total.y)
                                 }
                             } else if (mode == DragMode.Minimize) {
                                 minimizeDrag?.invoke(amount.y)
+                                change.consume()
+                            } else if (mode == DragMode.Fullscreen) {
                                 change.consume()
                             }
                             if (mode == DragMode.Seek) {
@@ -280,6 +294,7 @@ fun PlayerSection(
                             seekPreview?.let(onSeekTo)
                             seekPreview = null
                             if (mode == DragMode.Minimize) minimizeDragEnd()
+                            if (mode == DragMode.Fullscreen && abs(total.y) > FULLSCREEN_SWIPE_DP.dp.toPx()) toggleFullscreen()
                             mode = DragMode.None
                         },
                         onDragCancel = {

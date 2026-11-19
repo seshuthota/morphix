@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -549,7 +550,13 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                             entry<DebugDestination> {
                                 DebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
                             }
-                            entry<VideoDestination> { destination ->
+                            // Swiped or backed into the mini player: the page fades, nothing slides.
+                            entry<VideoDestination>(
+                                metadata = NavDisplay.popTransitionSpec {
+                                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)) togetherWith
+                                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                                }
+                            ) { destination ->
                                 VideoScreen(
                                     videoId = destination.videoId,
                                     startPositionMs = destination.startMs,
