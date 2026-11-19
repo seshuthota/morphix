@@ -113,7 +113,7 @@ class TakeoutHistoryTest {
     }
 
     @Test
-    fun `an empty file is fatal and a broken entry is counted`() {
+    fun `an empty file is fatal and an entry without a link is skipped`() {
         val empty = TakeoutAccumulator()
         TakeoutHistory.readJson(StringReader("[]"), null, empty)
         assertNotNull(empty.plan().fatalError)
@@ -123,7 +123,25 @@ class TakeoutHistoryTest {
                {"header":"YouTube","title":"Watched ok","titleUrl":"https://www.youtube.com/watch?v=ok12345","time":"2025-01-01T00:00:00Z"}]""",
         )
         assertEquals(1, broken.rows.size)
-        assertEquals(1, broken.failures)
+        assertEquals(1, broken.skipped)
+        assertEquals(0, broken.failures)
+    }
+
+    @Test
+    fun `community posts and playables are skipped, not counted as broken`() {
+        val plan = readWatches(
+            """
+            [{"header":"YouTube","title":"Viewed a post","titleUrl":"https://www.youtube.com/post/UgkxAbc123","time":"2025-01-01T00:00:00Z"},
+             {"header":"YouTube","title":"Viewed a game","titleUrl":"https://www.youtube.com/playables/UgkxAbc123","time":"2025-01-01T00:00:00Z"},
+             {"header":"YouTube","title":"Viewed a post that is no longer available","time":"2025-01-01T00:00:00Z"},
+             {"header":"YouTube","title":"Watched a real video","titleUrl":"https://www.youtube.com/watch?v=real0000001","time":"2025-01-01T00:00:00Z"}]
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("real0000001"), plan.rows.map { it.videoId })
+        assertEquals(3, plan.skipped)
+        assertEquals(0, plan.failures)
+        assertTrue(plan.errors.isEmpty())
     }
 
     @Test

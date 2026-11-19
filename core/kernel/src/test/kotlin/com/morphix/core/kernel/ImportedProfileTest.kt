@@ -70,6 +70,23 @@ class ImportedProfileTest {
     }
 
     @Test
+    fun `format words are not interests and a plural folds into its singular`() {
+        val rows = buildList {
+            repeat(4) { add(video("ufo$it", "UFO sighting news live $it", "Sky Watch")) }
+            repeat(4) { add(video("coffee$it", "Coffee brewing tips $it", "Coffee Lab")) }
+        }
+
+        val profile = ImportedProfile.build(history(rows))!!
+
+        val labels = profile.interests.map { it.label }
+        assertTrue("ufo is an interest: $labels", "ufo" in labels)
+        assertTrue("coffee is an interest: $labels", "coffee" in labels)
+        assertTrue("news is not: $labels", "news" !in labels)
+        assertTrue("live is not: $labels", "live" !in labels)
+        assertTrue("a plural folds into the singular: $labels", "ufos" !in labels)
+    }
+
+    @Test
     fun `a channel is capped and an interest keeps two seeds`() {
         val rows = (0 until 6).map { video("rust$it", "Rust talk $it", "OneRustChannel") } +
             (0 until 6).map { video("other$it", "Blender nodes $it", "BlenderChannel") }

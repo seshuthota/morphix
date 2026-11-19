@@ -207,14 +207,20 @@ internal class TakeoutAccumulator {
     }
 
     fun addWatch(element: TakeoutJson.Element) {
-        val titleUrl = element.titleUrl
+        val titleUrl = element.titleUrl.orEmpty()
         val videoId = Takeout.videoIdFromUrl(titleUrl)
         if (videoId == null) {
-            failures++
-            errors.add("An entry has no video link")
+            // A watch history also records community posts and games. They are engagement, but
+            // they are not videos: skip them instead of reporting them as unreadable.
+            if (titleUrl.isBlank() || isNotAVideo(titleUrl)) {
+                skipped++
+            } else {
+                failures++
+                errors.add("An entry has no video link")
+            }
             return
         }
-        if (titleUrl.orEmpty().contains("playables", ignoreCase = true)) {
+        if (isNotAVideo(titleUrl)) {
             skipped++
             return
         }
@@ -281,6 +287,10 @@ internal class TakeoutAccumulator {
         val known = queries[key]
         if (known == null || known.searchedAt < at) queries[key] = ImportedSearch(text, at)
     }
+
+    /** Playables and community posts carry no video to recommend from. */
+    private fun isNotAVideo(url: String): Boolean =
+        url.contains("playables", ignoreCase = true) || url.contains("/post/", ignoreCase = true)
 
     fun addSaved(videoId: String, savedAt: Long) {
         savedIds += videoId

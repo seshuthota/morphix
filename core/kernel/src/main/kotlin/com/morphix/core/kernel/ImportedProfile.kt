@@ -169,6 +169,7 @@ internal object ImportedProfile {
         val scored = totals.entries
             .mapNotNull { (word, total) ->
                 val seen = documents[word] ?: 0
+                if (word in WEAK_WORDS) return@mapNotNull null
                 if (seen < MIN_INTEREST_VIDEOS || seen > maxDocuments) return@mapNotNull null
                 word to total / (1.0 + ln(seen.toDouble()))
             }
@@ -181,8 +182,10 @@ internal object ImportedProfile {
             val videos = rows.filter { titles[it.videoId]?.words?.contains(word) == true }
                 .sortedByDescending { weights[it.videoId] ?: 0.0 }
             val ids = videos.map { it.videoId }.toSet()
-            // A word that describes mostly the same videos as an accepted one is part of it.
+            // A word that describes mostly the same videos as an accepted one is part of it, and
+            // so is a plural of it ("ufo"/"ufos").
             if (acceptedVideos.any { existing -> (existing intersect ids).size * 2 >= ids.size }) continue
+            if (accepted.any { it.label == "${word}s" || "${it.label}s" == word }) continue
             accepted += InterestCandidate(word, score, videos)
             acceptedVideos += ids
         }
@@ -214,5 +217,15 @@ internal object ImportedProfile {
     private const val SAVED_WEIGHT = 1.4
     private const val MIN_SEED_BASE = 0.25
     private const val SEARCH_WEIGHT = 0.6
+
+    /**
+     * Words that describe how something is published rather than what it is about. A news channel
+     * and a live stream are not two tastes.
+     */
+    private val WEAK_WORDS = setOf(
+        "news", "live", "podcast", "podcasts", "world", "today", "tonight", "breaking", "episode",
+        "episodes", "interview", "interviews", "clip", "clips", "highlight", "highlights", "update",
+        "updates", "stream", "streams", "watch", "commentary", "podcasten", "radio", "show", "shows"
+    )
     private const val DAY_MS = 24 * 60 * 60 * 1000L
 }

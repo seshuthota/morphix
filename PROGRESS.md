@@ -26,7 +26,9 @@ Plan committed first (`ad3997b`), then one commit per step: `1214a6d` (P9a), `ae
   searches, music left out, removed videos and unreadable entries. Import or Cancel.
 - **Room v7:** `imported_batch`, `imported_watch` and `imported_search` (`MIGRATION_6_7`, only
   creates tables). Nothing is written to `watch_history`, so History is unchanged.
-- Tests: `TakeoutHistoryTest` (9), `ImportedHistoryRepositoryTest` (5, Robolectric with a real zip),
+- Community posts (`/post/...`) and playables in the watch history are skipped, not reported as
+  unreadable: the real export has ~1.6k of them.
+- Tests: `TakeoutHistoryTest` (11), `ImportedHistoryRepositoryTest` (5, Robolectric with a real zip),
   the v6→v7 migration test, and the schema table check.
 
 ### P9b — Starting profile (`core/kernel`)
@@ -45,6 +47,8 @@ Plan committed first (`ad3997b`), then one commit per step: `1214a6d` (P9a), `ae
   cards "From your YouTube history".
 - Settings › Your interests lists imported interests with "From your YouTube history"; removing
   one mutes its seeds like any other interest.
+- Format words ("news", "live", "podcast", "world") are not interests, and a plural folds into its
+  singular ("ufos" → "ufo"); both were visible on the real export before they were filtered.
 
 ### P9c — Blending
 
@@ -73,6 +77,19 @@ Plan committed first (`ad3997b`), then one commit per step: `1214a6d` (P9a), `ae
 
 ### Device verification (vivo I2401, Android 16)
 
+- **The real Takeout export** (`takeout-20261119T150253Z-1-001.zip`, 19.6 MB) was imported with the
+  user's go-ahead from Downloads. Preview: 23,026 watches of 20,359 videos, 4,662 channels,
+  234 saved in playlists, 2,103 rewatched, 1,932 searches, 37,589 music entries left out, 1,085
+  removed videos. After Import: `imported_watch` = 20,359 rows, one batch; History unchanged.
+- **First "For you" after the import**: builds take 5–10 s (18 imported seeds fetch related lists,
+  20 of the 48 cached lists are imported videos). The list covers several distinct interests —
+  AI/LLM (GGUF vs MLX vs NVFP4), EV/Singapore cars, Apple, cricket, Spanish entertainment, fitness,
+  JavaScript — with cards labelled "From your YouTube history" (e.g. Bloomberg Originals). None of
+  the checked titles exist in `imported_watch`; imported ids are in the excluded set.
+- **Settings › Your interests** shows the imported interests after the first build: Ufo, Cnbc,
+  Coffee, India, War, Disclosure, each "From your YouTube history", next to the real ones
+  (Technology, Music, Entertainment, Automotive, Comedy).
+
 - **Upgrade of the real head.** The existing install opened at Room v7; `PRAGMA user_version` = 7 and
   `imported_batch` / `imported_watch` / `imported_search` exist. The feed still loaded.
 - **Settings** shows "Start from your YouTube history" and the "YouTube app › Continue in Morphix"
@@ -92,9 +109,7 @@ Plan committed first (`ad3997b`), then one commit per step: `1214a6d` (P9a), `ae
 
 ### Not done / deviations
 
-- **The real 25 MB Takeout export was not imported on the phone.** The user's go-ahead is needed
-  for writing 24.6k imported rows; the parsers were tested on synthetic fixtures and the real file
-  was only inspected offline for its format.
+- The import is still on the phone (reversible with "Forget imported history").
 - **"Resume at 12:34" offer** is an automatic resume instead (Morphix history), plus YouTube's
   position for shares. Better than an offer, but not the literal wording in the plan.
 - **Default link handling was not changed** (the user does not want Morphix as the default handler
