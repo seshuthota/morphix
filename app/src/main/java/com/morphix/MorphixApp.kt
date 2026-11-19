@@ -399,11 +399,15 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                             selectedId = tab.id,
                             labels = experience.navigation.labels,
                             onSelect = { item ->
-                                if (tab.id == item.id) {
+                                val again = tab.id == item.id
+                                if (again) {
                                     while (stack.size > 1) stack.removeAt(stack.lastIndex)
                                 } else {
                                     selectTab(item)
                                 }
+                                // Like YouTube: the tab opens on its latest list, at the top.
+                                viewModel.screenRegistry.find(canonicalScreen(experience, item.screen))
+                                    ?.showLatest(alwaysScroll = again)
                             }
                         )
                     }

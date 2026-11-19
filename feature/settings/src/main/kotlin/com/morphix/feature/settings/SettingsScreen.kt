@@ -94,6 +94,8 @@ fun SettingsScreen(
             com.morphix.runtime.definition.ThemeMode.Dark -> ThemeMode.Dark
         },
         dynamicColor = theme.dynamicColor,
+        palette = Palette.of(theme),
+        onPalette = viewModel::setPalette,
         snackbar = snackbar,
         onBack = onBack,
         onTheme = viewModel::setTheme,
@@ -216,6 +218,8 @@ internal fun SettingsContent(
     /** From the Experience Definition, not [settings] (review R3). */
     themeMode: ThemeMode,
     dynamicColor: Boolean,
+    palette: Palette? = null,
+    onPalette: (Palette) -> Unit = {},
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onTheme: (ThemeMode) -> Unit,
@@ -283,11 +287,11 @@ internal fun SettingsContent(
                     )
                 }
             )
-            SwitchRow(
-                title = "Dynamic color",
-                subtitle = "Use the wallpaper palette on Android 12+",
-                checked = dynamicColor,
-                onCheckedChange = onDynamicColor
+            ChoiceRow(
+                title = "Colours",
+                value = palette?.label ?: "Custom",
+                options = Palette.entries.map { it.label },
+                onSelect = { onPalette(Palette.entries[it]) }
             )
 
             HorizontalDivider()

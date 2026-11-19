@@ -75,6 +75,10 @@ class ScreenStateRegistry(
         const val RESUME_STALE_MS = 3 * 60 * 1000L
     }
 
+    /** The screen already kept for [screenId] with no params, if any; nothing is created. */
+    @Synchronized
+    fun find(screenId: String): ScreenController? = entries[ScreenKey(screenId, emptyMap())]?.controller
+
     @Synchronized
     fun releaseAll() {
         entries.values.forEach { it.scope.cancel() }

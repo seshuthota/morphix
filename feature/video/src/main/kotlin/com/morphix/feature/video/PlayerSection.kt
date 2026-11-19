@@ -99,9 +99,6 @@ import kotlinx.coroutines.delay
 
 private enum class DragMode { None, Seek, Ignored }
 
-/** YouTube's red, for the progress bar. */
-private val ProgressRed = Color(0xFFFF0033)
-
 /**
  * The video surface and its controls, shaped like YouTube's: an even dim over the video with a
  * collapse chevron and thin captions and settings icons on top; previous, play and next in the
@@ -358,9 +355,10 @@ fun PlayerSection(
         } else if (showControls && !fullscreen && playback.errorMessage == null && duration > 0) {
             // Controls hidden: a thin progress line along the bottom edge.
             val played = (playback.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+            val accent = com.morphix.core.designsystem.LocalThemeTokens.current.accent
             Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp)) {
                 drawRect(Color.White.copy(alpha = 0.25f))
-                drawRect(ProgressRed, size = Size(size.width * played, size.height))
+                drawRect(accent, size = Size(size.width * played, size.height))
             }
         }
 
@@ -657,7 +655,7 @@ private fun PlayerSeekBar(
     val shown = scrub ?: playback.positionMs
     val played = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val buffered = if (duration > 0) (playback.bufferedMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val playedColor = ProgressRed
+    val playedColor = com.morphix.core.designsystem.LocalThemeTokens.current.accent
     Column(modifier) {
         if (scrub != null) {
             val chapter = chapterAt(chapters, shown)

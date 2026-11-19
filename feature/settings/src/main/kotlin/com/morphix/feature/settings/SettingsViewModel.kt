@@ -287,6 +287,16 @@ class SettingsViewModel @Inject constructor(
         applyTheme(buildJsonObject { put("mode", wire) }, "Theme: $label")
     }
 
+    /** Sets the app's colours from one of [Palette]: a validated, undoable theme change. */
+    fun setPalette(palette: Palette) {
+        val changes = buildJsonObject {
+            put("dynamicColor", palette.dynamic)
+            palette.seed?.let { put("seedColor", it) }
+            put("colorStyle", palette.style)
+        }
+        applyTheme(changes, "Colours: ${palette.label}")
+    }
+
     fun setDynamicColor(enabled: Boolean) =
         applyTheme(buildJsonObject { put("dynamicColor", enabled) }, if (enabled) "Dynamic colour on" else "Dynamic colour off")
 
@@ -428,3 +438,26 @@ data class ForYouSettings(
     /** Video id to title, for the reversible hidden list. */
     val hiddenVideos: List<Pair<String, String>> = emptyList()
 )
+
+/**
+ * The colour choices in Settings. "Black and red" is the video-app look: neutral greys and black
+ * with a red accent (a shade deeper than YouTube's), the stock theme of a fresh install.
+ */
+enum class Palette(val label: String, val seed: String?, val style: String, val dynamic: Boolean) {
+    BlackRed("Black and red", com.morphix.runtime.definition.STOCK_ACCENT, "contrast", false),
+    BlackBlue("Black and blue", "#3EA6FF", "contrast", false),
+    Teal("Teal", "#00897B", "tonal", false),
+    Wallpaper("Wallpaper colours", null, "tonal", true);
+
+    companion object {
+        /** The choice a theme matches, or null for one set some other way (the Assistant). */
+        fun of(theme: com.morphix.runtime.definition.ThemeSpec): Palette? = entries.firstOrNull { palette ->
+            if (palette.dynamic) {
+                theme.dynamicColor
+            } else {
+                !theme.dynamicColor && theme.seedColor.equals(palette.seed, ignoreCase = true) &&
+                    theme.colorStyle.name.equals(palette.style, ignoreCase = true)
+            }
+        }
+    }
+}

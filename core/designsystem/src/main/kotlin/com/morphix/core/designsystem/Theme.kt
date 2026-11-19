@@ -2,6 +2,7 @@ package com.morphix.core.designsystem
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -10,7 +11,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -20,11 +20,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.materialkolor.hct.Hct
-import androidx.compose.ui.text.font.FontFamily
 import com.materialkolor.dynamiccolor.DynamicScheme
+import com.materialkolor.hct.Hct
 import com.materialkolor.scheme.SchemeExpressive
 import com.materialkolor.scheme.SchemeMonochrome
 import com.materialkolor.scheme.SchemeNeutral
@@ -117,16 +117,21 @@ fun MorphixTheme(
     val contrast = props.paletteStyle == PaletteStyle.Contrast && !props.dynamicColor
     val colors = when {
         contrast -> remember(useDark) { contrastColorScheme(useDark) }
+
         props.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+
         props.seedColor != null -> remember(props.seedColor, useDark, props.paletteStyle) {
             seedColorScheme(props.seedColor, useDark, props.paletteStyle)
         }
+
         // A palette style without a seed still means something: it restyles the stock purple.
         props.paletteStyle != PaletteStyle.Tonal -> remember(useDark, props.paletteStyle) {
             seedColorScheme(LightColors.primary, useDark, props.paletteStyle)
         }
+
         useDark -> DarkColors
+
         else -> LightColors
     }.let { scheme -> if (useDark && props.pureBlack) scheme.onTrueBlack() else scheme }
     val typography = remember(props.typeScale, props.fontFamily) {
@@ -166,10 +171,15 @@ fun seedColorScheme(seed: Color, dark: Boolean, style: PaletteStyle = PaletteSty
     val hct = Hct.fromInt(seed.toArgb())
     val scheme: DynamicScheme = when (style) {
         PaletteStyle.Tonal -> SchemeTonalSpot(hct, dark, 0.0)
+
         PaletteStyle.Vibrant -> SchemeVibrant(hct, dark, 0.0)
+
         PaletteStyle.Expressive -> SchemeExpressive(hct, dark, 0.0)
+
         PaletteStyle.Neutral -> SchemeNeutral(hct, dark, 0.0)
+
         PaletteStyle.Monochrome -> SchemeMonochrome(hct, dark, 0.0)
+
         // With dynamic colour off the contrast palette never comes here; neutral is its nearest kin.
         PaletteStyle.Contrast -> SchemeNeutral(hct, dark, 0.0)
     }
@@ -216,7 +226,7 @@ fun seedColorScheme(seed: Color, dark: Boolean, style: PaletteStyle = PaletteSty
 }
 
 /** The accent of the contrast palette when the definition names no seed colour. */
-val DefaultAccent = Color(0xFFFF0033)
+val DefaultAccent = Color(0xFFE8303A)
 
 /**
  * The contrast palette: neutral greys with no tint, and controls in the text colour. Colour comes

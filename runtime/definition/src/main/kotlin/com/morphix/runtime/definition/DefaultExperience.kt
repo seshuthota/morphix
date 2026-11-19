@@ -68,6 +68,9 @@ object DefaultIds {
     const val TAB_LIBRARY = "library"
 }
 
+/** The stock red: a shade deeper and warmer than YouTube's #FF0033. */
+const val STOCK_ACCENT = "#E8303A"
+
 /**
  * The stock look: the video-app palette (plain greys, a red accent) following the system's light
  * or dark setting. Written out here, not as [ThemeSpec] defaults, so stored definitions that omit
@@ -75,7 +78,7 @@ object DefaultIds {
  */
 fun stockTheme(): ThemeSpec = ThemeSpec(
     dynamicColor = false,
-    seedColor = "#FF0033",
+    seedColor = STOCK_ACCENT,
     colorStyle = ColorStyle.Contrast
 )
 

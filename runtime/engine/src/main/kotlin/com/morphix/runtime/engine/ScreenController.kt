@@ -225,6 +225,21 @@ class ScreenController(
         runtime.active().values.forEach { it.resume(staleAfterMs) }
     }
 
+    private val _scrollToTop = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Bumped when the list should go back to its top; the renderer scrolls on each change. */
+    val scrollToTop: StateFlow<Int> = _scrollToTop
+
+    /**
+     * The tab was tapped: whatever waits behind "New videos" is shown and the list goes to its top.
+     * [alwaysScroll] scrolls up even with nothing new (a tap on the tab already open).
+     */
+    fun showLatest(alwaysScroll: Boolean) {
+        val waiting = runtime.active().values.any { it.state.value.pending != null }
+        applyUpdates()
+        if (waiting || alwaysScroll) _scrollToTop.value++
+    }
+
     /** "New videos": every section on screen that holds a newer result shows it. */
     fun applyUpdates() {
         runtime.active().values.forEach { it.applyPending() }

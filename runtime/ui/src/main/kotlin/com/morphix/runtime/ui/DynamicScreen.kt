@@ -38,9 +38,12 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,6 +131,15 @@ fun DynamicScreen(
     }
 ) {
     val snapshot by controller.snapshot.collectAsStateWithLifecycle()
+    // A tap on the tab (see ScreenController.showLatest) brings the list back to its top.
+    val scrollRequest by controller.scrollToTop.collectAsState()
+    var seenRequest by remember { mutableStateOf(scrollRequest) }
+    LaunchedEffect(scrollRequest) {
+        if (scrollRequest != seenRequest) {
+            seenRequest = scrollRequest
+            viewModel.gridState.animateScrollToItem(0)
+        }
+    }
     ScreenContent(
         snapshot = snapshot,
         actions = viewModel.actions(controller, onAddToCollection, onManageCollection, onQueue),

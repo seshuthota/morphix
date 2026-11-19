@@ -352,7 +352,7 @@ collection.
   "schemaVersion": 5,
   "theme": {
     "dynamicColor": false,
-    "seedColor": "#FF0033",
+    "seedColor": "#E8303A",
     "colorStyle": "contrast"
   },
   "navigation": {

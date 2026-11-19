@@ -79,3 +79,32 @@ class SearchAndChannelScreenTest {
         scope.cancel()
     }
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ShowLatestTest {
+    @Test
+    fun `a tap on the tab shows the waiting list and scrolls up, and a second tap scrolls up again`() = runTest {
+        val core = FakeCore()
+        val results = kotlinx.coroutines.flow.MutableSharedFlow<com.morphix.core.api.QueryState>()
+        core.remoteFlows[Sources.RECOMMENDED] = kotlinx.coroutines.flow.flow { results.collect { emit(it) } }
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val controller =
+            ScreenController(core, MutableStateFlow(defaultExperience()), com.morphix.runtime.definition.DefaultIds.HOME, scope)
+        val video = { id: String -> Row.Video(id = id, url = "https://youtube.com/watch?v=$id", title = id) }
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("a"))))
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("b"), video("a")), held = true))
+        val forYou = { controller.snapshot.value.sources.values.first { s -> s.rows.any { (it as? Row.Video)?.id == "a" } } }
+        assertTrue(forYou().pending != null)
+
+        controller.showLatest(alwaysScroll = false)
+        assertEquals(null, forYou().pending)
+        assertEquals("b", (forYou().rows.first() as Row.Video).id)
+        assertEquals(1, controller.scrollToTop.value)
+
+        controller.showLatest(alwaysScroll = false)
+        assertEquals(1, controller.scrollToTop.value, "nothing new, switching to the tab keeps the place")
+        controller.showLatest(alwaysScroll = true)
+        assertEquals(2, controller.scrollToTop.value)
+        scope.cancel()
+    }
+}
