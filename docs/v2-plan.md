@@ -323,6 +323,82 @@ from the descriptors. Voice input after this.
 **Status (2026-11-19):** search and channel moved into the definition (branch `phase8`); the rest
 is open.
 
+### P9 — Jump start from YouTube, and hand-off from the YouTube app (~3 weeks)
+
+Two features. The main one: "For you" should be close to the user's taste on day one, by learning
+from years of YouTube use instead of from an empty history. The user never has to pick topics: a
+long-time viewer has too many interests, and a label like "Tech" is too broad to be useful.
+
+**P9a — Takeout import (watch history, likes, playlists).**
+Subscriptions already import from Takeout CSV and NewPipe (`data/local/.../imports/`). Add:
+- `watch-history.json`: video id, title, channel, time. The main signal.
+- Liked videos and playlists (CSV): stronger than a plain watch.
+- Search history (optional): only adds interest words.
+- Input: the Takeout zip, or the files inside it, picked with the system file picker. The
+  import runs entirely on the device, nothing is uploaded, and it shows "X watches, Y channels,
+  Z likes found" before anything is written.
+- Format checked against the user's real export on 2026-11-19 (61.7k watches, 2020–2026):
+  - `history/watch-history.json` is an array of `{header, title, titleUrl, subtitles[{name,
+    url}], time, products, activityControls}`. `title` is "Watched <title>". The channel id is
+    in `subtitles[0].url` (`/channel/UC…`). No ad entries were found.
+  - `header` separates "YouTube" (24.6k) from "YouTube Music" (37.1k, `music.youtube.com`).
+    Music must be weighted separately or kept out, or it would swamp the video interests.
+  - Watches without a channel (1.1k) and removed videos (1.2k, where the title is the URL)
+    count toward channel or already-watched data only. Drop `playables` and "Used Shorts
+    creation tools" entries. Shorts cannot be told apart from normal videos in the export.
+  - Rewatches are a strong signal: 6.8k videos were watched more than once.
+  - `playlists/*.csv`: `Video ID, Playlist video creation timestamp`. Watch later (238) is
+    intent, and named playlists are strong likes. This export has **no Liked videos list**,
+    so likes are out of scope unless a later export includes them.
+  - `subscriptions/subscriptions.csv`: `Channel ID, Channel URL, Channel title`, handled by the
+    existing importer.
+  - `history/search-history.json`: 3.2k queries, the same shape as watch history. They give
+    interest words.
+  - Scale: 4.7k distinct YouTube channels, 364 of them with 10 or more watches. Parse with a
+    streaming reader, because the file is 25 MB.
+
+**P9b — Starting profile (a base layer, not history).**
+Takeout says nothing about how much of each video was watched, and most entries are old, so
+feeding them into `ForYouRanker.seeds()` would weight them at about zero. Keep them in their own
+table, `imported_watch`, out of the History tab, and derive the following from it:
+- Channel affinity: watches per channel, with more weight for channels watched across many
+  months than for a one-week phase.
+- Fine-grained interests from titles and channel names, using the same words the ranker already
+  uses (`interestTags`, `topicWords`, optional AI labels). "Tech" splits into "rust", "home lab",
+  "camera reviews"...
+- A seed set spread across those interests (a cap per interest and per channel), so the first
+  feed is varied. Related lists are fetched only for those few dozen seeds, never for the whole
+  history, which keeps the import fast and light on data.
+- Imported video ids join the already-watched filter, so "For you" never recommends them again.
+
+**P9c — Blending in real use.**
+`weight(source) = base × importShare(t)`. The import's share starts high and halves every few
+weeks (the half-life is tuned on the phone). Real watches, skips, "Not interested" and hidden
+channels apply on top of it as they do today. An imported interest the user never touches in
+Morphix fades out; one the user keeps watching is reinforced by real history. Settings → Your
+interests shows where each interest comes from ("from import", "from watching"). Remove,
+More/Less and asking the Assistant stay there for corrections, but none of them is required.
+Settings also gets "Forget imported history", and Undo works for a whole import.
+
+**P9d — Hand-off from the YouTube app.**
+Already done: Morphix shows up in the share sheet (`ACTION_SEND` text) and opens
+youtube.com/youtu.be links (`ACTION_VIEW`), and `?t=` is read into `ParsedLink.Video.startMs`.
+Open:
+- A shared link carries no timestamp unless the user added one, so "resume where I was" does not
+  work through Share. Add a **"Continue in Morphix" Quick Settings tile**. With the user's
+  one-time notification-access permission it reads YouTube's active media session (title,
+  channel, position), pauses YouTube, finds the video (by exact title and channel match through
+  search) and opens it at that position. When the match is unsure, it shows the top results
+  instead of guessing.
+- Share without a timestamp: when the video is in Morphix's history, offer "Resume at 12:34".
+- Device check: confirm the share sheet entry and the link handling on the phone, including
+  Android's "Open supported links" setting for Morphix.
+
+**Exit:** after a Takeout import on a fresh install, the first "For you" covers several distinct,
+specific interests from the user's own history, none of it already watched. After a week of use,
+real watching visibly outweighs the import. The Quick Settings tile moves a playing YouTube video
+to Morphix at the same position, give or take a few seconds.
+
 ## 7. Risks
 
 | Risk | Mitigation |
