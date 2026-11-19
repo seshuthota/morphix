@@ -64,6 +64,7 @@ fun SettingsScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val forYou by viewModel.forYou.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
+    val segmentModel by viewModel.segmentModel.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var confirmResetForYou by remember { mutableStateOf(false) }
@@ -135,6 +136,10 @@ fun SettingsScreen(
         onDeArrow = viewModel::setDeArrow,
         onPictureInPicture = viewModel::setPictureInPicture,
         onHideBarsOnScroll = viewModel::setHideBarsOnScroll,
+        segmentModel = segmentModel,
+        onDetectSegments = viewModel::setDetectSegments,
+        onAutoSkipSegments = viewModel::setAutoSkipSegments,
+        onDeleteSegmentModel = viewModel::deleteSegmentModel,
         modifier = modifier,
         menu = menu,
         forYou = {
@@ -245,6 +250,10 @@ internal fun SettingsContent(
     onDeArrow: (Boolean) -> Unit = {},
     onPictureInPicture: (Boolean) -> Unit = {},
     onHideBarsOnScroll: (Boolean) -> Unit = {},
+    segmentModel: com.morphix.media.SegmentModelState = com.morphix.media.SegmentModelState.Missing,
+    onDetectSegments: (Boolean) -> Unit = {},
+    onAutoSkipSegments: (Boolean) -> Unit = {},
+    onDeleteSegmentModel: () -> Unit = {},
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
     forYou: @Composable () -> Unit = {}
@@ -348,6 +357,39 @@ internal fun SettingsContent(
                 subtitle = "Uses the read-only SponsorBlock database (sponsor.ajay.app). Nothing is submitted.",
                 checked = settings.sponsorBlock,
                 onCheckedChange = onSponsorBlock
+            )
+            SwitchRow(
+                title = "Find segments on this phone",
+                subtitle = when (segmentModel) {
+                    com.morphix.media.SegmentModelState.Missing ->
+                        "Where SponsorBlock has nothing, a model reads the English captions for sponsor reads, " +
+                            "self-promotion and subscribe reminders. Turning this on downloads 62 MB."
+
+                    is com.morphix.media.SegmentModelState.Downloading ->
+                        "Downloading the model… ${(segmentModel.fraction * 100).toInt()}%"
+
+                    com.morphix.media.SegmentModelState.Ready ->
+                        "Where SponsorBlock has nothing, the model reads the English captions on this phone. " +
+                            "Its finds show slightly fainter on the timeline."
+
+                    is com.morphix.media.SegmentModelState.Failed ->
+                        "The download failed (${segmentModel.message}). Turn this on again to retry."
+                },
+                checked = settings.detectSegments,
+                onCheckedChange = onDetectSegments
+            )
+            if (segmentModel == com.morphix.media.SegmentModelState.Ready) {
+                ListItem(
+                    headlineContent = { Text("Remove the model") },
+                    supportingContent = { Text("Frees 62 MB and turns on-device finding off") },
+                    modifier = Modifier.clickable(onClick = onDeleteSegmentModel)
+                )
+            }
+            SwitchRow(
+                title = "Skip automatically",
+                subtitle = "Jump over marked segments. When off, a Skip button appears while one plays.",
+                checked = settings.autoSkipSegments,
+                onCheckedChange = onAutoSkipSegments
             )
             SwitchRow(
                 title = "Community titles and thumbnails",

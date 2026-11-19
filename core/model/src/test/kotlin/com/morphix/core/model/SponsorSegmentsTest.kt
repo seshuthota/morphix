@@ -35,4 +35,19 @@ class SponsorSegmentsTest {
         assertEquals(long, chosen)
         assertEquals(30_000, SponsorSegments.targetFor(long))
     }
+
+    @Test
+    fun `the model fills only the categories SponsorBlock has nothing for`() {
+        val guessSponsor = SponsorSegment("m1", 40_000, 50_000, "sponsor", predicted = true)
+        val guessPromo = SponsorSegment("m2", 60_000, 70_000, "selfpromo", predicted = true)
+        assertEquals(listOf(intro, sponsor, guessPromo), SponsorSegments.merge(listOf(sponsor, intro), listOf(guessSponsor, guessPromo)))
+        assertEquals(listOf(guessSponsor, guessPromo), SponsorSegments.merge(emptyList(), listOf(guessPromo, guessSponsor)))
+    }
+
+    @Test
+    fun `the Skip button offers the segment playing now, but not in its last moment`() {
+        assertEquals(sponsor, SponsorSegments.at(listOf(intro, sponsor), 15_000))
+        assertNull(SponsorSegments.at(listOf(sponsor), 19_800))
+        assertNull(SponsorSegments.at(listOf(mute), 21_000))
+    }
 }

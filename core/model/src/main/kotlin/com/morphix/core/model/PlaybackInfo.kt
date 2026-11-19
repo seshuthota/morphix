@@ -35,7 +35,13 @@ data class PlaybackInfo(
     /** A completed download exists for this video. */
     val isDownloaded: Boolean = false,
     /** The selected stream is muxed, so it can be saved as one file. */
-    val canDownload: Boolean = false
+    val canDownload: Boolean = false,
+    /** Marked parts of this video (SponsorBlock and on-device), for the timeline and Skip. */
+    val segments: List<SponsorSegment> = emptyList(),
+    /** True while the on-device model is reading this video's captions. */
+    val detectingSegments: Boolean = false,
+    /** The segment playing now that is not skipped automatically, for the Skip button. */
+    val skipOffer: SponsorSegment? = null
 ) {
     val hasVideo: Boolean get() = videoId != null
 }

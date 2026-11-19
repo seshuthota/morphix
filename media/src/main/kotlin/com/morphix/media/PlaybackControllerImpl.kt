@@ -50,6 +50,8 @@ class PlaybackControllerImpl @Inject constructor(
     private val diagnostics: PlaybackDiagnostics,
     private val downloads: VideoDownloads,
     private val sponsorBlock: SponsorBlockClient,
+    private val segmentModel: SegmentModelStore,
+    private val segmentPredictor: SegmentPredictor,
 ) : PlaybackController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -81,6 +83,12 @@ class PlaybackControllerImpl @Inject constructor(
     private val skippedSponsors = mutableSetOf<String>()
     private var sponsorJob: Job? = null
     private val sponsorCache = mutableMapOf<String, List<SponsorSegment>>()
+
+    /** True while the on-device model reads the current video's captions. */
+    private var detectingSegments = false
+
+    /** Follows the "Skip automatically" setting while a video plays. */
+    private var autoSkipSegments = true
     private var lastError: String? = null
     private var lastFailure: PlaybackFailure? = null
 
@@ -102,6 +110,7 @@ class PlaybackControllerImpl @Inject constructor(
     }
 
     init {
+        scope.launch { settingsRepository.settings.collect { autoSkipSegments = it.autoSkipSegments } }
         scope.launch {
             while (isActive) {
                 controller?.let {
@@ -174,15 +183,11 @@ class PlaybackControllerImpl @Inject constructor(
         lastDetails = details
         lastSelection = selection
         sponsorJob?.cancel()
-        sponsorSegments = sponsorCache[videoId].orEmpty()
+        sponsorSegments = if (settings.sponsorBlock) sponsorCache[videoId].orEmpty() else emptyList()
         skippedSponsors.clear()
-        if (settings.sponsorBlock && videoId !in sponsorCache) {
-            sponsorJob = scope.launch {
-                val fetched = sponsorBlock.segments(videoId)
-                if (sponsorCache.size >= MAX_SPONSOR_CACHE) sponsorCache.clear()
-                sponsorCache[videoId] = fetched
-                if (_playback.value.videoId == videoId) sponsorSegments = fetched
-            }
+        detectingSegments = false
+        if (settings.sponsorBlock || settings.detectSegments) {
+            sponsorJob = scope.launch { loadSegments(videoId, details, settings) }
         }
         _playback.update {
             it.copy(
@@ -203,7 +208,53 @@ class PlaybackControllerImpl @Inject constructor(
         }
     }
 
+    /**
+     * SponsorBlock first; then, for the categories it has nothing for, the on-device model reads
+     * the captions. Partial results show on the timeline as each part of the video is read.
+     */
+    private suspend fun loadSegments(
+        videoId: String,
+        details: com.morphix.core.model.StreamDetails,
+        settings: com.morphix.core.model.AppSettings
+    ) {
+        fun current() = lastDetails?.video?.id == videoId
+        val community = if (settings.sponsorBlock) {
+            sponsorCache[videoId] ?: sponsorBlock.segments(videoId).also {
+                if (sponsorCache.size >= MAX_SPONSOR_CACHE) sponsorCache.clear()
+                sponsorCache[videoId] = it
+            }
+        } else {
+            emptyList()
+        }
+        if (!current()) return
+        sponsorSegments = community
+        val missing = SponsorSegments.PredictedCategories - community.map { it.category }.toSet()
+        if (!settings.detectSegments || missing.isEmpty() || !segmentModel.isReady) return
+        if (details.streamKind != com.morphix.core.model.StreamKind.Video || details.captions.isEmpty()) return
+        detectingSegments = true
+        try {
+            val predicted = segmentPredictor.predict(
+                videoId,
+                details.captions,
+                positionMs = { _playback.value.positionMs },
+                onProgress = { partial ->
+                    scope.launch { if (current()) sponsorSegments = SponsorSegments.merge(community, partial) }
+                }
+            )
+            if (current() && predicted != null) sponsorSegments = SponsorSegments.merge(community, predicted)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Detection is optional: any failure (a bad model file, a native library error) is
+            // logged and playback carries on with SponsorBlock's segments.
+            android.util.Log.w("MorphixSegments", "detection failed for $videoId", e)
+        } finally {
+            if (current()) detectingSegments = false
+        }
+    }
+
     private fun maybeSkipSponsor(player: Player) {
+        if (!autoSkipSegments) return
         val segment = SponsorSegments.skipAt(sponsorSegments, player.currentPosition, skippedSponsors) ?: return
         skippedSponsors += segment.uuid
         player.seekTo(SponsorSegments.targetFor(segment))
@@ -293,6 +344,7 @@ class PlaybackControllerImpl @Inject constructor(
         sponsorJob?.cancel()
         sponsorSegments = emptyList()
         skippedSponsors.clear()
+        detectingSegments = false
         recovery.reset()
         audioOnly = false
         lastDetails = null
@@ -429,6 +481,10 @@ class PlaybackControllerImpl @Inject constructor(
                 DownloadSelection.pick(it, canPlay = DeviceCodecs::canPlay) != null
             } == true,
             isDownloaded = lastDetails?.video?.id?.let { downloads.isSaved(it) } == true,
+            segments = sponsorSegments,
+            detectingSegments = detectingSegments,
+            skipOffer = SponsorSegments.at(sponsorSegments, player.currentPosition)
+                ?.takeIf { !autoSkipSegments || it.uuid in skippedSponsors },
         )
     }
 

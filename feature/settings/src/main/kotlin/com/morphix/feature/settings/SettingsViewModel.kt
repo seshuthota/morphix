@@ -51,8 +51,25 @@ class SettingsViewModel @Inject constructor(
     private val feedback: RecommendationFeedbackRepository,
     private val interestProfile: InterestProfileStore,
     private val relatedCache: RelatedCacheRepository,
-    private val usage: UsageStore
+    private val usage: UsageStore,
+    private val segmentModelStore: com.morphix.media.SegmentModelStore
 ) : ViewModel() {
+
+    /** The on-device segment model: missing, downloading or ready. */
+    val segmentModel: StateFlow<com.morphix.media.SegmentModelState> = segmentModelStore.state
+
+    /** Turning detection on fetches the model (once); turning it off keeps the files. */
+    fun setDetectSegments(enabled: Boolean) {
+        update { it.copy(detectSegments = enabled) }
+        if (enabled) segmentModelStore.download()
+    }
+
+    fun setAutoSkipSegments(enabled: Boolean) = update { it.copy(autoSkipSegments = enabled) }
+
+    fun deleteSegmentModel() {
+        segmentModelStore.delete()
+        update { it.copy(detectSegments = false) }
+    }
 
     /**
      * Opt-in suggestions from on-device usage (P7). Computing them changes nothing; each one is

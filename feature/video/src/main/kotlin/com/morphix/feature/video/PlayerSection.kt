@@ -359,6 +359,31 @@ fun PlayerSection(
             Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp)) {
                 drawRect(Color.White.copy(alpha = 0.25f))
                 drawRect(accent, size = Size(size.width * played, size.height))
+                drawSegments(playback.segments, duration, 0f, size.height)
+            }
+        }
+
+        val offer = playback.skipOffer
+        if (showControls && offer != null && playback.errorMessage == null) {
+            OverlayPill(
+                onClick = { onSeekTo(offer.endMs) },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = if (controlsVisible || fullscreen) 64.dp else 16.dp)
+            ) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(segmentColor(offer.category)))
+                Text(
+                    text = "Skip ${com.morphix.core.model.SponsorSegments.label(offer.category)}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+                Icon(
+                    Icons.Filled.SkipNext,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.padding(start = 2.dp).size(18.dp)
+                )
             }
         }
 
@@ -721,6 +746,7 @@ private fun PlayerSeekBar(
                     cornerRadius = CornerRadius(radius)
                 )
             }
+            drawSegments(playback.segments, duration, top, barHeight)
             // Chapter starts cut small gaps into the bar.
             if (duration > 0) {
                 val gap = 2.dp.toPx()
@@ -736,6 +762,42 @@ private fun PlayerSeekBar(
                 color = playedColor,
                 radius = (if (scrub != null) 8.dp else 6.dp).toPx(),
                 center = Offset(size.width * played, centerY)
+            )
+        }
+    }
+}
+
+/**
+ * SponsorBlock's colours per category, so the timeline reads like other SponsorBlock clients.
+ * The model's guesses use the same colour, a little fainter.
+ */
+internal fun segmentColor(category: String): Color = when (category) {
+    "sponsor" -> Color(0xFF00D400)
+    "selfpromo" -> Color(0xFFFFFF00)
+    "interaction" -> Color(0xFFCC00FF)
+    "intro" -> Color(0xFF00FFFF)
+    "outro" -> Color(0xFF0202ED)
+    "preview" -> Color(0xFF008FD6)
+    "music_offtopic" -> Color(0xFFFF9900)
+    "filler" -> Color(0xFF7300FF)
+    else -> Color(0xFFB0B0B0)
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSegments(
+    segments: List<com.morphix.core.model.SponsorSegment>,
+    duration: Long,
+    top: Float,
+    height: Float
+) {
+    if (duration <= 0) return
+    segments.forEach { segment ->
+        val start = size.width * segment.startMs.coerceIn(0, duration) / duration
+        val end = size.width * segment.endMs.coerceIn(0, duration) / duration
+        if (end > start) {
+            drawRect(
+                segmentColor(segment.category).copy(alpha = if (segment.predicted) 0.7f else 1f),
+                topLeft = Offset(start, top),
+                size = Size(maxOf(end - start, 2f), height)
             )
         }
     }

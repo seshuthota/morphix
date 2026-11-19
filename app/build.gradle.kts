@@ -19,6 +19,12 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+
+        // Phones only: ONNX Runtime (on-device segment model) ships a ~35 MB native library per
+        // ABI, and the x86 ones only serve emulators.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     compileOptions {
@@ -33,6 +39,10 @@ android {
     }
 
     packaging {
+        // Store native libraries compressed; Android unpacks them at install.
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             pickFirsts += setOf(

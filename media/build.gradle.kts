@@ -30,6 +30,8 @@ dependencies {
     api(libs.androidx.media3.common)
     implementation(project(":data:local"))
     implementation(project(":data:youtube"))
+    implementation(project(":ml:segments"))
+    implementation(libs.onnxruntime.android)
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.dash)

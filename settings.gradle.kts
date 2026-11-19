@@ -38,6 +38,7 @@ include(
     ":data:youtube",
     ":data:local",
     ":media",
+    ":ml:segments",
     ":feature:search",
     ":feature:video",
     ":feature:channel",

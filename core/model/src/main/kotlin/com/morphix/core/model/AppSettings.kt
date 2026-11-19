@@ -34,6 +34,13 @@ data class AppSettings(
     val aiInterestLabels: Boolean = true,
     /** Skip community-marked sponsor segments (read-only SponsorBlock lookup). */
     val sponsorBlock: Boolean = false,
+    /**
+     * Where SponsorBlock has nothing, find sponsor reads, self-promotion and interaction
+     * reminders in the English captions with the downloaded on-device model.
+     */
+    val detectSegments: Boolean = false,
+    /** Jump over marked segments; when off, a Skip button appears while one plays. */
+    val autoSkipSegments: Boolean = true,
     /** Show DeArrow community titles and thumbnails on the video screen. */
     val deArrow: Boolean = false,
     /** Shrink a playing video into picture-in-picture when the app goes to the background. */
