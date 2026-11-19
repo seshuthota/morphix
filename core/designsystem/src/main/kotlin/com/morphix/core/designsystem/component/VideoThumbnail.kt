@@ -38,8 +38,9 @@ internal fun VideoThumbnail(
             .clip(RoundedCornerShape(if (props.style == CardStyle.Feed && !props.inset) 0.dp else props.cornerRadius))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        com.morphix.core.designsystem.image.VideoThumbnailImage(
+        com.morphix.core.designsystem.image.MorphixAsyncImage(
             url = video.thumbnailUrl,
+            contentDescription = null,
             modifier = Modifier.matchParentSize(),
         )
         LocalCardProgress.current?.takeIf { it > 0f }?.let { progress ->

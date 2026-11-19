@@ -136,6 +136,7 @@ fun SettingsScreen(
         onDeArrow = viewModel::setDeArrow,
         onPictureInPicture = viewModel::setPictureInPicture,
         onHideBarsOnScroll = viewModel::setHideBarsOnScroll,
+        onThumbnailQuality = viewModel::setThumbnailQuality,
         segmentModel = segmentModel,
         onDetectSegments = viewModel::setDetectSegments,
         onAutoSkipSegments = viewModel::setAutoSkipSegments,
@@ -250,6 +251,7 @@ internal fun SettingsContent(
     onDeArrow: (Boolean) -> Unit = {},
     onPictureInPicture: (Boolean) -> Unit = {},
     onHideBarsOnScroll: (Boolean) -> Unit = {},
+    onThumbnailQuality: (com.morphix.core.model.ThumbnailQuality) -> Unit = {},
     segmentModel: com.morphix.media.SegmentModelState = com.morphix.media.SegmentModelState.Missing,
     onDetectSegments: (Boolean) -> Unit = {},
     onAutoSkipSegments: (Boolean) -> Unit = {},
@@ -309,6 +311,12 @@ internal fun SettingsContent(
                 subtitle = "Scrolling down hides the top and bottom bars; scrolling up brings them back",
                 checked = settings.hideBarsOnScroll,
                 onCheckedChange = onHideBarsOnScroll
+            )
+            ChoiceRow(
+                title = "Thumbnail quality",
+                value = thumbnailLabel(settings.thumbnailQuality),
+                options = com.morphix.core.model.ThumbnailQuality.entries.map(::thumbnailLabel),
+                onSelect = { onThumbnailQuality(com.morphix.core.model.ThumbnailQuality.entries[it]) }
             )
 
             HorizontalDivider()
@@ -736,3 +744,10 @@ private fun qualityLabel(quality: VideoQuality): String = when (quality) {
 }
 
 private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+/** Auto: sharp on Wi-Fi and fast mobile data, medium on slow data. */
+private fun thumbnailLabel(quality: com.morphix.core.model.ThumbnailQuality): String = when (quality) {
+    com.morphix.core.model.ThumbnailQuality.Auto -> "Auto"
+    com.morphix.core.model.ThumbnailQuality.High -> "High"
+    com.morphix.core.model.ThumbnailQuality.DataSaver -> "Data saver"
+}

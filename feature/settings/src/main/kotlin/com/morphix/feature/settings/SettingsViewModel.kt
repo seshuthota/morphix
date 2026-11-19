@@ -230,6 +230,8 @@ class SettingsViewModel @Inject constructor(
 
     fun setHideBarsOnScroll(enabled: Boolean) = update { it.copy(hideBarsOnScroll = enabled) }
 
+    fun setThumbnailQuality(quality: com.morphix.core.model.ThumbnailQuality) = update { it.copy(thumbnailQuality = quality) }
+
     fun setAiInterestLabels(enabled: Boolean) = update { it.copy(aiInterestLabels = enabled) }
 
     fun removeInterest(label: String) {

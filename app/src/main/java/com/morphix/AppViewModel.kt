@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.UiCommand
+import com.morphix.core.designsystem.image.ThumbnailPolicy
 import com.morphix.core.kernel.MorphixKernel
 import com.morphix.core.model.AppSettings
 import com.morphix.core.model.ParsedLink
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -40,7 +43,24 @@ class AppViewModel @Inject constructor(
     val screenRegistry: ScreenStateRegistry,
     /** Recent searches and suggestions for definition SearchBars. */
     val searchAssist: com.morphix.search.AppSearchAssist,
+    networkMonitor: com.morphix.media.NetworkMonitor,
 ) : ViewModel() {
+
+    init {
+        // Wide thumbnails: the setting, and for Auto the connection, pick the size loaded.
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(
+                settingsRepository.settings.map { it.thumbnailQuality }.distinctUntilChanged(),
+                networkMonitor.fastConnection()
+            ) { quality, fast ->
+                when (quality) {
+                    com.morphix.core.model.ThumbnailQuality.High -> ThumbnailPolicy.Tier.Sharp
+                    com.morphix.core.model.ThumbnailQuality.DataSaver -> ThumbnailPolicy.Tier.Small
+                    com.morphix.core.model.ThumbnailQuality.Auto -> if (fast) ThumbnailPolicy.Tier.Sharp else ThumbnailPolicy.Tier.Medium
+                }
+            }.collect { ThumbnailPolicy.tier = it }
+        }
+    }
 
     /** The Experience Definition drives tabs and theme; null experience means "still loading". */
     val engineState: StateFlow<EngineState> = definitionEngine.state

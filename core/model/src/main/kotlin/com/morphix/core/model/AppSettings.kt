@@ -12,6 +12,9 @@ enum class VideoQuality(val maxHeight: Int?) {
     P360(360)
 }
 
+/** How sharp wide video thumbnails are: [Auto] follows the connection. */
+enum class ThumbnailQuality { Auto, High, DataSaver }
+
 /** User preferences. Persisted in Room by data/local. */
 @Serializable
 data class AppSettings(
@@ -47,6 +50,8 @@ data class AppSettings(
     val pictureInPicture: Boolean = true,
     /** Slide the top and bottom bars away while scrolling down; scrolling up brings them back. */
     val hideBarsOnScroll: Boolean = true,
+    /** Auto: sharp on Wi-Fi and fast mobile data, medium on slow mobile data. */
+    val thumbnailQuality: ThumbnailQuality = ThumbnailQuality.Auto,
     /**
      * Keep an on-device log of which sections are opened and what is searched, to suggest layout
      * changes. Off by default; nothing is recorded or kept while it is off.

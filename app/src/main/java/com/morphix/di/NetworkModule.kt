@@ -37,7 +37,10 @@ object NetworkModule {
         @ApplicationContext context: Context,
         client: OkHttpClient,
     ): ImageLoader = ImageLoader.Builder(context)
-        .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
+        .components {
+            add(com.morphix.core.designsystem.image.ThumbnailInterceptor())
+            add(OkHttpNetworkFetcherFactory(callFactory = { client }))
+        }
         .memoryCache {
             coil3.memory.MemoryCache.Builder()
                 .maxSizeBytes(IMAGE_CACHE_BYTES)
