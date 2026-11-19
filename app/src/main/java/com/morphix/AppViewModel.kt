@@ -134,11 +134,19 @@ class AppViewModel @Inject constructor(
 
     fun stopPlayback() = playbackController.stop()
 
+    /**
+     * Set by the picture-in-picture headphones button: the window goes away but the sound keeps
+     * playing, even with "Background playback" off. Cleared when the app comes back.
+     */
+    var backgroundPlayRequested = false
+
     /** The user closed the picture-in-picture window: like YouTube, the video stops playing. */
-    fun onPictureInPictureDismissed() = playbackController.pause()
+    fun onPictureInPictureDismissed() {
+        if (!backgroundPlayRequested) playbackController.pause()
+    }
 
     fun onAppBackgrounded() {
-        if (!settings.value.backgroundPlayback) playbackController.pause()
+        if (!backgroundPlayRequested && !settings.value.backgroundPlayback) playbackController.pause()
     }
 
     fun onScreenOpened(screenId: String) = kernel.onScreenOpened(screenId)

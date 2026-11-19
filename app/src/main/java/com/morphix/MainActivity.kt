@@ -46,17 +46,26 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             sleepTimer.closeRequests.collect { finishAndRemoveTask() }
         }
+        // The headphones button in picture-in-picture: like YouTube, the window goes away and the
+        // sound carries on, controlled from the media notification.
+        lifecycleScope.launch {
+            PipActionReceiver.backgroundRequests.collect {
+                if (!isInPictureInPictureMode) return@collect
+                viewModel.backgroundPlayRequested = true
+                moveTaskToBack(true)
+            }
+        }
         // Like YouTube: leaving the app while a video plays shrinks it into picture-in-picture,
         // from the video screen or from the mini player.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     combine(viewModel.playback, viewModel.settings) { info, settings ->
-                        if (settings.pictureInPicture) pipAspect(info) else null
+                        (if (settings.pictureInPicture) pipAspect(info) else null) to info.isPlaying
                     }
                         .distinctUntilChanged()
-                        .collect { aspect ->
-                            runCatching { setPictureInPictureParams(pipParams(aspect)) }
+                        .collect { (aspect, playing) ->
+                            runCatching { setPictureInPictureParams(pipParams(aspect, playing)) }
                         }
                 }
             }
@@ -69,6 +78,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onStart() {
         super.onStart()
+        viewModel.backgroundPlayRequested = false
         viewModel.screenRegistry.resume()
     }
 
@@ -78,7 +88,7 @@ class MainActivity : ComponentActivity() {
         if (!viewModel.settings.value.pictureInPicture) return
         if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S) {
             val aspect = pipAspect(viewModel.playback.value) ?: return
-            runCatching { enterPictureInPictureMode(pipParams(aspect)) }
+            runCatching { enterPictureInPictureMode(pipParams(aspect, playing = true)) }
         }
     }
 
@@ -102,16 +112,23 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) viewModel.onAppBackgrounded()
     }
 
-    private fun pipParams(aspect: Rational?): PictureInPictureParams = PictureInPictureParams.Builder()
-        .setAspectRatio(aspect ?: Rational(16, 9))
-        .setAutoEnterEnabled(aspect != null)
-        .setSeamlessResizeEnabled(true)
-        .setActions(pipActions())
-        .build()
+    private fun pipParams(aspect: Rational?, playing: Boolean): PictureInPictureParams =
+        PictureInPictureParams.Builder()
+            .setAspectRatio(aspect ?: Rational(16, 9))
+            .setAutoEnterEnabled(aspect != null)
+            .setSeamlessResizeEnabled(true)
+            .setActions(pipActions(playing))
+            .build()
 
-    private fun pipActions(): List<RemoteAction> = listOf(
+    /** Three controls, the most Android shows: background play, back 10 seconds, play/pause. */
+    private fun pipActions(playing: Boolean): List<RemoteAction> = listOf(
+        remoteAction(R.drawable.ic_pip_background, "Background play", PipActionReceiver.ACTION_BACKGROUND, 3),
         remoteAction(android.R.drawable.ic_media_rew, "Back 10 seconds", PipActionReceiver.ACTION_REWIND, 1),
-        remoteAction(android.R.drawable.ic_media_play, "Play or pause", PipActionReceiver.ACTION_TOGGLE, 2)
+        if (playing) {
+            remoteAction(android.R.drawable.ic_media_pause, "Pause", PipActionReceiver.ACTION_TOGGLE, 2)
+        } else {
+            remoteAction(android.R.drawable.ic_media_play, "Play", PipActionReceiver.ACTION_TOGGLE, 2)
+        }
     )
 
     private fun remoteAction(iconRes: Int, label: String, action: String, requestCode: Int): RemoteAction {
