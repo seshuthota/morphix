@@ -385,6 +385,22 @@ class ForYouRankerTest {
         ).map { it.id }
         assertEquals(setOf("tied", "synth"), ranked.toSet())
     }
+
+    @Test
+    fun `a related list's fresh filler does not jump ahead of fresh videos tied to the watch`() {
+        val seeds = listOf(ForYouRanker.Seed("s1", "a", 1.0))
+        val topics = mapOf("s1" to ForYouRanker.SeedTopics(null, listOf("electric car"), "Cars", "China's electric cars"))
+        val related = mapOf(
+            "s1" to listOf(
+                video("filler", "x", uploadedDaysAgo = 0.2).copy(title = "Pyramid black magic travel vlog"),
+                video("old", "y", uploadedDaysAgo = 200.0).copy(title = "Best sedans of the decade"),
+                video("tied", "z", uploadedDaysAgo = 1.0).copy(title = "Electric car deals this week")
+            )
+        )
+        val scored = ForYouRanker.rankScored(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now, topics = topics)
+        assertEquals("tied", scored.first().item.id)
+        assertFalse(scored.first { it.item.id == "filler" }.tied)
+    }
 }
 
 private const val DAY = 24 * 60 * 60 * 1000L

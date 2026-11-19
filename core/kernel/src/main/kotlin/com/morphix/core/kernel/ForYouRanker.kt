@@ -44,7 +44,15 @@ internal object ForYouRanker {
      * [group] is the seed that found a related video (or the channel of an upload); [topic] is the
      * YouTube category of that seed, or the group when the category is unknown.
      */
-    data class Scored(val item: VideoItem, val score: Double, val origin: Origin, val group: String, val topic: String = group)
+    data class Scored(
+        val item: VideoItem,
+        val score: Double,
+        val origin: Origin,
+        val group: String,
+        val topic: String = group,
+        /** Ties back to the user's own watching or follows, not only to a related list. */
+        val tied: Boolean = true
+    )
 
     /** YouTube's category, the uploader's tags and the model's topic name for one seed video. */
     data class SeedTopics(
@@ -249,6 +257,9 @@ internal object ForYouRanker {
         val relevance = mutableMapOf<String, Double>()
         val bestSeed = mutableMapOf<String, Pair<String, Double>>()
         val items = linkedMapOf<String, VideoItem>()
+        // Videos that tie back to the user, not just to YouTube's list: only these get the full
+        // freshness bonus and the fresh slots, so a related list's popular filler stays low.
+        val tied = mutableSetOf<String>()
         val listedBy = mutableMapOf<String, Int>()
         seeds.forEach { seed -> related[seed.videoId].orEmpty().distinctBy { it.id }.forEach { listedBy.merge(it.id, 1, Int::plus) } }
         // A watch whose topic no other seed shares is a one-off: its related list counts for less.
@@ -259,7 +270,9 @@ internal object ForYouRanker {
             val factor = if (oneOff) ONE_OFF_FACTOR else 1.0
             val seedWords = topics[seed.videoId]?.let { t -> (words(t.title) + t.tags.flatMap(::words)).toSet() }.orEmpty()
             related[seed.videoId].orEmpty().forEachIndexed { position, item ->
-                if (!onTopic(item, position, seed, seedWords, listedBy, interests, affinityByKey, subscribed)) return@forEachIndexed
+                val isTied = seedWords.isEmpty() || tiedToUser(item, seed, seedWords, listedBy, interests, affinityByKey, subscribed)
+                if (position >= RELATED_HEAD && !isTied) return@forEachIndexed
+                if (isTied) tied += item.id
                 val vote = factor * (seed.weight / topSeed) / (1.0 + position * POSITION_DECAY)
                 relevance[item.id] = relevance.getOrDefault(item.id, 0.0) + vote
                 val best = bestSeed[item.id]
@@ -296,13 +309,14 @@ internal object ForYouRanker {
                 val searchedTopic = topicOf[item.id]?.topic
                 if (origin == Origin.Topic && searchedTopic != null && channel <= 0.0 && !isSubscribed) {
                     val words = vocabulary[searchedTopic].orEmpty()
-                    val tied = words.isEmpty() || (words(item.title) + words(item.channelName.orEmpty())).any { it in words }
-                    if (!tied) return@mapNotNull null
+                    val matches = words.isEmpty() || (words(item.title) + words(item.channelName.orEmpty())).any { it in words }
+                    if (!matches) return@mapNotNull null
                 }
+                val isTied = origin != Origin.Related || item.id in tied
                 val score = RELEVANCE_WEIGHT * min(relevance[item.id] ?: 0.0, RELEVANCE_CAP) +
                     CHANNEL_WEIGHT * channel +
                     (if (isSubscribed) SUBSCRIBED_BONUS else 0.0) +
-                    FRESH_WEIGHT * freshness(item.uploadedAt, now) +
+                    FRESH_WEIGHT * (if (isTied) 1.0 else UNTIED_FRESH_FACTOR) * freshness(item.uploadedAt, now) +
                     POPULARITY_WEIGHT * popularity(item.viewCount) +
                     TOPIC_WEIGHT * match -
                     (if (key != null && key in dislikedChannels) DISLIKED_CHANNEL_PENALTY else 0.0) -
@@ -316,7 +330,7 @@ internal object ForYouRanker {
                 val searched = topicOf[item.id]?.topic
                 val group = seed?.let { "seed:$it" } ?: searched?.let { "topic:$it" } ?: "channel:${key ?: item.id}"
                 val topic = (seed?.let { topics[it]?.topic } ?: searched)?.let { "topic:$it" } ?: group
-                Scored(item, score, origin, group, topic)
+                Scored(item, score, origin, group, topic, isTied)
             }
             .sortedByDescending { it.score }
 
@@ -327,15 +341,14 @@ internal object ForYouRanker {
     private fun isStale(uploadedAt: Long?, now: Long): Boolean = uploadedAt != null && now - uploadedAt > STALE_AFTER_DAYS * DAY_MS
 
     /**
-     * Past its first few entries a related list drifts into whatever is popular (news clips, kids'
-     * cartoons, unrelated shows). A deeper entry counts only when something ties it to the user: it
-     * shares a word with the seed's title or tags, comes from the seed's channel or a channel the
-     * user watches or follows, matches the interest words, or another seed lists it too. A seed with
-     * no known title or tags keeps its whole list.
+     * Whether something ties a related video to the user: it shares a word with the seed's title or
+     * tags, comes from the seed's channel or a channel the user watches or follows, matches the
+     * interest words, or another seed lists it too. Past its first few entries a related list drifts
+     * into whatever is popular (news clips, kids' cartoons, unrelated shows), so a deeper entry
+     * needs a tie to count at all; even near the top, one without a tie gets little freshness bonus.
      */
-    private fun onTopic(
+    private fun tiedToUser(
         item: VideoItem,
-        position: Int,
         seed: Seed,
         seedWords: Set<String>,
         listedBy: Map<String, Int>,
@@ -343,7 +356,6 @@ internal object ForYouRanker {
         affinity: Map<String, Double>,
         subscribed: Set<String>
     ): Boolean {
-        if (position < RELATED_HEAD || seedWords.isEmpty()) return true
         if ((listedBy[item.id] ?: 0) > 1) return true
         val key = channelKey(item.channelName, item.channelUrl, item.channelId)
         if (key != null && (key == seed.channelKey || (affinity[key] ?: 0.0) > 0.0 || key in subscribed)) return true
@@ -374,7 +386,7 @@ internal object ForYouRanker {
             val wantFresh = now != null && out.size % 2 == 0
             val pick = (
                 if (wantFresh) {
-                    remaining.firstOrNull { it.origin != Origin.Trending && isFresh(it.item.uploadedAt, now!!) && allowed(it) }
+                    remaining.firstOrNull { it.tied && it.origin != Origin.Trending && isFresh(it.item.uploadedAt, now!!) && allowed(it) }
                 } else {
                     null
                 }
@@ -444,6 +456,7 @@ internal object ForYouRanker {
     private const val TOPIC_SEARCH_WEIGHT = 0.6
     private const val STALE_PENALTY = 0.6
     private const val QUERY_WORDS = 2
+    private const val UNTIED_FRESH_FACTOR = 0.2
     private const val TOPIC_VOCABULARY = 25
 
     /** Words in nearly every title of a kind: they tie a search result to nothing in particular. */
