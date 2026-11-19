@@ -3,8 +3,6 @@ package com.morphix.feature.video
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.media.AudioManager
-import android.provider.Settings
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -32,21 +30,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -98,21 +97,17 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-private enum class DragMode { None, Seek, Volume, Brightness }
+private enum class DragMode { None, Seek, Ignored }
 
-private sealed interface GestureOverlay {
-    data class Seek(val positionMs: Long) : GestureOverlay
-    data class Volume(val level: Int, val max: Int) : GestureOverlay
-    data class Brightness(val value: Float) : GestureOverlay
-}
+/** YouTube's red, for the progress bar. */
+private val ProgressRed = Color(0xFFFF0033)
 
 /**
- * The video surface and its controls. The layout follows the familiar player shape: a top gradient
- * with back, title, captions and settings; centre play and next; a thin progress bar with the times;
- * and a bottom row for seek, picture-in-picture and fullscreen. Dragging horizontally seeks;
- * dragging vertically on the left changes brightness and on the right changes volume. The system
- * volume and the window brightness are the only device state touched, and the brightness is
- * window-local.
+ * The video surface and its controls, shaped like YouTube's: an even dim over the video with a
+ * collapse chevron and thin captions and settings icons on top; previous, play and next in the
+ * centre; the times, the chapter and fullscreen at the bottom; and a red progress bar on the video's
+ * bottom edge that stays as a thin line while the controls are hidden. Dragging sideways seeks; a
+ * vertical drag does nothing (volume is the phone's own buttons).
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -156,13 +151,12 @@ fun PlayerSection(
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
-    var overlay by remember { mutableStateOf<GestureOverlay?>(null) }
+    var seekPreview by remember { mutableStateOf<Long?>(null) }
     var seekRipple by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
     val duration = playback.durationMs
     val context = LocalContext.current
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
-    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val containerHeightPx = LocalWindowInfo.current.containerSize.height
@@ -228,8 +222,8 @@ fun PlayerSection(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Gestures. Taps toggle the controls; a double tap seeks; a drag seeks or changes
-        // brightness/volume. The seek bar and the buttons above consume their own gestures.
+        // Gestures. Taps toggle the controls; a double tap seeks; a sideways drag seeks. A vertical
+        // drag is left alone. The seek bar and the buttons above consume their own gestures.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -247,69 +241,37 @@ fun PlayerSection(
                 .pointerInput(Unit) {
                     var mode = DragMode.None
                     var total = Offset.Zero
-                    var start = Offset.Zero
                     var startPosition = 0L
-                    var startVolume = 0
-                    var maxVolume = 1
-                    var startBrightness = 1f
                     detectDragGestures(
-                        onDragStart = { offset ->
+                        onDragStart = {
                             mode = DragMode.None
                             total = Offset.Zero
-                            start = offset
                             startPosition = positionState.value
-                            maxVolume = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 1
-                            startVolume = audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
-                            startBrightness = windowBrightness(context, activity)
                         },
                         onDrag = { change, amount ->
                             total += amount
                             if (mode == DragMode.None) {
                                 val slop = viewConfiguration.touchSlop
                                 if (abs(total.x) > slop || abs(total.y) > slop) {
-                                    mode = if (abs(total.x) > abs(total.y)) {
-                                        DragMode.Seek
-                                    } else if (start.x < size.width / 2f) {
-                                        DragMode.Brightness
-                                    } else {
-                                        DragMode.Volume
-                                    }
+                                    mode = if (abs(total.x) > abs(total.y)) DragMode.Seek else DragMode.Ignored
                                 }
                             }
-                            when (mode) {
-                                DragMode.Seek -> {
-                                    val length = durationState.value
-                                    if (length > 0) {
-                                        val delta = (total.x / size.width * length).toLong()
-                                        val target = (startPosition + delta).coerceIn(0L, length)
-                                        overlay = GestureOverlay.Seek(target)
-                                    }
+                            if (mode == DragMode.Seek) {
+                                val length = durationState.value
+                                if (length > 0) {
+                                    val delta = (total.x / size.width * length).toLong()
+                                    seekPreview = (startPosition + delta).coerceIn(0L, length)
                                 }
-
-                                DragMode.Volume -> {
-                                    val delta = (-total.y / size.height * maxVolume).roundToInt()
-                                    val target = (startVolume + delta).coerceIn(0, maxVolume)
-                                    audio?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-                                    overlay = GestureOverlay.Volume(target, maxVolume)
-                                }
-
-                                DragMode.Brightness -> {
-                                    val target = (startBrightness - total.y / size.height).coerceIn(0.05f, 1f)
-                                    setWindowBrightness(activity, target)
-                                    overlay = GestureOverlay.Brightness(target)
-                                }
-
-                                DragMode.None -> Unit
+                                change.consume()
                             }
-                            if (mode != DragMode.None) change.consume()
                         },
                         onDragEnd = {
-                            (overlay as? GestureOverlay.Seek)?.let { onSeekTo(it.positionMs) }
-                            overlay = null
+                            seekPreview?.let(onSeekTo)
+                            seekPreview = null
                             mode = DragMode.None
                         },
                         onDragCancel = {
-                            overlay = null
+                            seekPreview = null
                             mode = DragMode.None
                         }
                     )
@@ -335,10 +297,11 @@ fun PlayerSection(
         }
 
         if (showControls && controlsVisible && playback.errorMessage == null) {
+            // One even dim over the whole video, as on YouTube, rather than bands top and bottom.
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
             Column(modifier = Modifier.fillMaxSize()) {
                 PlayerTopBar(
                     title = playback.title,
-                    channelName = playback.channelName,
                     hasCaptions = hasCaptions,
                     captionsEnabled = playback.captionsEnabled,
                     fullscreen = fullscreen,
@@ -348,26 +311,36 @@ fun PlayerSection(
                 )
                 Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 64.dp else 40.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircleButton(
+                        // No previous video to go back to yet: shown dimmed, as YouTube does.
+                        CenterButton(
+                            icon = Icons.Filled.SkipPrevious,
+                            description = "Previous video",
+                            size = 44.dp,
+                            iconSize = 26.dp,
+                            enabled = false,
+                            onClick = {}
+                        )
+                        CenterButton(
                             icon = if (playback.isPlaying && !playback.isEnded) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             description = if (playback.isPlaying) "Pause" else "Play",
-                            size = 64.dp,
+                            size = 58.dp,
+                            iconSize = 38.dp,
                             onClick = {
                                 if (playback.isEnded) onSeekTo(0)
                                 onTogglePlayPause()
                             }
                         )
-                        if (onPlayNext != null) {
-                            CircleButton(
-                                icon = Icons.Filled.SkipNext,
-                                description = "Next video",
-                                size = 52.dp,
-                                onClick = onPlayNext
-                            )
-                        }
+                        CenterButton(
+                            icon = Icons.Filled.SkipNext,
+                            description = "Next video",
+                            size = 44.dp,
+                            iconSize = 26.dp,
+                            enabled = onPlayNext != null,
+                            onClick = { onPlayNext?.invoke() }
+                        )
                     }
                 }
                 PlayerBottomBar(
@@ -381,6 +354,13 @@ fun PlayerSection(
                     chapters = chapters,
                     onChaptersClick = onChaptersClick
                 )
+            }
+        } else if (showControls && !fullscreen && playback.errorMessage == null && duration > 0) {
+            // Controls hidden: a thin progress line along the bottom edge.
+            val played = (playback.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+            Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp)) {
+                drawRect(Color.White.copy(alpha = 0.25f))
+                drawRect(ProgressRed, size = Size(size.width * played, size.height))
             }
         }
 
@@ -436,11 +416,8 @@ fun PlayerSection(
             }
         }
 
-        overlay?.let { current ->
-            GestureHint(
-                overlay = current,
-                modifier = Modifier.align(Alignment.Center)
-            )
+        seekPreview?.let { target ->
+            SeekHint(positionMs = target, modifier = Modifier.align(Alignment.Center))
         }
 
         seekRipple?.let { (forward, seconds) ->
@@ -491,7 +468,6 @@ fun PlayerSection(
 @Composable
 private fun PlayerTopBar(
     title: String?,
-    channelName: String?,
     hasCaptions: Boolean,
     captionsEnabled: Boolean,
     fullscreen: Boolean,
@@ -502,49 +478,43 @@ private fun PlayerTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent)
-                )
-            )
-            .then(if (fullscreen) Modifier.statusBarsPadding() else Modifier)
+            .then(if (fullscreen) Modifier.statusBarsPadding().padding(horizontal = 16.dp) else Modifier)
             .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+            Icon(
+                Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (fullscreen) "Exit fullscreen" else "Minimise",
+                tint = Color.White,
+                modifier = Modifier.size(28.dp)
+            )
         }
-        Column(modifier = Modifier.weight(1f)) {
-            if (!title.isNullOrBlank()) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (!channelName.isNullOrBlank()) {
-                Text(
-                    text = channelName,
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        // The title shows in fullscreen only; inline it is right below the video.
+        if (fullscreen && !title.isNullOrBlank()) {
+            Text(
+                text = title,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 4.dp)
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
         }
         if (hasCaptions) {
             IconButton(onClick = { onToggleCaptions(!captionsEnabled) }) {
                 Icon(
-                    Icons.Filled.ClosedCaption,
+                    if (captionsEnabled) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaption,
                     contentDescription = if (captionsEnabled) "Turn captions off" else "Turn captions on",
-                    tint = if (captionsEnabled) com.morphix.core.designsystem.LocalThemeTokens.current.accent else Color.White
+                    tint = Color.White,
+                    modifier = Modifier.size(TOP_ICON)
                 )
             }
         }
         IconButton(onClick = onOpenSettings) {
-            Icon(Icons.Filled.Settings, contentDescription = "Playback settings", tint = Color.White)
+            Icon(Icons.Outlined.Settings, contentDescription = "Playback settings", tint = Color.White, modifier = Modifier.size(TOP_ICON))
         }
     }
 }
@@ -566,33 +536,38 @@ private fun PlayerBottomBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                )
-            )
-            .then(if (fullscreen) Modifier.navigationBarsPadding() else Modifier)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .then(if (fullscreen) Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp) else Modifier)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // A dark pill with "position / length", then the current chapter, as on YouTube.
-            OverlayPill {
-                Text(
-                    text = (Formatters.formatDurationMs(playback.positionMs) ?: "0:00") + " / " +
-                        (Formatters.formatDurationMs(duration) ?: "--:--"),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1
-                )
-            }
-            // The chapter pill takes the free space up to the buttons, then ellipsises.
-            Box(modifier = Modifier.weight(1f).padding(start = 6.dp, end = 4.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp)
+        ) {
+            // "6:11 / 12:23": the position bright, the length a little dimmer.
+            Text(
+                text = androidx.compose.ui.text.buildAnnotatedString {
+                    append(Formatters.formatDurationMs(playback.positionMs) ?: "0:00")
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.7f)))
+                    append(" / " + (Formatters.formatDurationMs(duration) ?: "--:--"))
+                    pop()
+                },
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1
+            )
+            // The chapter name and a chevron take the free space up to the buttons, then ellipsise.
+            Box(modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
                 if (current != null) {
-                    OverlayPill(onClick = onChaptersClick) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .then(if (onChaptersClick != null) Modifier.clickable(onClick = onChaptersClick) else Modifier)
+                            .padding(vertical = 4.dp)
+                    ) {
                         Text(
                             text = current.label,
                             color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -602,7 +577,7 @@ private fun PlayerBottomBar(
                                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -611,7 +586,7 @@ private fun PlayerBottomBar(
             if (fullscreen) {
                 Box(
                     Modifier
-                        .size(48.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .combinedClickable(
                             onClick = { onSeekBy(-doubleTapSeekSec * 1_000L) },
@@ -628,22 +603,33 @@ private fun PlayerBottomBar(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Replay10, contentDescription = null, tint = Color.White)
+                    Icon(Icons.Filled.Replay10, contentDescription = null, tint = Color.White, modifier = Modifier.size(BOTTOM_ICON))
                 }
                 IconButton(onClick = { onSeekBy(doubleTapSeekSec * 1_000L) }) {
-                    Icon(Icons.Filled.Forward10, contentDescription = "Forward $doubleTapSeekSec seconds", tint = Color.White)
+                    Icon(
+                        Icons.Filled.Forward10,
+                        contentDescription = "Forward $doubleTapSeekSec seconds",
+                        tint = Color.White,
+                        modifier = Modifier.size(BOTTOM_ICON)
+                    )
                 }
-            }
-            if (onEnterPip != null) {
-                IconButton(onClick = onEnterPip) {
-                    Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Picture in picture", tint = Color.White)
+                if (onEnterPip != null) {
+                    IconButton(onClick = onEnterPip) {
+                        Icon(
+                            Icons.Outlined.PictureInPictureAlt,
+                            contentDescription = "Picture in picture",
+                            tint = Color.White,
+                            modifier = Modifier.size(BOTTOM_ICON)
+                        )
+                    }
                 }
             }
             IconButton(onClick = onToggleFullscreen) {
                 Icon(
-                    imageVector = if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                    imageVector = if (fullscreen) Icons.Filled.CloseFullscreen else Icons.Filled.OpenInFull,
                     contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
-                    tint = Color.White
+                    tint = Color.White,
+                    modifier = Modifier.size(BOTTOM_ICON)
                 )
             }
         }
@@ -651,6 +637,7 @@ private fun PlayerBottomBar(
             playback = playback,
             onSeekTo = onSeekTo,
             chapters = chapters,
+            onEdge = !fullscreen,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -661,6 +648,8 @@ private fun PlayerSeekBar(
     playback: PlaybackInfo,
     onSeekTo: (Long) -> Unit,
     chapters: List<Chapter> = emptyList(),
+    /** Inline: the bar sits on the video's bottom edge, as on YouTube. */
+    onEdge: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var scrub by remember { mutableStateOf<Long?>(null) }
@@ -668,7 +657,7 @@ private fun PlayerSeekBar(
     val shown = scrub ?: playback.positionMs
     val played = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val buffered = if (duration > 0) (playback.bufferedMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val playedColor = com.morphix.core.designsystem.LocalThemeTokens.current.accent
+    val playedColor = ProgressRed
     Column(modifier) {
         if (scrub != null) {
             val chapter = chapterAt(chapters, shown)
@@ -678,13 +667,13 @@ private fun PlayerSeekBar(
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 2.dp, bottom = 1.dp)
+                modifier = Modifier.padding(start = 16.dp, bottom = 1.dp)
             )
         }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(if (onEdge) 22.dp else 28.dp)
                 .pointerInput(duration) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -708,9 +697,10 @@ private fun PlayerSeekBar(
                     }
                 }
         ) {
-            val barHeight = 3.dp.toPx()
-            val radius = barHeight / 2f
-            val top = size.height / 2f - barHeight / 2f
+            val barHeight = (if (scrub != null) 5.dp else 3.dp).toPx()
+            val radius = if (onEdge) 0f else barHeight / 2f
+            val centerY = if (onEdge) size.height - barHeight / 2f else size.height / 2f
+            val top = centerY - barHeight / 2f
             drawRoundRect(
                 color = Color.White.copy(alpha = 0.3f),
                 topLeft = Offset(0f, top),
@@ -746,8 +736,8 @@ private fun PlayerSeekBar(
             }
             drawCircle(
                 color = playedColor,
-                radius = 6.dp.toPx(),
-                center = Offset(size.width * played, size.height / 2f)
+                radius = (if (scrub != null) 8.dp else 6.dp).toPx(),
+                center = Offset(size.width * played, centerY)
             )
         }
     }
@@ -771,86 +761,51 @@ private fun OverlayPill(
     )
 }
 
+/** A centre control: a white icon on a faint dark circle; dimmed and inert when [enabled] is false. */
 @Composable
-private fun CircleButton(
+private fun CenterButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     size: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     IconButton(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier
             .size(size)
-            .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+            .background(Color.Black.copy(alpha = 0.28f), CircleShape)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
-            tint = Color.White,
-            modifier = Modifier.size(size * 0.5f)
+            tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f),
+            modifier = Modifier.size(iconSize)
         )
     }
 }
 
+private val TOP_ICON = 24.dp
+private val BOTTOM_ICON = 22.dp
+
 @Composable
-private fun GestureHint(overlay: GestureOverlay, modifier: Modifier = Modifier) {
-    Row(
+private fun SeekHint(positionMs: Long, modifier: Modifier = Modifier) {
+    Text(
+        text = Formatters.formatDurationMs(positionMs) ?: "0:00",
+        color = Color.White,
+        style = MaterialTheme.typography.titleMedium,
         modifier = modifier
-            .background(Color.Black.copy(alpha = 0.7f), MaterialTheme.shapes.medium)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        when (overlay) {
-            is GestureOverlay.Seek -> {
-                Text(
-                    text = Formatters.formatDurationMs(overlay.positionMs) ?: "0:00",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-
-            is GestureOverlay.Volume -> {
-                Icon(Icons.Filled.VolumeUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${overlay.level * 100 / overlay.max.coerceAtLeast(1)}%",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-
-            is GestureOverlay.Brightness -> {
-                Icon(Icons.Filled.Brightness6, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${(overlay.value * 100).roundToInt()}%",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-        }
-    }
+            .background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.medium)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    )
 }
 
 internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
-}
-
-private fun windowBrightness(context: Context, activity: Activity?): Float {
-    val window = activity?.window ?: return 1f
-    val current = window.attributes.screenBrightness
-    if (current >= 0f) return current
-    return Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
-}
-
-private fun setWindowBrightness(activity: Activity?, value: Float) {
-    val window = activity?.window ?: return
-    val attributes = window.attributes
-    attributes.screenBrightness = value.coerceIn(0.05f, 1f)
-    window.attributes = attributes
 }
 
 internal val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)

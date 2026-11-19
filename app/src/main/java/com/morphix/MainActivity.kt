@@ -36,6 +36,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The phone's volume buttons set the video's volume, even between videos.
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         viewModel.handleIntent(intent)
         setContent {
             MorphixApp(viewModel)

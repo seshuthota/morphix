@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -18,12 +19,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.SlowMotionVideo
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DownloadDone
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SlowMotionVideo
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,11 +52,12 @@ import com.morphix.core.designsystem.text.Formatters
 import com.morphix.core.model.CaptionTrack
 import com.morphix.core.model.PlaybackInfo
 
-private enum class SettingsPage { Main, Quality, Speed, Captions, Playback, Sleep }
+private enum class SettingsPage { Main, Quality, Speed, Captions, More, Sleep }
 
 /**
- * The player's settings, laid out like YouTube's: a list of rows with the current value on the
- * right, each opening its own list of choices with a tick on the current one.
+ * The player's settings, laid out like YouTube's: a floating sheet of rows with thin icons
+ * (quality, speed, captions, download, then "More" for loop, audio only and the sleep timer), the
+ * current value on the right, each opening its own list with a tick on the current choice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,52 +81,45 @@ internal fun PlayerSettingsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val captions = remember(playback.captionTracks) { sortedCaptions(playback.captionTracks) }
     val selectedCaption = captions.firstOrNull { it.url == playback.selectedCaptionUrl }
-    val playbackValue = listOfNotNull(
-        if (playback.isLooping) "Loop" else null,
-        if (playback.audioOnly) "Audio only" else null,
-        sleep.label?.let { "Sleep: $it" }
-    ).joinToString(" · ").ifEmpty { "Defaults" }
-
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        // Floats a little in from the edges with all corners rounded, as on YouTube.
+        modifier = Modifier.navigationBarsPadding().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .heightIn(max = 320.dp)
+                .heightIn(max = 480.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 8.dp)
         ) {
             when (page) {
                 SettingsPage.Main -> {
                     SettingsRow(
-                        icon = Icons.Filled.Tune,
+                        icon = Icons.Outlined.Tune,
                         title = "Quality",
                         value = playback.selectedQualityHeight?.let { "${it}p" } ?: "Auto",
                         onClick = { page = SettingsPage.Quality }
                     )
                     SettingsRow(
-                        icon = Icons.Filled.SlowMotionVideo,
+                        icon = Icons.Outlined.SlowMotionVideo,
                         title = "Playback speed",
                         value = if (playback.speed == 1f) "Normal" else Formatters.formatSpeed(playback.speed),
                         onClick = { page = SettingsPage.Speed }
                     )
-                    if (hasCaptions && captions.isNotEmpty()) {
-                        SettingsRow(
-                            icon = Icons.Filled.ClosedCaption,
-                            title = "Captions",
-                            value = selectedCaption?.let(::captionLabel) ?: "Off",
-                            onClick = { page = SettingsPage.Captions }
-                        )
-                    }
+                    val captionsAvailable = hasCaptions && captions.isNotEmpty()
                     SettingsRow(
-                        icon = Icons.Filled.Tune,
-                        title = "Playback",
-                        value = playbackValue,
-                        onClick = { page = SettingsPage.Playback }
+                        icon = Icons.Outlined.ClosedCaption,
+                        title = "Captions",
+                        value = if (captionsAvailable) selectedCaption?.let(::captionLabel) ?: "Off" else "Unavailable",
+                        enabled = captionsAvailable,
+                        onClick = { page = SettingsPage.Captions }
                     )
                     if (playback.canDownload || playback.isDownloaded) {
                         SettingsRow(
-                            icon = if (playback.isDownloaded) Icons.Filled.Check else Icons.Filled.Add,
+                            icon = if (playback.isDownloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download,
                             title = if (playback.isDownloaded) "Downloaded" else "Download",
                             value = if (playback.isDownloaded) {
                                 "Saved for offline"
@@ -129,29 +129,35 @@ internal fun PlayerSettingsSheet(
                             onClick = onToggleDownload
                         )
                     }
+                    SettingsRow(
+                        icon = Icons.Outlined.Settings,
+                        title = "More",
+                        value = "",
+                        onClick = { page = SettingsPage.More }
+                    )
                 }
 
-                SettingsPage.Playback -> {
+                SettingsPage.More -> {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
                         IconButton(onClick = { page = SettingsPage.Main }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
-                        Text("Playback", style = MaterialTheme.typography.titleMedium)
+                        Text("More", style = MaterialTheme.typography.titleMedium)
                     }
                     ToggleRow(
-                        icon = Icons.Filled.Repeat,
+                        icon = Icons.Outlined.Repeat,
                         title = "Loop video",
                         checked = playback.isLooping,
                         onCheckedChange = onSetLooping
                     )
                     ToggleRow(
-                        icon = Icons.Filled.Tune,
+                        icon = Icons.Outlined.Headphones,
                         title = "Audio only",
                         checked = playback.audioOnly,
                         onCheckedChange = onSetAudioOnly
                     )
                     SettingsRow(
-                        icon = Icons.Filled.Tune,
+                        icon = Icons.Outlined.Bedtime,
                         title = "Sleep timer",
                         value = sleep.label ?: "Off",
                         onClick = { page = SettingsPage.Sleep }
@@ -195,7 +201,7 @@ internal fun PlayerSettingsSheet(
 
                 SettingsPage.Sleep -> ChoicePage(
                     title = "Sleep timer",
-                    onBack = { page = SettingsPage.Playback },
+                    onBack = { page = SettingsPage.More },
                     choices = listOf("Off" to 0, "End of this video" to -1) +
                         listOf(5, 10, 15, 30, 45, 60).map { "$it minutes" to it } +
                         listOf("Close app · 15 min" to -2, "Close app · 30 min" to -3, "Close app · 60 min" to -4),
@@ -227,26 +233,27 @@ internal fun PlayerSettingsSheet(
 }
 
 @Composable
-private fun SettingsRow(icon: ImageVector, title: String, value: String, onClick: () -> Unit) {
+private fun SettingsRow(icon: ImageVector, title: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .heightIn(min = 56.dp)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp)
+            .then(if (enabled) Modifier else Modifier.alpha(0.45f)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(20.dp))
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        // Value and chevron line up on the right edge.
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 16.dp).weight(1f, fill = false)
+            modifier = Modifier.padding(start = 16.dp).widthIn(max = 180.dp)
         )
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
