@@ -7,7 +7,10 @@ import com.morphix.core.api.WatchState
 import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.CardStyleSpec
 import com.morphix.runtime.definition.CardSurface
+import com.morphix.runtime.definition.ChannelHeaderSpec
+import com.morphix.runtime.definition.ChannelListSpec
 import com.morphix.runtime.definition.ColorStyle
+import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.CornerRadius
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.DefinitionPipeline
@@ -20,6 +23,7 @@ import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.QuerySpec
+import com.morphix.runtime.definition.SearchAndChannel
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.VideoSection
@@ -774,7 +778,68 @@ object EvalCases {
         ),
     )
 
-    val all: List<EvalCase> = demo1 + collectionCases + playerCases + customScreens + workflows
+    // ---------------------------------------------------------------------------------------------
+    // P8 — search and channel pages in the definition
+
+    private val searchChannelCases: List<EvalCase> = listOf(
+        EvalCase(
+            "search: videos only",
+            DemoFamily.Layout,
+            "In search, show only videos, no channels",
+            changes { e ->
+                val search = e.screen(SearchAndChannel.SEARCH) ?: return@changes false
+                val noChannelList = search.root.components().none { it.component == ComponentNames.CHANNEL_LIST }
+                noChannelList || search.param(SearchAndChannel.KIND_PARAM)?.default == "videos"
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "search: grid results",
+            DemoFamily.Layout,
+            "Show search results as a grid",
+            changes { e -> e.component(SearchAndChannel.SEARCH_VIDEOS)?.let { VideoListSpec.of(it).layout } == ListLayout.Grid },
+            scripted = false,
+        ),
+        EvalCase(
+            "search: more channels",
+            DemoFamily.Layout,
+            "Show up to 5 channels in search results",
+            changes { e -> e.component(SearchAndChannel.SEARCH_CHANNELS)?.let { ChannelListSpec.of(it).maxItems } == 5 },
+            scripted = false,
+        ),
+        EvalCase(
+            "search: no filter chips",
+            DemoFamily.Layout,
+            "Remove the All / Videos / Channels chips from the search page",
+            changes { e ->
+                e.screen(SearchAndChannel.SEARCH)?.root?.components()?.none { it.component == ComponentNames.FILTER_CHIPS } ==
+                    true
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "channel: no banner",
+            DemoFamily.Layout,
+            "Hide the banner image on channel pages",
+            changes { e -> e.component(SearchAndChannel.CHANNEL_HEADER)?.let { ChannelHeaderSpec.of(it).showBanner } == false },
+            scripted = false,
+        ),
+        EvalCase(
+            "channel: grid uploads",
+            DemoFamily.Layout,
+            "On channel pages, show the videos in a 2-column grid",
+            changes { e ->
+                e.component(SearchAndChannel.CHANNEL_VIDEOS)?.let { VideoListSpec.of(it) }?.let {
+                    it.layout == ListLayout.Grid &&
+                        it.columns == 2
+                } ==
+                    true
+            },
+            scripted = false,
+        ),
+    )
+
+    val all: List<EvalCase> = demo1 + collectionCases + playerCases + customScreens + workflows + searchChannelCases
 
     /** Cases only the scripted stand-in can answer, kept out of the live eval. */
     val scriptedOnly = listOf(

@@ -16,7 +16,8 @@ class EvalSuiteTest {
         assertTrue(EvalCases.all.size >= 60, "the suite has only ${EvalCases.all.size} cases")
         DemoFamily.entries.forEach { family ->
             val count = EvalCases.all.count { it.family == family }
-            assertTrue(count in 18..26, "${family.label} has $count cases")
+            // Layout grew with the P8 search and channel cases.
+            assertTrue(count in 18..30, "${family.label} has $count cases")
         }
     }
 

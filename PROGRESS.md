@@ -29,9 +29,20 @@ Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (576 tests,
   - Search: suggestions, results (channels above videos), chips, paging past 20, recents with
     Remove and Clear.
   - Channel page: banner, name in the top bar, live Subscribe/Subscribed, uploads.
+- **Phone** (2026-11-19, vivo, with the user's go-ahead):
+  - Applied the Settings offer.
+  - The Search tab and channel page work: recents, mkbhd results, channel header.
+- **Assistant:** 6 new live eval cases ("search: …", "channel: …"), Layout family, live only.
+  Groq gpt-oss-120b: **6/6**. Each case took about 4–5k prompt tokens per call and 3–5 calls.
+- **For you freshness** (`e1f793a`). The user saw the same Home feed for days. Cause: a
+  deterministic ranking with no memory of what it had shown, little new watching, and related
+  lists cached for 3 days.
+  - Videos in the first 12 on earlier days and not watched sink (0.4 per day, up to 4 days).
+  - A shuffle that changes once a day and holds within the day.
+  - Related lists refresh daily.
+  - On the phone, a pull to refresh gave a new list.
 - **Not done:**
-  - The phone has not been checked: its saved layout needs the Settings offer first.
-  - No Assistant eval cases for these screens yet.
+  - The Assistant was not tried on the phone: the phone was in use.
   - The search bar scrolls with the results. YouTube pins it.
   - Opening Search again while a search is on the back stack shows that search: one screen
     instance per params, as for every definition screen.
