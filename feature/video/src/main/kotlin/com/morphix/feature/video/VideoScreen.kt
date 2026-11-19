@@ -962,11 +962,9 @@ private fun PendingVideoPage(
                 .aspectRatio(16f / 9f)
                 .background(androidx.compose.ui.graphics.Color.Black)
         ) {
-            com.morphix.core.designsystem.image.MorphixAsyncImage(
+            com.morphix.core.designsystem.image.VideoThumbnailImage(
                 url = preview?.thumbnailUrl,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                modifier = Modifier.fillMaxSize()
             )
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)))
             CircularProgressIndicator(

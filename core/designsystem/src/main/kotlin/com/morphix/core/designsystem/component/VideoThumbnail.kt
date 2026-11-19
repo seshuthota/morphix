@@ -18,7 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.morphix.core.designsystem.LocalThemeTokens
-import com.morphix.core.designsystem.image.MorphixAsyncImage
 import com.morphix.core.designsystem.text.VideoUiText
 import com.morphix.core.model.VideoItem
 
@@ -39,9 +38,8 @@ internal fun VideoThumbnail(
             .clip(RoundedCornerShape(if (props.style == CardStyle.Feed && !props.inset) 0.dp else props.cornerRadius))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        MorphixAsyncImage(
+        com.morphix.core.designsystem.image.VideoThumbnailImage(
             url = video.thumbnailUrl,
-            contentDescription = null,
             modifier = Modifier.matchParentSize(),
         )
         LocalCardProgress.current?.takeIf { it > 0f }?.let { progress ->
