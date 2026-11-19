@@ -164,7 +164,13 @@ class ForYouFeedTest {
     fun `interests are searched for recent uploads, old and muted ones left out`() = runTest {
         val day = 24 * 60 * 60 * 1000L
         val source = FakeVideoSource(
-            listOf(listOf(testVideo("new1", uploadedAt = now - day), testVideo("old1", uploadedAt = now - 90 * day)))
+            listOf(
+                listOf(
+                    testVideo("rust1-new", uploadedAt = now - day),
+                    testVideo("rust1-old", uploadedAt = now - 90 * day),
+                    testVideo("popular-cats", uploadedAt = now - day)
+                )
+            )
         ).apply { relatedVideos = listOf(testVideo("r1").item) }
         val labeler = InterestLabeler { videos, _ ->
             videos.associate {
@@ -185,10 +191,11 @@ class ForYouFeedTest {
             listOf(watched("rust1", 1), watched("cook1", 2)),
             RecommendationFeedback(mutedTopics = setOf("Cooking"))
         )
-        assertEquals(listOf("Rust"), source.searchQueries)
-        val found = result.first { it.item.id == "new1" }
-        assertEquals("New in Rust", found.reason)
-        assertTrue("a three-month-old upload is not new", result.none { it.item.id == "old1" })
+        // The label alone would find anything called Rust; the watch's own words narrow it.
+        assertEquals(listOf("Rust title rust1"), source.searchQueries)
+        assertEquals("New in Rust", result.first { it.item.id == "rust1-new" }.reason)
+        assertTrue("a three-month-old upload is not new", result.none { it.item.id == "rust1-old" })
+        assertTrue("a result with nothing in common with the watch is dropped", result.none { it.item.id == "popular-cats" })
 
         feed.build(listOf(watched("rust1", 1), watched("cook1", 2)), RecommendationFeedback(mutedTopics = setOf("Cooking")))
         assertEquals("searched once an hour", 1, source.searchQueries.size)

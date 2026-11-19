@@ -76,7 +76,11 @@ internal class ForYouFeed(
             .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.FrequentChannel) }
         trending(now).forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
         // What watching says you like decides the topics; what is new decides the videos.
-        topicUploads(interests.filter { it.first !in feedback.mutedTopics }.take(TOPIC_QUERIES), now)
+        val channelNames = history.associate { it.videoId to it.channelName.orEmpty() }
+        val topicWords = ForYouRanker.topicWords(seeds, topics, channelNames)
+        val searches = interests.filter { it.first !in feedback.mutedTopics }.take(TOPIC_QUERIES)
+            .map { (label, share) -> Triple(label, share, ForYouRanker.topicQuery(label, topicWords[label].orEmpty())) }
+        topicUploads(searches, now)
             .forEach { (label, share, item) -> uploads += ForYouRanker.Candidate(item, ForYouRanker.Origin.Topic, label, share) }
 
         // What was offered near the top on earlier days and not watched makes room for the rest.
@@ -99,7 +103,8 @@ internal class ForYouFeed(
             hiddenChannels = feedback.hiddenChannels,
             dislikedChannels = feedback.notInterestedChannels,
             fatigue = fatigue,
-            jitter = ForYouRanker.DAILY_JITTER
+            jitter = ForYouRanker.DAILY_JITTER,
+            channelNames = channelNames
         )
         val result = ranked.map { scored -> RankedVideo(scored.item, reasonFor(scored, titles)) }
         runCatching { relatedCache.saveLastFeed(result.map { it.item }) }
@@ -177,17 +182,17 @@ internal class ForYouFeed(
      * uploaded in the last [TOPIC_MAX_AGE_DAYS] days. Cached an hour per interest; a slow or failed
      * search adds nothing.
      */
-    private suspend fun topicUploads(interests: List<Pair<String, Double>>, now: Long): List<Triple<String, Double, VideoItem>> =
+    private suspend fun topicUploads(searches: List<Triple<String, Double, String>>, now: Long): List<Triple<String, Double, VideoItem>> =
         coroutineScope {
-            interests.map { (label, share) ->
+            searches.map { (label, share, query) ->
                 async {
-                    val hit = synchronized(topicCache) { topicCache[label] }
+                    val hit = synchronized(topicCache) { topicCache[query] }
                     val items = if (hit != null && now - hit.first < TOPIC_TTL_MS) {
                         hit.second
                     } else {
                         val found = withTimeoutOrNull(TOPIC_TIMEOUT_MS) {
                             runCatching {
-                                val first = videoSource.search(label, SearchFilter.Videos)
+                                val first = videoSource.search(query, SearchFilter.Videos)
                                 val pages = if (first.hasMore) listOf(first, first.nextPage()) else listOf(first)
                                 pages.flatMap { page -> page.items.filterIsInstance<SearchResultItem.Video>().map { it.item } }
                             }.getOrNull()
@@ -195,7 +200,7 @@ internal class ForYouFeed(
                         val recent = found.orEmpty().filter { item ->
                             !item.isShort && item.uploadedAt?.let { now - it <= TOPIC_MAX_AGE_DAYS * DAY_MS } == true
                         }
-                        if (found != null) synchronized(topicCache) { topicCache[label] = now to recent }
+                        if (found != null) synchronized(topicCache) { topicCache[query] = now to recent }
                         recent
                     }
                     items.map { Triple(label, share, it) }

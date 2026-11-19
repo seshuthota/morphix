@@ -355,6 +355,36 @@ class ForYouRankerTest {
         val ranked = ForYouRanker.rank(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now)
         assertEquals(listOf("fresh", "old"), ranked.map { it.id })
     }
+
+    @Test
+    fun `a topic search result must share words with what was watched in that topic`() {
+        val seeds = listOf(ForYouRanker.Seed("s1", "a", 1.0), ForYouRanker.Seed("s2", "b", 1.0))
+        val topics = mapOf(
+            "s1" to ForYouRanker.SeedTopics(null, listOf("rick astley", "80s"), "Music", "Rick Astley - Never Gonna Give You Up"),
+            "s2" to ForYouRanker.SeedTopics(null, listOf("a-ha", "synthpop"), "Music", "a-ha - Take On Me")
+        )
+        assertEquals(
+            listOf("Music rick astley"),
+            listOf(ForYouRanker.topicQuery("Music", ForYouRanker.topicWords(seeds, topics).getValue("Music")))
+        )
+        fun searched(id: String, title: String) =
+            ForYouRanker.Candidate(video(id, "ch$id", uploadedDaysAgo = 1.0).copy(title = title), ForYouRanker.Origin.Topic, "Music", 1.0)
+        val ranked = ForYouRanker.rank(
+            seeds,
+            emptyMap(),
+            listOf(
+                searched("tied", "Rick Astley live in London"),
+                searched("synth", "Best synthpop of the year"),
+                searched("loose", "90s Hindi Love Songs Music Jukebox")
+            ),
+            emptyList(),
+            emptySet(),
+            emptySet(),
+            now,
+            topics = topics
+        ).map { it.id }
+        assertEquals(setOf("tied", "synth"), ranked.toSet())
+    }
 }
 
 private const val DAY = 24 * 60 * 60 * 1000L

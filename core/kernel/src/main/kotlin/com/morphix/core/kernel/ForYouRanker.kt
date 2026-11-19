@@ -94,6 +94,34 @@ internal object ForYouRanker {
         return totals.entries.sortedByDescending { it.value }.take(limit).associate { it.key to it.value / top }
     }
 
+    /**
+     * What each interest is about, in the user's own watching: the words in the titles, tags and
+     * channel names of its watches, each counted once per watch and weighted by the watch, strongest
+     * first. Words of the label itself and words that tie anything to anything ("music", "songs")
+     * are left out, so "Music" built from a-ha and Rick Astley gives "astley", "rick", "take"...
+     */
+    fun topicWords(
+        seeds: List<Seed>,
+        topics: Map<String, SeedTopics>,
+        channels: Map<String, String> = emptyMap()
+    ): Map<String, List<String>> {
+        val totals = mutableMapOf<String, MutableMap<String, Double>>()
+        seeds.forEach { seed ->
+            val t = topics[seed.videoId] ?: return@forEach
+            val label = t.topic ?: return@forEach
+            val labelWords = words(label).toSet()
+            val seen = (words(t.title) + t.tags.flatMap(::words) + words(channels[seed.videoId].orEmpty())).toSet()
+            val bucket = totals.getOrPut(label) { mutableMapOf() }
+            seen.filter { it !in labelWords && it !in LOOSE_WORDS }.forEach { word ->
+                bucket[word] = bucket.getOrDefault(word, 0.0) + seed.weight
+            }
+        }
+        return totals.mapValues { (_, words) -> words.entries.sortedByDescending { it.value }.map { it.key } }
+    }
+
+    /** The search for an interest's recent uploads: its label sharpened by its two strongest words. */
+    fun topicQuery(label: String, words: List<String>): String = (listOf(label) + words.take(QUERY_WORDS)).joinToString(" ")
+
     /** How strongly a title matches the interest words, 0..1. */
     fun topicMatch(title: String, interests: Map<String, Double>): Double {
         if (interests.isEmpty()) return 0.0
@@ -207,7 +235,9 @@ internal object ForYouRanker {
         /** Video id → earlier days it was near the top without being watched. */
         fatigue: Map<String, Int> = emptyMap(),
         /** How far [dailyNoise] may move a score; the feed uses [DAILY_JITTER], tests none. */
-        jitter: Double = 0.0
+        jitter: Double = 0.0,
+        /** Seed video id → its channel name, which counts toward [topicWords]. */
+        channelNames: Map<String, String> = emptyMap()
     ): List<Scored> {
         val day = Math.floorDiv(now, DAY_MS)
         val interests = interestTags(seeds, topics)
@@ -245,6 +275,7 @@ internal object ForYouRanker {
             if (candidate.topic != null) topicOf.putIfAbsent(candidate.item.id, candidate)
         }
         val topShare = uploads.maxOfOrNull { it.share }?.takeIf { it > 0 } ?: 1.0
+        val vocabulary = topicWords(seeds, topics, channelNames).mapValues { it.value.take(TOPIC_VOCABULARY).toSet() }
 
         val scored = items.values
             .filter { it.id !in excluded && !it.isShort }
@@ -259,6 +290,14 @@ internal object ForYouRanker {
                 // you watch or follow.
                 if (origin == Origin.Trending && match < TRENDING_MIN_MATCH && channel <= 0.0 && !isSubscribed) {
                     return@mapNotNull null
+                }
+                // A search result for an interest must tie back to what was watched in it: a word
+                // from those watches' titles, tags or channels, or a channel the user watches.
+                val searchedTopic = topicOf[item.id]?.topic
+                if (origin == Origin.Topic && searchedTopic != null && channel <= 0.0 && !isSubscribed) {
+                    val words = vocabulary[searchedTopic].orEmpty()
+                    val tied = words.isEmpty() || (words(item.title) + words(item.channelName.orEmpty())).any { it in words }
+                    if (!tied) return@mapNotNull null
                 }
                 val score = RELEVANCE_WEIGHT * min(relevance[item.id] ?: 0.0, RELEVANCE_CAP) +
                     CHANNEL_WEIGHT * channel +
@@ -333,7 +372,13 @@ internal object ForYouRanker {
             val wantUpload = (out.size + 1) % UPLOAD_EVERY == 0 && out.takeLast(UPLOAD_EVERY - 1).none { it.origin != Origin.Related }
             // Every other slot goes to something uploaded this week, when there is one.
             val wantFresh = now != null && out.size % 2 == 0
-            val pick = (if (wantFresh) remaining.firstOrNull { isFresh(it.item.uploadedAt, now!!) && allowed(it) } else null)
+            val pick = (
+                if (wantFresh) {
+                    remaining.firstOrNull { it.origin != Origin.Trending && isFresh(it.item.uploadedAt, now!!) && allowed(it) }
+                } else {
+                    null
+                }
+                )
                 ?: (if (wantUpload) remaining.firstOrNull { it.origin != Origin.Related && allowed(it) } else null)
                 ?: remaining.firstOrNull(::allowed)
                 ?: remaining.firstOrNull { channelOf(it) !in recentChannels }
@@ -398,6 +443,15 @@ internal object ForYouRanker {
     /** A recent upload found by searching an interest, scaled by that interest's share. */
     private const val TOPIC_SEARCH_WEIGHT = 0.6
     private const val STALE_PENALTY = 0.6
+    private const val QUERY_WORDS = 2
+    private const val TOPIC_VOCABULARY = 25
+
+    /** Words in nearly every title of a kind: they tie a search result to nothing in particular. */
+    private val LOOSE_WORDS = setOf(
+        "music", "song", "songs", "lyrics", "lyric", "audio", "live", "remastered", "4k", "hd", "remix",
+        "episode", "episodes", "review", "reviews", "news", "update", "podcast", "show", "official", "full",
+        "part", "vs", "day", "today", "week", "2024", "2025", "2026", "first", "time", "world", "more"
+    )
     private const val STALE_AFTER_DAYS = 365
     private const val FRESH_SLOT_DAYS = 7
 
