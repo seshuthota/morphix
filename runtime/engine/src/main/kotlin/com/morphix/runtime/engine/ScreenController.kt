@@ -220,6 +220,11 @@ class ScreenController(
         }
     }
 
+    /** The app came back to the front: stale remote lists fetch again (see [DataSourceHandle.resume]). */
+    fun resume(staleAfterMs: Long) {
+        runtime.active().values.forEach { it.resume(staleAfterMs) }
+    }
+
     /** "New videos": every section on screen that holds a newer result shows it. */
     fun applyUpdates() {
         runtime.active().values.forEach { it.applyPending() }

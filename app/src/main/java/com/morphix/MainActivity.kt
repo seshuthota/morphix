@@ -61,6 +61,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Back from the background (the process stayed alive, so nothing starts over): stale lists
+     * such as "For you" fetch again behind the "New videos" pill.
+     */
+    override fun onStart() {
+        super.onStart()
+        viewModel.screenRegistry.resume()
+    }
+
     /** Android 8–11 have no auto-enter: go into picture-in-picture as the user leaves. */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()

@@ -290,7 +290,17 @@ internal object ForYouRanker {
             if (candidate.topic != null) topicOf.putIfAbsent(candidate.item.id, candidate)
         }
         val topShare = uploads.maxOfOrNull { it.share }?.takeIf { it > 0 } ?: 1.0
-        val vocabulary = topicWords(seeds, topics, channelNames).mapValues { it.value.take(TOPIC_VOCABULARY).toSet() }
+        val topicWordLists = topicWords(seeds, topics, channelNames)
+        val vocabulary = topicWordLists.mapValues { it.value.take(TOPIC_VOCABULARY).toSet() }
+        val vocabularyTop = topicWordLists.mapValues { it.value.take(STRONG_WORDS).toSet() }
+        // Words in many results of one interest's search describe the genre ("funny" in a comedy
+        // search), not the user: they tie nothing.
+        val genreWords = uploads.filter { it.origin == Origin.Topic && it.topic != null }.groupBy { it.topic!! }
+            .mapValues { (_, found) ->
+                val limit = max(GENRE_MIN_RESULTS, (found.size * GENRE_SHARE).toInt())
+                found.flatMap { c -> (words(c.item.title) + words(c.item.channelName.orEmpty())).toSet() }
+                    .groupingBy { it }.eachCount().filterValues { it >= limit }.keys
+            }
 
         val scored = items.values
             .filter { it.id !in excluded && !it.isShort }
@@ -303,7 +313,7 @@ internal object ForYouRanker {
                 val match = topicMatch(item.title, interests)
                 // Trending only gets in when it is about something you watch, or from a channel
                 // you watch or follow.
-                if (origin == Origin.Trending && match < TRENDING_MIN_MATCH && channel <= 0.0 && !isSubscribed) {
+                if (origin == Origin.Trending && match < TRENDING_STRONG_MATCH && channel <= 0.0 && !isSubscribed) {
                     return@mapNotNull null
                 }
                 // A search result for an interest must tie back to what was watched in it: a word
@@ -311,7 +321,11 @@ internal object ForYouRanker {
                 val searchedTopic = topicOf[item.id]?.topic
                 if (origin == Origin.Topic && searchedTopic != null && channel <= 0.0 && !isSubscribed) {
                     val words = vocabulary[searchedTopic].orEmpty()
-                    val matches = words.isEmpty() || (words(item.title) + words(item.channelName.orEmpty())).any { it in words }
+                    // One strong word ("astley"), or two of the rest: "funny" alone ties nothing.
+                    val generic = genreWords[searchedTopic].orEmpty()
+                    val found = (words(item.title) + words(item.channelName.orEmpty())).toSet().filter { it in words && it !in generic }
+                    val strong = vocabularyTop[searchedTopic].orEmpty()
+                    val matches = words.isEmpty() || found.size >= 2 || found.any { it in strong }
                     if (!matches) return@mapNotNull null
                 }
                 val isTied = origin != Origin.Related || item.id in tied
@@ -453,6 +467,9 @@ internal object ForYouRanker {
     private const val POPULARITY_WEIGHT = 0.1
     private const val TOPIC_WEIGHT = 0.4
     private const val TRENDING_MIN_MATCH = 0.3
+
+    /** Trending is what everyone watches: it needs a clear match with your interest words. */
+    private const val TRENDING_STRONG_MATCH = 0.6
     private const val DISLIKED_CHANNEL_PENALTY = 0.4
 
     /** A recent upload found by searching an interest, scaled by that interest's share. */
@@ -462,6 +479,9 @@ internal object ForYouRanker {
     private const val JUST_SHOWN_PENALTY = 1.5
     private const val UNTIED_FRESH_FACTOR = 0.2
     private const val TOPIC_VOCABULARY = 25
+    private const val STRONG_WORDS = 5
+    private const val GENRE_SHARE = 0.25
+    private const val GENRE_MIN_RESULTS = 3
 
     /** Words in nearly every title of a kind: they tie a search result to nothing in particular. */
     private val LOOSE_WORDS = setOf(

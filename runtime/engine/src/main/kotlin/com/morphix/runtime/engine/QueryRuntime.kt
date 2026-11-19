@@ -74,7 +74,10 @@ class DataSourceHandle internal constructor(
     val query: Query,
     private val core: MorphixCore,
     private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** When a result last came from the source (not last time's saved list); see [resume]. */
+    private var fetchedAt = 0L
     private val source = core.catalog.source(query.source)
     private val isLocal = source?.kind == SourceKind.Local
     private val maxLimit = source?.maxLimit ?: query.limit
@@ -121,6 +124,7 @@ class DataSourceHandle internal constructor(
                     }
 
                     is QueryState.Data -> {
+                        if (!result.saved) fetchedAt = clock()
                         val rows = result.rows.distinctBy { it.key }
                         val shown = _state.value
                         // Last time's list only fills an empty screen; what is shown stays.
@@ -129,7 +133,9 @@ class DataSourceHandle internal constructor(
                             shown.rows.map { it.key } != rows.map { it.key }
                         ) {
                             // Arrived in the background: offer it, keep the list as it is.
-                            val known = shown.rows.map { it.key }.toSet()
+                            // New means not in the part of the list the user sees first: a refresh
+                            // that lifts videos from far down the old list counts as new.
+                            val known = shown.rows.take(PendingRows.NEW_WINDOW).map { it.key }.toSet()
                             pendingCursor = result.cursor
                             _state.update {
                                 it.copy(pending = PendingRows(rows, rows.take(PendingRows.NEW_WINDOW).filter { row -> row.key !in known }))
@@ -211,18 +217,30 @@ class DataSourceHandle internal constructor(
         }
     }
 
-    /** Re-runs a remote observation (pull-to-refresh). Local sources are live and ignore it. */
+    /**
+     * Pull-to-refresh: fetches again and shows the result in place of the list as soon as it
+     * arrives. A result already waiting behind "New videos" is dropped; the new one replaces it.
+     * Local sources are live and ignore it.
+     */
     fun refresh() {
         if (isLocal) return
-        // A result already waiting is the fresh one: show it; otherwise show the next one at once.
-        if (_state.value.pending != null) {
-            applyPending()
-            return
-        }
         pageJob?.cancel()
         cursor = null
+        pendingCursor = null
         applyNextHeld = true
-        _state.update { it.copy(isRefreshing = true) }
+        _state.update { it.copy(isRefreshing = true, pending = null) }
+        observe()
+    }
+
+    /**
+     * The app came back to the front. If this remote list was fetched more than [staleAfterMs]
+     * ago, a result already waiting is shown (nobody was looking) and a new one is fetched in the
+     * background, offered as "New videos" when it differs.
+     */
+    fun resume(staleAfterMs: Long) {
+        if (isLocal || fetchedAt == 0L || clock() - fetchedAt < staleAfterMs) return
+        applyPending()
+        fetchedAt = clock()
         observe()
     }
 
@@ -239,12 +257,13 @@ class DataSourceHandle internal constructor(
 class QueryRuntime(
     private val core: MorphixCore,
     private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val handles = LinkedHashMap<Query, DataSourceHandle>()
 
     @Synchronized
     fun handle(query: Query): DataSourceHandle =
-        handles.getOrPut(query) { DataSourceHandle(query, core, scope) }
+        handles.getOrPut(query) { DataSourceHandle(query, core, scope, clock) }
 
     @Synchronized
     fun retain(queries: Set<Query>) {

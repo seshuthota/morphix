@@ -61,6 +61,20 @@ class ScreenStateRegistry(
         if (stale.isNotEmpty()) _active.value = entries.keys.toSet()
     }
 
+    /**
+     * The app came back to the front: every kept screen re-fetches remote lists older than
+     * [staleAfterMs] in the background ("New videos" when they change).
+     */
+    @Synchronized
+    fun resume(staleAfterMs: Long = RESUME_STALE_MS) {
+        entries.values.forEach { it.controller.resume(staleAfterMs) }
+    }
+
+    companion object {
+        /** Away this long, and "For you" is fetched again on return. */
+        const val RESUME_STALE_MS = 3 * 60 * 1000L
+    }
+
     @Synchronized
     fun releaseAll() {
         entries.values.forEach { it.scope.cancel() }

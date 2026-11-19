@@ -99,16 +99,22 @@ internal class RemoteQueryRunner(
                 lastFeedback = fb
                 if (first) {
                     first = false
+                    // Every observation after the app's first is someone asking for new videos.
+                    fresh = observations.getAndIncrement() > 0
+                    FeedLog.d("observe: start, fresh=$fresh")
                     // The last list fills an empty screen at once; the new one is offered when it
                     // is ready. A screen already showing a list (pull-to-refresh) keeps it.
                     val last = lastFeed()
                     if (last.isNotEmpty()) {
                         emit(pageOf(query, last).let { if (it is QueryState.Data) it.copy(saved = true) else it })
+                        FeedLog.d("observe: saved list ${last.size}, building")
                         emit(firstPage(query).held())
+                        FeedLog.d("observe: new list emitted (held)")
                         return@transformLatest
                     }
                     emit(QueryState.Loading)
                     emit(firstPage(query))
+                    FeedLog.d("observe: first list shown (no saved list)")
                     return@transformLatest
                 }
                 // "Not interested" applies at once. A new watch or upload is offered, not swapped
@@ -164,6 +170,12 @@ internal class RemoteQueryRunner(
         // Sorted: progress while a video plays reorders weights but should not trigger a rebuild.
         ForYouRanker.seeds(history, System.currentTimeMillis()).map { it.videoId }.sorted()
     }
+
+    /** How many times "For you" has been observed: the first is the app starting. */
+    private val observations = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Whether the current "For you" observation was asked for; see [ForYouFeed.build]. */
+    @Volatile private var fresh = false
 
     private fun QueryState.held(): QueryState = if (this is QueryState.Data) copy(held = true) else this
 
@@ -287,7 +299,7 @@ internal class RemoteQueryRunner(
     private suspend fun recommended(): List<RankedVideo> {
         val history = historyRepository.history.first()
         val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
-        return forYou?.build(history, feedback) ?: run {
+        return forYou?.build(history, feedback, fresh) ?: run {
             val watched = history.map { it.videoId }.toSet()
             val seen = mutableSetOf<String>()
             history.take(RECOMMENDED_SEEDS).map { it.videoId }

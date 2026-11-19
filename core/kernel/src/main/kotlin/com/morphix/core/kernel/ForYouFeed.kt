@@ -43,12 +43,23 @@ internal class ForYouFeed(
 ) {
     private val channelUploads = mutableMapOf<String, Pair<Long, List<VideoItem>>>()
     private var trendingCache: Pair<Long, List<VideoItem>>? = null
+
+    /** The cache age this build accepts: the hour TTLs, or [FRESH_TTL_MS] when fresh is asked for. */
+    @Volatile private var ttl = Long.MAX_VALUE
     private val topicCache = mutableMapOf<String, Pair<Long, List<VideoItem>>>()
 
     /** When the last list was built and its top ids: what a refresh moves down. */
     private var recentTop: Pair<Long, Set<String>> = 0L to emptySet()
 
-    suspend fun build(history: List<HistoryEntry>, feedback: RecommendationFeedback = RecommendationFeedback()): List<RankedVideo> {
+    suspend fun build(
+        history: List<HistoryEntry>,
+        feedback: RecommendationFeedback = RecommendationFeedback(),
+        /** Asked for (pull-to-refresh, back to the app): network lists older than [FRESH_TTL_MS] are fetched again. */
+        fresh: Boolean = false
+    ): List<RankedVideo> {
+        val started = clock()
+        ttl = if (fresh) FRESH_TTL_MS else Long.MAX_VALUE
+        FeedLog.d("build: start, ${history.size} watches")
         val now = clock()
         val candidates = ForYouRanker.seeds(history, now, count = ForYouRanker.SEED_COUNT * 2)
         val affinity = ForYouRanker.channelAffinity(history, now)
@@ -93,9 +104,11 @@ internal class ForYouFeed(
             .mapValues { (_, days) -> days.filter { it > today - SHOWN_KEEP_DAYS } }
             .filter { (id, days) -> days.isNotEmpty() && id !in watched }
         val earlier = shown.mapValues { (_, days) -> days.count { it < today } }.filterValues { it > 0 }
-        // A rebuild within a few hours (pull-to-refresh) moves what was just at the top down, so
-        // the next videos come up instead of the same list again.
-        val justShown = synchronized(this) { recentTop }.takeIf { now - it.first < REFRESH_WINDOW_MS }?.second.orEmpty()
+        // What the last few builds put at the top goes to the bottom on the next one (pull-to-
+        // refresh, back to the app), so each brings up the next videos instead of the same list.
+        // After a restart that memory is gone; what was near the top today stands in for it.
+        val justShown = synchronized(this) { recentTop }.takeIf { now - it.first < REFRESH_WINDOW_MS }?.second
+            ?: shown.filterValues { today in it }.keys
         val fatigue = earlier
 
         val ranked = ForYouRanker.rankScored(
@@ -114,10 +127,17 @@ internal class ForYouFeed(
             channelNames = channelNames,
             justShown = justShown
         )
-        val result = ranked.map { scored -> RankedVideo(scored.item, reasonFor(scored, titles)) }
+        val (unseen, seen) = ranked.partition { it.item.id !in justShown }
+        val result = (unseen + seen).map { scored -> RankedVideo(scored.item, reasonFor(scored, titles)) }
         runCatching { relatedCache.saveLastFeed(result.map { it.item }) }
         val top = result.take(SHOWN_TOP).map { it.item.id }
-        synchronized(this) { recentTop = now to top.toSet() }
+        synchronized(this) {
+            val kept = recentTop.takeIf { now - it.first < REFRESH_WINDOW_MS }?.second.orEmpty()
+            // Once nearly everything has had its turn, start over.
+            val all = (kept + top).takeIf { it.size < result.size * 3 / 4 } ?: top.toSet()
+            recentTop = now to all
+        }
+        FeedLog.d("build: ${result.size} in ${clock() - started} ms, top ${result.take(3).map { it.item.title.take(30) }}")
         val updated = shown.toMutableMap()
         top.forEach { id -> updated[id] = (updated[id].orEmpty() + today).distinct() }
         runCatching { relatedCache.saveShownDays(updated) }
@@ -196,7 +216,7 @@ internal class ForYouFeed(
             searches.map { (label, share, query) ->
                 async {
                     val hit = synchronized(topicCache) { topicCache[query] }
-                    val items = if (hit != null && now - hit.first < TOPIC_TTL_MS) {
+                    val items = if (hit != null && now - hit.first < minOf(TOPIC_TTL_MS, ttl)) {
                         hit.second
                     } else {
                         val found = withTimeoutOrNull(TOPIC_TIMEOUT_MS) {
@@ -228,7 +248,7 @@ internal class ForYouFeed(
         return channels.flatMap { channel ->
             val id = channel.channelId!!
             val hit = synchronized(channelUploads) { channelUploads[id] }
-            if (hit != null && now - hit.first < CHANNEL_TTL_MS) return@flatMap hit.second
+            if (hit != null && now - hit.first < minOf(CHANNEL_TTL_MS, ttl)) return@flatMap hit.second
             val items = withTimeoutOrNull(CHANNEL_TIMEOUT_MS) {
                 runCatching { videoSource.channelFeed(id, channel.channelName.orEmpty()).map { it.video } }
                     .recoverCatching { videoSource.channelVideos("https://www.youtube.com/channel/$id").items }
@@ -267,7 +287,7 @@ internal class ForYouFeed(
 
     /** The first trending page, at most once an hour; the ranker keeps only what matches. */
     private suspend fun trending(now: Long): List<VideoItem> {
-        trendingCache?.let { (at, items) -> if (now - at < TRENDING_TTL_MS) return items }
+        trendingCache?.let { (at, items) -> if (now - at < minOf(TRENDING_TTL_MS, ttl)) return items }
         val items = withTimeoutOrNull(CHANNEL_TIMEOUT_MS) {
             runCatching { videoSource.trending(null).items }.getOrNull()
         } ?: return trendingCache?.second.orEmpty()
@@ -294,6 +314,7 @@ internal class ForYouFeed(
         const val FREQUENT_CHANNELS = 8
         const val TOPIC_QUERIES = 6
         const val REFRESH_WINDOW_MS = 6 * 60 * 60 * 1000L
+        const val FRESH_TTL_MS = 10 * 60 * 1000L
         const val TOPIC_MAX_AGE_DAYS = 30
         const val TOPIC_TTL_MS = 60 * 60 * 1000L
         const val TOPIC_TIMEOUT_MS = 10_000L

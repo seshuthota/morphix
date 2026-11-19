@@ -106,6 +106,51 @@ class QueryRuntimeTest {
     }
 
     @Test
+    fun `a pull always fetches, and coming back after a while fetches in the background`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val results = kotlinx.coroutines.flow.MutableSharedFlow<com.morphix.core.api.QueryState>()
+        var observations = 0
+        core.remoteFlows[Sources.RECOMMENDED] = kotlinx.coroutines.flow.flow {
+            observations++
+            results.collect { emit(it) }
+        }
+        var now = 1_000_000L
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val handle = QueryRuntime(core, scope) { now }.handle(Query(Sources.RECOMMENDED, limit = 50))
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("a"))))
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("b")), held = true))
+        kotlin.test.assertNotNull(handle.state.value.pending)
+
+        // A pull with a list waiting still fetches; the next result replaces the list.
+        handle.refresh()
+        assertEquals(2, observations)
+        kotlin.test.assertNull(handle.state.value.pending)
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("c")), held = true))
+        assertEquals(listOf("c"), handle.state.value.rows.map { (it as Row.Video).id })
+
+        // Back soon: nothing happens. Back later: what waits is shown and a new one is fetched.
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("d")), held = true))
+        handle.resume(staleAfterMs = 60_000)
+        assertEquals(2, observations)
+        now += 120_000
+        handle.resume(staleAfterMs = 60_000)
+        assertEquals(listOf("d"), handle.state.value.rows.map { (it as Row.Video).id })
+        assertEquals(3, observations)
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("e"), video("d")), held = true))
+        assertEquals(listOf("d"), handle.state.value.rows.map { (it as Row.Video).id })
+        assertEquals(listOf("e"), handle.state.value.pending!!.newRows.map { (it as Row.Video).id })
+
+        // A video from far down the shown list that moves to the top counts as new.
+        handle.applyPending()
+        val long = (1..30).map { video("x$it") }
+        results.emit(com.morphix.core.api.QueryState.Data(long, held = true))
+        handle.applyPending()
+        results.emit(com.morphix.core.api.QueryState.Data(listOf(video("x30")) + long.dropLast(1), held = true))
+        assertEquals(listOf("x30"), handle.state.value.pending!!.newRows.map { (it as Row.Video).id })
+        scope.cancel()
+    }
+
+    @Test
     fun `identical re-emissions do not change state`() = runTest(UnconfinedTestDispatcher()) {
         val core = FakeCore()
         val rows = core.localRows(Sources.FEED)

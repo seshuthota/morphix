@@ -374,7 +374,8 @@ class ForYouRankerTest {
             emptyMap(),
             listOf(
                 searched("tied", "Rick Astley live in London"),
-                searched("synth", "Best synthpop of the year"),
+                searched("synth", "Synthpop and 80s classics"),
+                searched("onefar", "Best 80s workout"),
                 searched("loose", "90s Hindi Love Songs Music Jukebox")
             ),
             emptyList(),
@@ -400,6 +401,31 @@ class ForYouRankerTest {
         val scored = ForYouRanker.rankScored(seeds, related, emptyList(), emptyList(), emptySet(), emptySet(), now, topics = topics)
         assertEquals("tied", scored.first().item.id)
         assertFalse(scored.first { it.item.id == "filler" }.tied)
+    }
+
+    @Test
+    fun `a word most results of a search share describes the genre and ties nothing`() {
+        val seeds = listOf(ForYouRanker.Seed("s1", "a", 1.0))
+        val topics = mapOf("s1" to ForYouRanker.SeedTopics(null, listOf("funny", "late night", "mullin"), "Comedy", "Trump and Mullin"))
+        fun searched(id: String, title: String) =
+            ForYouRanker.Candidate(video(id, "ch$id", uploadedDaysAgo = 1.0).copy(title = title), ForYouRanker.Origin.Topic, "Comedy", 1.0)
+        val ranked = ForYouRanker.rank(
+            seeds,
+            emptyMap(),
+            listOf(
+                searched("p1", "Funny prank part one"),
+                searched("p2", "Funny village drama"),
+                searched("p3", "Funny uncle clip"),
+                searched("p4", "Funny best moments"),
+                searched("tied", "Mullin on late night")
+            ),
+            emptyList(),
+            emptySet(),
+            emptySet(),
+            now,
+            topics = topics
+        ).map { it.id }
+        assertEquals(listOf("tied"), ranked)
     }
 }
 
