@@ -150,7 +150,8 @@ fun SettingsScreen(
                 onClearNotInterested = viewModel::clearNotInterested,
                 onUpgradeHome = viewModel::upgradeHome,
                 onGroupHistoryByDate = viewModel::groupHistoryByDate,
-                onRemoveDemoScreens = viewModel::removeDemoScreens
+                onRemoveDemoScreens = viewModel::removeDemoScreens,
+                onUseLayoutSearchAndChannel = viewModel::useLayoutSearchAndChannel
             )
             SuggestionsSection(
                 state = suggestions,
@@ -445,7 +446,8 @@ internal fun ForYouSection(
     onClearNotInterested: () -> Unit,
     onUpgradeHome: () -> Unit = {},
     onGroupHistoryByDate: () -> Unit = {},
-    onRemoveDemoScreens: () -> Unit = {}
+    onRemoveDemoScreens: () -> Unit = {},
+    onUseLayoutSearchAndChannel: () -> Unit = {}
 ) {
     SettingsSection("For you")
     if (state.homeUpgradeAvailable) {
@@ -543,6 +545,16 @@ internal fun ForYouSection(
             headlineContent = { Text("Group history by day") },
             supportingContent = { Text("Adds Today, Yesterday and date headings to the Library History list.") },
             trailingContent = { TextButton(onClick = onGroupHistoryByDate) { Text("Add") } }
+        )
+    }
+    if (state.searchAndChannelAvailable) {
+        ListItem(
+            headlineContent = { Text("Customisable search and channel pages") },
+            supportingContent = {
+                Text("Search and channel pages become part of your layout, so the Assistant can change them. Undo from Version history.")
+            },
+            trailingContent = { TextButton(onClick = onUseLayoutSearchAndChannel) { Text("Use") } },
+            modifier = Modifier.testTag("search-channel-upgrade")
         )
     }
     if (state.demoCleanupAvailable) {

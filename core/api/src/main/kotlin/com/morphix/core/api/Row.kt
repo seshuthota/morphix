@@ -51,7 +51,9 @@ sealed interface Row {
         val subscriberCount: Long? = null,
         val description: String? = null,
         /** Epoch millis when the user subscribed, null when the channel is not followed. */
-        val subscribedAt: Long? = null
+        val subscribedAt: Long? = null,
+        /** The page banner; set by the `channel` source only. */
+        val bannerUrl: String? = null
     ) : Row
 
     @Serializable

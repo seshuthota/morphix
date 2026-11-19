@@ -204,6 +204,15 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         description = "A channel's Videos tab. Post-filtered page by page; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
+        name = Sources.CHANNEL,
+        kind = SourceKind.Remote,
+        rowTypes = listOf(RowType.Channel),
+        requiredParams = listOf("channel"),
+        maxLimit = 1,
+        description = "One channel's page header: name, avatar, banner, subscriber count, description " +
+            "and whether the user follows it (subscribedAt, live). params.channel is the channel URL.",
+    ),
+    SourceCapability(
         name = Sources.RELATED,
         kind = SourceKind.Remote,
         rowTypes = listOf(RowType.Video),

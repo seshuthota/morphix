@@ -398,7 +398,7 @@ object JsonSchemaGenerator {
             put("type", buildJsonObject { put("const", "component") })
             put("id", ref("Id"))
             put("component", buildJsonObject { put("const", descriptor.name) })
-            put("props", obj(properties = props))
+            put("props", obj(properties = props, required = descriptor.requiredProps.toList()))
             if (descriptor.rowTypes.isNotEmpty()) {
                 put(
                     "data",
@@ -421,7 +421,7 @@ object JsonSchemaGenerator {
             add("id")
             add("component")
             if (descriptor.requiresData) add("data")
-            addAll(descriptor.requiredProps)
+            if (descriptor.requiredProps.isNotEmpty()) add("props")
         }
         return obj(required = required, properties = properties, description = descriptor.description)
     }
@@ -443,6 +443,19 @@ object JsonSchemaGenerator {
             is PropType.LabelledAction -> ref("LabelledAction")
 
             PropType.Action -> ref("ActionSpec")
+
+            is PropType.Choices -> buildJsonObject {
+                put("type", "array")
+                put("minItems", type.minItems)
+                put("maxItems", type.maxItems)
+                put(
+                    "items",
+                    obj(
+                        required = listOf("label", "value"),
+                        properties = mapOf("label" to text(type.maxLabelLength), "value" to text(type.maxValueLength))
+                    )
+                )
+            }
         }
         return JsonObject(
             base + buildMap<String, JsonElement> {

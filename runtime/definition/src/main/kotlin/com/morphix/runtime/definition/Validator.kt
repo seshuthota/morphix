@@ -655,31 +655,35 @@ object ExperienceValidator {
                 node.onItemClick?.let { spec -> checkAction(spec, node.id, refs, e, catalog, add) }
                 node.itemActions.forEach { item -> checkAction(item.action, node.id, refs, e, catalog, add) }
                 emptyAndButtonActions(node, paramRefs, e, catalog, add)
-                if (node.component == ComponentNames.SEARCH_BAR) {
-                    SearchBarSpec.of(node).writes?.let { name ->
-                        val param = screen.param(name)
-                        when {
-                            param == null -> add(
-                                Codes.UNKNOWN_SCREEN_PARAM,
-                                node.id,
-                                "SearchBar writes '$name', but screen '${screen.id}' has no such param.",
-                                "Declare params.$name on the screen."
-                            )
+                val writes = when (node.component) {
+                    ComponentNames.SEARCH_BAR -> SearchBarSpec.of(node).writes
+                    ComponentNames.FILTER_CHIPS -> FilterChipsSpec.of(node).writes
+                    else -> null
+                }
+                writes?.let { name ->
+                    val label = node.component
+                    val param = screen.param(name)
+                    when {
+                        param == null -> add(
+                            Codes.UNKNOWN_SCREEN_PARAM,
+                            node.id,
+                            "$label writes '$name', but screen '${screen.id}' has no such param.",
+                            "Declare params.$name on the screen."
+                        )
 
-                            param.required -> add(
-                                Codes.INVALID_SCREEN_PARAM,
-                                node.id,
-                                "SearchBar writes required param '$name'.",
-                                "Make the param optional."
-                            )
+                        param.required -> add(
+                            Codes.INVALID_SCREEN_PARAM,
+                            node.id,
+                            "$label writes required param '$name'.",
+                            "Make the param optional."
+                        )
 
-                            param.default == null -> add(
-                                Codes.INVALID_SCREEN_PARAM,
-                                node.id,
-                                "SearchBar writes '$name', which has no default.",
-                                "Give params.$name a default (an empty string shows all rows)."
-                            )
-                        }
+                        param.default == null -> add(
+                            Codes.INVALID_SCREEN_PARAM,
+                            node.id,
+                            "$label writes '$name', which has no default.",
+                            "Give params.$name a default (an empty string shows all rows)."
+                        )
                     }
                 }
             }
@@ -1201,6 +1205,30 @@ object PropChecks {
         is PropType.LabelledAction -> checkLabelledAction(type, value)
 
         PropType.Action -> checkActionObject(value)
+
+        is PropType.Choices -> checkChoices(type, value)
+    }
+
+    private fun checkChoices(type: PropType.Choices, value: JsonElement): Pair<String, String>? {
+        val array = value as? kotlinx.serialization.json.JsonArray ?: return Codes.INVALID_PROP_TYPE to "expected [{label, value}, ...]."
+        if (array.size !in type.minItems..type.maxItems) {
+            return Codes.PROP_OUT_OF_RANGE to "needs ${type.minItems} to ${type.maxItems} options."
+        }
+        val values = mutableSetOf<String>()
+        array.forEach { element ->
+            val obj = element as? JsonObject ?: return Codes.INVALID_PROP_TYPE to "each option is {label, value}."
+            if (!obj.keys.all { it == "label" || it == "value" }) return Codes.INVALID_PROP_TYPE to "an option has only label and value."
+            val label = (obj["label"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: return Codes.INVALID_PROP_TYPE to "option label must be a string."
+            val choice = (obj["value"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: return Codes.INVALID_PROP_TYPE to "option value must be a string."
+            if (label.isBlank() || label.length > type.maxLabelLength) {
+                return Codes.PROP_OUT_OF_RANGE to "option label must be 1–${type.maxLabelLength} characters."
+            }
+            if (choice.length > type.maxValueLength) return Codes.PROP_OUT_OF_RANGE to "option value is longer than ${type.maxValueLength}."
+            if (!values.add(choice)) return Codes.PROP_OUT_OF_RANGE to "option value '$choice' appears twice."
+        }
+        return null
     }
 
     private fun checkLabelledAction(type: PropType.LabelledAction, value: JsonElement): Pair<String, String>? {
@@ -1236,5 +1264,6 @@ object PropChecks {
         is PropType.Text -> "Use a string of at most ${type.maxLength} characters."
         is PropType.LabelledAction -> "Use {\"label\": \"...\", \"action\": {\"action\": \"navigate\", \"args\": {...}}}."
         PropType.Action -> "Use {\"action\": \"navigate\", \"args\": {...}}."
+        is PropType.Choices -> "Use ${type.minItems}–${type.maxItems} options like [{\"label\": \"All\", \"value\": \"all\"}]."
     }
 }

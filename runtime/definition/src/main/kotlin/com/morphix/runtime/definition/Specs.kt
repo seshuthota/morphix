@@ -99,11 +99,52 @@ data class VideoListSpec(
     }
 }
 
-data class SearchBarSpec(val placeholder: String, val writes: String?) {
+data class SearchBarSpec(
+    val placeholder: String,
+    val writes: String?,
+    /** With [writes]: rewrite the param only on submit, not while typing. */
+    val writeOnSubmit: Boolean = false,
+    val suggestions: Boolean = false
+) {
     companion object {
         fun of(node: Node.Component): SearchBarSpec {
             val p = PropReader(node, ComponentRegistry.searchBar)
-            return SearchBarSpec(p.string("placeholder"), p.string("writes").takeIf { it.isNotBlank() })
+            return SearchBarSpec(
+                p.string("placeholder"),
+                p.string("writes").takeIf { it.isNotBlank() },
+                writeOnSubmit = p.string("writeOn") == "submit",
+                suggestions = p.bool("suggestions")
+            )
+        }
+    }
+}
+
+data class Choice(val label: String, val value: String)
+
+data class FilterChipsSpec(val writes: String?, val options: List<Choice>) {
+    companion object {
+        fun of(node: Node.Component): FilterChipsSpec {
+            val p = PropReader(node, ComponentRegistry.filterChips)
+            return FilterChipsSpec(p.string("writes").takeIf { it.isNotBlank() }, p.choices("options"))
+        }
+    }
+}
+
+data class ChannelHeaderSpec(
+    val showBanner: Boolean,
+    val showSubscriberCount: Boolean,
+    val showSubscribeButton: Boolean,
+    val showDescription: Boolean
+) {
+    companion object {
+        fun of(node: Node.Component): ChannelHeaderSpec {
+            val p = PropReader(node, ComponentRegistry.channelHeader)
+            return ChannelHeaderSpec(
+                p.bool("showBanner"),
+                p.bool("showSubscriberCount"),
+                p.bool("showSubscribeButton"),
+                p.bool("showDescription")
+            )
         }
     }
 }
@@ -259,6 +300,13 @@ private class PropReader(private val node: Node.Component, private val descripto
     fun int(name: String): Int = (pick(name) as? JsonPrimitive)?.intOrNull ?: 1
 
     fun string(name: String): String = (pick(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
+
+    fun choices(name: String): List<Choice> = (pick(name) as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val label = (obj["label"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        val value = (obj["value"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        Choice(label, value)
+    }
 
     fun labelledAction(name: String): LabelledActionSpec? {
         val value = pick(name) as? JsonObject ?: return null

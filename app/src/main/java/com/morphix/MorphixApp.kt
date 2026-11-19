@@ -110,6 +110,7 @@ import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.NativeScreens
 import com.morphix.runtime.definition.NavLabels
 import com.morphix.runtime.definition.NavTab
+import com.morphix.runtime.definition.SearchAndChannel
 import com.morphix.runtime.definition.TabIcon
 import com.morphix.runtime.engine.ScreenKey
 import com.morphix.runtime.engine.VersionInfo
@@ -120,11 +121,36 @@ import com.morphix.workflows.WorkflowRunsScreen
 import kotlinx.coroutines.launch
 
 /** The shell's back stack root for a tab or navigate target. */
-private fun rootFor(screen: String, params: Map<String, String> = emptyMap()): NavKey = when (screen) {
-    NativeScreens.SEARCH -> SearchDestination
+private fun rootFor(experience: Experience, screen: String, params: Map<String, String> = emptyMap()): NavKey = when (screen) {
+    NativeScreens.SEARCH -> searchKey(experience, params[SearchAndChannel.QUERY_PARAM])
     NativeScreens.SETTINGS -> SettingsDestination
     else -> DynamicDestination(screen, params)
 }
+
+/** Search: the definition's screen when it has one (P8), the native screen otherwise. */
+private fun searchKey(experience: Experience, query: String? = null): NavKey =
+    if (experience.screen(SearchAndChannel.SEARCH) != null) {
+        DynamicDestination(
+            SearchAndChannel.SEARCH,
+            query?.takeIf {
+                it.isNotBlank()
+            }?.let { mapOf(SearchAndChannel.QUERY_PARAM to it) }.orEmpty()
+        )
+    } else {
+        SearchDestination
+    }
+
+/** A channel page: the definition's screen when it takes the channel URL, the native one otherwise. */
+private fun channelKey(experience: Experience, url: String): NavKey =
+    if (experience.screen(SearchAndChannel.CHANNEL)?.param(SearchAndChannel.CHANNEL_PARAM) != null) {
+        DynamicDestination(SearchAndChannel.CHANNEL, mapOf(SearchAndChannel.CHANNEL_PARAM to url))
+    } else {
+        ChannelDestination(url)
+    }
+
+/** `native.search` and the definition's search screen are the same place. */
+private fun canonicalScreen(experience: Experience, screen: String): String =
+    if (screen == NativeScreens.SEARCH && experience.screen(SearchAndChannel.SEARCH) != null) SearchAndChannel.SEARCH else screen
 
 internal fun TabIcon.vector(): ImageVector = when (this) {
     TabIcon.Home -> Icons.Filled.Home
@@ -183,7 +209,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         val tabs: List<NavTab> = experience.navigation.tabs
         // One back stack per tab, keyed by tab id and target so a retargeted tab gets a fresh root.
         val stacks: Map<String, NavBackStack<NavKey>> = tabs.associate { tab ->
-            tab.id to key(tab.id, tab.screen) { rememberNavBackStack(rootFor(tab.screen)) }
+            tab.id to key(tab.id, canonicalScreen(experience, tab.screen)) { rememberNavBackStack(rootFor(experience, tab.screen)) }
         }
         val startTab = tabs.firstOrNull { it.screen == experience.navigation.startScreen } ?: tabs.first()
         var selectedTabId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -220,7 +246,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
             ShellOverflowMenu(
                 canUndo = head?.parentId != null,
                 onAssistant = { assistantOpen = true },
-                onSearch = if (withSearch) ({ stack.add(SearchDestination) }) else null,
+                onSearch = if (withSearch) ({ stack.add(searchKey(experience)) }) else null,
                 onSettings = { stack.add(SettingsDestination) },
                 onUndo = {
                     viewModel.undoDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
@@ -282,7 +308,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                     VideoDestination(link.videoId, link.startMs)
                 )
 
-                is ParsedLink.Channel -> stack.add(ChannelDestination(link.url))
+                is ParsedLink.Channel -> stack.add(channelKey(experience, link.url))
             }
             viewModel.consumePendingLink()
         }
@@ -294,23 +320,33 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                     when (command) {
                         is UiCommand.Navigate -> {
                             val query = command.params["query"]
-                            val target = tabs.firstOrNull { it.screen == command.screen }
+                            val screen = canonicalScreen(experience, command.screen)
+                            val target = tabs.firstOrNull { canonicalScreen(experience, it.screen) == screen }
+                            val dynamicSearch = screen == SearchAndChannel.SEARCH && experience.screen(screen) != null
                             when {
+                                // A search tab's own screen takes the text, as if typed there.
+                                target != null && dynamicSearch && query != null -> {
+                                    selectTab(target)
+                                    viewModel.screenRegistry.acquire(SearchAndChannel.SEARCH).setParam(SearchAndChannel.QUERY_PARAM, query)
+                                }
+
                                 target != null -> selectTab(target)
 
                                 NativeScreens.isNative(command.screen) ||
-                                    experience.screen(command.screen) != null -> stack.add(rootFor(command.screen, command.params))
+                                    experience.screen(
+                                        command.screen
+                                    ) != null -> stack.add(rootFor(experience, command.screen, command.params))
 
                                 else -> scope.launch { snackbar.showSnackbar("Unknown screen '${command.screen}'") }
                             }
-                            if (command.screen == NativeScreens.SEARCH && query != null) pendingSearch = query
+                            if (command.screen == NativeScreens.SEARCH && !dynamicSearch && query != null) pendingSearch = query
                         }
 
                         is UiCommand.OpenVideo -> stack.add(
                             VideoDestination(command.videoId, command.startMs ?: 0L)
                         )
 
-                        is UiCommand.OpenChannel -> stack.add(ChannelDestination(command.url))
+                        is UiCommand.OpenChannel -> stack.add(channelKey(experience, command.url))
 
                         UiCommand.Back -> if (stack.size > 1) {
                             stack.removeAt(stack.lastIndex)
@@ -376,141 +412,146 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         ) { padding ->
             val contentPadding = if (fullscreen) PaddingValues(0.dp) else padding
             Box(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
-                NavDisplay(
-                    backStack = stack,
-                    onBack = {
-                        when {
-                            stack.size > 1 -> stack.removeAt(stack.lastIndex)
-                            tab != startTab -> goStart()
-                            else -> activity?.finish()
-                        }
-                    },
-                    entryDecorators = listOf(
-                        rememberSaveableStateHolderNavEntryDecorator(),
-                        rememberViewModelStoreNavEntryDecorator()
-                    ),
-                    entryProvider = entryProvider {
-                        entry<DynamicDestination> { destination ->
-                            val controller = remember(destination) {
-                                viewModel.screenRegistry.acquire(destination.screenId, destination.params)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.morphix.runtime.ui.LocalSearchAssist provides viewModel.searchAssist
+                ) {
+                    NavDisplay(
+                        backStack = stack,
+                        onBack = {
+                            when {
+                                stack.size > 1 -> stack.removeAt(stack.lastIndex)
+                                tab != startTab -> goStart()
+                                else -> activity?.finish()
                             }
-                            DynamicScreen(
-                                controller = controller,
-                                stateOwner = activity as? androidx.lifecycle.ViewModelStoreOwner,
-                                topBarActions = { shellMenu() },
-                                showBrand = stack.firstOrNull() == destination,
-                                onBack = if (stack.firstOrNull() == destination) {
-                                    null
-                                } else {
-                                    { stack.removeAt(stack.lastIndex) }
-                                },
-                                onAddToCollection = { row -> addToCollectionVideo = row.id },
-                                onManageCollection = { row, change -> managedCollection = row to change },
-                                onQueue = { row, next ->
-                                    viewModel.perform(if (next) Action.QueuePlayNext(row.id) else Action.QueueAdd(row.id))
+                        },
+                        entryDecorators = listOf(
+                            rememberSaveableStateHolderNavEntryDecorator(),
+                            rememberViewModelStoreNavEntryDecorator()
+                        ),
+                        entryProvider = entryProvider {
+                            entry<DynamicDestination> { destination ->
+                                val controller = remember(destination) {
+                                    viewModel.screenRegistry.acquire(destination.screenId, destination.params)
                                 }
-                            )
+                                DynamicScreen(
+                                    controller = controller,
+                                    stateOwner = activity as? androidx.lifecycle.ViewModelStoreOwner,
+                                    // Search has no search button of its own.
+                                    topBarActions = { shellMenuFor(destination.screenId != SearchAndChannel.SEARCH) },
+                                    showBrand = stack.firstOrNull() == destination,
+                                    onBack = if (stack.firstOrNull() == destination) {
+                                        null
+                                    } else {
+                                        { stack.removeAt(stack.lastIndex) }
+                                    },
+                                    onAddToCollection = { row -> addToCollectionVideo = row.id },
+                                    onManageCollection = { row, change -> managedCollection = row to change },
+                                    onQueue = { row, next ->
+                                        viewModel.perform(if (next) Action.QueuePlayNext(row.id) else Action.QueueAdd(row.id))
+                                    }
+                                )
+                            }
+                            entry<SearchDestination> {
+                                SearchScreen(
+                                    initialQuery = pendingSearch,
+                                    onInitialQueryConsumed = { pendingSearch = null },
+                                    onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
+                                    onChannelClick = { url -> stack.add(channelKey(experience, url)) },
+                                    // Search is this screen; its menu has no search button.
+                                    menu = { shellMenuFor(false) },
+                                    onBack = if (stack.size > 1) {
+                                        { stack.removeAt(stack.lastIndex) }
+                                    } else {
+                                        null
+                                    },
+                                    videoMenu = { videoId ->
+                                        com.morphix.core.designsystem.component.videoMenuEntries(
+                                            videoId = videoId,
+                                            onQueue = { id, next ->
+                                                viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
+                                            },
+                                            onAddToCollection = { id -> addToCollectionVideo = id }
+                                        )
+                                    }
+                                )
+                            }
+                            entry<SettingsDestination> {
+                                SettingsScreen(
+                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onOpenDebug = if (BuildConfig.DEBUG) {
+                                        { stack.add(DebugDestination) }
+                                    } else {
+                                        null
+                                    },
+                                    onOpenExperienceDebug = if (BuildConfig.DEBUG) {
+                                        { stack.add(ExperienceDebugDestination) }
+                                    } else {
+                                        null
+                                    },
+                                    menu = shellMenu,
+                                    onOpenWorkflowRuns = { stack.add(WorkflowRunsDestination) },
+                                    onOpenDownloads = { stack.add(DownloadsDestination) }
+                                )
+                            }
+                            entry<WorkflowRunsDestination> {
+                                WorkflowRunsScreen(
+                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    menu = shellMenu
+                                )
+                            }
+                            entry<VersionHistoryDestination> {
+                                VersionHistoryScreen(
+                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    menu = shellMenu
+                                )
+                            }
+                            entry<DownloadsDestination> {
+                                DownloadsScreen(
+                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onPlay = { videoId -> stack.add(VideoDestination(videoId)) },
+                                    menu = shellMenu
+                                )
+                            }
+                            entry<ExperienceDebugDestination> {
+                                ExperienceDebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
+                            }
+                            entry<DebugDestination> {
+                                DebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
+                            }
+                            entry<VideoDestination> { destination ->
+                                VideoScreen(
+                                    videoId = destination.videoId,
+                                    startPositionMs = destination.startMs,
+                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onChannelClick = { url -> stack.add(channelKey(experience, url)) },
+                                    onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
+                                    onFullscreenChange = { fullscreen = it },
+                                    videoScreen = experience.videoScreen,
+                                    onAddToCollection = { videoId -> addToCollectionVideo = videoId },
+                                    onQueue = { videoId, next ->
+                                        viewModel.perform(if (next) Action.QueuePlayNext(videoId) else Action.QueueAdd(videoId))
+                                    }
+                                )
+                            }
+                            entry<ChannelDestination> { destination ->
+                                ChannelScreen(
+                                    channelUrl = destination.url,
+                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
+                                    videoMenu = { videoId ->
+                                        com.morphix.core.designsystem.component.videoMenuEntries(
+                                            videoId = videoId,
+                                            onQueue = { id, next ->
+                                                viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
+                                            },
+                                            onAddToCollection = { id -> addToCollectionVideo = id }
+                                        )
+                                    }
+                                )
+                            }
                         }
-                        entry<SearchDestination> {
-                            SearchScreen(
-                                initialQuery = pendingSearch,
-                                onInitialQueryConsumed = { pendingSearch = null },
-                                onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
-                                onChannelClick = { url -> stack.add(ChannelDestination(url)) },
-                                // Search is this screen; its menu has no search button.
-                                menu = { shellMenuFor(false) },
-                                onBack = if (stack.size > 1) {
-                                    { stack.removeAt(stack.lastIndex) }
-                                } else {
-                                    null
-                                },
-                                videoMenu = { videoId ->
-                                    com.morphix.core.designsystem.component.videoMenuEntries(
-                                        videoId = videoId,
-                                        onQueue = { id, next ->
-                                            viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
-                                        },
-                                        onAddToCollection = { id -> addToCollectionVideo = id }
-                                    )
-                                }
-                            )
-                        }
-                        entry<SettingsDestination> {
-                            SettingsScreen(
-                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                onOpenDebug = if (BuildConfig.DEBUG) {
-                                    { stack.add(DebugDestination) }
-                                } else {
-                                    null
-                                },
-                                onOpenExperienceDebug = if (BuildConfig.DEBUG) {
-                                    { stack.add(ExperienceDebugDestination) }
-                                } else {
-                                    null
-                                },
-                                menu = shellMenu,
-                                onOpenWorkflowRuns = { stack.add(WorkflowRunsDestination) },
-                                onOpenDownloads = { stack.add(DownloadsDestination) }
-                            )
-                        }
-                        entry<WorkflowRunsDestination> {
-                            WorkflowRunsScreen(
-                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                menu = shellMenu
-                            )
-                        }
-                        entry<VersionHistoryDestination> {
-                            VersionHistoryScreen(
-                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                menu = shellMenu
-                            )
-                        }
-                        entry<DownloadsDestination> {
-                            DownloadsScreen(
-                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                onPlay = { videoId -> stack.add(VideoDestination(videoId)) },
-                                menu = shellMenu
-                            )
-                        }
-                        entry<ExperienceDebugDestination> {
-                            ExperienceDebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
-                        }
-                        entry<DebugDestination> {
-                            DebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
-                        }
-                        entry<VideoDestination> { destination ->
-                            VideoScreen(
-                                videoId = destination.videoId,
-                                startPositionMs = destination.startMs,
-                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                onChannelClick = { url -> stack.add(ChannelDestination(url)) },
-                                onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
-                                onFullscreenChange = { fullscreen = it },
-                                videoScreen = experience.videoScreen,
-                                onAddToCollection = { videoId -> addToCollectionVideo = videoId },
-                                onQueue = { videoId, next ->
-                                    viewModel.perform(if (next) Action.QueuePlayNext(videoId) else Action.QueueAdd(videoId))
-                                }
-                            )
-                        }
-                        entry<ChannelDestination> { destination ->
-                            ChannelScreen(
-                                channelUrl = destination.url,
-                                onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                onVideoClick = { videoId -> stack.add(VideoDestination(videoId)) },
-                                videoMenu = { videoId ->
-                                    com.morphix.core.designsystem.component.videoMenuEntries(
-                                        videoId = videoId,
-                                        onQueue = { id, next ->
-                                            viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
-                                        },
-                                        onAddToCollection = { id -> addToCollectionVideo = id }
-                                    )
-                                }
-                            )
-                        }
-                    }
-                )
+                    )
+                }
                 // YouTube-style mini player: the video itself, floating above the bottom bar.
                 if (playback.hasVideo && !onVideoScreen && !fullscreen && !inPip) {
                     FloatingMiniPlayer(

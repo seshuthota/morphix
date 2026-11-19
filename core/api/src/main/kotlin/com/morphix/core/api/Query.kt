@@ -12,6 +12,7 @@ object Sources {
     const val SUBSCRIPTIONS = "subscriptions"
     const val SEARCH = "search"
     const val CHANNEL_VIDEOS = "channelVideos"
+    const val CHANNEL = "channel"
     const val RELATED = "related"
     const val TRENDING = "trending"
     const val RECOMMENDED = "recommended"
@@ -26,6 +27,7 @@ object Sources {
         SUBSCRIPTIONS,
         SEARCH,
         CHANNEL_VIDEOS,
+        CHANNEL,
         RELATED,
         TRENDING,
         RECOMMENDED,

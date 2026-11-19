@@ -54,7 +54,8 @@ class CatalogTest {
                     assertTrue(source.description.contains("no cursor"), source.name)
                 }
 
-                SourceKind.Remote -> assertEquals(50, source.maxLimit, source.name)
+                // The channel header is one row, not a list.
+                SourceKind.Remote -> assertEquals(if (source.name == Sources.CHANNEL) 1 else 50, source.maxLimit, source.name)
             }
         }
     }

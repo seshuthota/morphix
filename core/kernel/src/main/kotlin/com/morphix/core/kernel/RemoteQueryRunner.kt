@@ -22,6 +22,7 @@ import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.RecommendationFeedback
 import com.morphix.data.local.RecommendationFeedbackRepository
+import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.local.WatchSnapshot
 import com.morphix.data.youtube.VideoSource
 import java.util.UUID
@@ -30,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -49,6 +51,7 @@ internal class RemoteQueryRunner(
     private val forYou: ForYouFeed? = null,
     private val feedRepository: FeedRepository? = null,
     private val feedbackRepository: RecommendationFeedbackRepository? = null,
+    private val subscriptions: SubscriptionRepository? = null,
     capacity: Int = CURSOR_CAPACITY
 ) {
     private val cursors = CursorCache(capacity)
@@ -64,6 +67,7 @@ internal class RemoteQueryRunner(
 
     fun first(query: Query): Flow<QueryState> {
         if (query.source == Sources.RECOMMENDED) return recommendedFlow(query)
+        if (query.source == Sources.CHANNEL) return channelFlow(query)
         return flow {
             emit(QueryState.Loading)
             emit(firstPage(query))
@@ -116,6 +120,42 @@ internal class RemoteQueryRunner(
                 }
             }
     }
+
+    /**
+     * One channel's header. The page is fetched once; whether the user follows it stays live, so
+     * Subscribe and Unsubscribe show at once wherever the header is.
+     */
+    private fun channelFlow(query: Query): Flow<QueryState> = flow {
+        validationProblem(query)?.let { problem ->
+            emit(QueryState.Failed(SourceError.Unknown(problem)))
+            return@flow
+        }
+        emit(QueryState.Loading)
+        val channel = try {
+            videoSource.channel(query.params["channel"].orEmpty())
+        } catch (error: Exception) {
+            emit(QueryState.Failed(error.toSourceError()))
+            return@flow
+        }
+        val followedAt = subscriptions?.subscriptions
+            ?.map { list -> list.firstOrNull { it.channelId == channel.id }?.subscribedAt }
+            ?: flowOf(null)
+        emitAll(
+            followedAt.distinctUntilChanged().map { at ->
+                QueryState.Data(listOf(channel.toChannelRow().copy(subscribedAt = at, bannerUrl = channel.bannerUrl)))
+            }
+        )
+    }
+
+    private fun ChannelSummary.toChannelRow(): Row.Channel = Row.Channel(
+        id = id,
+        url = url,
+        name = name,
+        avatarUrl = avatarUrl,
+        subscriberCount = subscriberCount,
+        description = description,
+        subscribedAt = null
+    )
 
     private fun seedSignature(history: List<com.morphix.core.model.HistoryEntry>): List<String> = if (forYou == null) {
         history.take(RECOMMENDED_SEEDS).map { it.videoId }
@@ -269,15 +309,7 @@ internal class RemoteQueryRunner(
 
         return items.mapNotNull { item ->
             when (item) {
-                is RemoteItem.Channel -> Row.Channel(
-                    id = item.item.id,
-                    url = item.item.url,
-                    name = item.item.name,
-                    avatarUrl = item.item.avatarUrl,
-                    subscriberCount = item.item.subscriberCount,
-                    description = item.item.description,
-                    subscribedAt = null
-                )
+                is RemoteItem.Channel -> item.item.toChannelRow()
 
                 is RemoteItem.Video -> {
                     val row = item.item.toRow(snapshots[item.item.id], item.reason)

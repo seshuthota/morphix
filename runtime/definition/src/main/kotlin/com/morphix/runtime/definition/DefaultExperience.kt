@@ -147,7 +147,8 @@ fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenS
             ),
             sort = SortSpec("position"),
             limit = 200
-        )
+        ),
+        *SearchAndChannel.dataSources.toList().toTypedArray()
     ),
     screens = listOf(
         Screen(
@@ -493,7 +494,9 @@ fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenS
                     )
                 )
             )
-        )
+        ),
+        SearchAndChannel.searchScreen(),
+        SearchAndChannel.channelScreen()
     ),
     videoScreen = videoScreen
 )

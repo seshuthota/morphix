@@ -95,6 +95,7 @@ class MorphixKernel @Inject constructor(
         ),
         feedRepository = feedRepository,
         feedbackRepository = feedbackRepository,
+        subscriptions = subscriptionRepository,
     )
 
     private val _events = MutableSharedFlow<AppEvent>(

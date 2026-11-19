@@ -61,7 +61,9 @@ Added in schema v5:
 
 ### Navigation
 
-Tab: `id`, `screen` (definition screen id, `native.search` or `native.settings`), `label` (≤20
+Tab: `id`, `screen` (definition screen id, `native.search` or `native.settings`; when the definition
+has a `search` screen, `native.search` opens it, and `openChannel` opens a `channel` screen that
+declares a `url` param), `label` (≤20
 chars), `icon` home \| search \| library \| star \| favorite \| person \| list \| settings \|
 trending \| subscriptions \| history \| explore \| bookmark \| school \| music \| game \| playlist \|
 clock (the last ten are new in v5). `startScreen` must be one of the tabs' screens. `labels` always
@@ -98,8 +100,13 @@ A screen may declare `params: [{name, required, default?}]` (≤10, unique, id s
 passed by `navigate.params`. A data source param and an action arg accept
 `{"ref": "screen.param.<name>"}`. A screen's data source that uses a param must be bound only on
 screens that declare it. Only an optional param may have a `default` (≤200 characters); it fills the
-param when the screen opens without a value, so the source binds from the start. A `SearchBar` with
-`writes` may only name a defaulted optional param on its screen. `Text.text` is literal, never a ref.
+param when the screen opens without a value, so the source binds from the start. A `SearchBar` or
+`FilterChips` with `writes` may only name a defaulted optional param on its screen. `Text.text` is
+literal, never a ref.
+
+A bound source whose **required** catalog param resolves to blank text (the `search` source before
+anything is typed) is **idle**: it is not observed, and every component bound to it renders nothing
+(lists, `EmptyHint`, `ChannelHeader`); a section of idle lists hides.
 
 ### Screens and nodes
 
@@ -182,13 +189,28 @@ query's limit. Props: `label` (≤60), `icon` star \| play \| channel \| collect
 **Button** — runs one action. Props: `label` (≤40, default "Continue"), `style` filled \| outlined
 \| text, `action` (`{action, args}`, **required**).
 
-**EmptyHint** — optional `data`. With data it shows only while that source is empty; without data
-it always shows. Props: `title` (≤80), `message` (≤200), `action` (`{label ≤40, action}`, optional).
+**EmptyHint** — optional `data`. With data it shows only while that source has loaded and is empty
+(not while it is idle); without data it always shows. Props: `title` (≤80), `message` (≤200), `action` (`{label ≤40, action}`, optional).
 
-**SearchBar** — `placeholder` (≤60). By default submitting opens `native.search` with the text.
+**SearchBar** — `placeholder` (≤60). By default submitting opens the search screen with the text.
 `writes` names a defaulted optional screen param: typing writes the text there after a short pause
 (and submitting writes at once), the screen's data sources rebind, and clearing the text restores
-the default. The history source's `q` param is the first use.
+the default. The history source's `q` param is the first use. `writeOn` type (default) \| submit:
+submit writes only on the keyboard's search key, for remote searches. `suggestions` (bool, default
+false) lists recent searches under the field and YouTube's suggestions while typing. The field
+starts with the param's current value. A submitted search (any bar without `writes`, or with
+`writeOn: submit` or `suggestions`) is saved to recent searches and, when the user opted in, the
+usage log.
+
+**FilterChips** — a chip row writing a screen param. Props (both **required**): `writes` (a
+defaulted optional param, as for SearchBar) and `options`: 2–8 `{label ≤20, value ≤40}` with
+distinct values. The chip whose value equals the param is selected; tapping one rebinds the
+screen's sources.
+
+**ChannelHeader** — requires `data` producing channel rows (the `channel` source); shows the first
+row's banner, avatar, name, subscriber count and a Subscribe / Subscribed button (subscribe,
+unsubscribe). The screen's top bar shows the channel's name once it has loaded. Props:
+`showBanner`, `showSubscriberCount`, `showSubscribeButton`, `showDescription` (all default true).
 
 **Text** — `text` (≤200, literal), `style` title \| body \| caption, `align` start \| center \| end.
 
@@ -506,6 +528,34 @@ collection.
         "field": "position"
       },
       "limit": 200
+    },
+    "searchResults": {
+      "source": "search",
+      "params": {
+        "text": {
+          "ref": "screen.param.query"
+        },
+        "kind": {
+          "ref": "screen.param.kind"
+        }
+      }
+    },
+    "channelInfo": {
+      "source": "channel",
+      "params": {
+        "channel": {
+          "ref": "screen.param.url"
+        }
+      },
+      "limit": 1
+    },
+    "channelUploads": {
+      "source": "channelVideos",
+      "params": {
+        "channel": {
+          "ref": "screen.param.url"
+        }
+      }
     }
   },
   "screens": [
@@ -964,6 +1014,142 @@ collection.
       "params": [
         {
           "name": "collectionId",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "Search",
+      "root": {
+        "type": "container",
+        "id": "search_root",
+        "kind": "column",
+        "children": [
+          {
+            "type": "component",
+            "id": "search_bar",
+            "component": "SearchBar",
+            "props": {
+              "placeholder": "Search YouTube",
+              "writes": "query",
+              "writeOn": "submit",
+              "suggestions": true
+            }
+          },
+          {
+            "type": "component",
+            "id": "search_kind",
+            "component": "FilterChips",
+            "props": {
+              "writes": "kind",
+              "options": [
+                {
+                  "label": "All",
+                  "value": "all"
+                },
+                {
+                  "label": "Videos",
+                  "value": "videos"
+                },
+                {
+                  "label": "Channels",
+                  "value": "channels"
+                }
+              ]
+            }
+          },
+          {
+            "type": "component",
+            "id": "search_empty",
+            "component": "EmptyHint",
+            "props": {
+              "title": "No results",
+              "message": "Nothing matched. Try different words or another filter."
+            },
+            "data": "searchResults"
+          },
+          {
+            "type": "container",
+            "id": "search_channels_section",
+            "kind": "section",
+            "title": "Channels",
+            "children": [
+              {
+                "type": "component",
+                "id": "search_channels",
+                "component": "ChannelList",
+                "props": {
+                  "maxItems": 3,
+                  "showSubscriberCount": true
+                },
+                "data": "searchResults"
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "search_videos_section",
+            "kind": "section",
+            "title": "Videos",
+            "children": [
+              {
+                "type": "component",
+                "id": "search_videos",
+                "component": "VideoList",
+                "props": {
+                  "cardStyle": "compact",
+                  "paginate": true
+                },
+                "data": "searchResults"
+              }
+            ]
+          }
+        ]
+      },
+      "params": [
+        {
+          "name": "query",
+          "default": ""
+        },
+        {
+          "name": "kind",
+          "default": "all"
+        }
+      ]
+    },
+    {
+      "id": "channel",
+      "title": "Channel",
+      "root": {
+        "type": "container",
+        "id": "channel_root",
+        "kind": "column",
+        "children": [
+          {
+            "type": "component",
+            "id": "channel_header",
+            "component": "ChannelHeader",
+            "data": "channelInfo"
+          },
+          {
+            "type": "component",
+            "id": "channel_videos",
+            "component": "VideoList",
+            "props": {
+              "paginate": true,
+              "showChannelName": false,
+              "showChannelAvatar": false,
+              "whenEmpty": "message",
+              "emptyMessage": "This channel has no videos."
+            },
+            "data": "channelUploads"
+          }
+        ]
+      },
+      "params": [
+        {
+          "name": "url",
           "required": true
         }
       ]

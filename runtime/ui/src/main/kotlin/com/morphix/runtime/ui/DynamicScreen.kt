@@ -63,6 +63,7 @@ import com.morphix.core.designsystem.component.ErrorState
 import com.morphix.core.designsystem.component.LoadingState
 import com.morphix.runtime.definition.CardStyleSpec
 import com.morphix.runtime.definition.ListLayout
+import com.morphix.runtime.definition.components
 import com.morphix.runtime.engine.ScreenController
 import com.morphix.runtime.engine.ScreenSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -98,7 +99,8 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         onAddToCollection = onAddToCollection,
         onManageCollection = onManageCollection,
         onQueue = onQueue,
-        onSetNote = { nodeId, row, text -> viewModelScope.launch { controller.setNote(nodeId, row, text) } }
+        onSetNote = { nodeId, row, text -> viewModelScope.launch { controller.setNote(nodeId, row, text) } },
+        onToggleSubscription = { row -> viewModelScope.launch { controller.toggleSubscription(row) } }
     )
 }
 
@@ -160,124 +162,130 @@ fun ScreenContent(
 ) {
     val screen = snapshot.screen
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            // Pull down to refresh; the bar keeps only the title and the shell's actions.
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (showBrand) BrandMark(Modifier.padding(end = 6.dp))
-                        Text(
-                            text = screen?.title ?: "Morphix",
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.5).sp,
-                            maxLines = 1
-                        )
-                    }
-                },
-                navigationIcon = {
-                    if (onBack != null) {
-                        androidx.compose.material3.IconButton(onClick = onBack) {
-                            androidx.compose.material3.Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back"
+    // A channel page is titled with the channel's name once its header has loaded.
+    val headerName = screen?.root?.components()
+        ?.firstOrNull { it.component == com.morphix.runtime.definition.ComponentNames.CHANNEL_HEADER }
+        ?.let { node -> snapshot.sources[node.id]?.rows?.filterIsInstance<com.morphix.core.api.Row.Channel>()?.firstOrNull()?.name }
+    androidx.compose.runtime.CompositionLocalProvider(LocalScreenParams provides snapshot.params) {
+        Scaffold(
+            modifier = modifier,
+            topBar = {
+                // Pull down to refresh; the bar keeps only the title and the shell's actions.
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (showBrand) BrandMark(Modifier.padding(end = 6.dp))
+                            Text(
+                                text = headerName ?: screen?.title ?: "Morphix",
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.5).sp,
+                                maxLines = 1
                             )
                         }
-                    }
-                },
-                actions = { topBarActions() },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface
+                    },
+                    navigationIcon = {
+                        if (onBack != null) {
+                            androidx.compose.material3.IconButton(onClick = onBack) {
+                                androidx.compose.material3.Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back"
+                                )
+                            }
+                        }
+                    },
+                    actions = { topBarActions() },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surface
+                    )
                 )
-            )
-        }
-    ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = snapshot.isRefreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize().padding(padding)
-        ) {
-            when {
-                !snapshot.loaded -> LoadingState(Modifier.fillMaxSize())
+            }
+        ) { padding ->
+            PullToRefreshBox(
+                isRefreshing = snapshot.isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize().padding(padding)
+            ) {
+                when {
+                    !snapshot.loaded -> LoadingState(Modifier.fillMaxSize())
 
-                screen == null -> EmptyState(
-                    title = "Screen not found",
-                    message = "This tab points at a screen the current experience does not define.",
-                    modifier = Modifier.fillMaxSize().testTag("missing-screen")
-                )
+                    screen == null -> EmptyState(
+                        title = "Screen not found",
+                        message = "This tab points at a screen the current experience does not define.",
+                        modifier = Modifier.fillMaxSize().testTag("missing-screen")
+                    )
 
-                else -> CompositionLocalProvider(LocalSources provides snapshot.sources) {
-                    when (val body = ScreenLayout.body(screen, snapshot.sources, snapshot.selectedTabId)) {
-                        ScreenBody.FullLoading -> LoadingState(Modifier.fillMaxSize().testTag("full-loading"))
+                    else -> CompositionLocalProvider(LocalSources provides snapshot.sources) {
+                        when (val body = ScreenLayout.body(screen, snapshot.sources, snapshot.selectedTabId)) {
+                            ScreenBody.FullLoading -> LoadingState(Modifier.fillMaxSize().testTag("full-loading"))
 
-                        is ScreenBody.FullError -> ErrorState(
-                            error = body.error,
-                            onRetry = actions.onRetry,
-                            modifier = Modifier.fillMaxSize().testTag("full-error")
-                        )
+                            is ScreenBody.FullError -> ErrorState(
+                                error = body.error,
+                                onRetry = actions.onRetry,
+                                modifier = Modifier.fillMaxSize().testTag("full-error")
+                            )
 
-                        is ScreenBody.FullEmpty -> EmptyState(
-                            title = "Nothing here yet",
-                            message = body.message,
-                            actionLabel = body.actionLabel,
-                            onAction = body.actionLabel?.let { { actions.onEmptyAction(body.nodeId) } },
-                            modifier = Modifier.fillMaxSize().testTag("full-empty")
-                        )
+                            is ScreenBody.FullEmpty -> EmptyState(
+                                title = "Nothing here yet",
+                                message = body.message,
+                                actionLabel = body.actionLabel,
+                                onAction = body.actionLabel?.let { { actions.onEmptyAction(body.nodeId) } },
+                                modifier = Modifier.fillMaxSize().testTag("full-empty")
+                            )
 
-                        is ScreenBody.Grid -> Column(Modifier.fillMaxSize()) {
-                            if (body.tabs.isNotEmpty()) {
-                                val selectedIndex = body.tabs.indexOfFirst { it.id == body.selectedTabId }.coerceAtLeast(0)
-                                // Text tabs packed from the left with a short accent underline.
-                                ScrollableTabRow(
-                                    selectedTabIndex = selectedIndex,
-                                    edgePadding = 4.dp,
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    divider = {},
-                                    indicator = { positions ->
-                                        positions.getOrNull(selectedIndex)?.let { position ->
-                                            TabRowDefaults.SecondaryIndicator(
-                                                modifier = Modifier.tabIndicatorOffset(position).padding(horizontal = 16.dp),
-                                                height = 3.dp,
-                                                color = LocalThemeTokens.current.accent
+                            is ScreenBody.Grid -> Column(Modifier.fillMaxSize()) {
+                                if (body.tabs.isNotEmpty()) {
+                                    val selectedIndex = body.tabs.indexOfFirst { it.id == body.selectedTabId }.coerceAtLeast(0)
+                                    // Text tabs packed from the left with a short accent underline.
+                                    ScrollableTabRow(
+                                        selectedTabIndex = selectedIndex,
+                                        edgePadding = 4.dp,
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        divider = {},
+                                        indicator = { positions ->
+                                            positions.getOrNull(selectedIndex)?.let { position ->
+                                                TabRowDefaults.SecondaryIndicator(
+                                                    modifier = Modifier.tabIndicatorOffset(position).padding(horizontal = 16.dp),
+                                                    height = 3.dp,
+                                                    color = LocalThemeTokens.current.accent
+                                                )
+                                            }
+                                        }
+                                    ) {
+                                        body.tabs.forEach { tab ->
+                                            Tab(
+                                                selected = tab.id == body.selectedTabId,
+                                                onClick = { actions.onSelectTab(tab.id) },
+                                                text = { Text(tab.title, style = MaterialTheme.typography.titleSmall) },
+                                                selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                                                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.testTag("tab:${tab.id}")
                                             )
                                         }
                                     }
-                                ) {
-                                    body.tabs.forEach { tab ->
-                                        Tab(
-                                            selected = tab.id == body.selectedTabId,
-                                            onClick = { actions.onSelectTab(tab.id) },
-                                            text = { Text(tab.title, style = MaterialTheme.typography.titleSmall) },
-                                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
-                                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.testTag("tab:${tab.id}")
-                                        )
-                                    }
                                 }
+                                ScreenGrid(body, snapshot, actions, onLoadMore, gridState, Modifier.weight(1f))
                             }
-                            ScreenGrid(body, snapshot, actions, onLoadMore, gridState, Modifier.weight(1f))
                         }
                     }
                 }
+                // Only a list with something new near its top is offered; a reshuffle waits for a refresh.
+                val waiting = snapshot.sources.values.mapNotNull { it.pending }.filter { it.newRows.isNotEmpty() }
+                NewItemsPill(
+                    visible = snapshot.loaded && screen != null && waiting.isNotEmpty(),
+                    avatars = waiting.flatMap { it.newRows }
+                        .filterIsInstance<com.morphix.core.api.Row.Video>()
+                        .mapNotNull { it.channelAvatarUrl }
+                        .distinct()
+                        .take(3),
+                    onClick = {
+                        actions.onApplyUpdates()
+                        scope.launch { gridState.animateScrollToItem(0) }
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
+                )
             }
-            // Only a list with something new near its top is offered; a reshuffle waits for a refresh.
-            val waiting = snapshot.sources.values.mapNotNull { it.pending }.filter { it.newRows.isNotEmpty() }
-            NewItemsPill(
-                visible = snapshot.loaded && screen != null && waiting.isNotEmpty(),
-                avatars = waiting.flatMap { it.newRows }
-                    .filterIsInstance<com.morphix.core.api.Row.Video>()
-                    .mapNotNull { it.channelAvatarUrl }
-                    .distinct()
-                    .take(3),
-                onClick = {
-                    actions.onApplyUpdates()
-                    scope.launch { gridState.animateScrollToItem(0) }
-                },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
-            )
         }
     }
 }

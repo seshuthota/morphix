@@ -1,7 +1,40 @@
 # Morphix — progress
 
-Last updated: 2026-11-18 (P7: durability, memory, adaptation)
-Branch: `phase6-with-flow` (`phase6-finish` + `master` with the flow-inspired work; nothing pushed)
+Last updated: 2026-11-19 (P8: search and channel in the definition)
+Branch: `phase8` (from `phase6-with-flow`) (`phase6-finish` + `master` with the flow-inspired work; nothing pushed)
+
+## P8 — search and channel in the definition (2026-11-19, on `phase8`)
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (576 tests, 0 failures, 1 skipped).
+
+- **The stock definition has `search` and `channel` screens.** The shell opens them instead of
+  the native ones whenever the definition has them. `native.search` (the top bar's search button,
+  `navigate`) maps to `search`. `openChannel`, channel links and channel taps go to `channel?url=`.
+  A definition without them keeps the native screens, which stay as the fallback.
+- **New in the definition:**
+  - `channel` source: one row; the subscription state is live; the row has the banner.
+  - `FilterChips` component: writes a param; options are `{label, value}` (new `PropType.Choices`).
+  - `ChannelHeader` component: Subscribe/Unsubscribe; the top bar shows the channel's name.
+  - SearchBar `writeOn: submit` and `suggestions`: recent searches and YouTube's suggestions.
+    Search history and the usage log are recorded through the app's `SearchAssist`.
+  - A screen with an input keeps it on screen while loading or failing.
+- **Idle bindings:** a source whose required param is blank is not observed, and its components
+  render nothing. Search before any text is the case that needs it.
+- **Saved layouts:** Settings › For you offers "Customisable search and channel pages", one
+  undoable patch (`SearchAndChannel.upgrade`). It is not offered when the layout already has these
+  screens or uses their ids.
+- **Fix:** the JSON Schema generator put required props on the node instead of inside `props`.
+  It never showed up because no stock component had a required prop.
+- **Emulator check** (fresh install, API 35):
+  - Search: suggestions, results (channels above videos), chips, paging past 20, recents with
+    Remove and Clear.
+  - Channel page: banner, name in the top bar, live Subscribe/Subscribed, uploads.
+- **Not done:**
+  - The phone has not been checked: its saved layout needs the Settings offer first.
+  - No Assistant eval cases for these screens yet.
+  - The search bar scrolls with the results. YouTube pins it.
+  - Opening Search again while a search is on the back stack shows that search: one screen
+    instance per params, as for every definition screen.
 
 ## P7 — durability, memory, adaptation (2026-11-18, on `phase6-with-flow`)
 

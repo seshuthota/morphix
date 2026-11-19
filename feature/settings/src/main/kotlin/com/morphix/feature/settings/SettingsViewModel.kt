@@ -20,6 +20,7 @@ import com.morphix.data.local.SubscriptionRepository
 import com.morphix.runtime.definition.HomeUpgrades
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
+import com.morphix.runtime.definition.SearchAndChannel
 import com.morphix.runtime.definition.Suggestion
 import com.morphix.runtime.definition.ThemeSpec
 import com.morphix.runtime.definition.UsageSuggestions
@@ -94,7 +95,8 @@ class SettingsViewModel @Inject constructor(
             LayoutOffers(
                 home = experience?.let(HomeUpgrades::forYouMainFeed) != null,
                 historyByDate = experience?.let(HomeUpgrades::historyByDate) != null,
-                demoCleanup = experience?.let(HomeUpgrades::removeDemoScreens) != null
+                demoCleanup = experience?.let(HomeUpgrades::removeDemoScreens) != null,
+                searchAndChannel = experience?.let(SearchAndChannel::upgrade) != null
             )
         }
     ) { interests, fb, settings, offers ->
@@ -102,6 +104,7 @@ class SettingsViewModel @Inject constructor(
             homeUpgradeAvailable = offers.home,
             historyByDateAvailable = offers.historyByDate,
             demoCleanupAvailable = offers.demoCleanup,
+            searchAndChannelAvailable = offers.searchAndChannel,
             aiLabels = settings.aiInterestLabels,
             pauseHistory = settings.pauseHistory,
             pauseLearning = settings.pauseLearning,
@@ -156,6 +159,14 @@ class SettingsViewModel @Inject constructor(
         HomeUpgrades.DEMO_CLEANUP_SUMMARY,
         done = "Removed the unused demo screens. Undo from the menu or Version history.",
         nothing = "There are no unused demo screens"
+    )
+
+    /** Search and channel pages from the layout (P8); undoable from version history. */
+    fun useLayoutSearchAndChannel() = applyUpgrade(
+        SearchAndChannel::upgrade,
+        SearchAndChannel.UPGRADE_SUMMARY,
+        done = "Search and channel pages now come from your layout. Undo from the menu or Version history.",
+        nothing = "Search and channel pages already come from your layout"
     )
 
     private fun applyUpgrade(
@@ -396,7 +407,7 @@ class SettingsViewModel @Inject constructor(
 
 data class UsageSettings(val enabled: Boolean = false, val suggestions: List<Suggestion> = emptyList())
 
-private data class LayoutOffers(val home: Boolean, val historyByDate: Boolean, val demoCleanup: Boolean)
+private data class LayoutOffers(val home: Boolean, val historyByDate: Boolean, val demoCleanup: Boolean, val searchAndChannel: Boolean)
 
 data class ForYouSettings(
     /** The saved Home still has the old Latest/Trending layout. */
@@ -405,6 +416,8 @@ data class ForYouSettings(
     val historyByDateAvailable: Boolean = false,
     /** The saved layout still has the demo Tutorials / Learning tracks screens, unreached. */
     val demoCleanupAvailable: Boolean = false,
+    /** The saved layout has no search and channel screens; the native ones are used. */
+    val searchAndChannelAvailable: Boolean = false,
     val aiLabels: Boolean = true,
     val pauseHistory: Boolean = false,
     val pauseLearning: Boolean = false,

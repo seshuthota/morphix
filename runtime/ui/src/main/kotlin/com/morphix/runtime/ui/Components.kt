@@ -77,6 +77,7 @@ import com.morphix.runtime.definition.CollectionProgressSpec
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.EmptyHintSpec
+import com.morphix.runtime.definition.FilterChipsSpec
 import com.morphix.runtime.definition.LabelledActionSpec
 import com.morphix.runtime.definition.ListLayout
 import com.morphix.runtime.definition.Node
@@ -113,7 +114,9 @@ class RenderActions(
     /** The native rename and delete dialogs for a collection row; null hides both menu rows. */
     val onManageCollection: ((row: DataRow.Collection, change: CollectionChangeKind) -> Unit)? = null,
     /** Saves a card's note for a list with `noteField`. */
-    val onSetNote: (nodeId: String, row: DataRow.Video, text: String) -> Unit = { _, _, _ -> }
+    val onSetNote: (nodeId: String, row: DataRow.Video, text: String) -> Unit = { _, _, _ -> },
+    /** ChannelHeader's Subscribe / Subscribed button. */
+    val onToggleSubscription: (row: DataRow.Channel) -> Unit = {}
 )
 
 /** What the user picked in a collection row's overflow menu. */
@@ -608,42 +611,9 @@ internal fun RenderedLeaf(node: Node.Component, actions: RenderActions, modifier
 
         ComponentNames.SEARCH_BAR -> SearchBarField(node, SearchBarSpec.of(node), actions, modifier)
 
-        else -> Unit // Unknown components render nothing; the validator keeps them out.
-    }
-}
+        ComponentNames.FILTER_CHIPS -> FilterChipsField(node, FilterChipsSpec.of(node), actions, modifier)
 
-@Composable
-private fun SearchBarField(node: Node.Component, spec: SearchBarSpec, actions: RenderActions, modifier: Modifier) {
-    var text by rememberSaveable(node.id) { mutableStateOf("") }
-    TextField(
-        value = text,
-        onValueChange = { text = it },
-        placeholder = { Text(spec.placeholder) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        singleLine = true,
-        shape = CircleShape,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent
-        ),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(
-            onSearch = {
-                val writes = spec.writes
-                if (writes != null) actions.onParam(writes, text) else actions.onSearch(text)
-            }
-        ),
-        modifier = modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("search:${node.id}")
-    )
-    val writes = spec.writes
-    if (writes != null) {
-        // Typing filters this screen; the delay keeps one query per short pause, not per key.
-        LaunchedEffect(text, writes) {
-            delay(250)
-            actions.onParam(writes, text)
-        }
+        else -> Unit // Unknown components render nothing; the validator keeps them out.
     }
 }
 
@@ -693,6 +663,8 @@ internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
         is GridItem.Inline -> RenderedInline(item.node, actions)
 
         is GridItem.Leaf -> RenderedLeaf(item.node, actions)
+
+        is GridItem.ChannelHeaderItem -> RenderedChannelHeader(item.nodeId, item.row, item.spec, actions)
 
         is GridItem.Empty -> EmptyState(
             title = "Nothing here",

@@ -271,17 +271,20 @@ internal class FakeFeedRepository : FeedRepository {
 }
 
 internal class FakeSubscriptionRepository : SubscriptionRepository {
-    override val subscriptions: Flow<List<Subscription>> = MutableStateFlow(emptyList())
+    private val rows = MutableStateFlow<List<Subscription>>(emptyList())
+    override val subscriptions: Flow<List<Subscription>> = rows
     val subscribed = mutableSetOf<String>()
     val unsubscribed = mutableSetOf<String>()
 
     override fun isSubscribed(channelId: String): Flow<Boolean> = flowOf(channelId in subscribed)
     override suspend fun subscribe(channel: ChannelSummary) {
         subscribed += channel.id
+        rows.value = rows.value + Subscription(channel.id, channel.url, channel.name, subscribedAt = 42L)
     }
 
     override suspend fun unsubscribe(channelId: String) {
         unsubscribed += channelId
+        rows.value = rows.value.filterNot { it.channelId == channelId }
     }
 
     override suspend fun importFrom(uri: Uri): ImportResult = ImportResult(0, 0, 0)

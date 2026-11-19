@@ -267,6 +267,15 @@ class RandomExperiences(seed: Long) {
         }
 
         PropType.Action -> navigateToSettings()
+
+        is PropType.Choices -> kotlinx.serialization.json.JsonArray(
+            (1..type.minItems).map { i ->
+                buildJsonObject {
+                    put("label", "Option $i")
+                    put("value", "v$i")
+                }
+            }
+        )
     }
 
     private fun navigateToSettings() = buildJsonObject {

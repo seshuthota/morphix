@@ -22,6 +22,9 @@ sealed interface PropType {
 
     /** A bare action object `{action, args}`. */
     data object Action : PropType
+
+    /** `[{label, value}, ...]`: the choices a chip row offers. */
+    data class Choices(val minItems: Int, val maxItems: Int, val maxLabelLength: Int, val maxValueLength: Int) : PropType
 }
 
 data class PropDescriptor(
@@ -81,6 +84,8 @@ object ComponentNames {
     const val BUTTON = "Button"
     const val EMPTY_HINT = "EmptyHint"
     const val SEARCH_BAR = "SearchBar"
+    const val FILTER_CHIPS = "FilterChips"
+    const val CHANNEL_HEADER = "ChannelHeader"
     const val TEXT = "Text"
     const val SPACER = "Spacer"
 }
@@ -308,9 +313,60 @@ object ComponentRegistry {
                 PropType.Text(40),
                 null,
                 "Name of an optional screen param with a default. Typing writes the text to that " +
-                    "param, and the screen's data sources rebind; without it the bar opens native search."
+                    "param, and the screen's data sources rebind; without it the bar opens the search screen."
+            ),
+            enum(
+                "writeOn",
+                listOf("type", "submit"),
+                "type",
+                "With writes: type rewrites the param a moment after each key (filters a local list); " +
+                    "submit writes it only on the keyboard's search key (one YouTube search per submit)."
+            ),
+            bool(
+                "suggestions",
+                false,
+                "Under the field: the user's recent searches, and YouTube's suggestions while typing. " +
+                    "Submitting also saves the text to recent searches."
             )
         )
+    )
+
+    const val MAX_CHIP_LABEL = 20
+    const val MAX_CHIP_VALUE = 40
+
+    val filterChips = ComponentDescriptor(
+        name = ComponentNames.FILTER_CHIPS,
+        description = "A row of chips; tapping one writes its value to a screen param, so the screen's " +
+            "data sources rebind (for example search's kind: all, videos or channels).",
+        props = listOf(
+            PropDescriptor(
+                "writes",
+                PropType.Text(40),
+                null,
+                "Name of an optional screen param with a default. The chip whose value equals the param is selected."
+            ),
+            PropDescriptor(
+                "options",
+                PropType.Choices(2, 8, MAX_CHIP_LABEL, MAX_CHIP_VALUE),
+                null,
+                "2 to 8 chips: [{\"label\": \"Videos\", \"value\": \"videos\"}, ...]."
+            )
+        ),
+        requiredProps = setOf("writes", "options")
+    )
+
+    val channelHeader = ComponentDescriptor(
+        name = ComponentNames.CHANNEL_HEADER,
+        description = "The top of a channel page: banner, avatar, name, subscriber count and a " +
+            "Subscribe button, from a channel source (its first row).",
+        props = listOf(
+            bool("showBanner", true, "The wide banner image above the avatar."),
+            bool("showSubscriberCount", true, "Subscriber count under the name."),
+            bool("showSubscribeButton", true, "The Subscribe / Subscribed toggle."),
+            bool("showDescription", true, "The first lines of the channel's description.")
+        ),
+        rowTypes = setOf(RowType.Channel),
+        requiresData = true
     )
 
     val text = ComponentDescriptor(
@@ -330,7 +386,20 @@ object ComponentRegistry {
     )
 
     val components: List<ComponentDescriptor> =
-        listOf(videoList, channelList, collectionList, collectionProgress, stat, button, emptyHint, searchBar, text, spacer)
+        listOf(
+            videoList,
+            channelList,
+            collectionList,
+            collectionProgress,
+            stat,
+            button,
+            emptyHint,
+            searchBar,
+            filterChips,
+            channelHeader,
+            text,
+            spacer
+        )
 
     val containers: List<ContainerDescriptor> = listOf(
         ContainerDescriptor(ContainerKind.Column, "Children stacked vertically."),

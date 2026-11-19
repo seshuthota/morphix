@@ -54,11 +54,19 @@ data class ScreenSnapshot(
     val isRefreshing: Boolean = false,
     val refreshError: String? = null,
     /** The section id selected in a tabs root, null when the screen has no tabs. */
-    val selectedTabId: String? = null
+    val selectedTabId: String? = null,
+    /** The screen's params as its sources see them: open-time values, defaults and written values. */
+    val params: ScreenParams = emptyMap()
 )
 
 /** The component → effective query bindings of one screen. Equal plans mean "nothing to re-bind". */
-internal data class ScreenPlan(val screen: Screen?, val params: ScreenParams, val bindings: Map<String, Query>) {
+internal data class ScreenPlan(
+    val screen: Screen?,
+    val params: ScreenParams,
+    val bindings: Map<String, Query>,
+    /** Components whose source needs a param that is still blank (search before any text): not observed. */
+    val idle: Set<String> = emptySet()
+) {
     /** "For you" is built partly from subscription uploads, so it counts as using the feed. */
     val usesFeed: Boolean get() = bindings.values.any { it.source == Sources.FEED || it.source == Sources.RECOMMENDED }
 }
@@ -87,7 +95,7 @@ class ScreenController(
     private val overrides = MutableStateFlow<ScreenParams>(emptyMap())
 
     private val plans: StateFlow<ScreenPlan?> = combine(experience.filterNotNull(), overrides) { e, written ->
-        plan(e, screenId, params + written)
+        plan(e, screenId, params + written) { source -> core.catalog.source(source)?.requiredParams.orEmpty() }
     }
         .distinctUntilChanged()
         .map { plan ->
@@ -104,7 +112,10 @@ class ScreenController(
     val snapshot: StateFlow<ScreenSnapshot> = combine(
         combine(plans.filterNotNull(), selectedTab) { plan, selected -> plan to resolveSelectedTab(plan.screen, selected) }
             .distinctUntilChanged()
-            .flatMapLatest { (plan, tab) -> sourceStates(activeBindings(plan, tab)).map { Triple(plan, tab, it) } },
+            .flatMapLatest { (plan, tab) ->
+                val idle = activeIdle(plan, tab).associateWith { SourceState(hasLoaded = true, idle = true) }
+                sourceStates(activeBindings(plan, tab)).map { Triple(plan, tab, it + idle) }
+            },
         refresh
     ) { (plan, tab, sources), refreshState ->
         ScreenSnapshot(
@@ -114,7 +125,8 @@ class ScreenController(
             usesFeed = plan.usesFeed,
             isRefreshing = refreshState.isRefreshing,
             refreshError = refreshState.error,
-            selectedTabId = tab
+            selectedTabId = tab,
+            params = plan.params
         )
     }.stateIn(scope, SharingStarted.Eagerly, ScreenSnapshot())
 
@@ -259,6 +271,15 @@ class ScreenController(
         return dispatch(action, null, nodeId)
     }
 
+    /** ChannelHeader's Subscribe button: follows or unfollows the channel the header shows. */
+    suspend fun toggleSubscription(row: Row.Channel): ActionResult = core.perform(
+        if (row.subscribedAt != null) {
+            Action.Unsubscribe(row.id)
+        } else {
+            Action.Subscribe(row.id, row.url, row.name, row.avatarUrl, row.subscriberCount)
+        }
+    )
+
     /** SearchBar: submitting opens the native search screen with the text. */
     suspend fun search(text: String): ActionResult {
         val query = text.trim()
@@ -286,18 +307,36 @@ class ScreenController(
     private fun rejected(message: String) = ActionResult.Rejected(RejectCodes.INVALID_ARGUMENT, message)
 
     internal companion object {
-        fun plan(experience: Experience, screenId: String, params: ScreenParams = emptyMap()): ScreenPlan {
+        /**
+         * [requiredParams] names a source's required params (from the catalog). A binding whose
+         * required param resolves to blank text is idle rather than a query that cannot succeed.
+         */
+        fun plan(
+            experience: Experience,
+            screenId: String,
+            params: ScreenParams = emptyMap(),
+            requiredParams: (String) -> Collection<String> = { emptyList() }
+        ): ScreenPlan {
             val screen = experience.screen(screenId)
             // An optional param's default fills a gap, so a screen opened without it still binds.
             val effective = params + screen?.params.orEmpty()
                 .filter { it.default != null && it.name !in params }
                 .associate { it.name to it.default.orEmpty() }
             val bindings = linkedMapOf<String, Query>()
+            val idle = mutableSetOf<String>()
             screen?.root?.components()?.forEach { node ->
                 val name = node.data ?: return@forEach
-                experience.query(name, effective)?.let { bindings[node.id] = it }
+                val query = experience.query(name, effective) ?: return@forEach
+                if (requiredParams(query.source).any { query.params[it].isNullOrBlank() }) idle += node.id else bindings[node.id] = query
             }
-            return ScreenPlan(screen, effective, bindings)
+            return ScreenPlan(screen, effective, bindings, idle)
+        }
+
+        fun activeIdle(plan: ScreenPlan, tab: String?): Set<String> {
+            val root = plan.screen?.root as? Node.Container
+            if (tab == null || root == null || root.kind != ContainerKind.Tabs) return plan.idle
+            val ids = root.children.firstOrNull { it.id == tab }?.components()?.map { it.id }?.toSet().orEmpty()
+            return plan.idle intersect ids
         }
 
         /** The bindings of the selected tab on a tabs screen; every binding otherwise. */

@@ -4,15 +4,15 @@ import com.morphix.core.api.Query
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.DefaultIds as Ids
 import com.morphix.runtime.definition.DefinitionErrorCodes as Codes
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class PatchTest {
 
@@ -60,8 +60,14 @@ class PatchTest {
     @Test
     fun `set_props with a bad value fails validation`() {
         assertEquals(listOf(Codes.INVALID_ENUM), apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("cardStyle" to "tiny"))).rejectedCodes())
-        assertEquals(listOf(Codes.PROP_OUT_OF_RANGE), apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("titleMaxLines" to 9))).rejectedCodes())
-        assertEquals(listOf(Codes.INVALID_PROP_TYPE), apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("showViews" to "yes"))).rejectedCodes())
+        assertEquals(
+            listOf(Codes.PROP_OUT_OF_RANGE),
+            apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("titleMaxLines" to 9))).rejectedCodes()
+        )
+        assertEquals(
+            listOf(Codes.INVALID_PROP_TYPE),
+            apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("showViews" to "yes"))).rejectedCodes()
+        )
         assertEquals(listOf(Codes.UNKNOWN_PROP), apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, props("title" to "x"))).rejectedCodes())
     }
 
@@ -151,7 +157,13 @@ class PatchTest {
                 },
             ),
             PatchOp.SetNavigation(buildJsonObject { put("labels", "never") }),
-            PatchOp.SetProps(Ids.FOR_YOU_LIST, buildJsonObject { put("cardStyle", "tile"); put("showMenu", false) }),
+            PatchOp.SetProps(
+                Ids.FOR_YOU_LIST,
+                buildJsonObject {
+                    put("cardStyle", "tile")
+                    put("showMenu", false)
+                }
+            ),
         ).applied()
         assertEquals(FontFamilySpec.Serif, result.theme.fontFamily)
         assertEquals(ColorStyle.Vibrant, result.theme.colorStyle)
@@ -174,9 +186,27 @@ class PatchTest {
     fun `add and remove a screen`() {
         val screen = Screen("later", "Watch later", column("later_root", text("later_text", "Soon")))
         val added = apply(PatchOp.AddScreen(screen)).applied()
-        assertEquals(listOf(Ids.HOME, Ids.SUBSCRIPTIONS, Ids.LIBRARY, Ids.COLLECTION_SCREEN, "later"), added.screens.map { it.id })
+        assertEquals(
+            listOf(
+                Ids.HOME,
+                Ids.SUBSCRIPTIONS,
+                Ids.LIBRARY,
+                Ids.COLLECTION_SCREEN,
+                SearchAndChannel.SEARCH,
+                SearchAndChannel.CHANNEL,
+                "later"
+            ),
+            added.screens.map {
+                it.id
+            }
+        )
         val removed = DefinitionPipeline.apply(added, Patch(listOf(PatchOp.RemoveScreen("later")))).applied()
-        assertEquals(listOf(Ids.HOME, Ids.SUBSCRIPTIONS, Ids.LIBRARY, Ids.COLLECTION_SCREEN), removed.screens.map { it.id })
+        assertEquals(
+            listOf(Ids.HOME, Ids.SUBSCRIPTIONS, Ids.LIBRARY, Ids.COLLECTION_SCREEN, SearchAndChannel.SEARCH, SearchAndChannel.CHANNEL),
+            removed.screens.map {
+                it.id
+            }
+        )
     }
 
     @Test
@@ -216,7 +246,14 @@ class PatchTest {
 
     @Test
     fun `set_theme merges fields`() {
-        val result = apply(PatchOp.SetTheme(buildJsonObject { put("mode", "dark"); put("seedColor", "#00897B") })).applied()
+        val result = apply(
+            PatchOp.SetTheme(
+                buildJsonObject {
+                    put("mode", "dark")
+                    put("seedColor", "#00897B")
+                }
+            )
+        ).applied()
         assertEquals(ThemeMode.Dark, result.theme.mode)
         assertEquals("#00897B", result.theme.seedColor)
         assertEquals(base.theme.dynamicColor, result.theme.dynamicColor)
@@ -244,7 +281,16 @@ class PatchTest {
     fun `set_content_rules merges`() {
         val result = apply(PatchOp.SetContentRules(buildJsonObject { put("hideShorts", true) })).applied()
         assertTrue(result.contentRules.hideShorts)
-        assertEquals(listOf(Codes.INVALID_MERGE), apply(PatchOp.SetContentRules(buildJsonObject { put("hideShorts", "yes") })).rejectedCodes())
+        assertEquals(
+            listOf(Codes.INVALID_MERGE),
+            apply(
+                PatchOp.SetContentRules(
+                    buildJsonObject {
+                        put("hideShorts", "yes")
+                    }
+                )
+            ).rejectedCodes()
+        )
     }
 
     // transactions --------------------------------------------------------------------------
@@ -303,7 +349,12 @@ class PatchTest {
             experience = DefinitionPipeline.apply(experience, patch).applied()
             experience.assertValid()
         }
-        assertEquals(setOf("tutorials", "learn", "learnTrack"), experience.screens.map { it.id }.intersect(setOf("tutorials", "learn", "learnTrack")))
+        assertEquals(
+            setOf("tutorials", "learn", "learnTrack"),
+            experience.screens.map {
+                it.id
+            }.intersect(setOf("tutorials", "learn", "learnTrack"))
+        )
         assertEquals(listOf(Ids.TAB_HOME, "search", "tutorials", "learn"), experience.navigation.tabs.map { it.id })
         assertTrue(experience.navigation.tabs.none { it.screen == NativeScreens.LEGACY_LIBRARY })
         assertEquals(listOf("course"), experience.collectionTypes.map { it.id })

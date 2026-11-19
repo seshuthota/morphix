@@ -94,6 +94,7 @@ interface MorphixCore {
 | `subscriptions` | local, live | — | `name`, `subscribedAt` | Channel |
 | `search` | remote, paged | `text`, optional `kind` | provider order only | Video / Channel |
 | `channelVideos` | remote, paged | `channel` | provider order only | Video |
+| `channel` | remote, one row; subscription live | `channel` | — | Channel (with banner, P8) |
 | `related` | remote | `videoId` | provider order only | Video |
 
 ### 3.2 Video filters (same names on every source that returns videos)
@@ -319,6 +320,8 @@ see PROGRESS.md.
 Baseline profiles, macrobenchmark, recovery tests (kill during commit, corrupt head, schema
 migration), render fuzzing, search and channel moved into the definition, manual editor generated
 from the descriptors. Voice input after this.
+**Status (2026-11-19):** search and channel moved into the definition (branch `phase8`); the rest
+is open.
 
 ## 7. Risks
 

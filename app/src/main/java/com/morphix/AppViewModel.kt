@@ -12,6 +12,11 @@ import com.morphix.core.model.PlaybackInfo
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.youtube.VideoSource
 import com.morphix.media.PlaybackController
+import com.morphix.runtime.engine.ApplyResult
+import com.morphix.runtime.engine.DefinitionEngine
+import com.morphix.runtime.engine.EngineState
+import com.morphix.runtime.engine.ScreenStateRegistry
+import com.morphix.runtime.engine.UndoResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,11 +25,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import com.morphix.runtime.engine.ApplyResult
-import com.morphix.runtime.engine.DefinitionEngine
-import com.morphix.runtime.engine.EngineState
-import com.morphix.runtime.engine.ScreenStateRegistry
-import com.morphix.runtime.engine.UndoResult
 
 /**
  * Shell state only: the definition engine state, playback settings, playback mirror, deep links and the kernel's foreground command
@@ -38,6 +38,8 @@ class AppViewModel @Inject constructor(
     private val kernel: MorphixKernel,
     private val definitionEngine: DefinitionEngine,
     val screenRegistry: ScreenStateRegistry,
+    /** Recent searches and suggestions for definition SearchBars. */
+    val searchAssist: com.morphix.search.AppSearchAssist,
 ) : ViewModel() {
 
     /** The Experience Definition drives tabs and theme; null experience means "still loading". */
@@ -77,7 +79,6 @@ class AppViewModel @Inject constructor(
             )
         }
     }
-
 
     // Eager: the shell no longer collects settings for theme, but onAppBackgrounded reads .value.
     val settings: StateFlow<AppSettings> = settingsRepository.settings.stateIn(

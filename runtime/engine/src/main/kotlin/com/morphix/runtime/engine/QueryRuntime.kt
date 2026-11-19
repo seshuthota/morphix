@@ -29,6 +29,8 @@ data class SourceState(
     val isLoadingMore: Boolean = false,
     /** A newer result waiting to be shown ("New videos"); see [DataSourceHandle.applyPending]. */
     val pending: PendingRows? = null,
+    /** Not observed: a param the source needs is still blank. Renders nothing, not "empty". */
+    val idle: Boolean = false,
 ) {
     val isInitialLoading: Boolean get() = !hasLoaded && rows.isEmpty()
 }
@@ -83,8 +85,10 @@ class DataSourceHandle internal constructor(
     private var cursor: String? = null
     private var observeJob: Job? = null
     private var pageJob: Job? = null
+
     /** The cursor that goes with [SourceState.pending]. */
     private var pendingCursor: String? = null
+
     /** Set by [refresh]: the user asked, so the next held result is shown at once. */
     private var applyNextHeld = false
 
@@ -100,9 +104,11 @@ class DataSourceHandle internal constructor(
                 when (result) {
                     // Keep whatever is on screen while a new observation starts.
                     QueryState.Loading -> Unit
+
                     is QueryState.Failed -> _state.update {
                         it.copy(hasLoaded = true, error = result.error, isLoadingMore = false, canLoadMore = false)
                     }
+
                     is QueryState.Data -> {
                         val rows = result.rows.distinctBy { it.key }
                         val shown = _state.value
@@ -166,6 +172,7 @@ class DataSourceHandle internal constructor(
                         )
                     }
                 }
+
                 is PageResult.Failed -> if (page.code == PageFailureCodes.EXPIRED) {
                     // Restart from the first page; the old rows stay until new ones arrive.
                     cursor = null

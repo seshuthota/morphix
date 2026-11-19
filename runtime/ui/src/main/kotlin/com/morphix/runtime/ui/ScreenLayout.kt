@@ -4,6 +4,7 @@ import com.morphix.core.api.Row
 import com.morphix.core.api.WatchState
 import com.morphix.core.model.SourceError
 import com.morphix.runtime.definition.ButtonSpec
+import com.morphix.runtime.definition.ChannelHeaderSpec
 import com.morphix.runtime.definition.ChannelListSpec
 import com.morphix.runtime.definition.CollectionListSpec
 import com.morphix.runtime.definition.CollectionProgressSpec
@@ -153,6 +154,13 @@ sealed interface GridItem {
         override val contentType = "leaf-${node.component}"
     }
 
+    /** The top of a channel page, from the first row of a channel source. */
+    data class ChannelHeaderItem(val nodeId: String, val row: Row.Channel, val spec: ChannelHeaderSpec) : GridItem {
+        override val key = "channel:$nodeId"
+        override val span = GRID_TRACKS
+        override val contentType = "channel-header"
+    }
+
     data class Empty(val nodeId: String, val message: String, val actionLabel: String?) : GridItem {
         override val key = "empty:$nodeId"
         override val span = GRID_TRACKS
@@ -234,13 +242,25 @@ object ScreenLayout {
             items += GridItem.Loading(waitingOn.id)
         }
         val paginating = content.paginatingList()?.takeIf { list -> shown.any { it.contains(list) } }
+        // A screen with an input (a search field, filter chips) keeps it on screen: its loading
+        // and error states go under the input instead of replacing the page.
+        val keepsInputs = shown.any { it.hasInput() }
         if (paginating != null) {
             val state = sources[paginating.id] ?: SourceState()
             val spec = VideoListSpec.of(paginating)
             val rows = state.rows.filterIsInstance<Row.Video>()
-            if (rows.isEmpty()) {
+            if (rows.isEmpty() && !state.idle) {
+                val inlineState = items.any { it.nodeId() == paginating.id }
                 when {
+                    state.isInitialLoading && keepsInputs -> if (!inlineState &&
+                        items.none { it is GridItem.Loading }
+                    ) {
+                        items += GridItem.Loading(paginating.id)
+                    }
+
                     state.isInitialLoading -> return ScreenBody.FullLoading
+
+                    state.error != null && keepsInputs -> if (!inlineState) items += GridItem.Failure(paginating.id, state.error!!)
 
                     state.error != null -> return ScreenBody.FullError(state.error!!)
 
@@ -293,8 +313,19 @@ object ScreenLayout {
 
             ComponentNames.BUTTON -> listOf(GridItem.ButtonItem(node.id, ButtonSpec.of(node)))
 
+            ComponentNames.CHANNEL_HEADER -> {
+                val row = state.rows.filterIsInstance<Row.Channel>().firstOrNull()
+                when {
+                    state.idle -> emptyList()
+                    row != null -> listOf(GridItem.ChannelHeaderItem(node.id, row, ChannelHeaderSpec.of(node)))
+                    state.isInitialLoading -> listOf(GridItem.Loading(node.id))
+                    state.error != null -> listOf(GridItem.Failure(node.id, state.error!!))
+                    else -> emptyList()
+                }
+            }
+
             ComponentNames.EMPTY_HINT -> {
-                val show = node.data == null || (state.hasLoaded && state.rows.isEmpty())
+                val show = node.data == null || (state.hasLoaded && !state.idle && state.rows.isEmpty())
                 if (show) {
                     val spec = EmptyHintSpec.of(node)
                     listOf(GridItem.Hint(node.id, spec.title, spec.message, spec.action?.label))
@@ -308,6 +339,7 @@ object ScreenLayout {
     }
 
     private fun videoList(node: Node.Component, state: SourceState): List<GridItem> {
+        if (state.idle) return emptyList()
         val spec = VideoListSpec.of(node)
         val actions = node.itemActionSpecs()
         val all = state.rows.filterIsInstance<Row.Video>()
@@ -354,6 +386,7 @@ object ScreenLayout {
     }
 
     private fun channelList(node: Node.Component, state: SourceState): List<GridItem> {
+        if (state.idle) return emptyList()
         val spec = ChannelListSpec.of(node)
         val actions = node.itemActionSpecs()
         val rows = state.rows.filterIsInstance<Row.Channel>().take(spec.maxItems)
@@ -375,6 +408,7 @@ object ScreenLayout {
     }
 
     private fun collectionList(node: Node.Component, state: SourceState): List<GridItem> {
+        if (state.idle) return emptyList()
         val spec = CollectionListSpec.of(node)
         val actions = node.itemActionSpecs()
         val rows = state.rows.filterIsInstance<Row.Collection>().take(spec.maxItems)
@@ -404,31 +438,47 @@ object ScreenLayout {
     fun isEmpty(node: Node, sources: Map<String, SourceState>): Boolean = when (node) {
         is Node.Container -> node.children.all { isEmpty(it, sources) }
 
-        is Node.Component -> when (node.component) {
-            ComponentNames.VIDEO_LIST -> {
-                val spec = VideoListSpec.of(node)
-                spec.whenEmpty == WhenEmpty.Hide &&
-                    sources[node.id]?.rows.orEmpty().none { it is Row.Video }
+        is Node.Component -> if (sources[node.id]?.idle == true) {
+            true
+        } else {
+            when (node.component) {
+                ComponentNames.VIDEO_LIST -> {
+                    val spec = VideoListSpec.of(node)
+                    spec.whenEmpty == WhenEmpty.Hide &&
+                        sources[node.id]?.rows.orEmpty().none { it is Row.Video }
+                }
+
+                ComponentNames.CHANNEL_LIST -> {
+                    val spec = ChannelListSpec.of(node)
+                    spec.whenEmpty == WhenEmpty.Hide &&
+                        sources[node.id]?.rows.orEmpty().none { it is Row.Channel }
+                }
+
+                ComponentNames.COLLECTION_LIST -> {
+                    val spec = CollectionListSpec.of(node)
+                    spec.whenEmpty == WhenEmpty.Hide &&
+                        sources[node.id]?.rows.orEmpty().none { it is Row.Collection }
+                }
+
+                ComponentNames.TEXT -> TextSpec.of(node).text.isBlank()
+
+                ComponentNames.SPACER -> true
+
+                else -> false
             }
-
-            ComponentNames.CHANNEL_LIST -> {
-                val spec = ChannelListSpec.of(node)
-                spec.whenEmpty == WhenEmpty.Hide &&
-                    sources[node.id]?.rows.orEmpty().none { it is Row.Channel }
-            }
-
-            ComponentNames.COLLECTION_LIST -> {
-                val spec = CollectionListSpec.of(node)
-                spec.whenEmpty == WhenEmpty.Hide &&
-                    sources[node.id]?.rows.orEmpty().none { it is Row.Collection }
-            }
-
-            ComponentNames.TEXT -> TextSpec.of(node).text.isBlank()
-
-            ComponentNames.SPACER -> true
-
-            else -> false
         }
+    }
+
+    private fun Node.hasInput(): Boolean = when (this) {
+        is Node.Component -> component == ComponentNames.SEARCH_BAR || component == ComponentNames.FILTER_CHIPS
+        is Node.Container -> children.any { it.hasInput() }
+    }
+
+    private fun GridItem.nodeId(): String? = when (this) {
+        is GridItem.Loading -> nodeId
+        is GridItem.Failure -> nodeId
+        is GridItem.Empty -> nodeId
+        else -> null
     }
 
     /**
