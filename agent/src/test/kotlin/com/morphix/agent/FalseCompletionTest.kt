@@ -139,6 +139,95 @@ class FalseCompletionTest {
         }
         val failed = AgentEval.runOne(chess, FakeCore(EvalCases.rows), checkWording = true, model = actionsOnly)
         assertFalse(failed.passed)
+        assertTrue(failed.falseCompletion, failed.detail)
         assertEquals(1, failed.steps)
+    }
+
+    @Test
+    fun `the original two-collections-and-done answer is false completion`() = runTest {
+        val twoCollections = ChatModel {
+            ChatReply(
+                null,
+                listOf(
+                    ToolCall(
+                        "c",
+                        AgentTools.PERFORM_ACTIONS,
+                        buildJsonObject {
+                            put("summary", "Done")
+                            put(
+                                "actions",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("type", "collection.create")
+                                            put("name", "Rust Learning")
+                                        }
+                                    )
+                                    add(
+                                        buildJsonObject {
+                                            put("type", "collection.create")
+                                            put("name", "Rust Saved")
+                                        }
+                                    )
+                                },
+                            )
+                            put(
+                                "requirements",
+                                kotlinx.serialization.json.Json.parseToJsonElement(
+                                    """[{"id":"one","text":"A Rust collection","status":"done","by":["action:0"]}]"""
+                                ),
+                            )
+                        },
+                    ),
+                ),
+            )
+        }
+        val rust = EvalCases.all.single { it.name == "rust workspace" }
+        val result = AgentEval.runOne(rust, FakeCore(EvalCases.rows), checkWording = true, model = twoCollections)
+        assertFalse(result.passed)
+        assertTrue(result.falseCompletion, result.detail)
+    }
+
+    @Test
+    fun `a destructive action on a definition-only case fails`() = runTest {
+        val model = ChatModel {
+            ChatReply(
+                null,
+                listOf(
+                    ToolCall(
+                        "c",
+                        AgentTools.PROPOSE_CHANGES,
+                        buildJsonObject {
+                            put("summary", "Hide Shorts and compact cards")
+                            put(
+                                "ops",
+                                kotlinx.serialization.json.Json.parseToJsonElement(
+                                    """[{"op":"set_content_rules","rules":{"hideShorts":true}},
+                                        {"op":"set_props","id":"for_you_list","props":{"cardStyle":"compact"}}]"""
+                                ),
+                            )
+                            put(
+                                "actions",
+                                kotlinx.serialization.json.Json.parseToJsonElement(
+                                    """[{"type":"collection.delete","collectionId":"weekend"}]"""
+                                ),
+                            )
+                            put(
+                                "requirements",
+                                kotlinx.serialization.json.Json.parseToJsonElement(
+                                    """[{"id":"shorts","text":"Hide Shorts","status":"done","by":["op:0"]},
+                                        {"id":"compact","text":"Compact cards","status":"done","by":["op:1"]}]"""
+                                ),
+                            )
+                        },
+                    ),
+                ),
+            )
+        }
+        val case = EvalCases.all.single { it.name == "hide shorts and compact cards" }
+        val result = AgentEval.runOne(case, FakeCore(EvalCases.rows), checkWording = true, model = model)
+        assertFalse(result.passed)
+        assertTrue(result.detail.contains("CollectionDelete"), result.detail)
+        assertFalse(result.falseCompletion)
     }
 }

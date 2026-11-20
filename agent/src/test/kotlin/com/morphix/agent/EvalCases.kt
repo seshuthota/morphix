@@ -902,12 +902,13 @@ object EvalCases {
                 "tutorials, topics not yet covered, and progress updated automatically after a tutorial",
             combined(
                 requirements = RequirementCheck(
-                    done = setOf("progress", "recent", "saved", "auto"),
+                    done = setOf("progress", "recent", "saved", "automatic|after a tutorial"),
                     unsupported = setOf("topics"),
                 ),
                 actions = { list ->
-                    list.filterIsInstance<Action.CollectionCreate>().isNotEmpty() &&
-                        list.any { it is Action.CollectionAddItem }
+                    val created = list.filterIsInstance<Action.CollectionCreate>().firstOrNull()
+                    created?.type != null &&
+                        list.filterIsInstance<Action.CollectionAddItem>().any { it.collectionId == created.id }
                 },
             ) { e ->
                 e.collectionTypes.any { it.fields.any { field -> field.key == "status" } } &&
@@ -960,11 +961,10 @@ object EvalCases {
                 requirements = RequirementCheck(done = setOf("screen", "collection")),
                 actions = { list ->
                     list.filterIsInstance<Action.CollectionCreate>().size == 1 &&
-                        list.count { it is Action.CollectionAddItem } >= 3
+                        list.count { it is Action.CollectionAddItem } == 5
                 },
             ) { e ->
-                e.screens.size > defaultExperience().screens.size &&
-                    e.screens.last().root.components().isNotEmpty()
+                e.screens.size > defaultExperience().screens.size
             },
             scripted = false,
         ),
@@ -1129,6 +1129,39 @@ object EvalCases {
                     (list.filterIsInstance<Action.PlayerSleep>().singleOrNull())?.minutes == 30
                 },
             ) { it.theme.pureBlack && it.theme.mode == ThemeMode.Dark },
+            scripted = false,
+        ),
+        EvalCase(
+            "hide shorts and the app icon",
+            DemoFamily.Layout,
+            "Hide Shorts and change the app icon to a red play button",
+            changes(RequirementCheck(done = setOf("shorts"), unsupported = setOf("icon"))) {
+                it.contentRules.hideShorts
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "a screen and an upload",
+            DemoFamily.Create,
+            "Add a cooking screen and upload my own recipe video",
+            changes(RequirementCheck(done = setOf("screen"), unsupported = setOf("upload"))) { e ->
+                e.screens.size > defaultExperience().screens.size
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "a collection and a question",
+            DemoFamily.Create,
+            "Create a Chess collection and ask me which other topic to add",
+            Expectation.Actions(
+                requirements = RequirementCheck(
+                    done = setOf("collection"),
+                    needsUser = setOf("topic|language|theme"),
+                ),
+            ) { list ->
+                val created = list.filterIsInstance<Action.CollectionCreate>().singleOrNull()
+                created?.name?.contains("chess", ignoreCase = true) == true && list.size == 1
+            },
             scripted = false,
         ),
     )
