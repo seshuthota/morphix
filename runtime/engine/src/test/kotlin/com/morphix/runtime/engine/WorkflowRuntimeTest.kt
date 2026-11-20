@@ -10,7 +10,10 @@ import com.morphix.core.api.Sources
 import com.morphix.core.api.WatchState
 import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.DefinitionPipeline
 import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.PatchResult
+import com.morphix.runtime.definition.RustWorkspace
 import com.morphix.runtime.definition.Workflow
 import com.morphix.runtime.definition.WorkflowCondition
 import com.morphix.runtime.definition.WorkflowOutcome
@@ -19,6 +22,8 @@ import com.morphix.runtime.definition.WorkflowRunStore
 import com.morphix.runtime.definition.WorkflowSettingsKeys
 import com.morphix.runtime.definition.WorkflowTrigger
 import com.morphix.runtime.definition.defaultExperience
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -28,8 +33,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkflowRuntimeTest {
@@ -85,6 +88,34 @@ class WorkflowRuntimeTest {
         newId = { "run${runs.all.size}" },
         scope = scope,
     )
+
+    @Test
+    fun `the Rust workspace workflow sets the item status when a tutorial finishes`() = runTest(UnconfinedTestDispatcher()) {
+        val experience = (DefinitionPipeline.apply(defaultExperience(), RustWorkspace.patch) as PatchResult.Applied).experience
+        val core = FakeCore()
+        core.localRows(Sources.COLLECTIONS).value = listOf(
+            Row.Collection(RustWorkspace.TRACK, "Rust learning", type = RustWorkspace.TYPE, itemCount = 2),
+        )
+        core.localRows(Sources.COLLECTION).value = listOf(video("rust1"), video("rust2"))
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        var now = 1_000L
+        val runtime = sandbox(experience, core, runs, clock = { now }, scope = scope)
+        runtime.start()
+
+        core.emit(AppEvent.PlaybackCompleted("rust1", collectionId = RustWorkspace.TRACK, collectionType = RustWorkspace.TYPE))
+        advanceUntilIdle()
+        assertEquals(Action.ItemSetField(RustWorkspace.TRACK, "rust1", "status", "done"), core.performed.single())
+        assertEquals(WorkflowOutcome.Ran, runs.all.single { it.workflowId == "rust-track-status" }.outcome)
+
+        // The event arriving again writes the same status; the value cannot be counted twice.
+        now += 2_000L
+        core.emit(AppEvent.PlaybackCompleted("rust1", collectionId = RustWorkspace.TRACK, collectionType = RustWorkspace.TYPE))
+        advanceUntilIdle()
+        assertEquals(2, core.performed.size)
+        assertEquals(core.performed[0], core.performed[1])
+        runtime.stop()
+    }
 
     @Test
     fun `matching event runs actions with event refs and logs ran`() = runTest(UnconfinedTestDispatcher()) {
@@ -385,10 +416,12 @@ class WorkflowRuntimeTest {
                         core.emit(AppEvent.ScreenOpened("home"))
                         core.emit(AppEvent.SubscriptionChanged("UC1", true))
                     }
+
                     is Action.CollectionCreate -> {
                         core.emit(AppEvent.ScreenOpened("home"))
                         core.emit(AppEvent.CollectionChanged("c1", CollectionChange.Created))
                     }
+
                     else -> Unit
                 }
                 ActionResult.Ok()
@@ -396,7 +429,11 @@ class WorkflowRuntimeTest {
             val runs = FakeRuns()
             val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
             val workflows = listOf(
-                workflow("a", "collection.changed", actions = arrayOf(action("subscribe", "channelId" to "UC1", "url" to "u", "name" to "N"))),
+                workflow(
+                    "a",
+                    "collection.changed",
+                    actions = arrayOf(action("subscribe", "channelId" to "UC1", "url" to "u", "name" to "N"))
+                ),
                 workflow("b", "subscription.changed", actions = arrayOf(action("collection.create", "name" to "C"))),
                 workflow("noise", "screen.opened", actions = arrayOf(action("history.markCompleted", "videoId" to "v1"))),
             )
@@ -450,7 +487,8 @@ class WorkflowRuntimeTest {
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
         val wf = workflow("w", "feed.refreshed", actions = arrayOf(action("history.markCompleted", "videoId" to "v1")))
         var now = 0L
-        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, clock = { now.also { now += 2_000 } }, scope = scope)
+        val runtime =
+            sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, clock = { now.also { now += 2_000 } }, scope = scope)
         runtime.start()
         core.emit(AppEvent.FeedRefreshed(1))
         core.emit(AppEvent.FeedRefreshed(2))

@@ -1,6 +1,9 @@
 package com.morphix.runtime.ui
 
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -14,9 +17,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.morphix.core.api.Row
 import com.morphix.core.designsystem.MorphixTheme
 import com.morphix.runtime.definition.ComponentNames
@@ -28,6 +28,7 @@ import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.RandomExperiences
+import com.morphix.runtime.definition.RustWorkspace
 import com.morphix.runtime.definition.Screen
 import com.morphix.runtime.definition.defaultExperience
 import com.morphix.runtime.engine.ScreenSnapshot
@@ -114,7 +115,14 @@ class RendererTest {
         }
         listOf("list", "grid", "carousel").forEach { layout ->
             listOf("standard", "compact", "large").forEach { card ->
-                val node = list("l", "layout" to layout, "cardStyle" to card, "showChannelName" to false, "titleMaxLines" to 1, "thumbnailRatio" to "1:1")
+                val node = list(
+                    "l",
+                    "layout" to layout,
+                    "cardStyle" to card,
+                    "showChannelName" to false,
+                    "titleMaxLines" to 1,
+                    "thumbnailRatio" to "1:1"
+                )
                 screen = Screen("s", "S", container("root_${layout}_$card", ContainerKind.Column, node))
                 compose.waitForIdle()
                 compose.onAllNodesWithTag("video:l:a").assertCountEquals(1)
@@ -129,7 +137,9 @@ class RendererTest {
         val watching = video("p").copy(durationSec = 100, positionMs = 50_000, watchState = com.morphix.core.api.WatchState.InProgress)
         val screen = Screen("s", "S", container("root", ContainerKind.Column, list("l", "showProgress" to true)))
         compose.setContent {
-            MorphixTheme { ScreenContent(snapshot(screen, mapOf("l" to SourceState(listOf(watching), hasLoaded = true))), RenderActions(), {}, {}) }
+            MorphixTheme {
+                ScreenContent(snapshot(screen, mapOf("l" to SourceState(listOf(watching), hasLoaded = true))), RenderActions(), {}, {})
+            }
         }
         compose.onAllNodesWithTag("video_progress", useUnmergedTree = true).assertCountEquals(1)
     }
@@ -139,7 +149,9 @@ class RendererTest {
         val watching = video("p").copy(durationSec = 100, positionMs = 50_000, watchState = com.morphix.core.api.WatchState.InProgress)
         val screen = Screen("s", "S", container("root", ContainerKind.Column, list("l", "showProgress" to false)))
         compose.setContent {
-            MorphixTheme { ScreenContent(snapshot(screen, mapOf("l" to SourceState(listOf(watching), hasLoaded = true))), RenderActions(), {}, {}) }
+            MorphixTheme {
+                ScreenContent(snapshot(screen, mapOf("l" to SourceState(listOf(watching), hasLoaded = true))), RenderActions(), {}, {})
+            }
         }
         compose.onAllNodesWithTag("video_progress", useUnmergedTree = true).assertCountEquals(0)
     }
@@ -148,10 +160,22 @@ class RendererTest {
     fun `text, spacer and search bar`() {
         val searches = mutableListOf<String>()
         val screen = Screen(
-            "s", "S",
+            "s",
+            "S",
             container(
-                "root", ContainerKind.Column,
-                Node.Component("t", ComponentNames.TEXT, JsonObject(mapOf("text" to JsonPrimitive("Welcome back"), "style" to JsonPrimitive("title"), "align" to JsonPrimitive("center")))),
+                "root",
+                ContainerKind.Column,
+                Node.Component(
+                    "t",
+                    ComponentNames.TEXT,
+                    JsonObject(
+                        mapOf(
+                            "text" to JsonPrimitive("Welcome back"),
+                            "style" to JsonPrimitive("title"),
+                            "align" to JsonPrimitive("center")
+                        )
+                    )
+                ),
                 Node.Component("sp", ComponentNames.SPACER, JsonObject(mapOf("size" to JsonPrimitive("l")))),
                 Node.Component("q", ComponentNames.SEARCH_BAR, JsonObject(mapOf("placeholder" to JsonPrimitive("Find tutorials")))),
             ),
@@ -168,9 +192,11 @@ class RendererTest {
     @Test
     fun `row and grid containers render their children inline`() {
         val screen = Screen(
-            "s", "S",
+            "s",
+            "S",
             container(
-                "root", ContainerKind.Column,
+                "root",
+                ContainerKind.Column,
                 container("r", ContainerKind.Row, list("a", "maxItems" to 1), list("b", "maxItems" to 1)),
                 container("g", ContainerKind.Grid, list("c", "layout" to "grid", "columns" to 2), columns = 2),
             ),
@@ -213,7 +239,9 @@ class RendererTest {
             MorphixTheme {
                 ScreenContent(
                     snapshot(experience.screen(DefaultIds.HOME)!!, sources),
-                    RenderActions(), {}, {},
+                    RenderActions(),
+                    {},
+                    {},
                     gridState = state,
                 )
             }
@@ -254,12 +282,28 @@ class RendererTest {
     @Test
     fun `tabs select a section and keep it as screen state`() {
         val screen = Screen(
-            "s", "S",
+            "s",
+            "S",
             Node.Container(
-                "tabs", ContainerKind.Tabs,
+                "tabs",
+                ContainerKind.Tabs,
                 children = listOf(
-                    Node.Container("tab_a", ContainerKind.Section, title = "First", children = listOf(Node.Component("ta", ComponentNames.TEXT, JsonObject(mapOf("text" to JsonPrimitive("Inside first")))))),
-                    Node.Container("tab_b", ContainerKind.Section, title = "Second", children = listOf(Node.Component("tb", ComponentNames.TEXT, JsonObject(mapOf("text" to JsonPrimitive("Inside second")))))),
+                    Node.Container(
+                        "tab_a",
+                        ContainerKind.Section,
+                        title = "First",
+                        children = listOf(
+                            Node.Component("ta", ComponentNames.TEXT, JsonObject(mapOf("text" to JsonPrimitive("Inside first"))))
+                        )
+                    ),
+                    Node.Container(
+                        "tab_b",
+                        ContainerKind.Section,
+                        title = "Second",
+                        children = listOf(
+                            Node.Component("tb", ComponentNames.TEXT, JsonObject(mapOf("text" to JsonPrimitive("Inside second"))))
+                        )
+                    ),
                 ),
             ),
         )
@@ -268,7 +312,9 @@ class RendererTest {
             MorphixTheme {
                 ScreenContent(
                     ScreenSnapshot(loaded = true, screen = screen, selectedTabId = selected),
-                    RenderActions(onSelectTab = { selected = it }), {}, {},
+                    RenderActions(onSelectTab = { selected = it }),
+                    {},
+                    {},
                 )
             }
         }
@@ -284,9 +330,25 @@ class RendererTest {
     @Test
     fun `channel list renders rows and opens a channel`() {
         val row = Row.Channel(id = "UC1", url = "https://youtube.com/@one", name = "One channel", subscriberCount = 1200)
-        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("ch", ComponentNames.CHANNEL_LIST, JsonObject(emptyMap()), data = "src")))
+        val screen =
+            Screen(
+                "s",
+                "S",
+                container(
+                    "root",
+                    ContainerKind.Column,
+                    Node.Component("ch", ComponentNames.CHANNEL_LIST, JsonObject(emptyMap()), data = "src")
+                )
+            )
         val clicks = mutableListOf<String>()
-        render(screen, mapOf("ch" to SourceState(listOf(row), hasLoaded = true)), RenderActions(onItemClick = { _, r -> clicks += (r as Row.Channel).id }))
+        render(
+            screen,
+            mapOf("ch" to SourceState(listOf(row), hasLoaded = true)),
+            RenderActions(onItemClick = { _, r ->
+                clicks +=
+                    (r as Row.Channel).id
+            })
+        )
         compose.onNodeWithText("One channel").assertIsDisplayed()
         compose.onNodeWithText("One channel").performClick()
         assertEquals(listOf("UC1"), clicks)
@@ -295,7 +357,16 @@ class RendererTest {
     @Test
     fun `collection list shows counts and progress`() {
         val row = Row.Collection(id = "c1", name = "Kotlin course", itemCount = 4, completedCount = 2)
-        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("cl", ComponentNames.COLLECTION_LIST, JsonObject(emptyMap()), data = "src")))
+        val screen =
+            Screen(
+                "s",
+                "S",
+                container(
+                    "root",
+                    ContainerKind.Column,
+                    Node.Component("cl", ComponentNames.COLLECTION_LIST, JsonObject(emptyMap()), data = "src")
+                )
+            )
         render(screen, mapOf("cl" to SourceState(listOf(row), hasLoaded = true)))
         compose.onNodeWithText("Kotlin course").assertIsDisplayed()
         compose.onNodeWithText("4 items · 2 watched").assertIsDisplayed()
@@ -308,26 +379,83 @@ class RendererTest {
             video("b").copy(watchState = com.morphix.core.api.WatchState.Completed),
             video("c"),
         )
-        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("p", ComponentNames.COLLECTION_PROGRESS, JsonObject(mapOf("label" to JsonPrimitive("Watched"))), data = "src")))
+        val screen =
+            Screen(
+                "s",
+                "S",
+                container(
+                    "root",
+                    ContainerKind.Column,
+                    Node.Component(
+                        "p",
+                        ComponentNames.COLLECTION_PROGRESS,
+                        JsonObject(mapOf("label" to JsonPrimitive("Watched"))),
+                        data = "src"
+                    )
+                )
+            )
         render(screen, mapOf("p" to SourceState(rows, hasLoaded = true)))
         compose.onNodeWithText("Watched: 2 of 3").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the Rust workspace shows progress and its three lists`() {
+        val experience = (DefinitionPipeline.apply(defaultExperience(), RustWorkspace.patch) as PatchResult.Applied).experience
+        val screen = experience.screen(RustWorkspace.SCREEN)!!
+        val items = listOf(
+            video("rust1").copy(title = "Rust ownership", watchState = com.morphix.core.api.WatchState.Completed),
+            video("rust2").copy(title = "Rust borrowing"),
+            video("rust3").copy(title = "Rust lifetimes"),
+        )
+        render(
+            screen,
+            mapOf(
+                "rust_progress" to SourceState(items, hasLoaded = true),
+                "rust_continue" to SourceState(items, hasLoaded = true),
+                "rust_recent" to SourceState(listOf(video("recent").copy(title = "Rust ownership explained")), hasLoaded = true),
+                "rust_saved" to SourceState(listOf(video("saved").copy(title = "Rust lifetimes tutorial")), hasLoaded = true),
+            ),
+        )
+        // Progress comes from the items' own watch state, so a repeated event cannot inflate it.
+        compose.onNodeWithText("Tutorials watched: 1 of 3").assertIsDisplayed()
+        compose.onNodeWithText("Rust ownership").assertIsDisplayed()
+
+        // The screen is one lazy grid; the lower sections need a scroll to be composed.
+        compose.onNodeWithTag("screen-grid").performScrollToIndex(5)
+        compose.waitForIdle()
+        compose.onNodeWithText("Recently watched Rust videos").assertIsDisplayed()
+        compose.onNodeWithText("Rust ownership explained").assertIsDisplayed()
+        compose.onNodeWithTag("screen-grid").performScrollToIndex(7)
+        compose.waitForIdle()
+        compose.onNodeWithText("Saved tutorials").assertIsDisplayed()
+        compose.onNodeWithText("Rust lifetimes tutorial").assertIsDisplayed()
     }
 
     @Test
     fun `stat counts rows and button runs its action`() {
         val clicks = mutableListOf<String>()
         val screen = Screen(
-            "s", "S",
+            "s",
+            "S",
             container(
-                "root", ContainerKind.Column,
+                "root",
+                ContainerKind.Column,
                 Node.Component("n", ComponentNames.STAT, JsonObject(mapOf("label" to JsonPrimitive("videos"))), data = "src"),
                 Node.Component(
-                    "b", ComponentNames.BUTTON,
+                    "b",
+                    ComponentNames.BUTTON,
                     JsonObject(mapOf("label" to JsonPrimitive("Go"), "action" to JsonObject(mapOf("action" to JsonPrimitive("back"))))),
                 ),
             ),
         )
-        render(screen, mapOf("n" to SourceState(listOf(video("a"), video("b")), hasLoaded = true)), RenderActions(onButtonAction = { clicks += it }))
+        render(
+            screen,
+            mapOf("n" to SourceState(listOf(video("a"), video("b")), hasLoaded = true)),
+            RenderActions(onButtonAction = {
+                clicks +=
+                    it
+            })
+        )
         compose.onNodeWithText("2").assertIsDisplayed()
         compose.onNodeWithText("videos").assertIsDisplayed()
         compose.onNodeWithText("Go").performClick()
@@ -336,7 +464,21 @@ class RendererTest {
 
     @Test
     fun `empty hint shows while its source is empty`() {
-        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("h", ComponentNames.EMPTY_HINT, JsonObject(mapOf("title" to JsonPrimitive("No tracks"), "message" to JsonPrimitive("Create one"))), data = "src")))
+        val screen =
+            Screen(
+                "s",
+                "S",
+                container(
+                    "root",
+                    ContainerKind.Column,
+                    Node.Component(
+                        "h",
+                        ComponentNames.EMPTY_HINT,
+                        JsonObject(mapOf("title" to JsonPrimitive("No tracks"), "message" to JsonPrimitive("Create one"))),
+                        data = "src"
+                    )
+                )
+            )
         render(screen, mapOf("h" to SourceState(hasLoaded = true)), RenderActions())
         compose.onNodeWithText("No tracks").assertIsDisplayed()
         compose.onNodeWithText("Create one").assertIsDisplayed()
@@ -347,11 +489,15 @@ class RendererTest {
         val itemActions = listOf(
             com.morphix.runtime.definition.ItemAction(
                 "Mark watched",
-                com.morphix.runtime.definition.ActionSpec("history.markCompleted", JsonObject(mapOf("videoId" to JsonObject(mapOf("ref" to JsonPrimitive("item.id")))))),
+                com.morphix.runtime.definition.ActionSpec(
+                    "history.markCompleted",
+                    JsonObject(mapOf("videoId" to JsonObject(mapOf("ref" to JsonPrimitive("item.id")))))
+                ),
             ),
         )
         val node = Node.Component(
-            "l", ComponentNames.VIDEO_LIST,
+            "l",
+            ComponentNames.VIDEO_LIST,
             JsonObject(mapOf("maxItems" to JsonPrimitive(1))),
             data = "src",
             itemActions = itemActions,
@@ -367,7 +513,8 @@ class RendererTest {
                         onItemAction = { nodeId, index, row -> actions += Triple(nodeId, index, (row as Row.Video).id) },
                         onAddToCollection = { row -> addToCollection = row.id },
                     ),
-                    {}, {},
+                    {},
+                    {},
                 )
             }
         }
@@ -382,7 +529,16 @@ class RendererTest {
     @Test
     fun `collection menu offers native rename and delete`() {
         val row = Row.Collection(id = "c1", name = "Kotlin course", itemCount = 4, completedCount = 2)
-        val screen = Screen("s", "S", container("root", ContainerKind.Column, Node.Component("cl", ComponentNames.COLLECTION_LIST, JsonObject(emptyMap()), data = "src")))
+        val screen =
+            Screen(
+                "s",
+                "S",
+                container(
+                    "root",
+                    ContainerKind.Column,
+                    Node.Component("cl", ComponentNames.COLLECTION_LIST, JsonObject(emptyMap()), data = "src")
+                )
+            )
         val picked = mutableListOf<Pair<String, CollectionChangeKind>>()
         render(
             screen,
@@ -401,12 +557,22 @@ class RendererTest {
         fun visit(node: Node) {
             when (node) {
                 is Node.Container -> node.children.forEach(::visit)
+
                 is Node.Component -> if (node.data != null) {
                     out[node.id] = when (random.nextInt(5)) {
                         0 -> SourceState()
+
                         1 -> SourceState(hasLoaded = true, error = com.morphix.core.model.SourceError.Network)
+
                         2 -> data()
-                        else -> data(*(0 until random.nextInt(1, 30)).map { "${node.id}_$it" }.toTypedArray(), canLoadMore = random.nextBoolean(), loadingMore = random.nextBoolean())
+
+                        else -> data(
+                            *(0 until random.nextInt(1, 30)).map {
+                                "${node.id}_$it"
+                            }.toTypedArray(),
+                            canLoadMore = random.nextBoolean(),
+                            loadingMore = random.nextBoolean()
+                        )
                     }
                 }
             }
@@ -415,4 +581,3 @@ class RendererTest {
         return out
     }
 }
-

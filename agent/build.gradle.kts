@@ -27,6 +27,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(testFixtures(project(":runtime:definition")))
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 

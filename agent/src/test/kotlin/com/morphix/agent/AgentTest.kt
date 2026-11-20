@@ -1,11 +1,15 @@
 package com.morphix.agent
 
+import com.morphix.core.api.Action
+import com.morphix.core.api.MorphixJson
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.CardStyleSpec
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.ExperienceValidator
+import com.morphix.runtime.definition.PatchCodec
+import com.morphix.runtime.definition.RustWorkspace
 import com.morphix.runtime.definition.TabIcon
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.VideoListSpec
@@ -318,6 +322,65 @@ class AgentTest {
         val proposal = assertNotNull(outcome.actions)
         assertEquals(listOf("Create a list", "Add a video"), proposal.requirements.map { it.text })
         assertEquals(RequirementStatus.NeedsUser, proposal.requirements[1].status)
+    }
+
+    @Test
+    fun `the Rust workspace is one proposal with five checked parts`() = runTest {
+        val rustRows = (1..8).map {
+            Row.Video("rust$it", "https://youtube.com/watch?v=rust$it", "Rust tutorial $it", channelId = "uc-rust", channelName = "Rusty")
+        }
+        val core = FakeCore(mapOf(Sources.SEARCH to rustRows, Sources.HISTORY to rustRows))
+        val tools = AgentTools(core, { start })
+        val preview = tools.execute(
+            call(
+                "preview_query",
+                "query" to buildJsonObject {
+                    put("source", "search")
+                    put("params", buildJsonObject { put("text", "rust tutorial") })
+                },
+                "sample" to JsonPrimitive(8),
+            ),
+        )
+        val ids = json(preview.content)["sample"]!!.jsonArray.map { (it.jsonObject["id"] as JsonPrimitive).content }
+        val actions = RustWorkspace.actions(ids.take(6), ids.takeLast(2))
+        val actionsJson = MorphixJson.encodeToJsonElement(
+            kotlinx.serialization.builtins.ListSerializer(Action.serializer()),
+            actions,
+        ) as kotlinx.serialization.json.JsonArray
+        val ops = Json.parseToJsonElement(PatchCodec.encode(RustWorkspace.patch)).jsonObject.getValue("ops").jsonArray
+        val requirements = Json.parseToJsonElement(
+            """[
+                {"id":"progress","text":"Learning progress","status":"done","by":["op:1","op:4"]},
+                {"id":"recent","text":"Recently watched Rust videos","status":"done","by":["op:2","op:4"]},
+                {"id":"saved","text":"Saved tutorials","status":"done","by":["op:3","op:4"]},
+                {"id":"topics","text":"Topics not yet covered","status":"unsupported",
+                 "reason":"${RustWorkspace.UNSUPPORTED_REASON}"},
+                {"id":"auto","text":"Progress updated after a tutorial","status":"done","by":["op:5"]}
+            ]"""
+        )
+        val outcome = tools.execute(
+            call(
+                "propose_changes",
+                "summary" to "Build the Rust workspace; topics not covered are not possible yet",
+                "ops" to ops,
+                "actions" to actionsJson,
+                "requirements" to requirements,
+            ),
+            "a Rust learning workspace: learning progress, recently watched Rust videos, saved " +
+                "tutorials, topics not yet covered, and progress updated automatically after a tutorial",
+        )
+        val proposal = assertNotNull(outcome.proposal)
+        val checked = assertNotNull(outcome.actions)
+        assertEquals(5, proposal.requirements.size)
+        assertEquals(RequirementStatus.Unsupported, proposal.requirements.single { it.id == "topics" }.status)
+        assertTrue(proposal.preview.collectionTypes.any { it.id == RustWorkspace.TYPE })
+        assertTrue(proposal.preview.screens.any { it.id == RustWorkspace.SCREEN })
+        assertTrue(proposal.preview.dataSources.keys.containsAll(listOf("rustItems", "rustRecent", "rustSaved")))
+        assertTrue(proposal.preview.workflows.any { it.id == "rust-track-status" })
+        assertEquals(16, checked.actions.size)
+        assertEquals(RustWorkspace.TYPE, (checked.actions.first() as Action.CollectionCreate).type)
+        assertTrue(ExperienceValidator.validate(proposal.preview).isEmpty())
+        assertTrue(core.performed.isEmpty())
     }
 
     @Test
