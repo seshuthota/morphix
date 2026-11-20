@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class ChangeStatus { Pending, Applied, Discarded, Failed }
+enum class ChangeStatus { Pending, Applying, Applied, Discarded, Failed }
 
 /** One row of the assistant conversation as the user sees it. */
 sealed interface AssistantEntry {
@@ -53,6 +53,8 @@ sealed interface AssistantEntry {
         val steps: List<StepResult> = emptyList(),
         /** The parts of the request and where each is handled; empty for a one-part request. */
         val requirements: List<com.morphix.agent.Requirement> = emptyList(),
+        /** True once the definition version is committed, even if a later action failed. */
+        val layoutApplied: Boolean = false,
     ) : AssistantEntry
 }
 
@@ -133,6 +135,14 @@ class AssistantViewModel @Inject constructor(
         dataProposals += saved.pendingActions
         nextId = maxOf(saved.nextId, (saved.entries.maxOfOrNull { it.id } ?: -1) + 1)
         var entries = saved.entries.map { it.toEntry() }
+        // An Apply cut off by the process is offered again; its pending patch remembers how far it got.
+        entries = entries.map { entry ->
+            if (entry is AssistantEntry.Change && entry.status == ChangeStatus.Applying) {
+                entry.copy(status = ChangeStatus.Pending)
+            } else {
+                entry
+            }
+        }
         // A change card whose proposal was not saved cannot be applied any more.
         entries = entries.map { entry ->
             if (entry is AssistantEntry.Change && entry.status == ChangeStatus.Pending &&
@@ -244,7 +254,8 @@ class AssistantViewModel @Inject constructor(
                         proposal?.warnings?.forEach { add(it.message) }
                         actions?.warnings?.let { addAll(it) }
                     }
-                    val requirements = proposal?.requirements ?: actions?.requirements.orEmpty()
+                    val requirements = proposal?.requirements?.takeIf { it.isNotEmpty() }
+                        ?: actions?.requirements.orEmpty()
                     if (proposal != null) {
                         proposals[id] = PendingPatch(
                             patchJson = PatchCodec.encode(proposal.patch),
@@ -284,48 +295,83 @@ class AssistantViewModel @Inject constructor(
 
     fun apply(id: Int) {
         if (status(id) != ChangeStatus.Pending) return
-        dataProposals[id]?.let { return perform(id, it) }
-        val pending = proposals[id] ?: return
-        val patch = (PatchCodec.decode(pending.patchJson) as? DecodeResult.Ok)?.value
-        if (patch == null) {
-            proposals.remove(id)
-            setStatus(id, ChangeStatus.Failed, "This proposal could not be read back. Ask again.")
-            return
-        }
+        val patch = proposals[id]
+        val actions = dataProposals[id]
+        if (patch == null && actions == null) return
+        // Mark it before the coroutine starts, so a second tap cannot run the same actions twice.
+        setStatus(id, ChangeStatus.Applying)
+        if (patch != null) applyCombined(id, patch) else actions?.let { perform(id, it) }
+    }
+
+    /**
+     * Commits the layout once, then runs the actions in order. The committed version and the next
+     * action index are saved, so an Apply cut off by process death resumes without committing the
+     * patch again. If an action fails, the layout stays and the card says so.
+     */
+    private fun applyCombined(id: Int, pending: PendingPatch) {
         viewModelScope.launch {
-            // The layout first, so the actions see it (a collection type the patch adds exists by
-            // then), then the actions in order. If one fails, the layout stays and the card says so.
-            when (val result = engine.apply(patch, VersionSource.Agent, pending.summary, pending.request)) {
-                is ApplyResult.Rejected -> {
-                    // The definition changed since the proposal was made and the patch no longer fits.
+            var current = pending
+            if (current.committedVersionId == null) {
+                val patch = (PatchCodec.decode(current.patchJson) as? DecodeResult.Ok)?.value
+                if (patch == null) {
                     proposals.remove(id)
-                    setStatus(id, ChangeStatus.Failed, result.errors.firstOrNull()?.message)
+                    setStatus(id, ChangeStatus.Failed, "This proposal could not be read back. Ask again.")
                     return@launch
                 }
+                when (val result = engine.apply(patch, VersionSource.Agent, current.summary, current.request)) {
+                    is ApplyResult.Rejected -> {
+                        // The definition changed since the proposal was made and the patch no longer fits.
+                        proposals.remove(id)
+                        setStatus(id, ChangeStatus.Failed, result.errors.firstOrNull()?.message)
+                        return@launch
+                    }
 
-                is ApplyResult.Committed -> Unit
+                    is ApplyResult.Committed -> {
+                        current = current.copy(committedVersionId = result.versionId, nextAction = 0)
+                        proposals[id] = current
+                        // Persist the committed version before the first action, so a restart
+                        // cannot commit the same patch twice.
+                        setStatus(id, ChangeStatus.Applying, layoutApplied = true)
+                    }
+                }
+            } else {
+                setStatus(id, ChangeStatus.Applying, layoutApplied = true)
             }
-            if (pending.actions.isEmpty()) {
+            if (current.actions.isEmpty()) {
                 proposals.remove(id)
-                setStatus(id, ChangeStatus.Applied)
+                setStatus(id, ChangeStatus.Applied, layoutApplied = true)
                 return@launch
             }
-            val results = mutableListOf<StepResult>()
-            pending.actions.forEachIndexed { index, action ->
-                val label = pending.lines.getOrNull(index) ?: "Step ${index + 1}"
+            val results = current.lines.take(current.nextAction)
+                .map { StepResult(it, ok = true) }
+                .toMutableList()
+            current.actions.forEachIndexed { index, action ->
+                if (index < current.nextAction) return@forEachIndexed
+                val label = current.lines.getOrNull(index) ?: "Step ${index + 1}"
                 when (val result = core.perform(action)) {
                     is ActionResult.Rejected -> {
                         results += StepResult(label, ok = false, failure = result.message)
                         proposals.remove(id)
-                        setStatus(id, ChangeStatus.Failed, "$label failed: ${result.message}", results.toList())
+                        setStatus(
+                            id,
+                            ChangeStatus.Failed,
+                            "$label failed: ${result.message}",
+                            results.toList(),
+                            layoutApplied = true,
+                        )
                         return@launch
                     }
 
-                    is ActionResult.Ok -> results += StepResult(label, ok = true)
+                    is ActionResult.Ok -> {
+                        results += StepResult(label, ok = true)
+                        current = current.copy(nextAction = index + 1)
+                        proposals[id] = current
+                        persist()
+                    }
                 }
             }
             proposals.remove(id)
-            setStatus(id, ChangeStatus.Applied, steps = results.toList())
+            setStatus(id, ChangeStatus.Applied, steps = results.toList(), layoutApplied = true)
         }
     }
 
@@ -335,30 +381,37 @@ class AssistantViewModel @Inject constructor(
      */
     private fun perform(id: Int, proposal: PendingActions) {
         viewModelScope.launch {
-            val results = mutableListOf<StepResult>()
-            proposal.actions.forEachIndexed { index, action ->
-                val label = proposal.lines.getOrNull(index) ?: "Step ${index + 1}"
+            var current = proposal
+            val results = current.lines.take(current.nextAction)
+                .map { StepResult(it, ok = true) }
+                .toMutableList()
+            current.actions.forEachIndexed { index, action ->
+                if (index < current.nextAction) return@forEachIndexed
+                val label = current.lines.getOrNull(index) ?: "Step ${index + 1}"
                 when (val result = core.perform(action)) {
                     is ActionResult.Rejected -> {
                         results += StepResult(label, ok = false, failure = result.message)
                         dataProposals.remove(id)
-                        val done = if (index ==
-                            0
-                        ) {
+                        val done = if (index == 0) {
                             "Nothing was changed."
                         } else {
-                            "The first $index of ${proposal.actions.size} steps were done."
+                            "The first $index of ${current.actions.size} steps were done."
                         }
                         setStatus(
                             id,
                             ChangeStatus.Failed,
-                            "${proposal.lines.getOrNull(index) ?: "A step"} failed: ${result.message}. $done",
+                            "${current.lines.getOrNull(index) ?: "A step"} failed: ${result.message}. $done",
                             results.toList(),
                         )
                         return@launch
                     }
 
-                    is ActionResult.Ok -> results += StepResult(label, ok = true)
+                    is ActionResult.Ok -> {
+                        results += StepResult(label, ok = true)
+                        current = current.copy(nextAction = index + 1)
+                        dataProposals[id] = current
+                        persist()
+                    }
                 }
             }
             dataProposals.remove(id)
@@ -384,12 +437,23 @@ class AssistantViewModel @Inject constructor(
 
     private fun status(id: Int) = (_state.value.entries.firstOrNull { it.id == id } as? AssistantEntry.Change)?.status
 
-    private fun setStatus(id: Int, status: ChangeStatus, failure: String? = null, steps: List<StepResult> = emptyList()) {
+    private fun setStatus(
+        id: Int,
+        status: ChangeStatus,
+        failure: String? = null,
+        steps: List<StepResult> = emptyList(),
+        layoutApplied: Boolean? = null,
+    ) {
         _state.update { state ->
             state.copy(
                 entries = state.entries.map { entry ->
                     if (entry is AssistantEntry.Change && entry.id == id) {
-                        entry.copy(status = status, failure = failure, steps = steps.ifEmpty { entry.steps })
+                        entry.copy(
+                            status = status,
+                            failure = failure,
+                            steps = steps.ifEmpty { entry.steps },
+                            layoutApplied = layoutApplied ?: entry.layoutApplied,
+                        )
                     } else {
                         entry
                     }

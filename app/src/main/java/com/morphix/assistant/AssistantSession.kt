@@ -37,6 +37,10 @@ data class PendingPatch(
     val lines: List<String> = emptyList(),
     /** The parts of the request, saved so the card still shows them after a restart. */
     val requirements: List<Requirement> = emptyList(),
+    /** Set once the definition version is committed, so a resumed Apply does not commit it again. */
+    val committedVersionId: String? = null,
+    /** The index of the next action to run; earlier ones already ran. */
+    val nextAction: Int = 0,
 ) {
     val hasActions: Boolean get() = actions.isNotEmpty()
 }
@@ -52,6 +56,8 @@ data class PendingActions(
     val lines: List<String>,
     val warnings: List<String> = emptyList(),
     val requirements: List<Requirement> = emptyList(),
+    /** The index of the next action to run; earlier ones already ran. */
+    val nextAction: Int = 0,
 )
 
 /** [AssistantEntry] in a stable, saved shape. */
@@ -70,6 +76,7 @@ data class SavedEntry(
     val isDefinition: Boolean = true,
     val steps: List<StepResult> = emptyList(),
     val requirements: List<Requirement> = emptyList(),
+    val layoutApplied: Boolean = false,
 ) {
     fun toEntry(): AssistantEntry = when (kind) {
         USER -> AssistantEntry.User(id, text)
@@ -86,6 +93,7 @@ data class SavedEntry(
             isDefinition,
             steps,
             requirements,
+            layoutApplied,
         )
 
         REMEMBERED -> AssistantEntry.Remembered(id, failure.orEmpty(), text, forgotten = isError)
@@ -121,6 +129,7 @@ data class SavedEntry(
                 isDefinition = entry.isDefinition,
                 steps = entry.steps,
                 requirements = entry.requirements,
+                layoutApplied = entry.layoutApplied,
             )
         }
     }

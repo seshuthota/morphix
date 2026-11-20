@@ -19,6 +19,7 @@ import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.DefinitionVersionStore
 import com.morphix.runtime.definition.Patch
+import com.morphix.runtime.definition.PatchCodec
 import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.StoredVersion
 import com.morphix.runtime.definition.VersionSource
@@ -100,7 +101,7 @@ class AssistantViewModelTest {
     }
 
     /** Search rows for the combined scripted request, and an optional action that fails. */
-    private class RowsCore(private val failAt: Int = -1) : MorphixCore {
+    private class RowsCore(private val failAt: Int = -1, private val delayMs: Long = 0) : MorphixCore {
         override val catalog = CapabilityCatalog.Default
         val performed = mutableListOf<Action>()
         private val search = (1..5).map {
@@ -111,6 +112,7 @@ class AssistantViewModelTest {
         override suspend fun loadMore(query: Query, cursor: String): PageResult =
             PageResult.Failed(PageFailureCodes.INVALID_QUERY, "not paged")
         override suspend fun perform(action: Action): ActionResult {
+            if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
             if (performed.size == failAt) return ActionResult.Rejected("storage_full", "No space left")
             performed += action
             return ActionResult.Ok()
@@ -306,6 +308,88 @@ class AssistantViewModelTest {
         assertTrue(failed.failure!!.contains("No space left"))
         assertTrue(engine.current!!.screens.any { it.id == "chess_library" })
         assertEquals(3, rowsCore.performed.size)
+    }
+
+    @Test
+    fun `a failure at the first action still records that the layout was applied`() = runTest {
+        val rowsCore = RowsCore(failAt = 0)
+        val viewModel = viewModel(testCore = rowsCore)
+        viewModel.send("Make a chess screen and a collection of chess videos")
+        val card = viewModel.change()
+        viewModel.apply(card.id)
+        val failed = viewModel.change()
+        assertEquals(ChangeStatus.Failed, failed.status)
+        assertTrue(failed.layoutApplied)
+        assertEquals(listOf(false), failed.steps.map { it.ok })
+        assertTrue(engine.current!!.screens.any { it.id == "chess_library" })
+        assertTrue(rowsCore.performed.isEmpty())
+    }
+
+    @Test
+    fun `a double tap on Apply runs the actions once`() = runTest {
+        val rowsCore = RowsCore(delayMs = 100)
+        val viewModel = viewModel(testCore = rowsCore)
+        viewModel.send("create a collection called Rainy day")
+        advanceUntilIdle()
+        val card = viewModel.change()
+        viewModel.apply(card.id)
+        viewModel.apply(card.id)
+        advanceUntilIdle()
+        assertEquals(1, rowsCore.performed.size)
+        assertEquals(ChangeStatus.Applied, viewModel.change().status)
+    }
+
+    @Test
+    fun `a resumed combined apply does not commit the patch again`() = runTest {
+        val rowsCore = RowsCore()
+        val patch = PatchCodec.encode(
+            Patch(
+                listOf(
+                    PatchOp.SetContentRules(
+                        kotlinx.serialization.json.buildJsonObject {
+                            put("hideShorts", kotlinx.serialization.json.JsonPrimitive(true))
+                        },
+                    ),
+                ),
+            ),
+        )
+        val actions = listOf(
+            Action.CollectionCreate(id = "one", name = "One"),
+            Action.CollectionRename(collectionId = "one", name = "Two"),
+        )
+        sessionStore.save(
+            AssistantSession(
+                entries = listOf(
+                    SavedEntry(
+                        0,
+                        SavedEntry.CHANGE,
+                        "Resume the change",
+                        isData = true,
+                        isDefinition = true,
+                    ),
+                ),
+                pendingPatches = mapOf(
+                    0 to PendingPatch(
+                        patchJson = patch,
+                        summary = "Resume the change",
+                        request = "hide shorts",
+                        actions = actions,
+                        lines = listOf("Create One", "Rename One to Two"),
+                        committedVersionId = "v0",
+                        nextAction = 1,
+                    ),
+                ),
+            ),
+        )
+        val viewModel = viewModel(testCore = rowsCore)
+        assertEquals(ChangeStatus.Pending, viewModel.change().status)
+        viewModel.apply(viewModel.change().id)
+        advanceUntilIdle()
+        assertEquals(ChangeStatus.Applied, viewModel.change().status)
+        // Only the action after the saved index runs, and no new definition version is committed.
+        assertEquals(listOf(Action.CollectionRename(collectionId = "one", name = "Two")), rowsCore.performed)
+        // Only the engine's initial version exists: the patch was not committed again.
+        assertEquals(1, store.versions.size)
     }
 
     @Test

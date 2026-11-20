@@ -553,16 +553,21 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                     Button(onClick = onApply, modifier = Modifier.testTag("change-apply")) { Text("Apply") }
                 }
 
+                ChangeStatus.Applying -> Text("Applying…", style = MaterialTheme.typography.labelLarge)
+
                 ChangeStatus.Applied -> Text(
                     when {
-                        entry.isPlayer -> "Done."
+                        entry.isDefinition && entry.isData ->
+                            "Applied. Undo reverts the layout. The ${entry.steps.size} data changes stay; " +
+                                "a new collection can be removed in Library → Collections → Delete."
 
-                        entry.isData && entry.isDefinition ->
-                            "Applied. Undo reverts the layout; the ${entry.steps.size} data changes stay."
+                        entry.isDefinition -> "Applied. Undo is in the menu."
+
+                        entry.isPlayer -> "Done."
 
                         entry.isData -> "Done. You can edit the collection in Library."
 
-                        else -> "Applied. Undo is in the menu."
+                        else -> "Applied."
                     },
                     style = MaterialTheme.typography.labelLarge
                 )
@@ -570,7 +575,7 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                 ChangeStatus.Discarded -> Text("Discarded. Nothing changed.", style = MaterialTheme.typography.labelLarge)
 
                 ChangeStatus.Failed -> {
-                    val partial = entry.steps.any { it.ok }
+                    val partial = entry.layoutApplied || entry.steps.any { it.ok }
                     Text(
                         when {
                             !partial -> "Could not apply: ${entry.failure ?: "the app has changed since this was proposed."}"
