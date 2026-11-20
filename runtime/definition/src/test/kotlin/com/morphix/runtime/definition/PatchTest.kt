@@ -9,6 +9,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -143,6 +144,28 @@ class PatchTest {
     fun `remove errors`() {
         assertEquals(listOf(Codes.UNKNOWN_TARGET), apply(PatchOp.Remove("nope")).rejectedCodes())
         assertEquals(listOf(Codes.CANNOT_REMOVE_ROOT), apply(PatchOp.Remove(Ids.HOME_ROOT)).rejectedCodes())
+    }
+
+    @Test
+    fun `set_video_screen merges the player and the sections in one op`() {
+        val result = apply(
+            PatchOp.SetVideoScreen(
+                buildJsonObject {
+                    put("player", buildJsonObject { put("defaultSpeed", 1.5) })
+                    put(
+                        "sections",
+                        buildJsonArray {
+                            listOf("player", "info", "description", "related").forEach { add(JsonPrimitive(it)) }
+                        },
+                    )
+                },
+            ),
+        ).applied()
+        assertEquals(1.5f, result.videoScreen.player.defaultSpeed)
+        assertEquals(
+            listOf(VideoSection.Player, VideoSection.Info, VideoSection.Description, VideoSection.Related),
+            result.videoScreen.sections,
+        )
     }
 
     @Test

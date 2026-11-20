@@ -275,12 +275,14 @@ object PatchApplier {
     private fun mergeVideoScreen(e: Experience, changes: JsonObject, name: String): OpOutcome {
         val base = DefinitionJson.encodeToJsonElement(VideoScreenSpec.serializer(), e.videoScreen).jsonObject
         val playerChanges = changes["player"] as? JsonObject
-        val merged = if (playerChanges != null) {
+        val withPlayer = if (playerChanges != null) {
             val basePlayer = base["player"] as? JsonObject ?: JsonObject(emptyMap())
             JsonObject(base + ("player" to JsonObject(basePlayer + playerChanges)))
         } else {
-            mergeObject(base, changes)
+            base
         }
+        // A call may carry player and sections together; merge the rest after the player, so neither is lost.
+        val merged = mergeObject(withPlayer, JsonObject(changes - "player"))
         return runCatching { DefinitionJson.decodeFromJsonElement(VideoScreenSpec.serializer(), merged) }
             .fold(
                 onSuccess = { OpOutcome.Ok(e.copy(videoScreen = it)) },
