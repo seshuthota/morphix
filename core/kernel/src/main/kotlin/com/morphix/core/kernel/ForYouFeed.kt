@@ -74,7 +74,7 @@ internal class ForYouFeed(
         // watching grows (P9c), and its videos never come back as recommendations.
         val imported = runCatching { importedHistory?.history() }.getOrNull()
         val profile = startingProfile(imported)
-        val importedShare = imported?.importedAt?.let { ImportedProfile.share(it, now) } ?: 0.0
+        val importedShare = imported?.importedAt?.let { ImportedProfile.share(it, history) } ?: 0.0
         val importedSeeds = profile?.seeds.orEmpty()
             .map { it.copy(weight = it.weight * importedShare) }
             .filter { it.weight >= ImportedProfile.MIN_SEED_WEIGHT }
@@ -82,7 +82,7 @@ internal class ForYouFeed(
         val candidates = ForYouRanker.seeds(history, now, count = ForYouRanker.SEED_COUNT * 2)
         val affinity = mergedAffinity(
             ForYouRanker.channelAffinity(history, now),
-            profile?.affinity.orEmpty().map { it.copy(score = it.score * importedShare) }
+            profile?.affinity.orEmpty().map { it.copy(score = it.score * ImportedProfile.affinityShare(importedShare)) }
         )
         val subscriptions = subscriptionRepository.subscriptions.first()
         val subscribed = subscriptions.map { it.channelId }.toSet()

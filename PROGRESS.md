@@ -49,14 +49,26 @@ Plan committed first (`ad3997b`), then one commit per step: `1214a6d` (P9a), `ae
   one mutes its seeds like any other interest.
 - Format words ("news", "live", "podcast", "world") are not interests, and a plural folds into its
   singular ("ufos" → "ufo"); both were visible on the real export before they were filtered.
-- Tests: `ImportedProfileTest` (10) and `HandoffTest` (7), plus three `ForYouFeedTest` cases for the
+- Interest naming reworked after review (2026-11-20). The first version named interests "Ufo, Cnbc,
+  India, War, Disclosure". Now: channel names and a short show tail after the last "|" are left out,
+  two-letter capital acronyms are kept ("AI", "EV"; the shared word filter had dropped "AI"
+  entirely), common filler words are dropped, a word must hold together (its videos share partner
+  words) or it ranks low, related words merge ("agents"/"openai" into AI, "uap"/"disclosure" into
+  UFO), a two-word phrase names the interest when at least 30% of its videos use it, and seeds come
+  from videos that carry that phrase. On the real export: AI agents, UFO, Shark Tank, Elon Musk,
+  Coffee, Ukraine, Stock market, Gaming, Reinforcement learning, Tom Campbell, Joe Rogan, Claude Code.
+  Tuned offline through a throwaway test on an aggregated copy of the export in the scratchpad; the
+  copy and the test were deleted afterwards.
+- Tests: `ImportedProfileTest` (12) and `HandoffTest` (7), plus three `ForYouFeedTest` cases for the
   imported seeds, their exclusion and their fade.
 
 ### P9c — Blending
 
-- `ImportedProfile.share` = `0.5^(days / 14)` from the newest import; imported seeds are scaled by
-  it and disappear below 0.05 (about nine weeks). Imported interests leave Settings below 0.35
-  (about four weeks) unless real watching keeps producing seeds.
+- `ImportedProfile.share` fades with use, not the calendar (review fix, 2026-11-20): `0.5^(W / 25)`
+  where W is the full watches in Morphix since the newest import (a half-watched video counts half).
+  Time away from the app keeps the jump start. Imported seeds disappear below 0.05 (about 110 full
+  watches) and imported interests leave Settings below 0.35 (about 38). Imported channel affinity
+  keeps a floor of 0.15, so channels followed for years stay a small permanent signal.
 - Real watches, skips, "Not interested" and hidden channels apply as before; a new import, a
   forgotten one or a changed history all rebuild "For you" (`RemoteQueryRunner` watches the import
   batches too).

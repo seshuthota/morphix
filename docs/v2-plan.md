@@ -372,8 +372,8 @@ table, `imported_watch`, out of the History tab, and derive the following from i
 - Imported video ids join the already-watched filter, so "For you" never recommends them again.
 
 **P9c — Blending in real use.**
-`weight(source) = base × importShare(t)`. The import's share starts high and halves every few
-weeks (the half-life is tuned on the phone). Real watches, skips, "Not interested" and hidden
+`weight(source) = base × importShare`. The import's share starts at 1 and halves with every
+~25 full watches in Morphix, not with the calendar; imported channels keep a small floor. Real watches, skips, "Not interested" and hidden
 channels apply on top of it as they do today. An imported interest the user never touches in
 Morphix fades out; one the user keeps watching is reinforced by real history. Settings → Your
 interests shows where each interest comes from ("from import", "from watching"). Remove,

@@ -1,5 +1,6 @@
 package com.morphix.core.kernel
 
+import com.morphix.core.model.HistoryEntry
 import com.morphix.data.local.ImportedBatch
 import com.morphix.data.local.ImportedHistory
 import com.morphix.data.local.imports.ImportedSearch
@@ -53,12 +54,12 @@ class ImportedProfileTest {
         val profile = ImportedProfile.build(history(rows))!!
 
         val labels = profile.interests.map { it.label }
-        assertTrue("rust is an interest: $labels", "rust" in labels)
-        assertTrue("blender is an interest: $labels", "blender" in labels)
-        assertTrue("camera is an interest: $labels", "camera" in labels)
+        assertTrue("rust is an interest: $labels", "Rust ownership" in labels)
+        assertTrue("blender is an interest: $labels", "Blender geometry" in labels)
+        assertTrue("camera is an interest: $labels", "Camera reviews" in labels)
         assertEquals(
             "near-synonyms merge into one interest",
-            setOf("rust", "blender", "camera"),
+            setOf("Rust ownership", "Blender geometry", "Camera reviews"),
             profile.topics.values.map { it.label }.toSet()
         )
         assertEquals(6, profile.seeds.size)
@@ -79,11 +80,11 @@ class ImportedProfileTest {
         val profile = ImportedProfile.build(history(rows))!!
 
         val labels = profile.interests.map { it.label }
-        assertTrue("ufo is an interest: $labels", "ufo" in labels)
-        assertTrue("coffee is an interest: $labels", "coffee" in labels)
-        assertTrue("news is not: $labels", "news" !in labels)
-        assertTrue("live is not: $labels", "live" !in labels)
-        assertTrue("a plural folds into the singular: $labels", "ufos" !in labels)
+        assertTrue("ufo is an interest: $labels", "UFO sighting" in labels)
+        assertTrue("coffee is an interest: $labels", "Coffee brewing" in labels)
+        assertTrue("news is not: $labels", labels.none { "news" in it.lowercase() })
+        assertTrue("live is not: $labels", labels.none { "live" in it.lowercase() })
+        assertTrue("a plural folds into the singular: $labels", labels.none { "ufos" in it.lowercase() })
     }
 
     @Test
@@ -123,14 +124,45 @@ class ImportedProfileTest {
     }
 
     @Test
-    fun `the import share halves every two weeks`() {
+    fun `the import share halves every 25 full watches and ignores the calendar`() {
         val start = 1_000_000_000_000L
         val day = 24 * 60 * 60 * 1000L
+        fun full(
+            i: Int,
+            at: Long
+        ) = HistoryEntry("v$i", "T", durationMs = 600_000, positionMs = 600_000, lastWatchedAt = at, completedAt = at)
 
-        assertEquals(1.0, ImportedProfile.share(start, start), 0.001)
-        assertEquals(0.5, ImportedProfile.share(start, start + 14 * day), 0.001)
-        assertEquals(0.25, ImportedProfile.share(start, start + 28 * day), 0.001)
-        assertEquals(1.0, ImportedProfile.share(start + day, start), 0.001)
+        assertEquals("nothing watched yet", 1.0, ImportedProfile.share(start, emptyList()), 0.001)
+        assertEquals(0.5, ImportedProfile.share(start, (0 until 25).map { full(it, start + day) }), 0.001)
+        assertEquals(0.25, ImportedProfile.share(start, (0 until 50).map { full(it, start + 90 * day) }), 0.001)
+        assertEquals(
+            "watches before the import do not count",
+            1.0,
+            ImportedProfile.share(
+                start,
+                (0 until 50).map {
+                    full(it, start - day)
+                }
+            ),
+            0.001
+        )
+        assertEquals("channels keep a floor", ImportedProfile.AFFINITY_FLOOR, ImportedProfile.affinityShare(0.0), 0.001)
+    }
+
+    @Test
+    fun `interests ignore channel names and generic words, and name themselves by a phrase`() {
+        val rows = buildList {
+            repeat(4) { add(video("brew$it", "Cold brew coffee at home $it", "CNBC Make It")) }
+            repeat(4) { add(video("ai$it", "AI agents with memory, building $it", "CNBC Make It")) }
+            repeat(4) { add(video("mix$it", "India ${listOf("cricket", "weather", "trains", "elections")[it]} $it", "Daily $it")) }
+        }
+
+        val labels = ImportedProfile.build(history(rows))!!.interests.map { it.label }
+
+        assertTrue("the channel name is not an interest: $labels", labels.none { it.contains("cnbc", ignoreCase = true) })
+        assertTrue("a two-word phrase names an interest: $labels", "Cold brew" in labels)
+        assertTrue("a capital acronym is kept: $labels", "AI agents" in labels)
+        assertTrue("a word across unrelated videos ranks last: $labels", labels.indexOf("India") in listOf(-1, labels.lastIndex))
     }
 
     @Test
@@ -148,8 +180,8 @@ class ImportedProfileTest {
         val searched = ImportedProfile.build(history(rows, searches = listOf("rust async", "home lab")))
 
         assertEquals("a search-only word is not an interest", plain.interests.map { it.label }, searched!!.interests.map { it.label })
-        val before = plain.interests.single { it.label == "rust" }.share
-        val after = searched.interests.single { it.label == "rust" }.share
+        val before = plain.interests.single { it.label == "Rust" }.share
+        val after = searched.interests.single { it.label == "Rust" }.share
         assertTrue("the searched word gains weight", after > before)
     }
 

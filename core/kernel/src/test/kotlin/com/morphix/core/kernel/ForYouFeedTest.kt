@@ -260,28 +260,35 @@ class ForYouFeedTest {
         assertTrue("imported seeds are read from YouTube", source.detailCalls > 0)
         assertEquals("From your YouTube history", result.first().reason)
         assertEquals(
-            setOf("rust", "blender", "camera"),
+            setOf("Rust ownership", "Blender nodes", "Camera reviews"),
             profile.interests.value.filter { it.source == InterestSource.Imported }.map { it.label }.toSet()
         )
     }
 
     @Test
-    fun `an import that has faded no longer fetches its seeds`() = runTest {
+    fun `an import fades with watching, not with time`() = runTest {
         val day = 24 * 60 * 60 * 1000L
-        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
-        val feed = ForYouFeed(
+        fun feedWith(source: FakeVideoSource, importedAt: Long?) = ForYouFeed(
             source,
             FakeRelatedCacheRepository(),
             FakeFeedRepository(),
             FakeSubscriptionRepository(),
-            importedHistory = FakeImportedHistoryRepository(importedHistory(importedAt = now - 90 * day)),
+            importedHistory = importedAt?.let { FakeImportedHistoryRepository(importedHistory(importedAt = it)) },
             clock = { now }
         )
 
-        val result = feed.build(emptyList())
+        // Three months away from the app: the jump start is still there.
+        val idle = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        feedWith(idle, now - 90 * day).build(emptyList())
+        assertTrue("an old import with no watching still seeds", idle.detailCalls > 0)
 
-        assertTrue(result.isEmpty())
-        assertEquals("no related lists are fetched for a faded import", 0, source.detailCalls)
+        // About 120 full watches since the import: it no longer adds seeds of its own.
+        val history = (0 until 120).map { watched("real$it", it.toLong() + 1) }
+        val plain = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        feedWith(plain, null).build(history)
+        val faded = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
+        feedWith(faded, now - 1000 * 60_000L).build(history)
+        assertEquals("no related lists are fetched for a faded import", plain.detailCalls, faded.detailCalls)
     }
 
     @Test
