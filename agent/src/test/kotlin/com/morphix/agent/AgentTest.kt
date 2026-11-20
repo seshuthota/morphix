@@ -657,6 +657,78 @@ class AgentTest {
     }
 
     @Test
+    fun `a combined proposal is counted against the tight budget, so the older read goes first`() = runTest {
+        val requests = mutableListOf<ChatRequest>()
+        var rejected = false
+        val model = ChatModel { request ->
+            requests += request
+            if (!rejected) {
+                rejected = true
+                throw ModelException(413, "Request too large for model: Limit 8000")
+            }
+            ChatReply("done")
+        }
+        // Two large reads and a large proposal already in the conversation: the older read must go,
+        // and the newest read plus the proposal stay in full.
+        val history = listOf(
+            ChatMessage.Tool("a", "get_definition", "x".repeat(9_000)),
+            ChatMessage.Tool("b", "get_definition", "y".repeat(9_000)),
+            ChatMessage.Assistant(
+                null,
+                listOf(
+                    ToolCall(
+                        "c",
+                        "propose_changes",
+                        buildJsonObject {
+                            put(
+                                "ops",
+                                buildJsonArray {
+                                    repeat(20) { index ->
+                                        add(
+                                            buildJsonObject {
+                                                put("op", "set_theme")
+                                                put(
+                                                    "theme",
+                                                    buildJsonObject {
+                                                        put("seedColor", "#12345$index")
+                                                        put("pad", "z".repeat(300))
+                                                    }
+                                                )
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        },
+                    ),
+                ),
+            ),
+        )
+        val result = Agent(model, tools()).run("continue", history)
+        assertIs<AgentOutcome.Reply>(result.outcome)
+        assertEquals(2, requests.size)
+        val sent = requests.last().messages.filterIsInstance<ChatMessage.Tool>()
+        assertTrue(sent.first().content.contains("omitted"), "the older read should be omitted")
+        assertTrue(sent.last().content.length > 8_000, "the newest read stays in full")
+        val call = requests.last().messages.filterIsInstance<ChatMessage.Assistant>().single().toolCalls.single()
+        assertTrue(call.arguments.toString().contains("set_theme"), "the proposal itself is never trimmed")
+        // The conversation view sent is now inside the tight budget.
+        val chars = requests.last().messages.filterNot { it is ChatMessage.System }.sumOf { message ->
+            when (message) {
+                is ChatMessage.System -> 0
+
+                is ChatMessage.User -> message.text.length
+
+                is ChatMessage.Assistant ->
+                    (message.text?.length ?: 0) + message.toolCalls.sumOf { it.name.length + it.arguments.toString().length + 20 }
+
+                is ChatMessage.Tool -> message.content.length + 20
+            }
+        }
+        assertTrue(chars <= ContextBudget.TIGHT.maxChars, "sent $chars chars")
+    }
+
+    @Test
     fun `set_navigation keeps existing tab icons when the model omits them`() = runTest {
         val model = ChatModel {
             ChatReply(

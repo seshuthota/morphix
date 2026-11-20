@@ -28,8 +28,8 @@ internal enum class ContextBudget(val maxReads: Int, val maxChars: Int) {
     /** About 20k tokens of conversation: enough for a workflow's schema, events and actions. */
     ROOMY(maxReads = 8, maxChars = 80_000),
 
-    /** About 3k tokens, for a provider that caps a request near 8k tokens. */
-    TIGHT(maxReads = 2, maxChars = 12_000),
+    /** About 4.5k tokens: a newest read plus a combined proposal's ops and actions. */
+    TIGHT(maxReads = 2, maxChars = 18_000),
 }
 
 /** One tool call, kept so the UI can show what the agent looked at. */

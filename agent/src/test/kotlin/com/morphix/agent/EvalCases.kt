@@ -458,6 +458,33 @@ object EvalCases {
             Expectation.Actions { actions -> (actions.singleOrNull() as? Action.DownloadSave)?.videoId == null && actions.size == 1 },
             scripted = false,
         ),
+        EvalCase(
+            "cancel the sleep timer",
+            DemoFamily.Create,
+            "Cancel the sleep timer",
+            Expectation.Actions { actions -> actions.singleOrNull() == Action.PlayerCancelSleep },
+            scripted = false,
+        ),
+        EvalCase(
+            "autoplay next off",
+            DemoFamily.Create,
+            "Turn off autoplay next",
+            Expectation.Actions { actions ->
+                val set = actions.singleOrNull() as? Action.SettingsSet
+                set != null && set.key == "autoplayNext" && !set.enabled
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "picture in picture off",
+            DemoFamily.Create,
+            "Turn off picture in picture",
+            Expectation.Actions { actions ->
+                val set = actions.singleOrNull() as? Action.SettingsSet
+                set != null && set.key == "pictureInPicture" && !set.enabled
+            },
+            scripted = false,
+        ),
     )
 
     private val customScreens: List<EvalCase> = listOf(
