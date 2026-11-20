@@ -1,6 +1,8 @@
 package com.morphix.agent
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** How one request ended. */
 sealed interface AgentOutcome {
@@ -28,8 +30,8 @@ internal enum class ContextBudget(val maxReads: Int, val maxChars: Int) {
     /** About 20k tokens of conversation: enough for a workflow's schema, events and actions. */
     ROOMY(maxReads = 8, maxChars = 80_000),
 
-    /** About 4.5k tokens: a newest read plus a combined proposal's ops and actions. */
-    TIGHT(maxReads = 2, maxChars = 18_000),
+    /** About 3k tokens, for a provider that caps a request near 8k tokens (Groq). */
+    TIGHT(maxReads = 2, maxChars = 12_000),
 }
 
 /** One tool call, kept so the UI can show what the agent looked at. */
@@ -158,6 +160,24 @@ class Agent(
                 if (i == index) (message as ChatMessage.Tool).copy(content = OMITTED_RESULT) else message
             }
         }
+        // A combined proposal's own arguments can be large. Under the tight budget, drop the
+        // arguments of earlier tool calls (oldest first) before touching the newest read: the model
+        // has seen them, and the tool results that followed still say what happened.
+        val calls = view.indices.filter { i ->
+            val message = view[i]
+            message is ChatMessage.Assistant && message.toolCalls.isNotEmpty()
+        }
+        for (index in calls) {
+            if (view.chars() <= budget.maxChars) break
+            view = view.mapIndexed { i, message ->
+                if (i == index) {
+                    val assistant = message as ChatMessage.Assistant
+                    assistant.copy(toolCalls = assistant.toolCalls.map { it.copy(arguments = OMITTED_ARGS) })
+                } else {
+                    message
+                }
+            }
+        }
         return view
     }
 
@@ -178,6 +198,8 @@ class Agent(
         private val TOO_LARGE = Regex("too large|context length|maximum context|context window|too many tokens", RegexOption.IGNORE_CASE)
         private const val OMITTED_RESULT =
             """{"ok":true,"omitted":"An earlier tool result was omitted to save context. Read it again only if needed."}"""
+
+        private val OMITTED_ARGS = JsonObject(mapOf("omitted" to JsonPrimitive(true)))
 
         val SYSTEM_PROMPT = """
             You customise Morphix, a YouTube client whose screens, theme and behaviour are described by

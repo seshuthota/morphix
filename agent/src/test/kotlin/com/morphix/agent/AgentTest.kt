@@ -711,7 +711,8 @@ class AgentTest {
         assertTrue(sent.first().content.contains("omitted"), "the older read should be omitted")
         assertTrue(sent.last().content.length > 8_000, "the newest read stays in full")
         val call = requests.last().messages.filterIsInstance<ChatMessage.Assistant>().single().toolCalls.single()
-        assertTrue(call.arguments.toString().contains("set_theme"), "the proposal itself is never trimmed")
+        assertEquals("propose_changes", call.name)
+        assertTrue(call.arguments.toString().contains("omitted"), "the proposal's arguments go before the newest read")
         // The conversation view sent is now inside the tight budget.
         val chars = requests.last().messages.filterNot { it is ChatMessage.System }.sumOf { message ->
             when (message) {
