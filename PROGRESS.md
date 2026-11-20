@@ -5,11 +5,11 @@ Branch: `phase10` (from `phase9`; nothing pushed)
 
 ## P10 — the Assistant finishes what was asked (2026-11-20, on `phase10`)
 
-Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (657 tests, 0 failures,
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (668 tests, 0 failures,
 1 skipped — the opt-in live eval). One commit per step: `6016e65` (combined proposal),
 `c179625` (requirements), `0b44720` (Rust reference), `8719371` (evals and false completion),
 `2de8900` (player cases and the tight budget); review fixes `5776318`, `5782cd2`, `170e15f`,
-`258c38d`.
+`258c38d`, `661b24f`, `241a516`, `88698db`.
 
 ### Step 1 — one card for a patch and its actions
 
@@ -96,6 +96,40 @@ still timed out. Neither is a clean model score, and the full 96-case live suite
   ROOMY keeps 16 reads within its 80k cap, because a workspace needs about a dozen and the old
   eight-read cap made the model start over. The loop cap is 10 and the prompt names the read order.
 - Three player/settings cases added (see step 4).
+
+### Review fixes (2026-11-20)
+
+Claude Code (Opus) reviewed `phase9...phase10` and found four high-severity defects plus
+medium/low issues. All were addressed; the build gate above includes the new tests.
+
+- **H1 — a first-action failure hid the committed layout.** The card now records `layoutApplied`
+  and says "Partly done" with the layout kept. A test fails action 0.
+- **H2 — a double tap could run the actions twice.** `Applying` is set before the coroutine starts;
+  a second tap is ignored. A suspending-core test taps twice and sees one run.
+- **H3 — false completion was only measured on proposals that passed.** It is now computed for every
+  proposal: a success claim with an expected done/unsupported/needs_user part missing, a failed
+  structural check, or an unsupported part marked done. The rate is over change cases. The original
+  "two collections, Done" answer is a test and is flagged.
+- **H4 — a failed patch plus a successful action call could end as a subset card.** Only one write
+  call is allowed per turn; the second is refused before it runs. A test covers it.
+- **M1** Apply saves the committed version id and next action index; a resumed Apply does not
+  commit the patch again. **M2** an unchanged patch with actions is action-only, Undo wording names
+  how to remove a collection, and combined playback is not a bare "Done". **M3** requirement
+  warnings are kept on the proposal and shown in the eval detail. **M4** a short follow-up inherits
+  the earlier multi-part request; a one-op call with a lone "and" needs no checklist. **M5** the
+  overclaim check covers ready/complete/all set and only completion uses "fully". **M6** a
+  definition-only case fails on a proposed delete/remove, and an action-only case on a definition
+  change. **M7** needs_user expectations are checked; three cases were added. **M8** requirement
+  keywords are assigned one-to-one. **M9** the Rust fixture has a Finished list reading
+  `status=done`, so the workflow's write is visible; the docs say the progress bar itself comes from
+  history. **M10** the tight budget counts the system prompt and tool specs, protects the write call
+  whose error is next, and truncates a read too large to fit.
+- **L1–L4** a non-object `player` is rejected; the ViewModel takes the action checklist when the
+  patch has none; refs on non-done parts are not claims; two eval checks were tightened. The
+  missing ViewModel tests were added (action-0 failure, double apply, resumed Apply).
+
+The live false-completion percentages reported above were measured with the old metric and are
+**not** meaningful for failing proposals; the live eval was not rerun after the fix.
 
 ### Device verification (vivo I2401)
 
