@@ -14,6 +14,8 @@ import com.morphix.core.api.PageFailureCodes
 import com.morphix.core.api.PageResult
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.DefinitionVersionStore
 import com.morphix.runtime.definition.Patch
@@ -97,6 +99,25 @@ class AssistantViewModelTest {
         override val events: SharedFlow<AppEvent> = MutableSharedFlow()
     }
 
+    /** Search rows for the combined scripted request, and an optional action that fails. */
+    private class RowsCore(private val failAt: Int = -1) : MorphixCore {
+        override val catalog = CapabilityCatalog.Default
+        val performed = mutableListOf<Action>()
+        private val search = (1..5).map {
+            Row.Video("chess$it", "https://youtube.com/watch?v=chess$it", "Chess opening $it")
+        }
+        override fun observe(query: Query): Flow<QueryState> =
+            flowOf(QueryState.Data(if (query.source == Sources.SEARCH) search else emptyList(), null))
+        override suspend fun loadMore(query: Query, cursor: String): PageResult =
+            PageResult.Failed(PageFailureCodes.INVALID_QUERY, "not paged")
+        override suspend fun perform(action: Action): ActionResult {
+            if (performed.size == failAt) return ActionResult.Rejected("storage_full", "No space left")
+            performed += action
+            return ActionResult.Ok()
+        }
+        override val events: SharedFlow<AppEvent> = MutableSharedFlow()
+    }
+
     private val store = MemoryStore()
     private val core = EmptyCore()
     private var ids = 0
@@ -116,10 +137,13 @@ class AssistantViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private suspend fun viewModel(model: com.morphix.agent.ChatModel = ScriptedChatModel()): AssistantViewModel {
+    private suspend fun viewModel(
+        model: com.morphix.agent.ChatModel = ScriptedChatModel(),
+        testCore: MorphixCore = core,
+    ): AssistantViewModel {
         engine.start()
         // The scripted model keeps unit tests off the network; the profile list is still real.
-        return AssistantViewModel(core, engine, model, modelStore, prober, sessionStore, memory)
+        return AssistantViewModel(testCore, engine, model, modelStore, prober, sessionStore, memory)
     }
 
     private fun AssistantViewModel.change() = state.value.entries.filterIsInstance<AssistantEntry.Change>().last()
@@ -224,6 +248,58 @@ class AssistantViewModelTest {
         resumed.apply(card.id)
         assertEquals(ChangeStatus.Applied, resumed.change().status)
         assertEquals("Rainy day", (core.performed.single() as Action.CollectionCreate).name)
+    }
+
+    @Test
+    fun `a combined change commits the layout first, then runs the actions, and one Apply does it all`() = runTest {
+        val rowsCore = RowsCore()
+        val viewModel = viewModel(testCore = rowsCore)
+        val before = store.headId
+        viewModel.send("Make a chess screen and a collection of chess videos")
+
+        val card = viewModel.change()
+        assertEquals(ChangeStatus.Pending, card.status)
+        assertTrue(card.isDefinition)
+        assertTrue(card.isData)
+        assertFalse(card.isPlayer)
+        assertTrue(card.lines.toString(), card.lines.any { it.startsWith("Add the screen") })
+        assertTrue(card.lines.toString(), card.lines.any { it.startsWith("Create the collection") })
+        assertEquals(before, store.headId)
+        assertTrue(rowsCore.performed.isEmpty())
+
+        viewModel.apply(card.id)
+        val applied = viewModel.change()
+        assertEquals(ChangeStatus.Applied, applied.status)
+        // One definition version, with the screen, and then six actions (create + five adds).
+        assertTrue(engine.current!!.screens.any { it.id == "chess_library" })
+        assertEquals(6, applied.steps.size)
+        assertTrue(applied.steps.all { it.ok })
+        assertTrue(rowsCore.performed.first() is Action.CollectionCreate)
+        assertEquals(5, rowsCore.performed.count { it is Action.CollectionAddItem })
+        assertEquals(1, store.versions.values.count { it.source == VersionSource.Agent })
+
+        // Undo reverts the layout version; the actions that ran are not undone.
+        engine.undoLast()
+        assertFalse(engine.current!!.screens.any { it.id == "chess_library" })
+        assertEquals(6, rowsCore.performed.size)
+    }
+
+    @Test
+    fun `a combined change that fails partway keeps the layout and shows each step`() = runTest {
+        val rowsCore = RowsCore(failAt = 3)
+        val viewModel = viewModel(testCore = rowsCore)
+        viewModel.send("Make a chess screen and a collection of chess videos")
+        val card = viewModel.change()
+
+        viewModel.apply(card.id)
+        val failed = viewModel.change()
+        assertEquals(ChangeStatus.Failed, failed.status)
+        // Create and two adds ran; the third failed and the run stopped.
+        assertEquals(listOf(true, true, true, false), failed.steps.map { it.ok })
+        assertEquals(4, failed.steps.size)
+        assertTrue(failed.failure!!.contains("No space left"))
+        assertTrue(engine.current!!.screens.any { it.id == "chess_library" })
+        assertEquals(3, rowsCore.performed.size)
     }
 
     @Test

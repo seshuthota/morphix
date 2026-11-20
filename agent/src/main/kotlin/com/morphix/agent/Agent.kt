@@ -4,11 +4,15 @@ import kotlinx.coroutines.CancellationException
 
 /** How one request ended. */
 sealed interface AgentOutcome {
-    /** A validated change waiting for the user's Apply or Discard. */
-    data class Proposed(val proposal: Proposal, val note: String?) : AgentOutcome
-
-    /** Checked changes to the user's collections, waiting for the user's Confirm or Cancel. */
-    data class ProposedActions(val proposal: ActionProposal, val note: String?) : AgentOutcome
+    /**
+     * Validated changes waiting for the user's Apply or Discard: a definition patch, actions on the
+     * user's data, or both (one card, one Apply). At least one of [proposal] and [actions] is set.
+     */
+    data class Proposed(
+        val proposal: Proposal? = null,
+        val actions: ActionProposal? = null,
+        val note: String? = null,
+    ) : AgentOutcome
 
     /** A plain answer: a question back, an explanation, or "that is not possible here". */
     data class Reply(val text: String) : AgentOutcome
@@ -94,15 +98,15 @@ class Agent(
                 val outcome = tools.execute(call)
                 conversation += ChatMessage.Tool(call.id, call.name, outcome.content)
                 steps += AgentStep(call.name, ok = !outcome.content.startsWith("{\"ok\":false"))
-                // Only the first valid proposal in a turn counts.
-                if (proposal == null && actions == null) {
-                    proposal = outcome.proposal
-                    actions = outcome.actions
-                }
+                // The first proposal and the first action list in a turn count. A model that sends
+                // them in two calls still gets one card; one that sends two patches keeps the first.
+                if (proposal == null) proposal = outcome.proposal
+                if (actions == null) actions = outcome.actions
             }
             val note = reply.text?.trim()?.ifEmpty { null }
-            proposal?.let { return AgentResult(AgentOutcome.Proposed(it, note), steps, conversation) }
-            actions?.let { return AgentResult(AgentOutcome.ProposedActions(it, note), steps, conversation) }
+            if (proposal != null || actions != null) {
+                return AgentResult(AgentOutcome.Proposed(proposal, actions, note), steps, conversation)
+            }
         }
         return AgentResult(
             AgentOutcome.Failed("I could not work out a valid change in $maxIterations steps."),
@@ -206,7 +210,8 @@ class Agent(
             arguments as JSON.
 
             Collections are the user's data, not part of the definition. To create a collection or
-            put videos in one, use perform_actions, never propose_changes:
+            put videos in one, use actions: perform_actions for an action-only request, or the
+            actions array of propose_changes when the same request also changes the definition.
             - Find videos with preview_query, e.g. {"query":{"source":"search","params":{"text":
               "kotlin tutorial"}},"sample":10}, and use the ids of its sample rows. Never invent a
               video id.
@@ -215,12 +220,16 @@ class Agent(
               collection.addItem actions with that id as collectionId.
             - Delete a collection only when the user asks for exactly that, naming it.
 
-            Playback commands also use perform_actions: player.sleep (pause at zero, or closeApp),
+            Playback commands use the same actions list: player.sleep (pause at zero, or closeApp),
             player.sleepEndOfItem, player.cancelSleep, player.audioOnly, download.save (the current
             video unless videoId is given), download.remove, and settings.set for sponsorBlock,
             deArrow, pictureInPicture, autoplayNext, pauseHistory or pauseLearning. They run only
             after the user confirms, like collection changes.
-            One call to propose_changes or perform_actions ends your turn, so do not send both.
+            One call ends your turn. A request that needs both a definition change and data or
+            playback changes is ONE propose_changes call with "ops" and "actions": the user sees one
+            card and one Apply. The actions are checked against the new layout, so a collection may
+            use a type that the same patch adds. Do not send propose_changes and perform_actions in
+            the same turn.
 
             Patch operations (the "ops" array of propose_changes). Before adding screens, nodes, data
             sources or workflows, read get_capabilities(patch) and the schema:<Name> entries you need.
@@ -295,7 +304,8 @@ class Agent(
               get_definition(workflows) first; change, disable or remove them instead of adding a
               duplicate.
             - Collections and their items are user data: create, rename, delete, add, remove and
-              set a field go through perform_actions, never a patch op.
+              set a field are actions (perform_actions, or the actions of propose_changes), never a
+              patch op.
             - There is no patch op that edits itemActions. To add one (for example "Play next" or
               "Not interested"), insert a new VideoList node that carries itemActions and, if it
               replaces a card list, remove the old node. For you is the "recommended" source.

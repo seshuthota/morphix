@@ -495,6 +495,7 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 when {
+                    entry.isDefinition && entry.isData -> "Proposed layout and data change"
                     entry.isPlayer -> "Proposed playback action"
                     entry.isData -> "Proposed change to your collections"
                     else -> "Proposed change"
@@ -502,7 +503,20 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                 style = MaterialTheme.typography.labelMedium
             )
             Text(entry.summary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            entry.lines.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            if (entry.steps.isEmpty()) {
+                entry.lines.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            } else {
+                entry.steps.forEach { step ->
+                    Text(
+                        buildString {
+                            append(if (step.ok) "✓ " else "✗ ")
+                            append(step.label)
+                            step.failure?.let { append(": $it") }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             entry.warnings.forEach {
                 Text("Note: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
@@ -512,15 +526,18 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
                     TextButton(onClick = onDiscard, modifier = Modifier.testTag("change-discard")) { Text("Discard") }
-                    Button(onClick = onApply, modifier = Modifier.testTag("change-apply")) {
-                        Text(if (entry.isData) "Confirm" else "Apply")
-                    }
+                    Button(onClick = onApply, modifier = Modifier.testTag("change-apply")) { Text("Apply") }
                 }
 
                 ChangeStatus.Applied -> Text(
                     when {
                         entry.isPlayer -> "Done."
+
+                        entry.isData && entry.isDefinition ->
+                            "Applied. Undo reverts the layout; the ${entry.steps.size} data changes stay."
+
                         entry.isData -> "Done. You can edit the collection in Library."
+
                         else -> "Applied. Undo is in the menu."
                     },
                     style = MaterialTheme.typography.labelLarge
@@ -528,11 +545,21 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
 
                 ChangeStatus.Discarded -> Text("Discarded. Nothing changed.", style = MaterialTheme.typography.labelLarge)
 
-                ChangeStatus.Failed -> Text(
-                    "Could not apply: ${entry.failure ?: "the app has changed since this was proposed."}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                ChangeStatus.Failed -> {
+                    val partial = entry.steps.any { it.ok }
+                    Text(
+                        when {
+                            !partial -> "Could not apply: ${entry.failure ?: "the app has changed since this was proposed."}"
+
+                            entry.isDefinition ->
+                                "Partly done: ${entry.failure}. The layout is kept; the steps that ran are not undone."
+
+                            else -> "Stopped partway: ${entry.failure}"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
     }

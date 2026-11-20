@@ -359,6 +359,12 @@ object EvalCases {
             scripted = false,
         ),
         EvalCase(
+            "chess screen with a collection",
+            DemoFamily.Create,
+            "Make a chess screen and a collection of chess videos",
+            changes { e -> e.screens.any { it.id == "chess_library" } },
+        ),
+        EvalCase(
             "typed collection",
             DemoFamily.Create,
             // Not "Rust basics": the canned rows already have that course, and a good model says so.

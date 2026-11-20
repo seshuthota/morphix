@@ -57,10 +57,13 @@ class ScriptedChatModel : ChatModel {
         fun search(text: String) = call(
             AgentTools.PREVIEW_QUERY,
             buildJsonObject {
-                put("query", buildJsonObject {
-                    put("source", "search")
-                    put("params", buildJsonObject { put("text", text) })
-                })
+                put(
+                    "query",
+                    buildJsonObject {
+                        put("source", "search")
+                        put("params", buildJsonObject { put("text", text) })
+                    }
+                )
                 put("sample", 5)
             },
         )
@@ -89,11 +92,22 @@ class ScriptedChatModel : ChatModel {
             },
         )
 
+        /** One call that changes the layout and the user's data, as a combined proposal. */
+        fun proposeCombined(summary: String, ops: List<JsonObject>, actions: List<JsonObject>) = call(
+            AgentTools.PROPOSE_CHANGES,
+            buildJsonObject {
+                put("ops", JsonArray(ops))
+                put("actions", JsonArray(actions))
+                put("summary", summary)
+            },
+        )
+
         /** After a rejected proposal: explain it instead of looping. */
         fun explainRejection(): ChatReply {
             val error = lastError
             return when ((error?.get("code") as? JsonPrimitive)?.content) {
                 "no_change" -> ChatReply("It is already set up that way, so there is nothing to change.")
+
                 else -> ChatReply(
                     "I could not make that change here: " +
                         ((error?.get("message") as? JsonPrimitive)?.content ?: "the patch was rejected."),
@@ -113,8 +127,10 @@ class ScriptedChatModel : ChatModel {
         otherwise: String = HELP,
     ): ChatReply = when {
         turn.results.isEmpty() -> turn.read(scope)
+
         turn.rejected == 0 -> ops(turn.read)?.let { (summary, list) -> turn.propose(summary, *list.toTypedArray()) }
             ?: ChatReply(otherwise)
+
         else -> turn.explainRejection()
     }
 
@@ -123,13 +139,71 @@ class ScriptedChatModel : ChatModel {
         { turn ->
             when {
                 turn.has("download", "offline") ->
-                    ChatReply("Morphix cannot download videos, so I can't add that. I can change how screens, the theme and playback behave.")
+                    ChatReply(
+                        "Morphix cannot download videos, so I can't add that. I can change how screens, the theme and playback behave."
+                    )
+
                 turn.has(" ads", "advert", "sponsor") ->
                     ChatReply("There is no ad or sponsor control in the app, so I can't change that.")
+
                 turn.has("upload", "post a comment", "like the video", "live chat") ->
                     ChatReply("Morphix is not signed in to YouTube, so it cannot upload, comment or like.")
+
                 else -> null
             }
+        },
+
+        // One call that needs both a screen and a filled collection: the combined proposal.
+        { turn ->
+            if (!turn.has("chess") || !turn.has("screen") || !turn.has("collection")) return@listOf null
+            if (turn.results.count { it.name == AgentTools.PROPOSE_CHANGES } > 0) return@listOf turn.explainRejection()
+            if (turn.results.isEmpty()) return@listOf turn.search("chess openings")
+            val ids = turn.results.firstNotNullOfOrNull { result -> turn.sampleIds(result).takeIf { it.isNotEmpty() } }.orEmpty()
+            if (ids.isEmpty()) return@listOf ChatReply("I found no chess videos, so there is nothing to put on the screen.")
+            val source = op(
+                "set_data_source",
+                "name" to JsonPrimitive("chessResults"),
+                "query" to buildJsonObject {
+                    put("source", "search")
+                    put("params", buildJsonObject { put("text", "chess openings") })
+                    put("limit", 20)
+                },
+            )
+            val screen = op(
+                "add_screen",
+                "screen" to buildJsonObject {
+                    put("id", "chess_library")
+                    put("title", "Chess")
+                    put(
+                        "root",
+                        buildJsonObject {
+                            put("type", "container")
+                            put("id", "chess_root")
+                            put("kind", "column")
+                            put(
+                                "children",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("type", "component")
+                                            put("id", "chess_list")
+                                            put("component", "VideoList")
+                                            put("props", buildJsonObject { put("layout", "list") })
+                                            put("data", "chessResults")
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+            val create = action("collection.create", "id" to "chess-library", "name" to "Chess library")
+            turn.proposeCombined(
+                "Add a Chess screen and a Chess library collection with ${ids.size} videos",
+                listOf(source, screen),
+                listOf(create) + ids.map { action("collection.addItem", "collectionId" to "chess-library", "videoId" to it) },
+            )
         },
 
         // Collections are user data: they go through perform_actions, never a patch.
@@ -233,9 +307,12 @@ class ScriptedChatModel : ChatModel {
                 ?: return@listOf ChatReply("Which speed should videos start at? For example 1.25x or 1.5x.")
             readThenPropose(turn, "videoScreen", { _ ->
                 "Start videos at ${speed}x" to listOf(
-                    op("set_video_screen", "videoScreen" to buildJsonObject {
-                        put("player", buildJsonObject { put("defaultSpeed", speed) })
-                    }),
+                    op(
+                        "set_video_screen",
+                        "videoScreen" to buildJsonObject {
+                            put("player", buildJsonObject { put("defaultSpeed", speed) })
+                        }
+                    ),
                 )
             })
         },
@@ -259,9 +336,12 @@ class ScriptedChatModel : ChatModel {
                 val sections = if (show) DEFAULT_SECTIONS.filter { it in current || it in named } else current - named.toSet()
                 val verb = if (show) "Show" else "Hide"
                 "$verb ${named.joinToString(" and ")} on the video screen" to listOf(
-                    op("set_video_screen", "videoScreen" to buildJsonObject {
-                        put("sections", buildJsonArray { sections.forEach { add(JsonPrimitive(it)) } })
-                    }),
+                    op(
+                        "set_video_screen",
+                        "videoScreen" to buildJsonObject {
+                            put("sections", buildJsonArray { sections.forEach { add(JsonPrimitive(it)) } })
+                        }
+                    ),
                 )
             })
         },
@@ -333,7 +413,9 @@ class ScriptedChatModel : ChatModel {
             val about = turn.has("theme", "colour", "color", "corner", "mode", "font", "typeface") || named
             if (!about) return@listOf null
             if (!named) {
-                return@listOf ChatReply("What should the theme look like? You can name a mode (dark, light), a colour (teal, blue, red, purple, green, orange), a colour style (vibrant, neutral, monochrome), corners (rounded, square), a font (serif, mono), true black, or outlined or tinted cards.")
+                return@listOf ChatReply(
+                    "What should the theme look like? You can name a mode (dark, light), a colour (teal, blue, red, purple, green, orange), a colour style (vibrant, neutral, monochrome), corners (rounded, square), a font (serif, mono), true black, or outlined or tinted cards."
+                )
             }
             readThenPropose(turn, "theme", { _ ->
                 val theme = buildJsonObject {
@@ -378,6 +460,7 @@ class ScriptedChatModel : ChatModel {
             • remove a tab by name
             • create a collection called Weekend, or a collection of chess videos
             • add chess videos to Weekend
+            • a Chess screen and a Chess library collection in one change
         """.trimIndent()
 
         private val SPEED = Regex("""(\d(?:\.\d+)?)\s*x""")

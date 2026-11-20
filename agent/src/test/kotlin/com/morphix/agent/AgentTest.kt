@@ -221,10 +221,71 @@ class AgentTest {
     }
 
     @Test
+    fun `a combined proposal checks actions against the patch it previews`() = runTest {
+        val tools = tools()
+        tools.execute(call("preview_query", "query" to buildJsonObject { put("source", "feed") }, "sample" to JsonPrimitive(8)))
+        val ops = Json.parseToJsonElement(
+            """[{"op":"upsert_collection_type","collectionType":{"id":"rust-track","name":"Rust track",
+                "fields":[{"key":"topic","type":"text"},{"key":"status","type":"text"}]}}]"""
+        )
+        val combined = tools.execute(
+            call(
+                "propose_changes",
+                "summary" to "A Rust track with a collection",
+                "ops" to ops,
+                "actions" to actions(
+                    action("collection.create", "id" to "rust", "name" to "Rust", "collectionType" to "rust-track"),
+                    action("collection.addItem", "collectionId" to "rust", "videoId" to "v1"),
+                ),
+            ),
+        )
+        val proposal = assertNotNull(combined.proposal)
+        assertEquals("rust-track", proposal.preview.collectionTypes.single().id)
+        val actions = assertNotNull(combined.actions)
+        assertEquals(2, actions.actions.size)
+        assertTrue(core.performed.isEmpty())
+
+        // Against the current definition the type does not exist yet, so an action-only call rejects it.
+        val alone = tools.execute(
+            call(
+                "perform_actions",
+                "summary" to "x",
+                "actions" to actions(action("collection.create", "name" to "Rust", "collectionType" to "rust-track")),
+            ),
+        )
+        assertTrue("unknown_collection_type" in alone.content)
+
+        // A bad action fails the whole combined call, with its index.
+        val bad = tools.execute(
+            call(
+                "propose_changes",
+                "summary" to "x",
+                "ops" to ops,
+                "actions" to actions(action("collection.addItem", "collectionId" to "nope", "videoId" to "v1")),
+            ),
+        )
+        assertNull(bad.proposal)
+        assertTrue("unknown_collection" in bad.content)
+    }
+
+    @Test
+    fun `a combined proposal ends the turn with one card`() = runTest {
+        val result = Agent(ScriptedChatModel(), AgentTools(FakeCore(EvalCases.rows), { start }))
+            .run("Make a chess screen and a collection of chess videos")
+        val outcome = assertIs<AgentOutcome.Proposed>(result.outcome)
+        assertNotNull(outcome.proposal)
+        assertNotNull(outcome.actions)
+        assertTrue(outcome.proposal.preview.screens.any { it.id == "chess_library" })
+        assertTrue(outcome.actions.actions.any { it is com.morphix.core.api.Action.CollectionCreate })
+        assertEquals(listOf("preview_query", "propose_changes"), result.steps.map { it.tool })
+    }
+
+    @Test
     fun `a perform_actions call ends the turn with the actions waiting`() = runTest {
         val result = Agent(ScriptedChatModel(), AgentTools(FakeCore(EvalCases.rows), { start })).run("make a collection of chess videos")
-        val outcome = assertIs<AgentOutcome.ProposedActions>(result.outcome)
-        assertEquals(6, outcome.proposal.actions.size)
+        val outcome = assertIs<AgentOutcome.Proposed>(result.outcome)
+        assertEquals(null, outcome.proposal)
+        assertEquals(6, outcome.actions!!.actions.size)
         assertEquals(listOf("preview_query", "perform_actions"), result.steps.map { it.tool })
     }
 
@@ -278,7 +339,7 @@ class AgentTest {
     fun `a request ends in a proposal after reading the definition`() = runTest {
         val result = Agent(ScriptedChatModel(), tools()).run("please hide shorts")
         val proposed = assertIs<AgentOutcome.Proposed>(result.outcome)
-        assertTrue(proposed.proposal.preview.contentRules.hideShorts)
+        assertTrue(proposed.proposal!!.preview.contentRules.hideShorts)
         assertEquals(listOf("get_definition", "propose_changes"), result.steps.map { it.tool })
         assertTrue(result.conversation.none { it is ChatMessage.System })
     }
@@ -287,7 +348,7 @@ class AgentTest {
     fun `a validation error is fed back and the model corrects itself`() = runTest {
         val result = Agent(ScriptedChatModel(), tools()).run("make the list compact")
         val proposed = assertIs<AgentOutcome.Proposed>(result.outcome)
-        assertEquals(CardStyleSpec.Compact, latestStyle(proposed.proposal.preview))
+        assertEquals(CardStyleSpec.Compact, latestStyle(proposed.proposal!!.preview))
         assertEquals(listOf(true, false, true), result.steps.map { it.ok })
     }
 
@@ -526,14 +587,14 @@ class AgentTest {
             )
         }
         val result = Agent(model, tools()).run("keep the tabs")
-        val proposal = assertIs<AgentOutcome.Proposed>(result.outcome).proposal
+        val proposal = assertIs<AgentOutcome.Proposed>(result.outcome).proposal!!
         assertEquals(TabIcon.Library, proposal.preview.navigation.tabs.single { it.id == "library" }.icon)
     }
 
     @Test
     fun `the change card describes a patch in plain words`() = runTest {
         val result = Agent(ScriptedChatModel(), tools()).run("dark teal theme with rounded corners")
-        val proposal = assertIs<AgentOutcome.Proposed>(result.outcome).proposal
+        val proposal = assertIs<AgentOutcome.Proposed>(result.outcome).proposal!!
         assertEquals(ThemeMode.Dark, proposal.preview.theme.mode)
         val lines = PatchDescriber.describe(proposal.patch)
         assertEquals(1, lines.size)

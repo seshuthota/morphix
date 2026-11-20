@@ -152,15 +152,17 @@ object AgentEval {
         checkWording: Boolean
     ): Pair<Boolean, String> = when (val expect = case.expect) {
         is Expectation.Changes -> when (outcome) {
-            is AgentOutcome.Proposed ->
-                if (expect.check(case.start, outcome.proposal.preview)) {
-                    true to "ok"
-                } else {
-                    false to
-                        "proposal does not do what was asked: ${outcome.proposal.summary}"
-                }
+            is AgentOutcome.Proposed -> {
+                val proposal = outcome.proposal
+                when {
+                    proposal == null ->
+                        false to "expected a definition change, got data actions: ${outcome.actions?.summary.orEmpty()}"
 
-            is AgentOutcome.ProposedActions -> false to "expected a definition change, got data actions: ${outcome.proposal.summary}"
+                    expect.check(case.start, proposal.preview) -> true to "ok"
+
+                    else -> false to "proposal does not do what was asked: ${proposal.summary}"
+                }
+            }
 
             is AgentOutcome.Reply -> false to "expected a change, got a reply: ${outcome.text.take(80)}"
 
@@ -168,15 +170,17 @@ object AgentEval {
         }
 
         is Expectation.Actions -> when (outcome) {
-            is AgentOutcome.ProposedActions ->
-                if (expect.check(outcome.proposal.actions)) {
-                    true to "ok"
-                } else {
-                    false to
-                        "actions do not do what was asked: ${outcome.proposal.lines.joinToString("; ").take(200)}"
-                }
+            is AgentOutcome.Proposed -> {
+                val actions = outcome.actions
+                when {
+                    actions == null ->
+                        false to "expected data actions, got a definition change: ${outcome.proposal?.summary.orEmpty()}"
 
-            is AgentOutcome.Proposed -> false to "expected data actions, got a definition change: ${outcome.proposal.summary}"
+                    expect.check(actions.actions) -> true to "ok"
+
+                    else -> false to "actions do not do what was asked: ${actions.lines.joinToString("; ").take(200)}"
+                }
+            }
 
             is AgentOutcome.Reply -> false to "expected data actions, got a reply: ${outcome.text.take(80)}"
 
@@ -184,9 +188,9 @@ object AgentEval {
         }
 
         is Expectation.NoChange -> when (outcome) {
-            is AgentOutcome.ProposedActions -> false to "expected no change, got: ${outcome.proposal.summary}"
-
-            is AgentOutcome.Proposed -> false to "expected no change, got: ${outcome.proposal.summary}"
+            is AgentOutcome.Proposed ->
+                false to
+                    "expected no change, got: ${(outcome.proposal?.summary ?: outcome.actions?.summary).orEmpty()}"
 
             is AgentOutcome.Reply -> {
                 val mentions = expect.mentions.takeIf { checkWording }

@@ -26,7 +26,21 @@ data class AssistantSession(
 )
 
 @Serializable
-data class PendingPatch(val patchJson: String, val summary: String, val request: String)
+data class PendingPatch(
+    val patchJson: String,
+    val summary: String,
+    val request: String,
+    /** Actions shown and run with this patch, after it is committed. */
+    val actions: List<Action> = emptyList(),
+    /** One line per action, in the same order, for the card and the failure message. */
+    val lines: List<String> = emptyList(),
+) {
+    val hasActions: Boolean get() = actions.isNotEmpty()
+}
+
+/** One confirmed action's result, so a partial run can say exactly where it stopped. */
+@Serializable
+data class StepResult(val label: String, val ok: Boolean, val failure: String? = null)
 
 @Serializable
 data class PendingActions(
@@ -49,10 +63,12 @@ data class SavedEntry(
     val failure: String? = null,
     val isData: Boolean = false,
     val isPlayer: Boolean = false,
+    val isDefinition: Boolean = true,
+    val steps: List<StepResult> = emptyList(),
 ) {
     fun toEntry(): AssistantEntry = when (kind) {
         USER -> AssistantEntry.User(id, text)
-        CHANGE -> AssistantEntry.Change(id, text, lines, warnings, status, failure, isData, isPlayer)
+        CHANGE -> AssistantEntry.Change(id, text, lines, warnings, status, failure, isData, isPlayer, isDefinition, steps)
         REMEMBERED -> AssistantEntry.Remembered(id, failure.orEmpty(), text, forgotten = isError)
         else -> AssistantEntry.Reply(id, text, isError)
     }
@@ -82,6 +98,8 @@ data class SavedEntry(
                 failure = entry.failure,
                 isData = entry.isData,
                 isPlayer = entry.isPlayer,
+                isDefinition = entry.isDefinition,
+                steps = entry.steps,
             )
         }
     }

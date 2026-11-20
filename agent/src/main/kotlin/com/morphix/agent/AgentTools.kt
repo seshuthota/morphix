@@ -174,7 +174,10 @@ class AgentTools(
             PROPOSE_CHANGES,
             "Validate a patch and show it to the user for confirmation. Nothing changes until the user " +
                 "accepts. On errors, fix the ops using each error's hint and call this again. summary " +
-                "is one plain sentence the user will read.",
+                "is one plain sentence the user will read. actions is optional: a request that needs " +
+                "both a layout change and collection or playback changes is one call with both, so the " +
+                "user sees one card. The actions are checked against the new layout (a collection may " +
+                "use a type this patch adds), then applied after the layout.",
             buildJsonObject {
                 put("type", "object")
                 put(
@@ -185,6 +188,14 @@ class AgentTools(
                             buildJsonObject {
                                 put("type", "array")
                                 put("description", "Patch operations, each an object with an \"op\" key.")
+                                put("items", buildJsonObject { put("type", "object") })
+                            }
+                        )
+                        put(
+                            "actions",
+                            buildJsonObject {
+                                put("type", "array")
+                                put("description", "Optional actions in the perform_actions format, shown and applied with the patch.")
                                 put("items", buildJsonObject { put("type", "object") })
                             }
                         )
@@ -439,7 +450,7 @@ class AgentTools(
         }
     }
 
-    private fun proposeChanges(arguments: JsonObject): ToolOutcome {
+    private suspend fun proposeChanges(arguments: JsonObject): ToolOutcome {
         val current = currentExperience()
             ?: return ToolOutcome(error("not_loaded", "The definition is not loaded yet.", "Try again."))
         val summary = arguments.text("summary")?.trim().orEmpty().take(MAX_SUMMARY)
@@ -452,6 +463,15 @@ class AgentTools(
             is JsonPrimitive -> runCatching { Json.parseToJsonElement(raw.content) as? JsonArray }.getOrNull()
             else -> null
         } ?: return ToolOutcome(error("invalid_ops", "ops must be an array of patch operations.", "See get_capabilities(patch)."))
+        val rawActions = parseActions(arguments["actions"])
+        if (rawActions != null && rawActions.isEmpty()) {
+            return ToolOutcome(
+                error("invalid_actions", "actions must not be an empty array.", "Leave actions out when the patch needs none.")
+            )
+        }
+        if (rawActions != null && rawActions.size > MAX_ACTIONS) {
+            return ToolOutcome(error("too_many_actions", "At most $MAX_ACTIONS actions fit in one call.", "Send fewer actions."))
+        }
         val ops = preserveTabIcons(rawOps)
 
         val patch = when (val decoded = PatchCodec.decode(JsonObject(mapOf("ops" to ops)).toString())) {
@@ -462,16 +482,31 @@ class AgentTools(
             is PatchResult.Rejected -> ToolOutcome(errors(result.errors))
 
             is PatchResult.Applied ->
-                if (result.experience == current) {
+                if (result.experience == current && rawActions == null) {
                     ToolOutcome(error("no_change", "The definition already looks like that.", "Tell the user nothing needs to change."))
                 } else {
+                    // Actions are checked against the previewed definition, so a collection may use a
+                    // type this same patch adds.
+                    val checked = rawActions?.let { checkActions(result.experience, it, summary) }
+                    if (checked != null && checked.problems.isNotEmpty()) {
+                        return ToolOutcome(errors(checked.problems))
+                    }
                     ToolOutcome(
                         content = buildJsonObject {
                             put("ok", true)
-                            put("status", "Shown to the user. It is applied only if they accept.")
+                            put(
+                                "status",
+                                if (rawActions == null) {
+                                    "Shown to the user. It is applied only if they accept."
+                                } else {
+                                    "Shown to the user as one change: the layout first, then the actions. It runs only if they accept."
+                                },
+                            )
                             put("warnings", encode(result.warnings))
+                            checked?.let { put("newCollections", encodeStrings(it.newCollections)) }
                         }.toString(),
                         proposal = Proposal(patch, summary, result.experience, result.warnings),
+                        actions = checked?.proposal,
                     )
                 }
         }
@@ -487,11 +522,7 @@ class AgentTools(
         if (summary.isEmpty()) {
             return ToolOutcome(error("missing_summary", "summary is required.", "Describe the change in one plain sentence."))
         }
-        val raw = when (val value = arguments["actions"]) {
-            is JsonArray -> value
-            is JsonPrimitive -> runCatching { Json.parseToJsonElement(value.content) as? JsonArray }.getOrNull()
-            else -> null
-        }
+        val raw = parseActions(arguments["actions"])
         if (raw == null || raw.isEmpty()) {
             return ToolOutcome(
                 error(
@@ -504,12 +535,43 @@ class AgentTools(
         if (raw.size > MAX_ACTIONS) {
             return ToolOutcome(error("too_many_actions", "At most $MAX_ACTIONS actions fit in one call.", "Send fewer actions."))
         }
+        val checked = checkActions(currentExperience(), raw, summary)
+        if (checked.problems.isNotEmpty()) return ToolOutcome(errors(checked.problems))
+        return ToolOutcome(
+            content = buildJsonObject {
+                put("ok", true)
+                put("status", "Shown to the user. It runs only if they confirm.")
+                put("newCollections", encodeStrings(checked.newCollections))
+            }.toString(),
+            actions = checked.proposal,
+        )
+    }
 
+    /** An action list from an argument, accepting an array or an array as a JSON string. */
+    private fun parseActions(value: JsonElement?): JsonArray? = when (value) {
+        is JsonArray -> value
+        is JsonPrimitive -> runCatching { Json.parseToJsonElement(value.content) as? JsonArray }.getOrNull()
+        else -> null
+    }
+
+    private data class CheckedActions(
+        val proposal: ActionProposal?,
+        val problems: List<DefinitionError>,
+        val newCollections: List<String>,
+    )
+
+    /**
+     * Checks a list of collection or player actions without running any, against [experience] (the
+     * current definition, or the previewed one for a combined proposal). Every id must be one the
+     * agent has actually read: a collection from the user's data (or created earlier in the same
+     * list) and a video from a `preview_query` result, so a model cannot act on an id it made up.
+     */
+    private suspend fun checkActions(experience: Experience?, raw: JsonArray, summary: String): CheckedActions {
         val stored = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>()
         val collections = stored.associate { it.id to it.name }.toMutableMap()
         val warnings = mutableListOf<String>()
         val existing = collections.keys.toSet()
-        val types = currentExperience()?.collectionTypes.orEmpty().map { it.id }
+        val types = experience?.collectionTypes.orEmpty().map { it.id }
         val problems = mutableListOf<DefinitionError>()
         val actions = mutableListOf<Action>()
         val lines = mutableListOf<String>()
@@ -721,16 +783,12 @@ class AgentTools(
                 )
             }
         }
-        if (problems.isNotEmpty()) return ToolOutcome(errors(problems))
-        // A rename or removal of something created in this same list is fine; nothing to check further.
-        return ToolOutcome(
-            content = buildJsonObject {
-                put("ok", true)
-                put("status", "Shown to the user. It runs only if they confirm.")
-                put("newCollections", buildJsonArray { (collections.keys - existing).forEach { add(JsonPrimitive(it)) } })
-            }.toString(),
-            actions = ActionProposal(actions, summary, lines, warnings),
-        )
+        val proposal = if (problems.isEmpty()) {
+            ActionProposal(actions, summary, lines, warnings)
+        } else {
+            null
+        }
+        return CheckedActions(proposal, problems, (collections.keys - existing).toList())
     }
 
     private fun newCollectionId(name: String, taken: Set<String>): String {
@@ -794,6 +852,8 @@ class AgentTools(
 
     private fun encode(list: List<DefinitionError>): JsonElement =
         DefinitionJson.encodeToJsonElement(ListSerializer(DefinitionError.serializer()), list)
+
+    private fun encodeStrings(list: List<String>): JsonElement = buildJsonArray { list.forEach { add(JsonPrimitive(it)) } }
 
     private fun error(code: String, message: String, hint: String): String = errors(listOf(DefinitionError(code, "tool", message, hint)))
 
