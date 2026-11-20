@@ -1,7 +1,116 @@
 # Morphix — progress
 
-Last updated: 2026-11-20 (P9: Takeout jump start and hand-off from YouTube)
-Branch: `phase9` (from `phase8`; nothing pushed)
+Last updated: 2026-11-20 (P10: the Assistant finishes multi-part requests)
+Branch: `phase10` (from `phase9`; nothing pushed)
+
+## P10 — the Assistant finishes what was asked (2026-11-20, on `phase10`)
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (657 tests, 0 failures,
+1 skipped — the opt-in live eval). One commit per step: `6016e65` (combined proposal),
+`c179625` (requirements), `0b44720` (Rust reference), `8719371` (evals and false completion),
+`2de8900` (player cases and the tight budget); review fixes `5776318`, `5782cd2`, `170e15f`,
+`258c38d`.
+
+### Step 1 — one card for a patch and its actions
+
+- `propose_changes` takes an optional `actions` array in the `perform_actions` format. Actions are
+  checked against the **previewed** definition, so a collection may use a collection type the same
+  patch adds. Id rules are unchanged: videos only from `preview_query`, collections only known or
+  created earlier in the list.
+- `AgentOutcome` is one `Proposed(proposal?, actions?, note)`. `perform_actions` stays for
+  action-only requests. The "do not send both" prompt line is replaced by the combined form.
+- Apply commits the definition version first, then runs the actions in order. A failure stops the
+  rest, keeps the layout and shows a ✓/✗ line per step. Applied means "Undo reverts the layout; the
+  data changes stay". A combined pending change survives process death.
+- The scripted model can build a Chess screen and a filled Chess library in one proposal.
+
+### Step 2 — the requirements checklist, checked in code
+
+- Both write tools take `requirements`: `{id, text, status, by, reason}` with status
+  `done | unsupported | needs_user`. `by` names 0-based `op:<n>` / `action:<n>` refs (bare numbers
+  are accepted); `unsupported` needs a reason.
+- Code rejects: a `done` part with no ref or a ref that does not exist, a duplicate id, a bad
+  status, an unsupported part without a reason, a multi-part request (it says "and", lists or has
+  line breaks) with no checklist, and a summary that claims everything while a part is not done.
+  Ops/actions no requirement claims are warnings. Errors return with a hint, like any tool error.
+- The card shows the checklist (✓ done, ✕ not possible with the reason, ? needs the user) and it is
+  saved with the pending change. A request where nothing can be done stays a plain reply.
+
+### Step 3 — the Rust workspace, end to end
+
+- `RustWorkspace` in the definition **test fixtures** is the hand-written combined proposal:
+  a `rust-track` type (`topic` text, `status` enum), a workspace screen with collection progress,
+  the track's items, `history` filtered by `q: "rust"`, a saved-tutorials collection, a
+  `playback.completed` + `inCollectionOfType` workflow that sets `status=done`, and a Rust tab.
+  Actions create both collections and fill them from `preview_query`.
+- Tests: the agent tools accept it as one proposal with five requirements (16 actions); the
+  workflow runtime sets the status when a tutorial finishes and writes the same value on a repeated
+  event; the renderer shows "Tutorials watched: 1 of 3", the recent list and the saved list.
+- **Progress comes from item state**, not a counter: `CollectionProgress` counts
+  `watchState == Completed` on the rows, so a repeated completion event cannot inflate it; the
+  field update is an idempotent set. No change was needed.
+- Real gaps (`docs/p10-assistant-gaps.md`): **"topics not yet covered" is unsupported** (no source
+  for enum values with no completed item). Per-topic progress needs typed references; the request
+  does not require it. One screen, two collections, three sources and one workflow cover the rest,
+  so no workspace/grouping entity was added.
+
+### Step 4 — evals that catch false completion
+
+- `Expectation.Combined` checks the definition part and the action part of one card.
+  `RequirementCheck` says which parts must be done and which must be unsupported (keywords match
+  the requirement's id or text, `|` offers alternatives). `EvalReport` adds **false completion**:
+  a done claim for an impossible part, or a silent omission while the change claims success.
+  0 % in every live run; unit tests prove both failure modes are caught.
+- 16 multi-part cases: the Rust workspace, cooking tab + saved collection + auto-remove, hide
+  Shorts + compact cards, a screen + five videos, course completion + next, a cooking workspace,
+  one impossible part, a clarification, workflow + collection, changing an existing workspace,
+  a Library tab + auto-hide, Rust history + compact, rename + compact, speed + no comments,
+  a Go course + screen, sleep timer + true black. One (the Chess case) is scripted; the rest are
+  live-only. Three player/settings cases were added (`cancelSleep`, `autoplayNext` off,
+  picture-in-picture off).
+- Suite: 96 cases. Scripted evals pass. The live numbers are below; the target was not met.
+
+| Profile | Run | Result | Notes |
+|---|---|---|---|
+| Groq `openai/gpt-oss-120b` | 6 new cases, before the fixes | 3/6 | false completion 0 %; two asked instead of building, Rust used all 8 steps |
+| Groq `openai/gpt-oss-120b` | 6 new cases, after the prompt/10-step fix | 4/6 | false completion 0 %; Rust hit the 8k TPM limit |
+| Groq `openai/gpt-oss-120b` | Rust + speed, after the video-screen and tight-budget fixes | 1/2 | speed passes; Rust used all 10 steps reading |
+| NVIDIA `mistralai/mistral-large-4-1t-a52b` | all 16 new cases, 90 s read timeout | 5/16 (31 %) | false completion 0 %; 9 failures were provider read timeouts (>90 s), 1 asked about a missing Recipes collection, 1 was the real `set_video_screen` bug |
+| NVIDIA Mistral | 4 new cases, 240 s timeout | 2/4 | Rust and workflow timed out; speed now passes |
+| NVIDIA Mistral | Rust + workflow, 240 s timeout | 0/2 | both read-timed-out |
+
+The brief's targets (≥90 % overall, ≥12/15 new, false completion ≤5 %) are **not met**. On the free
+Groq tier the notes are structural: an 8k-tokens-per-minute cap cannot hold a workspace's outline,
+sources, schemas, navigation and a combined proposal at once, so the model re-reads until the step
+cap. On NVIDIA's free Mistral endpoint most failures are the provider's >90 s read timeout (the P6
+note already recorded this); the eval now waits 180 s by default (`MORPHIX_EVAL_TIMEOUT_MS`), which
+still timed out. Neither is a clean model score, and the full 96-case live suite was not run.
+
+### Step 5 — small fixes found on the way
+
+- **`set_video_screen` lost `sections` when `player` was present** (`5782cd2`): a real bug, found by
+  "start at 1.5x and hide the comments" on both live models. The op merged only the player branch.
+  Sections now replace after the player merge; `PatchTest` covers it. The case passes after the fix.
+- **Context accounting for a combined proposal** (`170e15f`, `258c38d`): TIGHT (Groq) trims the
+  arguments of earlier tool calls before dropping the newest read, and stays at 12k characters;
+  ROOMY keeps 16 reads within its 80k cap, because a workspace needs about a dozen and the old
+  eight-read cap made the model start over. The loop cap is 10 and the prompt names the read order.
+- Three player/settings cases added (see step 4).
+
+### Device verification (vivo I2401)
+
+**Not done: the phone never connected.** Tailscale lists `i2401` at `100.126.134.120`, but its
+wireless-debugging port refused connections (a scan found 36151, which came back `offline`), and
+`adb mdns services` found nothing. Nothing was installed or changed on the phone; no real data or
+definition was touched. The done-when check on the phone — one card for the Rust request, "topics not
+yet covered" stated plainly, and progress moving after a tutorial — remains to be seen.
+
+### Not done / deviations
+
+- No clean live pass of the Rust workspace on either profile, for the reasons in the table.
+- The full live suite over the 96 cases was not run (Groq's daily cap, NVIDIA's slowness).
+- `assistant-overhaul.md` is untouched (still untracked).
+- The combined proposal and checklist were seen in tests, not yet on a device.
 
 ## P9 — Jump start from YouTube, hand-off from the YouTube app (2026-11-19/20, on `phase9`)
 
