@@ -16,8 +16,8 @@ class EvalSuiteTest {
         assertTrue(EvalCases.all.size >= 60, "the suite has only ${EvalCases.all.size} cases")
         DemoFamily.entries.forEach { family ->
             val count = EvalCases.all.count { it.family == family }
-            // Layout grew with the P8 search and channel cases.
-            assertTrue(count in 18..30, "${family.label} has $count cases")
+            // Layout grew with the P8 search and channel cases and the P10 multi-part cases.
+            assertTrue(count in 18..45, "${family.label} has $count cases")
         }
     }
 
@@ -46,8 +46,18 @@ class EvalSuiteTest {
     @Test
     fun `a change case cannot pass without changing anything`() {
         EvalCases.all.forEach { case ->
-            val expect = case.expect as? Expectation.Changes ?: return@forEach
-            assertTrue(!expect.check(case.start, case.start), "${case.name} already passes on its start definition")
+            when (val expect = case.expect) {
+                is Expectation.Changes ->
+                    assertTrue(!expect.check(case.start, case.start), "${case.name} already passes on its start definition")
+
+                is Expectation.Combined ->
+                    assertTrue(
+                        !expect.changes(case.start, case.start),
+                        "${case.name} already passes its definition check on its start definition",
+                    )
+
+                else -> Unit
+            }
         }
     }
 }

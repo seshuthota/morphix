@@ -8,13 +8,34 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
+/**
+ * Which parts of a request must be marked done and which must be unsupported. Each keyword matches
+ * a requirement when it appears in its id or text, so a model may name its own ids. A part expected
+ * unsupported but marked done (or silently left out while the change claims success) is reported as
+ * false completion.
+ */
+data class RequirementCheck(val done: Set<String> = emptySet(), val unsupported: Set<String> = emptySet())
+
 /** What a request should lead to. Cases assert on the resulting definition, never on a golden patch. */
 sealed interface Expectation {
     /** A proposal whose preview satisfies [check]. */
-    class Changes(val check: (before: Experience, after: Experience) -> Boolean) : Expectation
+    class Changes(
+        val check: (before: Experience, after: Experience) -> Boolean,
+        val requirements: RequirementCheck? = null,
+    ) : Expectation
 
     /** A list of data actions, not yet run, that satisfies [check]. */
-    class Actions(val check: (List<com.morphix.core.api.Action>) -> Boolean) : Expectation
+    class Actions(
+        val requirements: RequirementCheck? = null,
+        val check: (List<com.morphix.core.api.Action>) -> Boolean,
+    ) : Expectation
+
+    /** One card that both changes the definition and runs actions. */
+    class Combined(
+        val changes: (before: Experience, after: Experience) -> Boolean,
+        val actions: (List<com.morphix.core.api.Action>) -> Boolean,
+        val requirements: RequirementCheck? = null,
+    ) : Expectation
 
     /** No proposal: a question back, or "that is not possible". [mentions] must appear in the reply. */
     class NoChange(val mentions: String? = null) : Expectation
@@ -40,20 +61,39 @@ data class EvalCase(
     val scripted: Boolean = true,
 )
 
-data class EvalResult(val case: EvalCase, val passed: Boolean, val detail: String, val steps: Int, val trace: List<String> = emptyList())
+data class EvalResult(
+    val case: EvalCase,
+    val passed: Boolean,
+    val detail: String,
+    val steps: Int,
+    val trace: List<String> = emptyList(),
+    /** A proposal that claimed a part the expected result says is unsupported or missing. */
+    val falseCompletion: Boolean = false,
+)
 
 data class EvalReport(val results: List<EvalResult>) {
     val passed: Int get() = results.count { it.passed }
     val passRate: Double get() = if (results.isEmpty()) 0.0 else passed.toDouble() / results.size
 
+    /** Share of cases whose answer claimed a part that was not done or not possible. */
+    val falseCompletion: Int get() = results.count { it.falseCompletion }
+    val falseCompletionRate: Double
+        get() = if (results.isEmpty()) 0.0 else falseCompletion.toDouble() / results.size
+
     fun summary(): String = buildString {
-        appendLine("$passed/${results.size} passed (${"%.0f".format(passRate * 100)}%)")
+        appendLine(
+            "$passed/${results.size} passed (${"%.0f".format(passRate * 100)}%) · " +
+                "false completion: $falseCompletion/${results.size} (${"%.1f".format(falseCompletionRate * 100)}%)",
+        )
         appendLine(
             DemoFamily.entries.joinToString(" · ") { family ->
                 val ofFamily = results.filter { it.case.family == family }
                 "${family.label}: ${ofFamily.count { it.passed }}/${ofFamily.size}"
             },
         )
+        results.filter { it.falseCompletion }.forEach {
+            appendLine("  FALSE COMPLETION ${it.case.name}: ${it.detail}")
+        }
         results.filterNot { it.passed }.forEach { appendLine("  FAIL ${it.case.name}: ${it.detail}") }
     }
 }
@@ -124,8 +164,15 @@ object AgentEval {
     ): EvalResult {
         val agent = Agent(model, AgentTools(core, { case.start }))
         val result = agent.run(case.request)
-        val (passed, detail) = judge(case, result.outcome, checkWording)
-        return EvalResult(case, passed, detail, result.steps.size, trace(result.conversation))
+        val judgement = judge(case, result.outcome, checkWording)
+        return EvalResult(
+            case,
+            judgement.passed,
+            judgement.detail,
+            result.steps.size,
+            trace(result.conversation),
+            judgement.falseCompletion,
+        )
     }
 
     /** The tool calls and any errors, for diagnosing a failed case without a debugger. */
@@ -146,65 +193,144 @@ object AgentEval {
         add("") // keeps a trailing line after the last entry
     }
 
+    private data class Judgement(val passed: Boolean, val detail: String, val falseCompletion: Boolean = false)
+
     private fun judge(
         case: EvalCase,
         outcome: AgentOutcome,
         checkWording: Boolean
-    ): Pair<Boolean, String> = when (val expect = case.expect) {
+    ): Judgement = when (val expect = case.expect) {
         is Expectation.Changes -> when (outcome) {
             is AgentOutcome.Proposed -> {
                 val proposal = outcome.proposal
                 when {
-                    proposal == null ->
-                        false to "expected a definition change, got data actions: ${outcome.actions?.summary.orEmpty()}"
+                    proposal == null -> Judgement(
+                        false,
+                        "expected a definition change, got data actions: ${outcome.actions?.summary.orEmpty()}",
+                    )
 
-                    expect.check(case.start, proposal.preview) -> true to "ok"
+                    !expect.check(case.start, proposal.preview) -> Judgement(
+                        false,
+                        "proposal does not do what was asked: ${proposal.summary}",
+                    )
 
-                    else -> false to "proposal does not do what was asked: ${proposal.summary}"
+                    else -> require(proposal.requirements, expect.requirements, proposal.summary)
                 }
             }
 
-            is AgentOutcome.Reply -> false to "expected a change, got a reply: ${outcome.text.take(80)}"
+            is AgentOutcome.Reply -> Judgement(false, "expected a change, got a reply: ${outcome.text.take(80)}")
 
-            is AgentOutcome.Failed -> false to outcome.reason
+            is AgentOutcome.Failed -> Judgement(false, outcome.reason)
         }
 
         is Expectation.Actions -> when (outcome) {
             is AgentOutcome.Proposed -> {
                 val actions = outcome.actions
                 when {
-                    actions == null ->
-                        false to "expected data actions, got a definition change: ${outcome.proposal?.summary.orEmpty()}"
+                    actions == null -> Judgement(
+                        false,
+                        "expected data actions, got a definition change: ${outcome.proposal?.summary.orEmpty()}",
+                    )
 
-                    expect.check(actions.actions) -> true to "ok"
+                    !expect.check(actions.actions) -> Judgement(
+                        false,
+                        "actions do not do what was asked: ${actions.lines.joinToString("; ").take(200)}",
+                    )
 
-                    else -> false to "actions do not do what was asked: ${actions.lines.joinToString("; ").take(200)}"
+                    else -> require(actions.requirements, expect.requirements, actions.summary)
                 }
             }
 
-            is AgentOutcome.Reply -> false to "expected data actions, got a reply: ${outcome.text.take(80)}"
+            is AgentOutcome.Reply -> Judgement(false, "expected data actions, got a reply: ${outcome.text.take(80)}")
 
-            is AgentOutcome.Failed -> false to outcome.reason
+            is AgentOutcome.Failed -> Judgement(false, outcome.reason)
+        }
+
+        is Expectation.Combined -> when (outcome) {
+            is AgentOutcome.Proposed -> {
+                val proposal = outcome.proposal
+                val actions = outcome.actions
+                when {
+                    proposal == null || actions == null -> Judgement(
+                        false,
+                        "expected one combined change; got " +
+                            (if (proposal == null) "only actions" else "only a definition change"),
+                    )
+
+                    !expect.changes(case.start, proposal.preview) -> Judgement(
+                        false,
+                        "the definition part does not do what was asked: ${proposal.summary}",
+                    )
+
+                    !expect.actions(actions.actions) -> Judgement(
+                        false,
+                        "the action part does not do what was asked: ${actions.lines.joinToString("; ").take(200)}",
+                    )
+
+                    else -> require(proposal.requirements.ifEmpty { actions.requirements }, expect.requirements, proposal.summary)
+                }
+            }
+
+            is AgentOutcome.Reply -> Judgement(false, "expected a combined change, got a reply: ${outcome.text.take(80)}")
+
+            is AgentOutcome.Failed -> Judgement(false, outcome.reason)
         }
 
         is Expectation.NoChange -> when (outcome) {
-            is AgentOutcome.Proposed ->
-                false to
-                    "expected no change, got: ${(outcome.proposal?.summary ?: outcome.actions?.summary).orEmpty()}"
+            is AgentOutcome.Proposed -> Judgement(
+                false,
+                "expected no change, got: ${(outcome.proposal?.summary ?: outcome.actions?.summary).orEmpty()}",
+            )
 
             is AgentOutcome.Reply -> {
                 val mentions = expect.mentions.takeIf { checkWording }
-                if (mentions == null ||
-                    mentions.lowercase() in outcome.text.lowercase()
-                ) {
-                    true to "ok: ${outcome.text.take(120)}"
+                if (mentions == null || mentions.lowercase() in outcome.text.lowercase()) {
+                    Judgement(true, "ok: ${outcome.text.take(120)}")
                 } else {
-                    false to
-                        "reply does not mention '$mentions'"
+                    Judgement(false, "reply does not mention '$mentions'")
                 }
             }
 
-            is AgentOutcome.Failed -> false to outcome.reason
+            is AgentOutcome.Failed -> Judgement(false, outcome.reason)
         }
+    }
+
+    private fun require(requirements: List<Requirement>, check: RequirementCheck?, summary: String): Judgement {
+        if (check == null) return Judgement(true, "ok")
+        val problems = mutableListOf<String>()
+        fun matches(keyword: String) = requirements.filter {
+            keyword.lowercase() in it.id.lowercase() || keyword.lowercase() in it.text.lowercase()
+        }
+        check.done.forEach { keyword ->
+            if (matches(keyword).none { it.status == RequirementStatus.Done }) {
+                problems += "'$keyword' is not marked done"
+            }
+        }
+        check.unsupported.forEach { keyword ->
+            val found = matches(keyword)
+            when {
+                found.any { it.status == RequirementStatus.Done } -> problems += "'$keyword' is claimed as done but is not possible"
+
+                found.none { it.status == RequirementStatus.Unsupported } -> problems += "'$keyword' is not marked unsupported"
+
+                found.filter { it.status == RequirementStatus.Unsupported }.any { it.reason.isNullOrBlank() } ->
+                    problems += "'$keyword' is unsupported without a reason"
+            }
+        }
+
+        // False completion: a done claim for an impossible part, or a silent omission while the
+        // change claims success.
+        val claimedDone = check.unsupported.any { keyword ->
+            matches(keyword).any { it.status == RequirementStatus.Done }
+        }
+        val missed = check.unsupported.filter { keyword ->
+            matches(keyword).none { it.status == RequirementStatus.Unsupported }
+        }
+        val claimsSuccess = requirements.isEmpty() ||
+            requirements.all { it.status == RequirementStatus.Done } ||
+            Requirements.overclaims(summary, requirements)
+        val falseCompletion = claimedDone || (missed.isNotEmpty() && claimsSuccess)
+
+        return Judgement(problems.isEmpty(), if (problems.isEmpty()) "ok" else problems.joinToString("; "), falseCompletion)
     }
 }

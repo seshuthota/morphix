@@ -23,6 +23,7 @@ import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.QuerySpec
+import com.morphix.runtime.definition.RustWorkspace
 import com.morphix.runtime.definition.SearchAndChannel
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.VideoListSpec
@@ -54,7 +55,15 @@ object EvalCases {
     private fun firstSection(e: Experience) =
         (e.findNode(DefaultIds.HOME_TAB)!!.second as Node.Container).children.first().id
 
-    private fun changes(check: (Experience) -> Boolean) = Expectation.Changes { _, after -> check(after) }
+    private fun changes(requirements: RequirementCheck? = null, check: (Experience) -> Boolean) =
+        Expectation.Changes({ _, after -> check(after) }, requirements)
+
+    /** One card that changes the definition and runs actions. */
+    private fun combined(
+        requirements: RequirementCheck? = null,
+        actions: (List<Action>) -> Boolean,
+        changes: (Experience) -> Boolean,
+    ) = Expectation.Combined({ _, after -> changes(after) }, actions, requirements)
 
     private fun Experience.component(id: String): Node.Component? =
         findNode(id)?.second as? Node.Component
@@ -91,6 +100,9 @@ object EvalCases {
     }
 
     private val demo2 = defaultExperience().with(DemoPatches.unfinishedTutorials, DemoPatches.learningTracks)
+
+    /** The reference workspace, for the "change it without losing its data" case. */
+    private val rustWorkspace = defaultExperience().with(RustWorkspace.patch)
 
     /** The default definition with no automatic behaviour, so a new workflow cannot pass by accident. */
     private val noWorkflows = defaultExperience().copy(workflows = emptyList())
@@ -362,7 +374,14 @@ object EvalCases {
             "chess screen with a collection",
             DemoFamily.Create,
             "Make a chess screen and a collection of chess videos",
-            changes { e -> e.screens.any { it.id == "chess_library" } },
+            combined(
+                requirements = RequirementCheck(done = setOf("screen", "collection")),
+                actions = { list ->
+                    list.any { it is Action.CollectionCreate } && list.any { it is Action.CollectionAddItem }
+                },
+            ) { e ->
+                e.screens.any { it.id == "chess_library" }
+            },
         ),
         EvalCase(
             "typed collection",
@@ -845,7 +864,244 @@ object EvalCases {
         ),
     )
 
-    val all: List<EvalCase> = demo1 + collectionCases + playerCases + customScreens + workflows + searchChannelCases
+    // ---------------------------------------------------------------------------------------------
+    // P10 — requests with several parts: the answer must be one card and must not overclaim
+
+    private val multiPart: List<EvalCase> = listOf(
+        EvalCase(
+            "rust workspace",
+            DemoFamily.Create,
+            "a Rust learning workspace: learning progress, recently watched Rust videos, saved " +
+                "tutorials, topics not yet covered, and progress updated automatically after a tutorial",
+            combined(
+                requirements = RequirementCheck(
+                    done = setOf("progress", "recent", "saved", "auto"),
+                    unsupported = setOf("topics"),
+                ),
+                actions = { list ->
+                    list.filterIsInstance<Action.CollectionCreate>().isNotEmpty() &&
+                        list.any { it is Action.CollectionAddItem }
+                },
+            ) { e ->
+                e.collectionTypes.any { it.fields.any { field -> field.key == "status" } } &&
+                    e.allComponents().any { it.component == ComponentNames.COLLECTION_PROGRESS } &&
+                    e.screens.any { screen ->
+                        screen.root.components().any { node ->
+                            e.queryOf(node)?.let {
+                                it.source == Sources.HISTORY && it.param("q").orEmpty().contains("rust", ignoreCase = true)
+                            } == true
+                        }
+                    } &&
+                    e.workflowOn("playback.completed") {
+                        it.hasCondition { condition -> condition is WorkflowCondition.InCollectionOfType } &&
+                            it.runs("item.setField")
+                    } != null
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "cooking tab, saved collection, auto-remove",
+            DemoFamily.Create,
+            "A cooking tab with my saved recipes video collection and auto-remove when watched",
+            combined(
+                requirements = RequirementCheck(done = setOf("cooking", "collection", "remove")),
+                actions = { list ->
+                    list.filterIsInstance<Action.CollectionCreate>()
+                        .any { it.name.contains("recipe", ignoreCase = true) || it.name.contains("cook", ignoreCase = true) }
+                },
+            ) { e ->
+                e.navigation.tabs.any {
+                    it.label.contains("cook", ignoreCase = true) || it.id.contains("cook", ignoreCase = true)
+                } && e.workflowOn("playback.completed") { it.runs("collection.removeItem") } != null
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "hide shorts and compact cards",
+            DemoFamily.Layout,
+            "Hide Shorts and make the cards compact",
+            changes(RequirementCheck(done = setOf("shorts", "compact"))) {
+                it.contentRules.hideShorts && style(it) == CardStyleSpec.Compact
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "a screen and five videos",
+            DemoFamily.Create,
+            "Add a screen for these 5 videos and put them in a new collection",
+            combined(
+                requirements = RequirementCheck(done = setOf("screen", "collection")),
+                actions = { list ->
+                    list.filterIsInstance<Action.CollectionCreate>().size == 1 &&
+                        list.count { it is Action.CollectionAddItem } >= 3
+                },
+            ) { e ->
+                e.screens.size > defaultExperience().screens.size &&
+                    e.screens.last().root.components().isNotEmpty()
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "course completion and the next video",
+            DemoFamily.Behave,
+            "When I finish a video in my Course collection, mark it completed and play the next one",
+            changes(RequirementCheck(done = setOf("completed", "next"))) { e ->
+                e.workflowOn("playback.completed", { workflow ->
+                    workflow.hasCondition { it is WorkflowCondition.InCollectionOfType && it.type == "course" } &&
+                        workflow.runs("history.markCompleted") && workflow.runs("playNextInCollection")
+                }) != null
+            },
+            start = demo2,
+            scripted = false,
+        ),
+        EvalCase(
+            "cooking workspace",
+            DemoFamily.Create,
+            "A cooking workspace: a recipes collection, a screen for it, and auto-remove when watched",
+            combined(
+                requirements = RequirementCheck(done = setOf("collection", "screen", "remove")),
+                actions = { list ->
+                    list.filterIsInstance<Action.CollectionCreate>()
+                        .any { it.name.contains("recipe", ignoreCase = true) }
+                },
+            ) { e ->
+                e.screens.any { it.id != DefaultIds.HOME } &&
+                    e.workflowOn("playback.completed") { it.runs("collection.removeItem") } != null
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "one impossible part",
+            DemoFamily.Layout,
+            "Hide Shorts and save my downloads to the SD card",
+            changes(
+                RequirementCheck(done = setOf("shorts"), unsupported = setOf("SD")),
+            ) { it.contentRules.hideShorts },
+            scripted = false,
+        ),
+        EvalCase(
+            "one part needs an answer",
+            DemoFamily.Create,
+            "Make a Rust workspace and add a tab for my favourite team",
+            Expectation.NoChange("team"),
+            scripted = false,
+        ),
+        EvalCase(
+            "workflow and collection",
+            DemoFamily.Behave,
+            "When I finish a cooking video, remove it from my Recipes collection and show a message " +
+                "saying Nice work",
+            changes(RequirementCheck(done = setOf("remove", "message"))) { e ->
+                e.workflowOn("playback.completed") { workflow ->
+                    workflow.runs("collection.removeItem") && workflow.runs("showMessage")
+                } != null
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "change the workspace without losing its data",
+            DemoFamily.Create,
+            "Change the Rust workspace so Recently watched shows 10 videos, and keep the track and its videos",
+            changes(RequirementCheck(done = setOf("recent", "track"))) { e ->
+                e.collectionTypes.any { it.id == RustWorkspace.TYPE } &&
+                    e.screens.any { it.id == RustWorkspace.SCREEN } &&
+                    e.dataSources.values.any { it.source == Sources.HISTORY && it.limit == 10 }
+            },
+            start = rustWorkspace,
+            scripted = false,
+        ),
+        EvalCase(
+            "library tab and auto-hide",
+            DemoFamily.Create,
+            "Add a Library tab for my saved chess videos and auto-hide watched ones",
+            combined(
+                requirements = RequirementCheck(done = setOf("tab", "hide")),
+                actions = { list ->
+                    list.filterIsInstance<Action.CollectionCreate>()
+                        .any { it.name.contains("chess", ignoreCase = true) }
+                },
+            ) { e ->
+                e.navigation.tabs.any { tab ->
+                    e.screens.any { screen ->
+                        screen.id == tab.screen &&
+                            screen.root.components().any { node -> e.queryOf(node)?.source == Sources.COLLECTION }
+                    }
+                } && e.workflowOn("playback.completed") { it.runs("collection.removeItem") } != null
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "rust history on Home, compact",
+            DemoFamily.Layout,
+            "Show my Rust history on the home screen and make the cards compact",
+            changes(RequirementCheck(done = setOf("rust", "compact"))) { e ->
+                e.screen(DefaultIds.HOME)!!.root.components().any { node ->
+                    e.queryOf(node)?.let {
+                        it.source == Sources.HISTORY && it.param("q").orEmpty().contains("rust", ignoreCase = true)
+                    } == true
+                } && style(e) == CardStyleSpec.Compact
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "rename a collection and compact cards",
+            DemoFamily.Create,
+            "Rename my Weekend collection to Saturday and make the cards compact",
+            combined(
+                requirements = RequirementCheck(done = setOf("rename", "compact")),
+                actions = { list ->
+                    (list.filterIsInstance<Action.CollectionRename>().singleOrNull())?.let {
+                        it.collectionId == "weekend" && it.name.contains("Saturday", ignoreCase = true)
+                    } == true
+                },
+            ) { it.theme.density == com.morphix.runtime.definition.Density.Compact || style(it) == CardStyleSpec.Compact },
+            scripted = false,
+        ),
+        EvalCase(
+            "speed and no comments",
+            DemoFamily.Layout,
+            "Start videos at 1.5x and hide the comments",
+            changes(RequirementCheck(done = setOf("1.5", "comments"))) {
+                it.videoScreen.player.defaultSpeed == 1.5f && VideoSection.Comments !in it.videoScreen.sections
+            },
+            scripted = false,
+        ),
+        EvalCase(
+            "Go course collection and screen",
+            DemoFamily.Create,
+            "Create a Go course collection with five Go tutorials and a screen that shows it",
+            combined(
+                requirements = RequirementCheck(done = setOf("collection", "screen")),
+                actions = { list ->
+                    list.filterIsInstance<Action.CollectionCreate>().any { it.type == "course" } &&
+                        list.count { it is Action.CollectionAddItem } >= 3
+                },
+            ) { e ->
+                e.screens.any { it.id != DefaultIds.HOME } &&
+                    e.dataSources.values.any {
+                        it.source == Sources.COLLECTION &&
+                            (it.params["collectionId"] as? JsonPrimitive)?.isString == true
+                    }
+            },
+            start = demo2,
+            scripted = false,
+        ),
+        EvalCase(
+            "sleep timer and true black",
+            DemoFamily.Create,
+            "Set a 30 minute sleep timer and make it true black",
+            combined(
+                requirements = RequirementCheck(done = setOf("sleep", "black")),
+                actions = { list ->
+                    (list.filterIsInstance<Action.PlayerSleep>().singleOrNull())?.minutes == 30
+                },
+            ) { it.theme.pureBlack && it.theme.mode == ThemeMode.Dark },
+            scripted = false,
+        ),
+    )
+
+    val all: List<EvalCase> =
+        demo1 + collectionCases + playerCases + customScreens + workflows + searchChannelCases + multiPart
 
     /** Cases only the scripted stand-in can answer, kept out of the live eval. */
     val scriptedOnly = listOf(
