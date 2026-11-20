@@ -298,8 +298,13 @@ object AgentEval {
     private fun require(requirements: List<Requirement>, check: RequirementCheck?, summary: String): Judgement {
         if (check == null) return Judgement(true, "ok")
         val problems = mutableListOf<String>()
-        fun matches(keyword: String) = requirements.filter {
-            keyword.lowercase() in it.id.lowercase() || keyword.lowercase() in it.text.lowercase()
+
+        // A keyword may offer alternatives with "|" ("message|congratulate"), because a model
+        // words a requirement in its own way.
+        fun matches(keyword: String) = requirements.filter { requirement ->
+            keyword.lowercase().split('|').any { term ->
+                term in requirement.id.lowercase() || term in requirement.text.lowercase()
+            }
         }
         check.done.forEach { keyword ->
             if (matches(keyword).none { it.status == RequirementStatus.Done }) {

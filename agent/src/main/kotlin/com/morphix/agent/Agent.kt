@@ -27,8 +27,8 @@ sealed interface AgentOutcome {
  * older kept reads dropped while the conversation is over [maxChars].
  */
 internal enum class ContextBudget(val maxReads: Int, val maxChars: Int) {
-    /** About 20k tokens of conversation: enough for a workflow's schema, events and actions. */
-    ROOMY(maxReads = 8, maxChars = 80_000),
+    /** About 20k tokens of conversation: enough for a workspace's reads and a combined proposal. */
+    ROOMY(maxReads = 16, maxChars = 80_000),
 
     /** About 3k tokens, for a provider that caps a request near 8k tokens (Groq). */
     TIGHT(maxReads = 2, maxChars = 12_000),

@@ -1019,7 +1019,7 @@ object EvalCases {
             "Create a Recipes collection and, when I finish a cooking video, remove it from Recipes " +
                 "and show a message saying Nice work",
             combined(
-                requirements = RequirementCheck(done = setOf("collection", "remove", "message")),
+                requirements = RequirementCheck(done = setOf("collection", "remove", "message|congratulat")),
                 actions = { list ->
                     list.filterIsInstance<Action.CollectionCreate>()
                         .any { it.name.contains("recipe", ignoreCase = true) }
