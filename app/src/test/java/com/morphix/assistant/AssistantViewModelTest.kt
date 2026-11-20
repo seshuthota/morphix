@@ -262,10 +262,16 @@ class AssistantViewModelTest {
         assertTrue(card.isDefinition)
         assertTrue(card.isData)
         assertFalse(card.isPlayer)
+        assertEquals(2, card.requirements.size)
+        assertTrue(card.requirements.all { it.status == com.morphix.agent.RequirementStatus.Done })
         assertTrue(card.lines.toString(), card.lines.any { it.startsWith("Add the screen") })
         assertTrue(card.lines.toString(), card.lines.any { it.startsWith("Create the collection") })
         assertEquals(before, store.headId)
         assertTrue(rowsCore.performed.isEmpty())
+
+        // The checklist is saved with the pending change, so a restart still shows it.
+        val resumed = viewModel(testCore = rowsCore)
+        assertEquals(2, resumed.change().requirements.size)
 
         viewModel.apply(card.id)
         val applied = viewModel.change()

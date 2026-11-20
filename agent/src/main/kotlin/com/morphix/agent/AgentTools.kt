@@ -37,7 +37,14 @@ import kotlinx.serialization.json.put
  * A change the agent wants to make. It is validated but **not committed**: only the user's Apply
  * turns it into a definition version (plan D9).
  */
-data class Proposal(val patch: Patch, val summary: String, val preview: Experience, val warnings: List<DefinitionError>,)
+data class Proposal(
+    val patch: Patch,
+    val summary: String,
+    val preview: Experience,
+    val warnings: List<DefinitionError>,
+    /** The parts of the request and where each is handled; empty for a one-part request. */
+    val requirements: List<Requirement> = emptyList(),
+)
 
 /**
  * Changes the user must confirm: collections and their items, playback commands, downloads and a
@@ -50,6 +57,8 @@ data class ActionProposal(
     val lines: List<String>,
     /** What the user loses, stated before they confirm (a deleted collection cannot be restored). */
     val warnings: List<String> = emptyList(),
+    /** The parts of the request and where each is handled; empty for a one-part request. */
+    val requirements: List<Requirement> = emptyList(),
 )
 
 data class ToolOutcome(val content: String, val proposal: Proposal? = null, val actions: ActionProposal? = null,)
@@ -152,7 +161,10 @@ class AgentTools(
                 "autoplayNext|pauseHistory|pauseLearning\",\"enabled\":true}. " +
                 "Collection ids come from list_user_data(collections) or from a collection.create earlier " +
                 "in the same call. Video ids must come from a preview_query result. summary is one " +
-                "plain sentence the user will read.",
+                "plain sentence the user will read. requirements is required when the request has " +
+                "more than one part: {id, text, status (done|unsupported|needs_user), by (0-based " +
+                "\"op:0\"/\"action:1\" refs; done needs at least one), reason (a line, required for " +
+                "unsupported)}.",
             buildJsonObject {
                 put("type", "object")
                 put(
@@ -166,6 +178,13 @@ class AgentTools(
                             }
                         )
                         put("summary", buildJsonObject { put("type", "string") })
+                        put(
+                            "requirements",
+                            buildJsonObject {
+                                put("type", "array")
+                                put("items", buildJsonObject { put("type", "object") })
+                            }
+                        )
                     }
                 )
             },
@@ -200,20 +219,31 @@ class AgentTools(
                             }
                         )
                         put("summary", buildJsonObject { put("type", "string") })
+                        put(
+                            "requirements",
+                            buildJsonObject {
+                                put("type", "array")
+                                put(
+                                    "description",
+                                    "One entry per part of a multi-part request: {id, text, status, by, reason}.",
+                                )
+                                put("items", buildJsonObject { put("type", "object") })
+                            }
+                        )
                     }
                 )
             },
         ),
     )
 
-    suspend fun execute(call: ToolCall): ToolOutcome = try {
+    suspend fun execute(call: ToolCall, request: String = ""): ToolOutcome = try {
         when (call.name) {
             GET_DEFINITION -> ToolOutcome(getDefinition(call.arguments.text("scope") ?: "outline"))
             GET_CAPABILITIES -> ToolOutcome(getCapabilities(call.arguments.text("scope") ?: "sources"))
             LIST_USER_DATA -> ToolOutcome(listUserData(call.arguments.text("kind") ?: "collections"))
             PREVIEW_QUERY -> ToolOutcome(previewQuery(call.arguments["query"], call.arguments["sample"]))
-            PERFORM_ACTIONS -> performActions(call.arguments)
-            PROPOSE_CHANGES -> proposeChanges(call.arguments)
+            PERFORM_ACTIONS -> performActions(call.arguments, request)
+            PROPOSE_CHANGES -> proposeChanges(call.arguments, request)
             REMEMBER -> ToolOutcome(remember(call.arguments.text("text").orEmpty()))
             FORGET -> ToolOutcome(forget(call.arguments.text("id").orEmpty()))
             else -> ToolOutcome(error("unknown_tool", "There is no tool '${call.name}'.", "Use one of: ${specs.joinToString { it.name }}."))
@@ -450,7 +480,7 @@ class AgentTools(
         }
     }
 
-    private suspend fun proposeChanges(arguments: JsonObject): ToolOutcome {
+    private suspend fun proposeChanges(arguments: JsonObject, request: String): ToolOutcome {
         val current = currentExperience()
             ?: return ToolOutcome(error("not_loaded", "The definition is not loaded yet.", "Try again."))
         val summary = arguments.text("summary")?.trim().orEmpty().take(MAX_SUMMARY)
@@ -491,6 +521,23 @@ class AgentTools(
                     if (checked != null && checked.problems.isNotEmpty()) {
                         return ToolOutcome(errors(checked.problems))
                     }
+                    val requirements = Requirements.parse(
+                        arguments["requirements"],
+                        request,
+                        ops.size,
+                        checked?.proposal?.actions?.size ?: 0,
+                        Requirements.looksMultiPart(request),
+                    )
+                    if (requirements.problems.isNotEmpty()) return ToolOutcome(errors(requirements.problems))
+                    if (Requirements.overclaims(summary, requirements.requirements)) {
+                        return ToolOutcome(
+                            error(
+                                "summary_overclaims",
+                                "The summary claims the whole request, but a part is not done.",
+                                "Say plainly what is done and what is not; the card shows the checklist.",
+                            ),
+                        )
+                    }
                     ToolOutcome(
                         content = buildJsonObject {
                             put("ok", true)
@@ -503,9 +550,10 @@ class AgentTools(
                                 },
                             )
                             put("warnings", encode(result.warnings))
+                            put("requirementWarnings", encodeStrings(requirements.warnings))
                             checked?.let { put("newCollections", encodeStrings(it.newCollections)) }
                         }.toString(),
-                        proposal = Proposal(patch, summary, result.experience, result.warnings),
+                        proposal = Proposal(patch, summary, result.experience, result.warnings, requirements.requirements),
                         actions = checked?.proposal,
                     )
                 }
@@ -517,7 +565,7 @@ class AgentTools(
      * actually read: a collection from the user's data (or created earlier in the same list) and a
      * video from a `preview_query` result, so a model cannot act on an id it made up.
      */
-    private suspend fun performActions(arguments: JsonObject): ToolOutcome {
+    private suspend fun performActions(arguments: JsonObject, request: String): ToolOutcome {
         val summary = arguments.text("summary")?.trim().orEmpty().take(MAX_SUMMARY)
         if (summary.isEmpty()) {
             return ToolOutcome(error("missing_summary", "summary is required.", "Describe the change in one plain sentence."))
@@ -537,13 +585,31 @@ class AgentTools(
         }
         val checked = checkActions(currentExperience(), raw, summary)
         if (checked.problems.isNotEmpty()) return ToolOutcome(errors(checked.problems))
+        val requirements = Requirements.parse(
+            arguments["requirements"],
+            request,
+            0,
+            raw.size,
+            Requirements.looksMultiPart(request),
+        )
+        if (requirements.problems.isNotEmpty()) return ToolOutcome(errors(requirements.problems))
+        if (Requirements.overclaims(summary, requirements.requirements)) {
+            return ToolOutcome(
+                error(
+                    "summary_overclaims",
+                    "The summary claims the whole request, but a part is not done.",
+                    "Say plainly what is done and what is not; the card shows the checklist.",
+                ),
+            )
+        }
         return ToolOutcome(
             content = buildJsonObject {
                 put("ok", true)
                 put("status", "Shown to the user. It runs only if they confirm.")
                 put("newCollections", encodeStrings(checked.newCollections))
+                put("requirementWarnings", encodeStrings(requirements.warnings))
             }.toString(),
-            actions = checked.proposal,
+            actions = checked.proposal?.copy(requirements = requirements.requirements),
         )
     }
 

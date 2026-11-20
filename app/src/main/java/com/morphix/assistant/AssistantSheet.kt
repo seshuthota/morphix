@@ -503,6 +503,30 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                 style = MaterialTheme.typography.labelMedium
             )
             Text(entry.summary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (entry.requirements.isNotEmpty()) {
+                Text(
+                    "Your request",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                entry.requirements.forEach { requirement ->
+                    val (mark, words) = when (requirement.status) {
+                        com.morphix.agent.RequirementStatus.Done ->
+                            "✓" to requirement.text
+
+                        com.morphix.agent.RequirementStatus.Unsupported ->
+                            "✕" to "${requirement.text} — not possible here: ${requirement.reason ?: "no reason given"}"
+
+                        com.morphix.agent.RequirementStatus.NeedsUser ->
+                            "?" to "${requirement.text} — needs your input"
+                    }
+                    Text(
+                        "$mark $words",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("requirement:${requirement.id}"),
+                    )
+                }
+            }
             if (entry.steps.isEmpty()) {
                 entry.lines.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
             } else {

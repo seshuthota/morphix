@@ -93,12 +93,18 @@ class ScriptedChatModel : ChatModel {
         )
 
         /** One call that changes the layout and the user's data, as a combined proposal. */
-        fun proposeCombined(summary: String, ops: List<JsonObject>, actions: List<JsonObject>) = call(
+        fun proposeCombined(
+            summary: String,
+            ops: List<JsonObject>,
+            actions: List<JsonObject>,
+            requirements: List<JsonObject> = emptyList(),
+        ) = call(
             AgentTools.PROPOSE_CHANGES,
             buildJsonObject {
                 put("ops", JsonArray(ops))
                 put("actions", JsonArray(actions))
                 put("summary", summary)
+                if (requirements.isNotEmpty()) put("requirements", JsonArray(requirements))
             },
         )
 
@@ -203,6 +209,10 @@ class ScriptedChatModel : ChatModel {
                 "Add a Chess screen and a Chess library collection with ${ids.size} videos",
                 listOf(source, screen),
                 listOf(create) + ids.map { action("collection.addItem", "collectionId" to "chess-library", "videoId" to it) },
+                listOf(
+                    requirement("screen", "A Chess screen", "op:1"),
+                    requirement("collection", "A Chess library collection", "action:0"),
+                ),
             )
         },
 
@@ -481,6 +491,13 @@ class ScriptedChatModel : ChatModel {
 
         private fun action(type: String, vararg fields: Pair<String, String>): JsonObject =
             JsonObject(mapOf("type" to JsonPrimitive(type)) + fields.associate { it.first to JsonPrimitive(it.second) })
+
+        private fun requirement(id: String, text: String, vararg by: String): JsonObject = buildJsonObject {
+            put("id", id)
+            put("text", text)
+            put("status", "done")
+            put("by", buildJsonArray { by.forEach { add(JsonPrimitive(it)) } })
+        }
 
         private fun op(name: String, vararg fields: Pair<String, JsonElement>): JsonObject =
             JsonObject(mapOf("op" to JsonPrimitive(name)) + fields.toMap())

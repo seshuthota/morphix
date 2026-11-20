@@ -2,6 +2,7 @@ package com.morphix.assistant
 
 import android.content.Context
 import com.morphix.agent.ChatMessage
+import com.morphix.agent.Requirement
 import com.morphix.core.api.Action
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -34,6 +35,8 @@ data class PendingPatch(
     val actions: List<Action> = emptyList(),
     /** One line per action, in the same order, for the card and the failure message. */
     val lines: List<String> = emptyList(),
+    /** The parts of the request, saved so the card still shows them after a restart. */
+    val requirements: List<Requirement> = emptyList(),
 ) {
     val hasActions: Boolean get() = actions.isNotEmpty()
 }
@@ -48,6 +51,7 @@ data class PendingActions(
     val summary: String,
     val lines: List<String>,
     val warnings: List<String> = emptyList(),
+    val requirements: List<Requirement> = emptyList(),
 )
 
 /** [AssistantEntry] in a stable, saved shape. */
@@ -65,11 +69,27 @@ data class SavedEntry(
     val isPlayer: Boolean = false,
     val isDefinition: Boolean = true,
     val steps: List<StepResult> = emptyList(),
+    val requirements: List<Requirement> = emptyList(),
 ) {
     fun toEntry(): AssistantEntry = when (kind) {
         USER -> AssistantEntry.User(id, text)
-        CHANGE -> AssistantEntry.Change(id, text, lines, warnings, status, failure, isData, isPlayer, isDefinition, steps)
+
+        CHANGE -> AssistantEntry.Change(
+            id,
+            text,
+            lines,
+            warnings,
+            status,
+            failure,
+            isData,
+            isPlayer,
+            isDefinition,
+            steps,
+            requirements,
+        )
+
         REMEMBERED -> AssistantEntry.Remembered(id, failure.orEmpty(), text, forgotten = isError)
+
         else -> AssistantEntry.Reply(id, text, isError)
     }
 
@@ -100,6 +120,7 @@ data class SavedEntry(
                 isPlayer = entry.isPlayer,
                 isDefinition = entry.isDefinition,
                 steps = entry.steps,
+                requirements = entry.requirements,
             )
         }
     }

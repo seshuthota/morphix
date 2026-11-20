@@ -1,0 +1,219 @@
+package com.morphix.agent
+
+import com.morphix.runtime.definition.DefinitionError
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/** What became of one part of a request. */
+@Serializable
+enum class RequirementStatus {
+    @SerialName("done")
+    Done,
+
+    @SerialName("unsupported")
+    Unsupported,
+
+    @SerialName("needs_user")
+    NeedsUser,
+}
+
+/**
+ * One part of the user's request and where it is handled: [by] holds references such as `op:0` or
+ * `action:2`, so the card can say what each part rests on. The code checks the references, not the
+ * wording; [reason] explains an [RequirementStatus.Unsupported] part.
+ */
+@Serializable
+data class Requirement(
+    val id: String,
+    val text: String,
+    val status: RequirementStatus,
+    val by: List<String> = emptyList(),
+    val reason: String? = null,
+)
+
+data class CheckedRequirements(
+    val requirements: List<Requirement> = emptyList(),
+    val problems: List<DefinitionError> = emptyList(),
+    /** Non-blocking: an op or action no requirement claims. */
+    val warnings: List<String> = emptyList(),
+)
+
+/**
+ * Reads the model's `requirements` array and checks it against the ops and actions of the call.
+ * The model may leave it out for a one-part request; a request with several parts needs it, which
+ * is checked here rather than in the prompt alone.
+ */
+object Requirements {
+
+    /** True when the request names several things with "and", a list or a line break. */
+    fun looksMultiPart(request: String): Boolean {
+        if (request.contains('\n') || request.contains(';')) return true
+        if (Regex("""\band\b""", RegexOption.IGNORE_CASE).containsMatchIn(request)) return true
+        return Regex("""(^|\s)(\d+[.)]|[-*•])\s""").containsMatchIn(request)
+    }
+
+    /** A summary that claims the whole request when a part is not done. */
+    fun overclaims(summary: String, requirements: List<Requirement>): Boolean {
+        if (requirements.none { it.status != RequirementStatus.Done }) return false
+        return Regex("""\b(everything|all of it|fully|completely|all done)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(summary) ||
+            Regex("""^\s*done\b""", RegexOption.IGNORE_CASE).containsMatchIn(summary)
+    }
+
+    fun parse(
+        raw: JsonElement?,
+        request: String,
+        opCount: Int,
+        actionCount: Int,
+        multiPart: Boolean,
+    ): CheckedRequirements {
+        val list = when (raw) {
+            is JsonArray -> raw
+            is JsonPrimitive -> runCatching { Json.parseToJsonElement(raw.content) as? JsonArray }.getOrNull()
+            null -> null
+            else -> null
+        }
+        if (list == null || list.isEmpty()) {
+            return if (multiPart) {
+                CheckedRequirements(
+                    problems = listOf(
+                        DefinitionError(
+                            "missing_requirements",
+                            "requirements",
+                            "This request has more than one part, so requirements must list them.",
+                            "Add one entry per part: {\"id\":\"progress\",\"text\":\"Show learning progress\"," +
+                                "\"status\":\"done\",\"by\":[\"op:0\",\"op:1\"]}. Use status unsupported with a one-line " +
+                                "reason for a part the app cannot do.",
+                        ),
+                    ),
+                )
+            } else {
+                CheckedRequirements()
+            }
+        }
+
+        val problems = mutableListOf<DefinitionError>()
+        val requirements = mutableListOf<Requirement>()
+        val ids = mutableSetOf<String>()
+        list.forEachIndexed { index, element ->
+            val json = element as? JsonObject
+            if (json == null) {
+                problems += problem(index, "invalid_requirement", "Each requirement must be an object.", "Use {id, text, status, by}.")
+                return@forEachIndexed
+            }
+            val id = json.text("id")?.trim().orEmpty()
+            val text = json.text("text")?.trim().orEmpty()
+            val status = status(json.text("status"))
+            if (id.isEmpty()) {
+                problems += problem(index, "invalid_requirement", "id must not be blank.", "Give each requirement a short id.")
+            } else if (!ids.add(id)) {
+                problems += problem(index, "duplicate_requirement", "Two requirements have the id '$id'.", "Use a different id.")
+            }
+            if (text.isEmpty()) {
+                problems += problem(index, "invalid_requirement", "text must not be blank.", "Describe the part in the user's words.")
+            }
+            if (status == null) {
+                problems += problem(
+                    index,
+                    "invalid_requirement",
+                    "status must be done, unsupported or needs_user.",
+                    "Use done for a part this change does, unsupported for one the app cannot do, " +
+                        "needs_user for one that needs an answer.",
+                )
+                return@forEachIndexed
+            }
+
+            val refs = refs(json["by"], if (opCount == 0) "action" else "op")
+            val normalized = mutableListOf<String>()
+            if (status == RequirementStatus.Done) {
+                if (refs.isEmpty()) {
+                    problems += problem(
+                        index,
+                        "unlinked_requirement",
+                        "'$text' is done but by names no op or action.",
+                        "Add the indexes that do it, for example [\"op:0\",\"action:1\"] (0-based).",
+                    )
+                }
+                refs.forEach { ref ->
+                    val valid = when {
+                        ref.startsWith("op:") -> ref.removePrefix("op:").toIntOrNull() in 0 until opCount
+                        ref.startsWith("action:") -> ref.removePrefix("action:").toIntOrNull() in 0 until actionCount
+                        else -> false
+                    }
+                    if (valid) {
+                        normalized += ref
+                    } else {
+                        problems += problem(
+                            index,
+                            "unknown_requirement_target",
+                            "'$ref' does not name an op or action in this call.",
+                            "There are $opCount op(s) numbered op:0…op:${(opCount - 1).coerceAtLeast(0)} " +
+                                "and $actionCount action(s) numbered action:0…action:${(actionCount - 1).coerceAtLeast(0)}.",
+                        )
+                    }
+                }
+            } else {
+                normalized += refs.filter { ref ->
+                    (ref.startsWith("op:") && ref.removePrefix("op:").toIntOrNull() in 0 until opCount) ||
+                        (ref.startsWith("action:") && ref.removePrefix("action:").toIntOrNull() in 0 until actionCount)
+                }
+            }
+
+            val reason = json.text("reason")?.trim()?.takeIf { it.isNotEmpty() }
+            if (status == RequirementStatus.Unsupported && reason == null) {
+                problems += problem(
+                    index,
+                    "missing_reason",
+                    "'$text' is unsupported but no reason is given.",
+                    "Add a one-line reason the user will read, for example \"There is no source for that yet.\".",
+                )
+            }
+            requirements += Requirement(id, text, status, normalized, reason)
+        }
+
+        // Unclaimed ops and actions are a warning, not a rejection: the change may still be right.
+        val claimed = requirements.flatMap { it.by }.toSet()
+        val warnings = buildList {
+            (0 until opCount).forEach { i ->
+                if ("op:$i" !in claimed) add("op $i is not claimed by any requirement.")
+            }
+            (0 until actionCount).forEach { i ->
+                if ("action:$i" !in claimed) add("action $i is not claimed by any requirement.")
+            }
+        }
+        return CheckedRequirements(requirements, problems, warnings)
+    }
+
+    /** `by` accepts an array of refs, one ref, or bare numbers (op for a patch, action otherwise). */
+    private fun refs(value: JsonElement?, defaultKind: String): List<String> = when (value) {
+        is JsonArray -> value.mapNotNull { ref(it, defaultKind) }
+        null -> emptyList()
+        else -> listOfNotNull(ref(value, defaultKind))
+    }
+
+    private fun ref(value: JsonElement, defaultKind: String): String? {
+        val text = (value as? JsonPrimitive)?.contentOrNull?.trim() ?: return null
+        Regex("""(op|ops|action|actions)\s*[:\[]?\s*(\d+)\]?\s*""", RegexOption.IGNORE_CASE).matchEntire(text)?.let {
+            val kind = it.groupValues[1].lowercase().removeSuffix("s")
+            return "$kind:${it.groupValues[2]}"
+        }
+        Regex("""(\d+)""").matchEntire(text)?.let { return "$defaultKind:${it.groupValues[1]}" }
+        return text
+    }
+
+    private fun status(value: String?): RequirementStatus? = when (value?.trim()?.lowercase()?.replace(' ', '_')) {
+        "done", "completed" -> RequirementStatus.Done
+        "unsupported", "impossible", "not_supported" -> RequirementStatus.Unsupported
+        "needs_user", "needs_input", "question" -> RequirementStatus.NeedsUser
+        else -> null
+    }
+
+    private fun problem(index: Int, code: String, message: String, hint: String) =
+        DefinitionError(code, "requirements[$index]", message, hint)
+}

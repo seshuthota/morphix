@@ -95,7 +95,7 @@ class Agent(
             var proposal: Proposal? = null
             var actions: ActionProposal? = null
             reply.toolCalls.forEach { call ->
-                val outcome = tools.execute(call)
+                val outcome = tools.execute(call, request)
                 conversation += ChatMessage.Tool(call.id, call.name, outcome.content)
                 steps += AgentStep(call.name, ok = !outcome.content.startsWith("{\"ok\":false"))
                 // The first proposal and the first action list in a turn count. A model that sends
@@ -230,6 +230,15 @@ class Agent(
             card and one Apply. The actions are checked against the new layout, so a collection may
             use a type that the same patch adds. Do not send propose_changes and perform_actions in
             the same turn.
+
+            A request with more than one part (it says "and", or lists things) must include
+            requirements: one {"id","text","status","by","reason"} per part. status is done,
+            unsupported or needs_user. For done, by lists 0-based refs to what does it: "op:0",
+            "op:1", "action:2". unsupported needs a one-line reason the user will read; needs_user is
+            for a part that needs an answer. Leave requirements out for a one-part request. Never let
+            the summary claim a part that is unsupported, missing or waiting on the user: the card
+            shows the checklist, and code rejects a summary that says "everything" or "all done"
+            when a part is not.
 
             Patch operations (the "ops" array of propose_changes). Before adding screens, nodes, data
             sources or workflows, read get_capabilities(patch) and the schema:<Name> entries you need.

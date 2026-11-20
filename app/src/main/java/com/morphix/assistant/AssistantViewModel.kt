@@ -51,6 +51,8 @@ sealed interface AssistantEntry {
         val isDefinition: Boolean = true,
         /** What each confirmed action did, once a combined change has run. */
         val steps: List<StepResult> = emptyList(),
+        /** The parts of the request and where each is handled; empty for a one-part request. */
+        val requirements: List<com.morphix.agent.Requirement> = emptyList(),
     ) : AssistantEntry
 }
 
@@ -242,6 +244,7 @@ class AssistantViewModel @Inject constructor(
                         proposal?.warnings?.forEach { add(it.message) }
                         actions?.warnings?.let { addAll(it) }
                     }
+                    val requirements = proposal?.requirements ?: actions?.requirements.orEmpty()
                     if (proposal != null) {
                         proposals[id] = PendingPatch(
                             patchJson = PatchCodec.encode(proposal.patch),
@@ -249,9 +252,16 @@ class AssistantViewModel @Inject constructor(
                             request = request,
                             actions = actions?.actions.orEmpty(),
                             lines = actions?.lines.orEmpty(),
+                            requirements = requirements,
                         )
                     } else if (actions != null) {
-                        dataProposals[id] = PendingActions(actions.actions, summary, actions.lines, actions.warnings)
+                        dataProposals[id] = PendingActions(
+                            actions.actions,
+                            summary,
+                            actions.lines,
+                            actions.warnings,
+                            requirements,
+                        )
                     }
                     add(
                         AssistantEntry.Change(
@@ -262,6 +272,7 @@ class AssistantViewModel @Inject constructor(
                             isData = actions != null,
                             isPlayer = actions != null && actions.actions.all { it.isPlaybackAction() },
                             isDefinition = proposal != null,
+                            requirements = requirements,
                         ),
                     )
                 }

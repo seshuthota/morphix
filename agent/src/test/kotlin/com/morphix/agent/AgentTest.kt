@@ -269,6 +269,58 @@ class AgentTest {
     }
 
     @Test
+    fun `a multi-part request needs a requirements checklist checked in code`() = runTest {
+        val tools = tools()
+        val ops = Json.parseToJsonElement("""[{"op":"set_content_rules","rules":{"hideShorts":true}}]""")
+        val request = "Hide Shorts and change the theme"
+        val missing = tools.execute(call("propose_changes", "summary" to "Hide Shorts", "ops" to ops), request)
+        assertTrue("missing_requirements" in missing.content)
+
+        val requirements = Json.parseToJsonElement(
+            """[{"id":"shorts","text":"Hide Shorts","status":"done","by":["op:0"]},
+                {"id":"theme","text":"Change the theme","status":"unsupported","reason":"You did not say which theme."}]"""
+        )
+        val ok = tools.execute(
+            call("propose_changes", "summary" to "Hide Shorts; the theme needs a value", "ops" to ops, "requirements" to requirements),
+            request,
+        )
+        val proposal = assertNotNull(ok.proposal)
+        assertEquals(2, proposal.requirements.size)
+        assertTrue(core.performed.isEmpty())
+
+        val overclaim = tools.execute(
+            call("propose_changes", "summary" to "Done, all done", "ops" to ops, "requirements" to requirements),
+            request,
+        )
+        assertNull(overclaim.proposal)
+        assertTrue("summary_overclaims" in overclaim.content)
+    }
+
+    @Test
+    fun `a perform_actions checklist points at actions`() = runTest {
+        val tools = tools()
+        val requirements = Json.parseToJsonElement(
+            """[{"id":"one","text":"Create a list","status":"done","by":["action:0"]},
+                {"id":"two","text":"Add a video","status":"needs_user","by":["action:1"]}]"""
+        )
+        val outcome = tools.execute(
+            call(
+                "perform_actions",
+                "summary" to "Create Kotlin and ask about a video",
+                "actions" to actions(
+                    action("collection.create", "id" to "kotlin", "name" to "Kotlin"),
+                    action("player.sleepEndOfItem"),
+                ),
+                "requirements" to requirements,
+            ),
+            "create a list and ask about a video",
+        )
+        val proposal = assertNotNull(outcome.actions)
+        assertEquals(listOf("Create a list", "Add a video"), proposal.requirements.map { it.text })
+        assertEquals(RequirementStatus.NeedsUser, proposal.requirements[1].status)
+    }
+
+    @Test
     fun `a combined proposal ends the turn with one card`() = runTest {
         val result = Agent(ScriptedChatModel(), AgentTools(FakeCore(EvalCases.rows), { start }))
             .run("Make a chess screen and a collection of chess videos")
