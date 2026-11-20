@@ -18,8 +18,18 @@ class RequirementsTest {
         assertTrue(Requirements.looksMultiPart("learning progress and saved tutorials"))
         assertTrue(Requirements.looksMultiPart("Make me:\n- a screen\n- a collection"))
         assertTrue(Requirements.looksMultiPart("a cooking tab; auto-remove when watched"))
+        assertTrue(Requirements.looksMultiPart("a screen, a collection, a workflow"))
+        assertTrue(Requirements.looksMultiPart("add a screen plus a collection"))
         assertFalse(Requirements.looksMultiPart("Hide Shorts"))
         assertFalse(Requirements.looksMultiPart("dark teal theme with rounded corners"))
+    }
+
+    @Test
+    fun `a lone and in a one-op call does not demand a checklist`() {
+        val exempt = Requirements.parse(null, "a black and white theme", 1, 0, multiPart = true)
+        assertTrue(exempt.problems.isEmpty())
+        val twoOps = Requirements.parse(null, "hide Shorts and change the theme", 2, 0, multiPart = true)
+        assertEquals("missing_requirements", twoOps.problems.single().code)
     }
 
     @Test
@@ -105,7 +115,22 @@ class RequirementsTest {
         ).requirements
         assertTrue(Requirements.overclaims("I did everything you asked.", requirements))
         assertTrue(Requirements.overclaims("Done.", requirements))
+        assertTrue(Requirements.overclaims("Your workspace is ready.", requirements))
+        assertTrue(Requirements.overclaims("It is all set.", requirements))
+        assertTrue(Requirements.overclaims("Fully done.", requirements))
         assertFalse(Requirements.overclaims("Added the screen; topics are not possible yet.", requirements))
+        assertFalse(Requirements.overclaims("Remove videos once fully watched.", requirements))
         assertFalse(Requirements.overclaims("Everything is ready.", emptyList()))
+    }
+
+    @Test
+    fun `a ref on an unsupported part is not a claim`() {
+        val checked = parse(
+            """[{"id":"a","text":"A","status":"done","by":["op:0"]},
+                {"id":"b","text":"B","status":"unsupported","reason":"No source.","by":["op:1"]}]"""
+        )
+        assertTrue(checked.problems.isEmpty())
+        assertTrue(checked.requirements.single { it.id == "b" }.by.isEmpty())
+        assertTrue(checked.warnings.contains("op 1 is not claimed by any requirement."), checked.warnings.toString())
     }
 }

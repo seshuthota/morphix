@@ -273,6 +273,15 @@ object PatchApplier {
      * speed change does not reset the double-tap seek (and vice versa). `sections` replaces.
      */
     private fun mergeVideoScreen(e: Experience, changes: JsonObject, name: String): OpOutcome {
+        if (changes.containsKey("player") && changes["player"] !is JsonObject) {
+            return fail(
+                Codes.INVALID_MERGE,
+                name,
+                "player",
+                "player must be an object with defaultSpeed and doubleTapSeekSec.",
+                "Use {\"player\":{\"defaultSpeed\":1.5}}; sections is a separate list.",
+            )
+        }
         val base = DefinitionJson.encodeToJsonElement(VideoScreenSpec.serializer(), e.videoScreen).jsonObject
         val playerChanges = changes["player"] as? JsonObject
         val withPlayer = if (playerChanges != null) {

@@ -3,6 +3,7 @@ package com.morphix.runtime.definition
 import com.morphix.core.api.Action
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
+import com.morphix.core.api.VideoFilters
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -51,6 +52,16 @@ object RustWorkspace {
                 "rustSaved",
                 QuerySpec.of(Sources.COLLECTION, params = mapOf("collectionId" to SAVED), sort = SortSpec("position"), limit = 50),
             ),
+            PatchOp.SetDataSource(
+                "rustDone",
+                QuerySpec.of(
+                    Sources.COLLECTION,
+                    params = mapOf("collectionId" to TRACK),
+                    filters = VideoFilters(fieldEquals = mapOf("status" to "done")),
+                    sort = SortSpec("position"),
+                    limit = 50,
+                ),
+            ),
             PatchOp.AddScreen(
                 Screen(
                     SCREEN,
@@ -74,6 +85,11 @@ object RustWorkspace {
                                 "rust_saved_section",
                                 "Saved tutorials",
                                 videoList("rust_saved", "rustSaved", "No saved Rust tutorials."),
+                            ),
+                            section(
+                                "rust_finished_section",
+                                "Finished",
+                                videoList("rust_finished", "rustDone", "Finish a tutorial and it will appear here."),
                             ),
                         ),
                     ),
@@ -110,7 +126,11 @@ object RustWorkspace {
     fun actions(tutorialIds: List<String>, savedIds: List<String>): List<Action> = buildList {
         add(Action.CollectionCreate(id = TRACK, name = "Rust learning", type = TYPE))
         tutorialIds.forEach { add(Action.CollectionAddItem(TRACK, it)) }
-        tutorialIds.forEach { add(Action.ItemSetField(TRACK, it, "status", "to_learn")) }
+        tutorialIds.forEachIndexed { index, id ->
+            // A simple real use of the two fields: the first half is the basics, the rest advanced.
+            add(Action.ItemSetField(TRACK, id, "topic", if (index < tutorialIds.size / 2) "basics" else "advanced"))
+            add(Action.ItemSetField(TRACK, id, "status", "to_learn"))
+        }
         add(Action.CollectionCreate(id = SAVED, name = "Rust saved tutorials"))
         savedIds.forEach { add(Action.CollectionAddItem(SAVED, it)) }
     }

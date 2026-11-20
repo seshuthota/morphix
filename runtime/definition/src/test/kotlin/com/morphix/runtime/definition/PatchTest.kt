@@ -147,6 +147,14 @@ class PatchTest {
     }
 
     @Test
+    fun `set_video_screen rejects a player that is not an object`() {
+        assertEquals(
+            listOf(Codes.INVALID_MERGE),
+            apply(PatchOp.SetVideoScreen(buildJsonObject { put("player", "fast") })).rejectedCodes(),
+        )
+    }
+
+    @Test
     fun `set_video_screen merges the player and the sections in one op`() {
         val result = apply(
             PatchOp.SetVideoScreen(

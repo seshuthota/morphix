@@ -414,6 +414,7 @@ class RendererTest {
                 "rust_continue" to SourceState(items, hasLoaded = true),
                 "rust_recent" to SourceState(listOf(video("recent").copy(title = "Rust ownership explained")), hasLoaded = true),
                 "rust_saved" to SourceState(listOf(video("saved").copy(title = "Rust lifetimes tutorial")), hasLoaded = true),
+                "rust_finished" to SourceState(listOf(items.first()), hasLoaded = true),
             ),
         )
         // Progress comes from the items' own watch state, so a repeated event cannot inflate it.
@@ -429,6 +430,9 @@ class RendererTest {
         compose.waitForIdle()
         compose.onNodeWithText("Saved tutorials").assertIsDisplayed()
         compose.onNodeWithText("Rust lifetimes tutorial").assertIsDisplayed()
+        compose.onNodeWithTag("screen-grid").performScrollToIndex(9)
+        compose.waitForIdle()
+        compose.onNodeWithText("Finished").assertIsDisplayed()
     }
 
     @Test

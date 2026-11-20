@@ -51,19 +51,26 @@ data class CheckedRequirements(
  */
 object Requirements {
 
-    /** True when the request names several things with "and", a list or a line break. */
+    /** True when the request names several things with "and", a list, a comma list or a line break. */
     fun looksMultiPart(request: String): Boolean {
         if (request.contains('\n') || request.contains(';')) return true
-        if (Regex("""\band\b""", RegexOption.IGNORE_CASE).containsMatchIn(request)) return true
+        if (Regex("""\b(and|plus|also)\b""", RegexOption.IGNORE_CASE).containsMatchIn(request)) return true
+        if (request.count { it == ',' } >= 2) return true
         return Regex("""(^|\s)(\d+[.)]|[-*•])\s""").containsMatchIn(request)
     }
 
     /** A summary that claims the whole request when a part is not done. */
     fun overclaims(summary: String, requirements: List<Requirement>): Boolean {
         if (requirements.none { it.status != RequirementStatus.Done }) return false
-        return Regex("""\b(everything|all of it|fully|completely|all done)\b""", RegexOption.IGNORE_CASE)
-            .containsMatchIn(summary) ||
-            Regex("""^\s*done\b""", RegexOption.IGNORE_CASE).containsMatchIn(summary)
+        val whole = Regex(
+            """\b(everything|all of it|all done|all set|completely|ready|complete)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val fullyDone = Regex("""\bfully\s+(done|complete|completed|finished|set up|built)\b""", RegexOption.IGNORE_CASE)
+        val startsDone = Regex("""^\s*(done|finished|ready)\b""", RegexOption.IGNORE_CASE)
+        val builtWhole = Regex("""\b(built|created)\s+(the|your)\s+(whole|entire|complete)\b""", RegexOption.IGNORE_CASE)
+        return whole.containsMatchIn(summary) || fullyDone.containsMatchIn(summary) ||
+            startsDone.containsMatchIn(summary) || builtWhole.containsMatchIn(summary)
     }
 
     fun parse(
@@ -80,7 +87,9 @@ object Requirements {
             else -> null
         }
         if (list == null || list.isEmpty()) {
-            return if (multiPart) {
+            // A lone "and" in a one-op call ("black and white theme") is not worth a round trip.
+            val needsChecklist = multiPart && opCount + actionCount > 1
+            return if (needsChecklist) {
                 CheckedRequirements(
                     problems = listOf(
                         DefinitionError(
@@ -158,12 +167,8 @@ object Requirements {
                         )
                     }
                 }
-            } else {
-                normalized += refs.filter { ref ->
-                    (ref.startsWith("op:") && ref.removePrefix("op:").toIntOrNull() in 0 until opCount) ||
-                        (ref.startsWith("action:") && ref.removePrefix("action:").toIntOrNull() in 0 until actionCount)
-                }
             }
+            // A ref on an unsupported or needs_user part is not a claim on that op or action.
 
             val reason = json.text("reason")?.trim()?.takeIf { it.isNotEmpty() }
             if (status == RequirementStatus.Unsupported && reason == null) {

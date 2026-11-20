@@ -275,7 +275,10 @@ class AgentTest {
     @Test
     fun `a multi-part request needs a requirements checklist checked in code`() = runTest {
         val tools = tools()
-        val ops = Json.parseToJsonElement("""[{"op":"set_content_rules","rules":{"hideShorts":true}}]""")
+        val ops = Json.parseToJsonElement(
+            """[{"op":"set_content_rules","rules":{"hideShorts":true}},
+                {"op":"set_theme","theme":{"mode":"dark"}}]"""
+        )
         val request = "Hide Shorts and change the theme"
         val missing = tools.execute(call("propose_changes", "summary" to "Hide Shorts", "ops" to ops), request)
         assertTrue("missing_requirements" in missing.content)
@@ -298,6 +301,110 @@ class AgentTest {
         )
         assertNull(overclaim.proposal)
         assertTrue("summary_overclaims" in overclaim.content)
+    }
+
+    @Test
+    fun `a second write call in one turn is refused before it runs`() = runTest {
+        var turn = 0
+        val model = ChatModel {
+            turn++
+            if (turn > 1) return@ChatModel ChatReply("done")
+            ChatReply(
+                null,
+                listOf(
+                    ToolCall(
+                        "a",
+                        AgentTools.PERFORM_ACTIONS,
+                        buildJsonObject {
+                            put("summary", "Create a Chess collection")
+                            put(
+                                "actions",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("type", "collection.create")
+                                            put("name", "Chess")
+                                        }
+                                    )
+                                },
+                            )
+                            put(
+                                "requirements",
+                                Json.parseToJsonElement(
+                                    """[{"id":"c","text":"Chess collection","status":"done","by":["action:0"]}]"""
+                                ),
+                            )
+                        },
+                    ),
+                    ToolCall(
+                        "b",
+                        AgentTools.PROPOSE_CHANGES,
+                        buildJsonObject {
+                            put("summary", "Hide Shorts")
+                            put(
+                                "ops",
+                                Json.parseToJsonElement("""[{"op":"set_content_rules","rules":{"hideShorts":true}}]"""),
+                            )
+                        },
+                    ),
+                ),
+            )
+        }
+        val result = Agent(model, tools()).run("create a Chess collection and hide Shorts")
+        val outcome = assertIs<AgentOutcome.Proposed>(result.outcome)
+        assertNotNull(outcome.actions)
+        assertNull(outcome.proposal)
+        assertTrue(
+            result.conversation.filterIsInstance<ChatMessage.Tool>().any { "one_write_per_turn" in it.content },
+        )
+    }
+
+    @Test
+    fun `a no-op patch with actions becomes an action-only proposal`() = runTest {
+        val outcome = tools().execute(
+            call(
+                "propose_changes",
+                "summary" to "Create a list",
+                "ops" to Json.parseToJsonElement("""[{"op":"set_content_rules","rules":{"hideShorts":false}}]"""),
+                "actions" to actions(action("collection.create", "id" to "c9", "name" to "Nine")),
+            ),
+        )
+        assertNull(outcome.proposal)
+        assertNotNull(outcome.actions)
+    }
+
+    @Test
+    fun `a short follow-up inherits the earlier multi-part request for the nudge`() = runTest {
+        var turn = 0
+        val model = ChatModel {
+            turn++
+            if (turn > 1) return@ChatModel ChatReply("done")
+            ChatReply(
+                null,
+                listOf(
+                    ToolCall(
+                        "c",
+                        AgentTools.PROPOSE_CHANGES,
+                        buildJsonObject {
+                            put("summary", "Hide Shorts and make it dark")
+                            put(
+                                "ops",
+                                Json.parseToJsonElement(
+                                    """[{"op":"set_content_rules","rules":{"hideShorts":true}},
+                                        {"op":"set_theme","theme":{"mode":"dark"}}]"""
+                                ),
+                            )
+                        },
+                    ),
+                ),
+            )
+        }
+        val history = listOf(ChatMessage.User("Hide Shorts and change the theme"))
+        val result = Agent(model, tools()).run("yes, do it", history)
+        assertIs<AgentOutcome.Reply>(result.outcome)
+        assertTrue(
+            result.conversation.filterIsInstance<ChatMessage.Tool>().any { "missing_requirements" in it.content },
+        )
     }
 
     @Test
@@ -375,9 +482,9 @@ class AgentTest {
         assertEquals(RequirementStatus.Unsupported, proposal.requirements.single { it.id == "topics" }.status)
         assertTrue(proposal.preview.collectionTypes.any { it.id == RustWorkspace.TYPE })
         assertTrue(proposal.preview.screens.any { it.id == RustWorkspace.SCREEN })
-        assertTrue(proposal.preview.dataSources.keys.containsAll(listOf("rustItems", "rustRecent", "rustSaved")))
+        assertTrue(proposal.preview.dataSources.keys.containsAll(listOf("rustItems", "rustRecent", "rustSaved", "rustDone")))
         assertTrue(proposal.preview.workflows.any { it.id == "rust-track-status" })
-        assertEquals(16, checked.actions.size)
+        assertEquals(22, checked.actions.size)
         assertEquals(RustWorkspace.TYPE, (checked.actions.first() as Action.CollectionCreate).type)
         assertTrue(ExperienceValidator.validate(proposal.preview).isEmpty())
         assertTrue(core.performed.isEmpty())
@@ -671,8 +778,8 @@ class AgentTest {
         // Two large reads and a large proposal already in the conversation: the older read must go,
         // and the newest read plus the proposal stay in full.
         val history = listOf(
-            ChatMessage.Tool("a", "get_definition", "x".repeat(9_000)),
-            ChatMessage.Tool("b", "get_definition", "y".repeat(9_000)),
+            ChatMessage.Tool("a", "get_definition", "x".repeat(5_000)),
+            ChatMessage.Tool("b", "get_definition", "y".repeat(5_000)),
             ChatMessage.Assistant(
                 null,
                 listOf(
@@ -691,7 +798,7 @@ class AgentTest {
                                                     "theme",
                                                     buildJsonObject {
                                                         put("seedColor", "#12345$index")
-                                                        put("pad", "z".repeat(300))
+                                                        put("pad", "z".repeat(700))
                                                     }
                                                 )
                                             },
@@ -709,7 +816,7 @@ class AgentTest {
         assertEquals(2, requests.size)
         val sent = requests.last().messages.filterIsInstance<ChatMessage.Tool>()
         assertTrue(sent.first().content.contains("omitted"), "the older read should be omitted")
-        assertTrue(sent.last().content.length > 8_000, "the newest read stays in full")
+        assertTrue(sent.last().content.length > 3_000, "the newest read stays in full")
         val call = requests.last().messages.filterIsInstance<ChatMessage.Assistant>().single().toolCalls.single()
         assertEquals("propose_changes", call.name)
         assertTrue(call.arguments.toString().contains("omitted"), "the proposal's arguments go before the newest read")
@@ -726,7 +833,10 @@ class AgentTest {
                 is ChatMessage.Tool -> message.content.length + 20
             }
         }
-        assertTrue(chars <= ContextBudget.TIGHT.maxChars, "sent $chars chars")
+        val fixed = Agent.SYSTEM_PROMPT.length + tools().specs.sumOf {
+            it.name.length + it.description.length + it.parameters.toString().length + 40
+        }
+        assertTrue(chars + fixed <= ContextBudget.TIGHT.maxChars, "sent ${chars + fixed} chars")
     }
 
     @Test

@@ -44,6 +44,8 @@ data class Proposal(
     val warnings: List<DefinitionError>,
     /** The parts of the request and where each is handled; empty for a one-part request. */
     val requirements: List<Requirement> = emptyList(),
+    /** Ops or actions no requirement claims; diagnostics for the eval, not shown as a failure. */
+    val requirementWarnings: List<String> = emptyList(),
 )
 
 /**
@@ -59,6 +61,8 @@ data class ActionProposal(
     val warnings: List<String> = emptyList(),
     /** The parts of the request and where each is handled; empty for a one-part request. */
     val requirements: List<Requirement> = emptyList(),
+    /** Ops or actions no requirement claims; diagnostics for the eval, not shown as a failure. */
+    val requirementWarnings: List<String> = emptyList(),
 )
 
 data class ToolOutcome(val content: String, val proposal: Proposal? = null, val actions: ActionProposal? = null,)
@@ -553,7 +557,20 @@ class AgentTools(
                             put("requirementWarnings", encodeStrings(requirements.warnings))
                             checked?.let { put("newCollections", encodeStrings(it.newCollections)) }
                         }.toString(),
-                        proposal = Proposal(patch, summary, result.experience, result.warnings, requirements.requirements),
+                        // An unchanged definition with actions is an action-only change: no new
+                        // version, so the card must not promise that Undo covers the layout.
+                        proposal = if (result.experience == current) {
+                            null
+                        } else {
+                            Proposal(
+                                patch,
+                                summary,
+                                result.experience,
+                                result.warnings,
+                                requirements.requirements,
+                                requirements.warnings,
+                            )
+                        },
                         actions = checked?.proposal,
                     )
                 }
@@ -609,7 +626,10 @@ class AgentTools(
                 put("newCollections", encodeStrings(checked.newCollections))
                 put("requirementWarnings", encodeStrings(requirements.warnings))
             }.toString(),
-            actions = checked.proposal?.copy(requirements = requirements.requirements),
+            actions = checked.proposal?.copy(
+                requirements = requirements.requirements,
+                requirementWarnings = requirements.warnings,
+            ),
         )
     }
 

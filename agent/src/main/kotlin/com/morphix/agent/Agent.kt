@@ -27,11 +27,11 @@ sealed interface AgentOutcome {
  * older kept reads dropped while the conversation is over [maxChars].
  */
 internal enum class ContextBudget(val maxReads: Int, val maxChars: Int) {
-    /** About 20k tokens of conversation: enough for a workspace's reads and a combined proposal. */
-    ROOMY(maxReads = 16, maxChars = 80_000),
+    /** About 30k tokens for the whole request: a workspace's reads and a combined proposal. */
+    ROOMY(maxReads = 16, maxChars = 120_000),
 
-    /** About 3k tokens, for a provider that caps a request near 8k tokens (Groq). */
-    TIGHT(maxReads = 2, maxChars = 12_000),
+    /** About 7k tokens for the whole request, under Groq's free 8k tokens/minute cap. */
+    TIGHT(maxReads = 2, maxChars = 28_000),
 }
 
 /** One tool call, kept so the UI can show what the agent looked at. */
@@ -43,6 +43,14 @@ data class AgentResult(
     /** The conversation after this request, without the system prompt; pass it back as history. */
     val conversation: List<ChatMessage>,
 )
+
+/** A short answer to the Assistant's own question, which should inherit the earlier request. */
+private fun looksLikeFollowUp(text: String): Boolean {
+    val trimmed = text.trim().lowercase()
+    if (trimmed.isEmpty() || trimmed.length > 48) return false
+    return Regex("""^(yes|yeah|yep|ok|okay|sure|go ahead|do it|please|apply|confirm|that's right|sounds good)\b""")
+        .containsMatchIn(trimmed)
+}
 
 /**
  * The agent loop (plan §5). The model reads through tools, proposes one patch, and stops: a
@@ -66,6 +74,10 @@ class Agent(
         val conversation = history.toMutableList()
         conversation += ChatMessage.User(request.trim())
         val steps = mutableListOf<AgentStep>()
+        // A short follow-up ("yes, go ahead") inherits the earlier request's parts, so the
+        // requirements nudge is not bypassed by answering a clarifying question.
+        val priorRequest = history.lastOrNull { it is ChatMessage.User }?.let { (it as ChatMessage.User).text }
+        val nudgeContext = if (priorRequest != null && looksLikeFollowUp(request)) "$priorRequest\n$request" else request
 
         repeat(maxIterations) {
             val reply = try {
@@ -96,8 +108,17 @@ class Agent(
             }
             var proposal: Proposal? = null
             var actions: ActionProposal? = null
+            var writeSeen = false
             reply.toolCalls.forEach { call ->
-                val outcome = tools.execute(call, request)
+                val isWrite = call.name in WRITE_TOOLS
+                // Only one write call per turn. A model that sends both gets the second refused
+                // before it runs, so a failed patch cannot end as a "successful" subset card.
+                val outcome = if (isWrite && writeSeen) {
+                    ToolOutcome(ONE_WRITE_REFUSAL)
+                } else {
+                    tools.execute(call, nudgeContext)
+                }
+                if (isWrite) writeSeen = true
                 conversation += ChatMessage.Tool(call.id, call.name, outcome.content)
                 steps += AgentStep(call.name, ok = !outcome.content.startsWith("{\"ok\":false"))
                 // The first proposal and the first action list in a turn count. A model that sends
@@ -120,13 +141,17 @@ class Agent(
     /**
      * Keeps the last few successful read results in full and replaces older ones, so a long tool
      * loop does not resend the same large JSON every turn. Errors are always kept: the model needs
-     * them to correct a rejected proposal. A further character budget drops even the older kept
-     * reads when the request would exceed the provider's per-request limit (Groq's free tier
-     * rejects a request over 8k tokens with HTTP 413). The UI still gets the full conversation.
+     * them to correct a rejected proposal. The character budget covers the whole request (system
+     * prompt, tool specs and conversation); under [ContextBudget.TIGHT] an older proposal's
+     * arguments go before the newest read, and the proposal that just failed to validate is
+     * protected until last. The UI still gets the full conversation.
      */
     private suspend fun completeWithin(conversation: List<ChatMessage>): ChatReply {
         val system = tools.memoryPrompt()?.let { "$systemPrompt\n\n$it" } ?: systemPrompt
-        fun request() = ChatRequest(listOf(ChatMessage.System(system)) + modelView(conversation), tools.specs)
+        val fixed = system.length + tools.specs.sumOf {
+            it.name.length + it.description.length + it.parameters.toString().length + 40
+        }
+        fun request() = ChatRequest(listOf(ChatMessage.System(system)) + modelView(conversation, fixed), tools.specs)
         return try {
             model.complete(request())
         } catch (e: ModelException) {
@@ -140,7 +165,9 @@ class Agent(
         e.status == 413 ||
             (e.status == 400 && TOO_LARGE.containsMatchIn(e.message.orEmpty()))
 
-    private fun modelView(conversation: List<ChatMessage>): List<ChatMessage> {
+    private fun modelView(conversation: List<ChatMessage>, fixedChars: Int): List<ChatMessage> {
+        fun fits(view: List<ChatMessage>) = view.chars() + fixedChars <= budget.maxChars
+
         val reads = conversation.indices.filter { i ->
             val message = conversation[i]
             message is ChatMessage.Tool && !message.content.startsWith("{\"ok\":false")
@@ -155,30 +182,50 @@ class Agent(
         }
         // Keep the newest read; omit the older kept ones while the payload is over budget.
         for (index in kept.dropLast(1)) {
-            if (view.chars() <= budget.maxChars) break
+            if (fits(view)) break
             view = view.mapIndexed { i, message ->
                 if (i == index) (message as ChatMessage.Tool).copy(content = OMITTED_RESULT) else message
             }
         }
-        // A combined proposal's own arguments can be large. Under the tight budget, drop the
-        // arguments of earlier tool calls (oldest first) before touching the newest read: the model
-        // has seen them, and the tool results that followed still say what happened.
+        // A combined proposal's own arguments can be large. Drop earlier tool calls (oldest first),
+        // but keep the write call whose error is the next message: the model must be able to fix it.
+        val protectedCall = view.indices.lastOrNull { i ->
+            val message = view[i]
+            message is ChatMessage.Assistant && message.toolCalls.any { it.name in WRITE_TOOLS } &&
+                (view.getOrNull(i + 1) as? ChatMessage.Tool)?.content?.startsWith("{\"ok\":false") == true
+        }
         val calls = view.indices.filter { i ->
             val message = view[i]
             message is ChatMessage.Assistant && message.toolCalls.isNotEmpty()
         }
-        for (index in calls) {
-            if (view.chars() <= budget.maxChars) break
-            view = view.mapIndexed { i, message ->
-                if (i == index) {
-                    val assistant = message as ChatMessage.Assistant
-                    assistant.copy(toolCalls = assistant.toolCalls.map { it.copy(arguments = OMITTED_ARGS) })
-                } else {
-                    message
+        for (index in calls.filter { it != protectedCall }) {
+            if (fits(view)) break
+            view = omitCall(view, index)
+        }
+        if (!fits(view) && protectedCall != null) view = omitCall(view, protectedCall)
+        // Last resort: a single read larger than the whole budget (get_definition(all) on an 8k
+        // provider) is cut, so the step still reaches the model instead of failing with 413.
+        if (!fits(view)) {
+            val index = kept.lastOrNull()
+            val message = index?.let { view.getOrNull(it) as? ChatMessage.Tool }
+            if (index != null && message != null) {
+                val over = view.chars() + fixedChars - budget.maxChars + TRUNCATED_NOTE.length
+                val keep = (message.content.length - over - 64).coerceAtLeast(300)
+                view = view.mapIndexed { i, item ->
+                    if (i == index) message.copy(content = message.content.take(keep) + TRUNCATED_NOTE) else item
                 }
             }
         }
         return view
+    }
+
+    private fun omitCall(view: List<ChatMessage>, index: Int): List<ChatMessage> = view.mapIndexed { i, message ->
+        if (i == index) {
+            val assistant = message as ChatMessage.Assistant
+            assistant.copy(toolCalls = assistant.toolCalls.map { it.copy(arguments = OMITTED_ARGS) })
+        } else {
+            message
+        }
     }
 
     private fun List<ChatMessage>.chars(): Int = sumOf { message ->
@@ -200,6 +247,15 @@ class Agent(
             """{"ok":true,"omitted":"An earlier tool result was omitted to save context. Read it again only if needed."}"""
 
         private val OMITTED_ARGS = JsonObject(mapOf("omitted" to JsonPrimitive(true)))
+
+        private const val TRUNCATED_NOTE =
+            "\n…(truncated to fit the provider's limit; read a smaller scope if you need more.)"
+
+        private val WRITE_TOOLS = setOf(AgentTools.PROPOSE_CHANGES, AgentTools.PERFORM_ACTIONS)
+
+        private val ONE_WRITE_REFUSAL = """
+            {"ok":false,"errors":[{"code":"one_write_per_turn","targetId":"tool","message":"Only one write call is allowed per turn, and it was not run.","hint":"Put a definition change and its actions in ONE propose_changes call (ops + actions), or send one perform_actions call."}]}
+        """.trimIndent()
 
         val SYSTEM_PROMPT = """
             You customise Morphix, a YouTube client whose screens, theme and behaviour are described by
