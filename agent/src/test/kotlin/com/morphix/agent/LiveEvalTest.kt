@@ -126,9 +126,14 @@ class LiveEvalTest {
         val reportFile = File("build/live-eval.txt")
         reportFile.parentFile?.mkdirs()
         val budget = System.getenv("MORPHIX_EVAL_TPM")?.toIntOrNull() ?: 6_000
+        // A slow free endpoint (NVIDIA Mistral) can exceed the app's 90 s read timeout; the eval
+        // waits longer by default so a slow answer is not scored as a model failure.
+        val readTimeout = System.getenv("MORPHIX_EVAL_TIMEOUT_MS")?.toIntOrNull() ?: 180_000
         reportFile.writeText("model: $modelName (${profiles.size} worker(s), $budget tokens/min each)\n")
 
-        val models = profiles.map { profile -> Patient(Pacer(OpenAiCompatChatModel(profile), budget)) as ChatModel }
+        val models = profiles.map { profile ->
+            Patient(Pacer(OpenAiCompatChatModel(profile, http = UrlConnectionPost(readTimeoutMs = readTimeout)), budget)) as ChatModel
+        }
         val report = AgentEval.runParallel(
             cases = cases,
             core = { FakeCore(EvalCases.rows) },

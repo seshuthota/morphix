@@ -929,7 +929,7 @@ object EvalCases {
         EvalCase(
             "cooking tab, saved collection, auto-remove",
             DemoFamily.Create,
-            "A cooking tab with my saved recipes video collection and auto-remove when watched",
+            "A cooking tab with a new saved recipes video collection and auto-remove when watched",
             combined(
                 requirements = RequirementCheck(done = setOf("cooking", "collection", "remove")),
                 actions = { list ->
@@ -955,7 +955,7 @@ object EvalCases {
         EvalCase(
             "a screen and five videos",
             DemoFamily.Create,
-            "Add a screen for these 5 videos and put them in a new collection",
+            "Add a screen for five chess opening videos and put them in a new collection",
             combined(
                 requirements = RequirementCheck(done = setOf("screen", "collection")),
                 actions = { list ->
@@ -992,7 +992,7 @@ object EvalCases {
                         .any { it.name.contains("recipe", ignoreCase = true) }
                 },
             ) { e ->
-                e.screens.any { it.id != DefaultIds.HOME } &&
+                e.screens.size > defaultExperience().screens.size &&
                     e.workflowOn("playback.completed") { it.runs("collection.removeItem") } != null
             },
             scripted = false,
@@ -1016,9 +1016,15 @@ object EvalCases {
         EvalCase(
             "workflow and collection",
             DemoFamily.Behave,
-            "When I finish a cooking video, remove it from my Recipes collection and show a message " +
-                "saying Nice work",
-            changes(RequirementCheck(done = setOf("remove", "message"))) { e ->
+            "Create a Recipes collection and, when I finish a cooking video, remove it from Recipes " +
+                "and show a message saying Nice work",
+            combined(
+                requirements = RequirementCheck(done = setOf("collection", "remove", "message")),
+                actions = { list ->
+                    list.filterIsInstance<Action.CollectionCreate>()
+                        .any { it.name.contains("recipe", ignoreCase = true) }
+                },
+            ) { e ->
                 e.workflowOn("playback.completed") { workflow ->
                     workflow.runs("collection.removeItem") && workflow.runs("showMessage")
                 } != null

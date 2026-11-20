@@ -50,7 +50,7 @@ data class AgentResult(
 class Agent(
     private val model: ChatModel,
     private val tools: AgentTools,
-    private val maxIterations: Int = 8,
+    private val maxIterations: Int = 10,
     private val systemPrompt: String = SYSTEM_PROMPT,
 ) {
     /**
@@ -239,6 +239,11 @@ class Agent(
             the summary claim a part that is unsupported, missing or waiting on the user: the card
             shows the checklist, and code rejects a summary that says "everything" or "all done"
             when a part is not.
+
+            For a workspace, the usual reads are get_definition(outline), get_capabilities(sources),
+            get_capabilities(patch), schema:Query and the one or two component schemas you will use.
+            Then make one propose_changes with ops, actions and requirements. Do not read a result
+            you already have, and do not re-read the outline before the proposal.
 
             Patch operations (the "ops" array of propose_changes). Before adding screens, nodes, data
             sources or workflows, read get_capabilities(patch) and the schema:<Name> entries you need.
