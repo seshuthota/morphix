@@ -71,9 +71,11 @@ class AgentTest {
 
     @Test
     fun `get_definition returns the outline, a scope and a screen`() = runTest {
-        val outline = json(tools().execute(call("get_definition", "scope" to "outline")).content)
-        assertEquals("home", outline["screens"]!!.jsonArray.first().jsonObject["id"]!!.let { (it as JsonPrimitive).content })
-        assertTrue(outline.toString().contains(DefaultIds.FOR_YOU_LIST))
+        // The outline is an indented text tree: one node per line, the data source after an arrow.
+        val outline = tools().execute(call("get_definition", "scope" to "outline")).content
+        assertTrue(outline.lines().any { it == "home \"Morphix\"" }, outline)
+        assertTrue(outline.contains("VideoList ${DefaultIds.FOR_YOU_LIST} ← recommended"), outline)
+        assertTrue(outline.length < 3_500, "outline is ${outline.length} chars")
 
         val workflows = Json.parseToJsonElement(tools().execute(call("get_definition", "scope" to "workflows")).content)
         assertEquals(2, (workflows as JsonArray).size)
@@ -90,12 +92,15 @@ class AgentTest {
 
     @Test
     fun `get_capabilities lists sources, actions and the patch schema`() = runTest {
-        assertTrue(tools().execute(call("get_capabilities", "scope" to "sources")).content.contains("\"feed\""))
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "sources")).content.contains("- feed ("))
         assertTrue(tools().execute(call("get_capabilities", "scope" to "actions")).content.contains("playRelated"))
         val patch = tools().execute(call("get_capabilities", "scope" to "patch")).content
-        assertTrue(patch.contains("set_props") && patch.contains("Component_VideoList"))
-        assertTrue(patch.length < 6_000, "patch scope is ${patch.length} chars")
-        assertTrue(tools().execute(call("get_capabilities", "scope" to "components")).content.contains("Component_Stat"))
+        assertTrue(patch.contains("set_props") && patch.contains("add_tab") && patch.contains("upsert_workflow"))
+        assertTrue(patch.length < 4_500, "patch scope is ${patch.length} chars")
+        val components = tools().execute(call("get_capabilities", "scope" to "components")).content
+        assertTrue(components.contains("- Stat") && components.contains("cardStyle standard|compact|large|tile|feed"), components)
+        // A component name alone is accepted as its schema.
+        assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:VideoList")).content.contains("cardStyle"))
         assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:Workflow")).content.contains("trigger"))
         assertTrue(tools().execute(call("get_capabilities", "scope" to "schema:Nope")).content.contains("unknown_scope"))
         // The obvious wrong names get a hint that points at the right one.
@@ -180,7 +185,7 @@ class AgentTest {
         assertTrue("unknown_collection" in run(action("collection.rename", "collectionId" to "nope", "name" to "x")).content)
         assertTrue("duplicate_collection" in run(action("collection.create", "id" to "c1", "name" to "Again")).content)
         assertTrue("unknown_collection_type" in run(action("collection.create", "name" to "Typed", "collectionType" to "course")).content)
-        assertTrue("invalid_actions" in tools.execute(call("perform_actions", "summary" to "x", "actions" to actions())).content)
+        assertTrue("nothing_to_propose" in tools.execute(call("perform_actions", "summary" to "x", "actions" to actions())).content)
 
         val created = run(action("collection.create", "name" to "Rainy day!")).actions!!
         assertEquals("rainy-day", (created.actions.single() as com.morphix.core.api.Action.CollectionCreate).id)
@@ -304,7 +309,7 @@ class AgentTest {
     }
 
     @Test
-    fun `a second write call in one turn is refused before it runs`() = runTest {
+    fun `nothing runs after a call has shown the card`() = runTest {
         var turn = 0
         val model = ChatModel {
             turn++
@@ -355,7 +360,7 @@ class AgentTest {
         assertNotNull(outcome.actions)
         assertNull(outcome.proposal)
         assertTrue(
-            result.conversation.filterIsInstance<ChatMessage.Tool>().any { "one_write_per_turn" in it.content },
+            result.conversation.filterIsInstance<ChatMessage.Tool>().any { "not_run" in it.content },
         )
     }
 
@@ -499,16 +504,16 @@ class AgentTest {
         assertNotNull(outcome.actions)
         assertTrue(outcome.proposal.preview.screens.any { it.id == "chess_library" })
         assertTrue(outcome.actions.actions.any { it is com.morphix.core.api.Action.CollectionCreate })
-        assertEquals(listOf("preview_query", "propose_changes"), result.steps.map { it.tool })
+        assertEquals(listOf("preview_query", "propose_changes", "propose_changes", "propose_changes"), result.steps.map { it.tool })
     }
 
     @Test
-    fun `a perform_actions call ends the turn with the actions waiting`() = runTest {
+    fun `an action-only proposal ends the turn with the actions waiting`() = runTest {
         val result = Agent(ScriptedChatModel(), AgentTools(FakeCore(EvalCases.rows), { start })).run("make a collection of chess videos")
         val outcome = assertIs<AgentOutcome.Proposed>(result.outcome)
         assertEquals(null, outcome.proposal)
         assertEquals(6, outcome.actions!!.actions.size)
-        assertEquals(listOf("preview_query", "perform_actions"), result.steps.map { it.tool })
+        assertEquals(listOf("preview_query", "propose_changes"), result.steps.map { it.tool })
     }
 
     @Test
@@ -550,7 +555,11 @@ class AgentTest {
         val same = Json.parseToJsonElement("""[{"op":"set_content_rules","rules":{"hideShorts":false}}]""")
         assertTrue(tools().execute(call("propose_changes", "ops" to same, "summary" to "x")).content.contains("no_change"))
 
-        assertTrue(tools().execute(call("propose_changes", "ops" to same)).content.contains("missing_summary"))
+        // Without a summary a call is kept as one part of the proposal, and nothing is shown yet.
+        val kept = tools().execute(call("propose_changes", "ops" to same))
+        assertTrue(kept.content.contains("\"kept\"") && kept.proposal == null, kept.content)
+        assertTrue(tools().execute(call("propose_changes")).content.contains("empty_call"))
+        assertTrue(tools().execute(call("propose_changes", "summary" to "x")).content.contains("nothing_to_propose"))
         assertTrue(tools().execute(call("propose_changes", "ops" to "not json", "summary" to "x")).content.contains("invalid_ops"))
         assertTrue(tools().execute(call("nope")).content.contains("unknown_tool"))
     }
@@ -749,6 +758,7 @@ class AgentTest {
             when (requests.size) {
                 1 -> ChatReply(null, listOf(ToolCall("a", "get_definition", buildJsonObject { put("scope", "all") })))
                 2 -> ChatReply(null, listOf(ToolCall("b", "get_definition", buildJsonObject { put("scope", "all") })))
+                3 -> ChatReply(null, listOf(ToolCall("c", "get_definition", buildJsonObject { put("scope", "all") })))
                 else -> ChatReply("done")
             }
         }
@@ -756,11 +766,11 @@ class AgentTest {
         assertIs<AgentOutcome.Reply>(result.outcome)
 
         val sent = requests.last().messages.filterIsInstance<ChatMessage.Tool>()
-        assertEquals(2, sent.size)
+        assertEquals(3, sent.size)
         assertTrue(sent.first().content.contains("omitted"), "the older full read should be omitted")
         assertTrue(sent.last().content.contains("\"navigation\""), "the newest read stays in full")
-        // The UI keeps both full results regardless of what the model was sent.
-        assertEquals(2, result.conversation.filterIsInstance<ChatMessage.Tool>().count { it.content.length > 1_000 })
+        // The UI keeps every full result regardless of what the model was sent.
+        assertEquals(3, result.conversation.filterIsInstance<ChatMessage.Tool>().count { it.content.length > 1_000 })
     }
 
     @Test
@@ -790,7 +800,7 @@ class AgentTest {
                             put(
                                 "ops",
                                 buildJsonArray {
-                                    repeat(20) { index ->
+                                    repeat(30) { index ->
                                         add(
                                             buildJsonObject {
                                                 put("op", "set_theme")

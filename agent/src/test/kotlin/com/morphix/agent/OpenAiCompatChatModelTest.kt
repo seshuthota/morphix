@@ -186,4 +186,21 @@ class OpenAiCompatChatModelTest {
         }
         assertTrue(large.message.orEmpty().contains("tokens per minute"), large.message)
     }
+
+    @Test
+    fun `gpt-oss gets low reasoning effort and a cut-off reply is marked`() = runTest {
+        val http = FakeHttp(
+            mutableListOf(
+                HttpReply(200, """{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}]}"""),
+                ok("""{"role":"assistant","content":"hi"}"""),
+            ),
+        )
+        val reply = OpenAiCompatChatModel(ModelProfile("https://x/v1", "openai/gpt-oss-20b", listOf("k")), http)
+            .complete(ChatRequest(listOf(ChatMessage.User("hi")), listOf(tool)))
+        assertTrue(reply.truncated)
+        assertTrue("\"reasoning_effort\":\"low\"" in http.calls.single().third)
+
+        OpenAiCompatChatModel(profile, http).complete(ChatRequest(listOf(ChatMessage.User("hi")), listOf(tool)))
+        assertTrue("reasoning_effort" !in http.calls.last().third, "other models are left as they are")
+    }
 }

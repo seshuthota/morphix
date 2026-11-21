@@ -49,7 +49,7 @@ class ScriptedChatModel : ChatModel {
             ChatReply(null, listOf(ToolCall("call_${results.size + 1}", name, arguments)))
 
         val lastActionError: String?
-            get() = results.lastOrNull { it.name == AgentTools.PERFORM_ACTIONS }
+            get() = results.lastOrNull { it.name == AgentTools.PROPOSE_CHANGES }
                 ?.let { runCatching { Json.parseToJsonElement(it.content) as? JsonObject }.getOrNull() }
                 ?.let { (it["errors"] as? JsonArray)?.firstOrNull() as? JsonObject }
                 ?.let { (it["message"] as? JsonPrimitive)?.content }
@@ -75,7 +75,7 @@ class ScriptedChatModel : ChatModel {
                 .mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.content }
 
         fun perform(summary: String, vararg actions: JsonObject) = call(
-            AgentTools.PERFORM_ACTIONS,
+            AgentTools.PROPOSE_CHANGES,
             buildJsonObject {
                 put("actions", JsonArray(actions.toList()))
                 put("summary", summary)
@@ -92,19 +92,13 @@ class ScriptedChatModel : ChatModel {
             },
         )
 
-        /** One call that changes the layout and the user's data, as a combined proposal. */
-        fun proposeCombined(
-            summary: String,
-            ops: List<JsonObject>,
-            actions: List<JsonObject>,
-            requirements: List<JsonObject> = emptyList(),
-        ) = call(
+        /** One part of a proposal: kept and checked, but not shown until a call with a summary. */
+        fun addPart(part: String, ops: List<JsonObject> = emptyList(), actions: List<JsonObject> = emptyList()) = call(
             AgentTools.PROPOSE_CHANGES,
             buildJsonObject {
-                put("ops", JsonArray(ops))
-                put("actions", JsonArray(actions))
-                put("summary", summary)
-                if (requirements.isNotEmpty()) put("requirements", JsonArray(requirements))
+                put("part", part)
+                if (ops.isNotEmpty()) put("ops", JsonArray(ops))
+                if (actions.isNotEmpty()) put("actions", JsonArray(actions))
             },
         )
 
@@ -159,10 +153,12 @@ class ScriptedChatModel : ChatModel {
             }
         },
 
-        // One call that needs both a screen and a filled collection: the combined proposal.
+        // A screen and a filled collection in one proposal, built in two parts like a real model
+        // would build a workspace: the collection, then the screen, then the summary and checklist.
         { turn ->
             if (!turn.has("chess") || !turn.has("screen") || !turn.has("collection")) return@listOf null
-            if (turn.results.count { it.name == AgentTools.PROPOSE_CHANGES } > 0) return@listOf turn.explainRejection()
+            val proposals = turn.results.filter { it.name == AgentTools.PROPOSE_CHANGES }
+            if (proposals.any { it.content.startsWith("{\"ok\":false") }) return@listOf turn.explainRejection()
             if (turn.results.isEmpty()) return@listOf turn.search("chess openings")
             val ids = turn.results.firstNotNullOfOrNull { result -> turn.sampleIds(result).takeIf { it.isNotEmpty() } }.orEmpty()
             if (ids.isEmpty()) return@listOf ChatReply("I found no chess videos, so there is nothing to put on the screen.")
@@ -205,21 +201,39 @@ class ScriptedChatModel : ChatModel {
                 },
             )
             val create = action("collection.create", "id" to "chess-library", "name" to "Chess library")
-            turn.proposeCombined(
-                "Add a Chess screen and a Chess library collection with ${ids.size} videos",
-                listOf(source, screen),
-                listOf(create) + ids.map { action("collection.addItem", "collectionId" to "chess-library", "videoId" to it) },
-                listOf(
-                    requirement("screen", "A Chess screen", "op:1"),
-                    requirement("collection", "A Chess library collection", "action:0"),
-                ),
-            )
+            // Older kept calls are not resent; the newest result lists every kept part.
+            val kept = proposals.lastOrNull()
+                ?.let { runCatching { Json.parseToJsonElement(it.content) as? JsonObject }.getOrNull() }
+                ?.let { (it["kept"] as? JsonArray)?.size } ?: 0
+            when (kept) {
+                0 -> turn.addPart(
+                    "collection",
+                    actions = listOf(create) + ids.map { action("collection.addItem", "collectionId" to "chess-library", "videoId" to it) },
+                )
+
+                1 -> turn.addPart("screen", ops = listOf(source, screen))
+
+                // The checklist links each part by its id; no op or action index is needed.
+                else -> turn.call(
+                    AgentTools.PROPOSE_CHANGES,
+                    buildJsonObject {
+                        put("summary", "Add a Chess screen and a Chess library collection with ${ids.size} videos")
+                        put(
+                            "requirements",
+                            buildJsonArray {
+                                add(requirement("screen", "A Chess screen"))
+                                add(requirement("collection", "A Chess library collection"))
+                            },
+                        )
+                    },
+                )
+            }
         },
 
-        // Collections are user data: they go through perform_actions, never a patch.
+        // Collections are user data: they are actions in propose_changes, never a patch op.
         { turn ->
             if (!turn.has("collection") && ADD_TO_COLLECTION.find(turn.text) == null) return@listOf null
-            if (turn.results.any { it.name == AgentTools.PERFORM_ACTIONS }) {
+            if (turn.results.any { it.name == AgentTools.PROPOSE_CHANGES }) {
                 return@listOf ChatReply("I could not do that: " + (turn.lastActionError ?: "the actions were rejected."))
             }
             NAMED_COLLECTION.find(turn.text)?.let { match ->

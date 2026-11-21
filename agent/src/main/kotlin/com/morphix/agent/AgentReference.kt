@@ -1,0 +1,193 @@
+package com.morphix.agent
+
+import com.morphix.core.api.CapabilityCatalog
+import com.morphix.core.api.ParamCapability
+import com.morphix.runtime.definition.JsonSchemaGenerator
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+
+/**
+ * The short references the model reads through `get_capabilities`. They are plain text, one line
+ * per item, generated from the catalog and the schema wherever possible, so they cannot fall out
+ * of step with what the validator accepts. The full JSON Schema of one item stays available as
+ * `schema:<Name>` for the rare detail a line leaves out.
+ *
+ * Why text and not JSON Schema: a small model pays for every character on every turn. The raw
+ * schemas cost about 30k characters for a workspace; these lines cost a fraction of that and say
+ * the same things a model needs to write a valid op.
+ */
+internal object AgentReference {
+
+    /** Every source on one line: kind, rows, params, sorts, limit and what it is. */
+    fun sources(catalog: CapabilityCatalog): String = buildString {
+        appendLine("Sources for a query {\"source\",\"params\",\"filters\",\"sort\":{\"field\",\"descending\"},\"limit\"}:")
+        catalog.sources.forEach { source ->
+            append("- ").append(source.name)
+            append(" (").append(source.kind.name.lowercase()).append(", ")
+            append(source.rowTypes.joinToString("/") { it.name.lowercase() }).append(" rows")
+            append(", limit ≤ ").append(source.maxLimit).append(")")
+            if (source.requiredParams.isNotEmpty()) append(" params: ").append(source.requiredParams.joinToString())
+            if (source.optionalParams.isNotEmpty()) append(" optional params: ").append(source.optionalParams.joinToString())
+            if (source.sorts.isNotEmpty()) append(" sort: ").append(source.sorts.joinToString("|") { it.field })
+            if (source.allowsFieldSort) append("|<item field>")
+            val filters = source.filters.map { it.name }
+            when {
+                filters.isEmpty() -> append(" no filters")
+                "fieldEquals" in filters -> append(" filters: video filters + fieldEquals")
+                "uploadedWithinDays" !in filters -> append(" filters: video filters except uploadedWithinDays")
+                else -> append(" filters: video filters")
+            }
+            append(". ").appendLine(firstSentence(source.description))
+        }
+        val filters = catalog.sources.flatMap { it.filters }.distinctBy { it.name }
+        appendLine("Video filters:")
+        filters.forEach { appendLine("- ${it.name}: ${it.description}") }
+        append(
+            "Examples: {\"source\":\"history\",\"params\":{\"q\":\"rust\"},\"limit\":20} (watched videos about rust); " +
+                "{\"source\":\"collection\",\"params\":{\"collectionId\":\"rust-learning\"},\"filters\":{\"fieldEquals\":" +
+                "{\"status\":\"done\"}}}; {\"source\":\"search\",\"params\":{\"text\":\"rust tutorial\"},\"limit\":10}.",
+        )
+    }
+
+    /** Components and containers with their props, generated from the patch schema. */
+    fun components(catalog: CapabilityCatalog): String = buildString {
+        val defs = defs(catalog)
+        appendLine("Containers {\"type\":\"container\",\"id\",\"kind\",\"title\"?,\"children\":[...]}:")
+        appendLine((defs["Container"] as? JsonObject)?.text("description").orEmpty())
+        appendLine(
+            "Components {\"type\":\"component\",\"id\",\"component\",\"props\":{...},\"data\":\"<data source name>\"," +
+                "\"itemActions\"?:[...]}:",
+        )
+        defs.filterKeys { it.startsWith(COMPONENT_PREFIX) }.forEach { (name, schema) ->
+            val component = schema as? JsonObject ?: return@forEach
+            val properties = component["properties"] as? JsonObject
+            val props = (properties?.get("props") as? JsonObject)?.get("properties") as? JsonObject
+            append("- ").append(name.removePrefix(COMPONENT_PREFIX))
+            val data = (properties?.get("data") as? JsonObject)?.text("description")
+            if (data != null) append(" (data: ").append(data.removePrefix("Name of a ").removeSuffix(".")).append(")")
+            append(": ").append(firstSentence(component.text("description").orEmpty()))
+            if (!props.isNullOrEmpty()) {
+                append(" props: ")
+                append(props.entries.joinToString("; ") { (key, value) -> "$key ${type(value as? JsonObject)}" })
+            }
+            appendLine()
+        }
+        append("Read schema:Component_<Name> for one component's prop descriptions.")
+    }
+
+    /** Core actions for workflows, item actions and buttons. */
+    fun actions(catalog: CapabilityCatalog): String = buildString {
+        appendLine("Core actions for workflows, item actions and buttons, as {\"action\":\"<name>\",\"args\":{...}}:")
+        catalog.actions.forEach { action ->
+            append("- ").append(action.name)
+            append("(").append(action.params.joinToString { param(it) }).append(")")
+            append(": ").appendLine(firstSentence(action.description))
+        }
+        append("Args may read the event or the tapped row: {\"ref\":\"event.videoId\"}, {\"ref\":\"item.id\"}.")
+    }
+
+    /** Workflow events with their payload. */
+    fun events(catalog: CapabilityCatalog): String = buildString {
+        appendLine("Workflow events (trigger.event) and what {\"ref\":\"event.<key>\"} can read:")
+        catalog.events.forEach { event ->
+            append("- ").append(event.name)
+            append(" {").append(event.payload.joinToString { param(it) }).append("}")
+            append(": ").appendLine(firstSentence(event.description))
+        }
+        append(
+            "Conditions: inCollectionOfType(type), inCollection(collectionId), fieldEquals(key,value), " +
+                "watchStateIs(state), notInAnyCollection, settingEnabled(key).",
+        )
+    }
+
+    /**
+     * The patch ops, their shapes and the conventions that make a change come out right. This is
+     * the one hand-written reference; `ProposalPartsTest` checks that it names every op the engine knows.
+     */
+    val PATCH: String = """
+        Ops for propose_changes "ops" (each {"op":"<name>",...}). Ids are yours: lowercase, letters, digits, _ or -.
+        Layout
+        - add_screen {"screen":{"id","title","root":<container>}}  a screen's root is a container
+        - insert {"parentId":"<container id>","node":<node>,"index"?:0}  never under "screens"
+        - set_props {"id":"<node id>","props":{...}}   move {"id","parentId","index"}   remove {"id"}   remove_screen {"id"}
+        - Node: {"type":"container","id","kind":"column|row|grid|section|tabs","title"?,"children":[...]} or
+          {"type":"component","id","component":"VideoList","props":{...},"data":"<data source>","itemActions"?:[...]}
+          A section is a titled group; a tabs container (screen root only) holds 2-5 sections.
+        Data
+        - set_data_source {"name":"<name>","query":{"source":"history","params":{},"filters":{},"limit":20}}
+          A list's row count is the query limit; "unwatched" or "under 10 minutes" are filters.  remove_data_source {"name"}
+        - upsert_collection_type {"collectionType":{"id","name","fields":[{"key","type":"text|int|bool|enum","values"?:[...]}]}}
+          remove_collection_type {"id"}
+        Navigation
+        - add_tab {"tab":{"screen":"<screen id>","label":"Rust","icon":"school"},"index"?:n}  adds one tab, keeps the rest
+        - remove_tab {"id":"<tab id>"}  keeps the rest and a valid start screen
+        - set_navigation {"navigation":{"labels":"always|selected|never","startScreen":"<screen id>"}}
+          (set_navigation with "tabs" replaces every tab; prefer add_tab/remove_tab)
+          Icons: home, search, library, list, star, favorite, person, settings, trending, subscriptions,
+          history, explore, bookmark, school, music, game, playlist, clock.
+        Look and behaviour
+        - set_theme {"theme":{"mode":"dark|light|system","dynamicColor":false,"seedColor":"#RRGGBB",
+          "colorStyle":"tonal|vibrant|expressive|neutral|monochrome|contrast","cornerRadius":"none|small|medium|large",
+          "fontFamily":"sans|serif|mono","pureBlack":true,"cardSurface":"flat|tonal|outlined",
+          "density":"compact|comfortable","typeScale":"small|default|large"}}  only the keys to change.
+          With seedColor or colorStyle also set dynamicColor false. "Rounded corners" means large.
+          pureBlack only shows in dark mode. A card outline or background is cardSurface, never a VideoList prop.
+        - set_content_rules {"rules":{"hideShorts":true}}
+        - set_video_screen {"videoScreen":{"sections":["player","info","description","comments","related"],
+          "player":{"defaultSpeed":1.5,"doubleTapSeekSec":10}}}  speed and video-screen sections are set only here.
+          sections replaces the list; player merges. Distraction-free keeps player, info, description.
+        Workflows
+        - upsert_workflow {"workflow":{"id","name","trigger":{"event":"playback.completed"},
+          "conditions":[{"condition":"inCollectionOfType","type":"<collection type id>"}],
+          "actions":[{"action":"item.setField","args":{"collectionId":{"ref":"event.collectionId"},
+          "videoId":{"ref":"event.videoId"},"key":"status","value":"done"}}]}}
+          One event, fixed conditions, 1-5 core actions; "enabled":false turns one off.  remove_workflow {"id"}
+          No time or schedule trigger, no notification action. get_capabilities(events) and (actions) list the rest.
+        Conventions
+        - autoplayNext and autoplayRelated workflows already exist: change, disable or remove them, never duplicate.
+        - Collections and items are actions, never ops.
+        - No op edits itemActions: insert a new VideoList that carries them (at most three) and remove the old node.
+          {"label":"Play next","action":{"action":"queue.playNext","args":{"videoId":{"ref":"item.id"}}}}
+        - For you is the "recommended" source. A "compact list" is VideoList cardStyle compact; theme density
+          compact is tighter spacing for the whole app.
+        - Learning progress is CollectionProgress over a collection data source: completed of total.
+        - Changing the definition never deletes the user's collections, history or subscriptions.
+    """.trimIndent()
+
+    private fun defs(catalog: CapabilityCatalog): JsonObject =
+        JsonSchemaGenerator.patchSchema(catalog).getValue("\$defs").jsonObject
+
+    private fun param(param: ParamCapability): String {
+        val optional = if (param.required) "" else "?"
+        val values = if (param.values.isNotEmpty()) " ${param.values.joinToString("|")}" else ""
+        return "${param.name}$optional$values"
+    }
+
+    /** A prop's type in a few characters: an enum's values, a range, or the JSON type. */
+    private fun type(schema: JsonObject?): String {
+        if (schema == null) return ""
+        (schema["enum"] as? JsonArray)?.let { values ->
+            return values.joinToString("|") { (it as? JsonPrimitive)?.content.orEmpty() }
+        }
+        val type = schema.text("type") ?: if (schema["\$ref"] != null) "object" else "value"
+        val min = (schema["minimum"] as? JsonPrimitive)?.content
+        val max = (schema["maximum"] as? JsonPrimitive)?.content
+        return when {
+            type == "integer" && min != null && max != null -> "$min-$max"
+            type == "boolean" -> "bool"
+            type == "string" -> "text"
+            else -> type
+        }
+    }
+
+    private fun firstSentence(text: String): String {
+        val end = text.indexOf(". ")
+        return if (end < 0) text.trim() else text.substring(0, end + 1).trim()
+    }
+
+    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private const val COMPONENT_PREFIX = "Component_"
+}

@@ -258,6 +258,19 @@ upsert_collection_type(type)    upsert_workflow(workflow)         remove_workflo
 Loop, lenient argument parsing, error feedback, context policy and provider profiles are exactly
 as in `docs/v1-plan.md` §5.2 and §5.6.
 
+**As built after P10 (2026-11-21).** The model sees five tools: `get_definition`,
+`get_capabilities`, `list_user_data`, `preview_query` and `propose_changes`. `propose_changes`
+builds **one** proposal over one or more calls: each call adds patch ops and/or data/player
+actions for one `part` of the request, is checked at once against the definition with the earlier
+parts applied, and is kept; a failed call is dropped on its own. The call with a `summary` (and,
+for a multi-part request, `requirements` linked by part) shows everything as one card with one
+Apply. `perform_actions` is folded into it (still accepted from old conversations).
+`get_capabilities` returns short text references generated from the catalog and schema
+(`AgentReference.kt`), and the outline is an indented text tree. Agent-only conveniences that
+expand in code: `add_tab`/`remove_tab` (to `set_navigation`) and `collection.addFromQuery` (runs
+the query; the card lists each video). Why: a small model cannot read ~30k characters of JSON
+Schema and write a 6-op, 16-action answer in one go; it can write and fix one small part at a time.
+
 Confirmation policy, enforced in code:
 
 | Change | Behaviour |

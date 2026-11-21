@@ -59,6 +59,17 @@ object Requirements {
         return Regex("""(^|\s)(\d+[.)]|[-*•])\s""").containsMatchIn(request)
     }
 
+    /**
+     * The request split where it lists things: after a colon, at commas, semicolons, line breaks
+     * and "and". Only a hint for the model ("the parts look like: ..."), never a check.
+     */
+    fun requestParts(request: String): List<String> {
+        val body = request.substringAfter(':', request)
+        return body.split(Regex("""[,;\n]|\band\b|\bplus\b""", RegexOption.IGNORE_CASE))
+            .map { it.trim().trim('.', '-', '*', '•').trim() }
+            .filter { it.length >= 3 }
+    }
+
     /** A rough lower bound on how many parts a request names, used to reject a one-line checklist. */
     fun partCount(request: String): Int =
         Regex("""\b(and|plus|also)\b|[,;]""", RegexOption.IGNORE_CASE).findAll(request).count() + 1
@@ -83,6 +94,8 @@ object Requirements {
         opCount: Int,
         actionCount: Int,
         multiPart: Boolean,
+        /** Refs per part id, from the `part` of each propose_changes call; used when `by` is empty. */
+        tagged: Map<String, List<String>> = emptyMap(),
     ): CheckedRequirements {
         val list = when (raw) {
             is JsonArray -> raw
@@ -97,10 +110,13 @@ object Requirements {
                         DefinitionError(
                             "missing_requirements",
                             "requirements",
-                            "This request has more than one part, so requirements must list them.",
+                            "This request has more than one part, so requirements must list them." +
+                                requestParts(request).takeIf {
+                                    it.size > 1
+                                }?.let { " Its parts look like: ${it.joinToString(" | ")}." }.orEmpty(),
                             "Add one entry per part: {\"id\":\"progress\",\"text\":\"Show learning progress\"," +
-                                "\"status\":\"done\",\"by\":[\"op:0\",\"op:1\"]}. Use status unsupported with a one-line " +
-                                "reason for a part the app cannot do.",
+                                "\"status\":\"done\"}, linked by the part of the call that built it (or by refs such " +
+                                "as [\"op:0\"]). Use status unsupported with a one-line reason for a part the app cannot do.",
                         ),
                     ),
                 )
@@ -118,7 +134,10 @@ object Requirements {
                     DefinitionError(
                         "incomplete_requirements",
                         "requirements",
-                        "This request names about $minimum parts, but only ${list.size} requirement(s) are listed.",
+                        "This request names about $minimum parts, but only ${list.size} requirement(s) are listed." +
+                            requestParts(request).takeIf {
+                                it.size > 1
+                            }?.let { " Its parts look like: ${it.joinToString(" | ")}." }.orEmpty(),
                         "Add one entry per part, done or unsupported with a reason. A card that does only " +
                             "some of the request is not a valid answer.",
                     ),
@@ -157,15 +176,16 @@ object Requirements {
                 return@forEachIndexed
             }
 
-            val refs = refs(json["by"], if (opCount == 0) "action" else "op")
+            val refs = refs(json["by"], if (opCount == 0) "action" else "op").ifEmpty { tagged[id].orEmpty() }
             val normalized = mutableListOf<String>()
             if (status == RequirementStatus.Done) {
                 if (refs.isEmpty()) {
                     problems += problem(
                         index,
                         "unlinked_requirement",
-                        "'$text' is done but by names no op or action.",
-                        "Add the indexes that do it, for example [\"op:0\",\"action:1\"] (0-based).",
+                        "'$text' is done but nothing is linked to it.",
+                        "Give \"$id\" as the part of the call that built it, or list its refs in by, for example " +
+                            "[\"op:0\",\"action:1\"] (the kept parts show their refs).",
                     )
                 }
                 refs.forEach { ref ->

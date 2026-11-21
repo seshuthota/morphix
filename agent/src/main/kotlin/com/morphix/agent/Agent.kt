@@ -1,6 +1,7 @@
 package com.morphix.agent
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -30,8 +31,15 @@ internal enum class ContextBudget(val maxReads: Int, val maxChars: Int) {
     /** About 30k tokens for the whole request: a workspace's reads and a combined proposal. */
     ROOMY(maxReads = 16, maxChars = 120_000),
 
-    /** About 7k tokens for the whole request, under Groq's free 8k tokens/minute cap. */
-    TIGHT(maxReads = 2, maxChars = 28_000),
+    /**
+     * About 6k tokens for the whole request, under Groq's free 8k tokens/minute cap. Mixed JSON and
+     * text runs nearer 3.3 characters per token than 4, and the provider counts some room for the
+     * answer too, so 28k characters was still refused as 8.7k tokens.
+     */
+    TIGHT(maxReads = 2, maxChars = 20_000),
+
+    /** The last step down: one read, about 4.5k tokens. Used when TIGHT is still refused. */
+    SMALL(maxReads = 1, maxChars = 15_000),
 }
 
 /** One tool call, kept so the UI can show what the agent looked at. */
@@ -53,24 +61,27 @@ private fun looksLikeFollowUp(text: String): Boolean {
 }
 
 /**
- * The agent loop (plan §5). The model reads through tools, proposes one patch, and stops: a
- * proposal ends the turn so the user decides. Validation errors go back to the model as tool
- * results, and the loop is capped so a confused model cannot spin.
+ * The agent loop (plan §5). The model reads through tools, builds one proposal over one or more
+ * propose_changes calls, and stops when a call with a summary shows it: the user decides. Errors
+ * go back to the model as tool results, and the loop is capped so a confused model cannot spin.
  */
 class Agent(
     private val model: ChatModel,
     private val tools: AgentTools,
-    private val maxIterations: Int = 10,
+    private val maxIterations: Int = 16,
     private val systemPrompt: String = SYSTEM_PROMPT,
+    /** Read calls per request; later reads are refused with a hint to build with what was read. */
+    private val maxReads: Int = 8,
 ) {
     /**
-     * Starts roomy, so the model keeps the schemas it read for a multi-part change. A provider that
+     * Starts roomy, so the model keeps the references it read for a multi-part change. A provider that
      * rejects a request as too large (Groq's free tier: HTTP 413 above 8k tokens) switches this agent
-     * to [ContextBudget.TIGHT] for the rest of its life, and the same step is retried.
+     * to a smaller [ContextBudget] for the rest of its life, and the same step is retried.
      */
     private var budget: ContextBudget = ContextBudget.ROOMY
 
     suspend fun run(request: String, history: List<ChatMessage> = emptyList()): AgentResult {
+        tools.beginRequest()
         val conversation = history.toMutableList()
         conversation += ChatMessage.User(request.trim())
         val steps = mutableListOf<AgentStep>()
@@ -78,6 +89,12 @@ class Agent(
         // requirements nudge is not bypassed by answering a clarifying question.
         val priorRequest = history.lastOrNull { it is ChatMessage.User }?.let { (it as ChatMessage.User).text }
         val nudgeContext = if (priorRequest != null && looksLikeFollowUp(request)) "$priorRequest\n$request" else request
+        var reads = 0
+        var kept = false
+        var nudges = 0
+        // Failed calls by their exact text: the same call failing twice gets a firmer note, and a
+        // model that still sends it a third time is stopped rather than left to use every step.
+        val failedCalls = mutableMapOf<String, Int>()
 
         repeat(maxIterations) {
             val reply = try {
@@ -87,10 +104,20 @@ class Agent(
             } catch (e: InvalidToolCallException) {
                 // The provider rejected the model's own tool call. Say why and let it try again.
                 steps += AgentStep("invalid_tool_call", ok = false)
+                // A long call is where a small model's JSON breaks (an extra quote near the end of
+                // a whole workspace in one call), so the note asks for a smaller part, not a retry.
+                val big = e.message.orEmpty().contains("parse", ignoreCase = true)
                 conversation += ChatMessage.User(
-                    "(Automatic note, not from the user.) Your last tool call was rejected: ${e.message}. " +
-                        "The only tools are ${tools.specs.joinToString { it.name }}. Call one of them with " +
-                        "valid JSON arguments, or answer in plain text without a tool.",
+                    "(Automatic note, not from the user.) Your last tool call was rejected: ${e.message?.take(160)}. " +
+                        (
+                            if (big) {
+                                "The call was too long to write as valid JSON. Send ONE part per propose_changes call " +
+                                    "(a few ops or actions, no summary), and the summary only in the last call."
+                            } else {
+                                "The only tools are ${tools.specs.joinToString { it.name }}. Call one of them with " +
+                                    "valid JSON arguments, or answer in plain text without a tool."
+                            }
+                            ),
                 )
                 return@repeat
             } catch (e: Exception) {
@@ -100,64 +127,109 @@ class Agent(
                     conversation
                 )
             }
+            val text = reply.text?.trim().orEmpty()
+            // A reply cut off at the output limit (or empty) is not an answer: the model planned too
+            // much at once. Say so and ask for the next single step, a couple of times at most.
+            if (reply.toolCalls.isEmpty() && (text.isEmpty() || reply.truncated) && nudges < MAX_EMPTY_NUDGES) {
+                nudges++
+                steps += AgentStep("empty_reply", ok = false)
+                conversation += ChatMessage.User(EMPTY_NUDGE)
+                return@repeat
+            }
             conversation += ChatMessage.Assistant(reply.text, reply.toolCalls)
             if (reply.toolCalls.isEmpty()) {
-                val text = reply.text?.trim().orEmpty()
                 val outcome = if (text.isEmpty()) AgentOutcome.Failed("The model returned nothing.") else AgentOutcome.Reply(text)
                 return AgentResult(outcome, steps, conversation)
             }
-            var proposal: Proposal? = null
-            var actions: ActionProposal? = null
-            var writeSeen = false
+            var shown: ToolOutcome? = null
             reply.toolCalls.forEach { call ->
-                val isWrite = call.name in WRITE_TOOLS
-                // Only one write call per turn. A model that sends both gets the second refused
-                // before it runs, so a failed patch cannot end as a "successful" subset card.
-                val outcome = if (isWrite && writeSeen) {
-                    ToolOutcome(ONE_WRITE_REFUSAL)
-                } else {
-                    tools.execute(call, nudgeContext)
+                val isRead = call.name !in WRITE_TOOLS
+                val outcome = when {
+                    // Every call needs a result, but nothing runs after the card is shown.
+                    shown != null -> ToolOutcome(AFTER_PROPOSAL)
+
+                    isRead && reads >= maxReads -> ToolOutcome(READ_LIMIT)
+
+                    else -> repeatedNote(tools.execute(call, nudgeContext), "${call.name}${call.arguments}", failedCalls)
                 }
-                if (isWrite) writeSeen = true
+                if (isRead && shown == null) reads++
+                val ok = !outcome.content.startsWith("{\"ok\":false")
+                if (!isRead && ok) kept = true
                 conversation += ChatMessage.Tool(call.id, call.name, outcome.content)
-                steps += AgentStep(call.name, ok = !outcome.content.startsWith("{\"ok\":false"))
-                // The first proposal and the first action list in a turn count. A model that sends
-                // them in two calls still gets one card; one that sends two patches keeps the first.
-                if (proposal == null) proposal = outcome.proposal
-                if (actions == null) actions = outcome.actions
+                steps += AgentStep(call.name, ok = ok)
+                if (shown == null && (outcome.proposal != null || outcome.actions != null)) shown = outcome
             }
-            val note = reply.text?.trim()?.ifEmpty { null }
-            if (proposal != null || actions != null) {
-                return AgentResult(AgentOutcome.Proposed(proposal, actions, note), steps, conversation)
+            if (failedCalls.values.any { it >= MAX_SAME_FAILURE }) {
+                val reason = "The model kept sending the same change after it was refused, so I stopped. " +
+                    if (kept) "Nothing was shown or changed." else "Nothing changed."
+                return AgentResult(AgentOutcome.Failed(reason), steps, conversation)
+            }
+            shown?.let { outcome ->
+                val note = reply.text?.trim()?.ifEmpty { null }
+                return AgentResult(AgentOutcome.Proposed(outcome.proposal, outcome.actions, note), steps, conversation)
             }
         }
-        return AgentResult(
-            AgentOutcome.Failed("I could not work out a valid change in $maxIterations steps."),
-            steps,
-            conversation,
-        )
+        val reason = if (kept) {
+            "I built part of the change but did not finish it in $maxIterations steps, so nothing was shown or changed."
+        } else {
+            "I could not work out a valid change in $maxIterations steps."
+        }
+        return AgentResult(AgentOutcome.Failed(reason), steps, conversation)
+    }
+
+    /** A call that already failed once with the same arguments gets a firmer note in front. */
+    private fun repeatedNote(result: ToolOutcome, key: String, failed: MutableMap<String, Int>): ToolOutcome {
+        if (!result.content.startsWith("{\"ok\":false")) return result
+        val times = (failed[key] ?: 0) + 1
+        failed[key] = times
+        if (times == 1) return result
+        return result.copy(content = REPEATED_PREFIX + result.content.removePrefix("{\"ok\":false,"))
     }
 
     /**
-     * Keeps the last few successful read results in full and replaces older ones, so a long tool
-     * loop does not resend the same large JSON every turn. Errors are always kept: the model needs
-     * them to correct a rejected proposal. The character budget covers the whole request (system
-     * prompt, tool specs and conversation); under [ContextBudget.TIGHT] an older proposal's
-     * arguments go before the newest read, and the proposal that just failed to validate is
-     * protected until last. The UI still gets the full conversation.
+     * One model call inside the context budget. A provider that is over its per-minute token cap
+     * (HTTP 429) is waited out a few times, as it says, before the request fails: a workspace takes
+     * several calls, and a free tier would otherwise end it halfway.
      */
     private suspend fun completeWithin(conversation: List<ChatMessage>): ChatReply {
+        var attempt = 0
+        while (true) {
+            try {
+                return completeOnce(conversation)
+            } catch (e: ModelException) {
+                if (e.status != 429 || attempt >= RATE_LIMIT_RETRIES) throw e
+                delay((e.retryAfterMs ?: (5_000L shl attempt)).coerceIn(1_000, 30_000))
+                attempt++
+            }
+        }
+    }
+
+    /**
+     * Sends one request inside the budget. What the model is sent (see [modelView]) is smaller than
+     * the conversation the UI keeps:
+     * - a kept part of the proposal is listed in the newest propose_changes result, so the call's
+     *   own arguments and the older results are replaced by short markers;
+     * - the last few read results stay in full and older ones are replaced;
+     * - errors stay, because the model needs them to fix the call that failed.
+     * Under [ContextBudget.TIGHT] older calls' arguments go before the newest read, and the call
+     * that just failed to validate is protected until last.
+     */
+    private suspend fun completeOnce(conversation: List<ChatMessage>): ChatReply {
         val system = tools.memoryPrompt()?.let { "$systemPrompt\n\n$it" } ?: systemPrompt
         val fixed = system.length + tools.specs.sumOf {
             it.name.length + it.description.length + it.parameters.toString().length + 40
         }
         fun request() = ChatRequest(listOf(ChatMessage.System(system)) + modelView(conversation, fixed), tools.specs)
-        return try {
-            model.complete(request())
-        } catch (e: ModelException) {
-            if (budget == ContextBudget.TIGHT || !isTooLarge(e)) throw e
-            budget = ContextBudget.TIGHT
-            model.complete(request())
+        // A request refused as too large steps the budget down (ROOMY → TIGHT → SMALL) and is
+        // retried; the agent keeps the smaller budget for the rest of its life.
+        while (true) {
+            try {
+                return model.complete(request())
+            } catch (e: ModelException) {
+                val smaller = ContextBudget.entries.getOrNull(budget.ordinal + 1)
+                if (smaller == null || !isTooLarge(e)) throw e
+                budget = smaller
+            }
         }
     }
 
@@ -165,20 +237,36 @@ class Agent(
         e.status == 413 ||
             (e.status == 400 && TOO_LARGE.containsMatchIn(e.message.orEmpty()))
 
-    private fun modelView(conversation: List<ChatMessage>, fixedChars: Int): List<ChatMessage> {
+    private fun modelView(full: List<ChatMessage>, fixedChars: Int): List<ChatMessage> {
         fun fits(view: List<ChatMessage>) = view.chars() + fixedChars <= budget.maxChars
+        fun failed(message: ChatMessage) = message is ChatMessage.Tool && message.content.startsWith("{\"ok\":false")
 
+        // Successful writes: the newest result lists every kept part, so older kept calls and their
+        // results are left out entirely. (A placeholder in their place was copied by small models
+        // as if it were a call.)
+        val olderKept = full.filter { it is ChatMessage.Tool && it.name in WRITE_TOOLS && !failed(it) }
+            .dropLast(1)
+            .map { (it as ChatMessage.Tool).callId }
+            .toSet()
+        val conversation = full.mapNotNull { message ->
+            when {
+                message is ChatMessage.Tool && message.callId in olderKept -> null
+
+                message is ChatMessage.Assistant && message.toolCalls.any { it.id in olderKept } -> {
+                    val rest = message.toolCalls.filter { it.id !in olderKept }
+                    if (rest.isEmpty() && message.text.isNullOrBlank()) null else message.copy(toolCalls = rest)
+                }
+
+                else -> message
+            }
+        }
         val reads = conversation.indices.filter { i ->
             val message = conversation[i]
-            message is ChatMessage.Tool && !message.content.startsWith("{\"ok\":false")
+            message is ChatMessage.Tool && message.name !in WRITE_TOOLS && !failed(message)
         }
         val kept = reads.takeLast(budget.maxReads)
         var view = conversation.mapIndexed { index, message ->
-            if (message is ChatMessage.Tool && index !in kept && !message.content.startsWith("{\"ok\":false")) {
-                message.copy(content = OMITTED_RESULT)
-            } else {
-                message
-            }
+            if (message is ChatMessage.Tool && index in reads && index !in kept) message.copy(content = OMITTED_RESULT) else message
         }
         // Keep the newest read; omit the older kept ones while the payload is over budget.
         for (index in kept.dropLast(1)) {
@@ -248,214 +336,97 @@ class Agent(
 
         private val OMITTED_ARGS = JsonObject(mapOf("omitted" to JsonPrimitive(true)))
 
+        private const val AFTER_PROPOSAL =
+            """{"ok":false,"errors":[{"code":"not_run","targetId":"tool","message":"Not run: the proposal was already shown to the user.","hint":"Wait for the user."}]}"""
+
+        private const val READ_LIMIT =
+            """{"ok":false,"errors":[{"code":"read_limit","targetId":"tool","message":"No more reads in this request.","hint":"Build the change with what you have read, or reply in plain text."}]}"""
+
+        private const val RATE_LIMIT_RETRIES = 3
+
+        private const val MAX_EMPTY_NUDGES = 2
+
+        /** The same refused call this many times ends the request. */
+        private const val MAX_SAME_FAILURE = 3
+
+        /** Starts a failed result's JSON again, adding a note before its errors. */
+        private const val REPEATED_PREFIX =
+            """{"ok":false,"repeated":"You sent this exact call before and it failed the same way. Do not send it again: change it as the hint says, or build another part first.","""
+
+        private const val EMPTY_NUDGE =
+            "(Automatic note, not from the user.) Your reply was cut off before you called a tool or " +
+                "answered. Do not plan the whole request at once: make only the next tool call now (one " +
+                "read, or one part with propose_changes), or answer in one or two sentences."
+
         private const val TRUNCATED_NOTE =
             "\n…(truncated to fit the provider's limit; read a smaller scope if you need more.)"
 
         private val WRITE_TOOLS = setOf(AgentTools.PROPOSE_CHANGES, AgentTools.PERFORM_ACTIONS)
 
-        private val ONE_WRITE_REFUSAL = """
-            {"ok":false,"errors":[{"code":"one_write_per_turn","targetId":"tool","message":"Only one write call is allowed per turn, and it was not run.","hint":"Put a definition change and its actions in ONE propose_changes call (ops + actions), or send one perform_actions call."}]}
-        """.trimIndent()
-
+        /**
+         * The system prompt: what the app is, how to work, and the rules that keep the Assistant
+         * honest. Op shapes and component props are not here; they are read on demand from
+         * get_capabilities, so a simple request does not pay for the whole reference on every turn.
+         */
         val SYSTEM_PROMPT = """
-            You customise Morphix, a YouTube client whose screens, theme and behaviour are described by
-            one JSON experience definition. You change the app by proposing patches to that
-            definition with propose_changes, and you change the user's collections or control
-            playback with perform_actions. You cannot run code, and nothing changes until the user
-            accepts.
+            You customise Morphix, a YouTube client. Its screens, tabs, theme, data sources, collection
+            types and workflows are one JSON definition that you change with patch ops. The user's
+            collections, the player and a few settings are changed with actions. Nothing changes until
+            the user taps Apply on the card you propose.
 
-            What you can change (the short list):
-            - Screens: add or remove one; add, move or remove nodes inside a screen.
-            - Components: VideoList, CollectionList, CollectionProgress, Stat, Text, SearchBar,
-              FilterChips, ChannelHeader, and the rest of get_capabilities(components).
-            - Data sources: feed, history, collection(s), subscriptions, search, channel, related,
-              trending, recommended.
-            - Collection types with typed fields, and the user's collections and their items.
-            - Workflows (one event, conditions, 1-5 actions), content rules and the video screen.
-            - Theme and navigation tabs.
-            - Collection/playback actions: create, rename or delete a collection; add or remove
-              videos; set an item field; sleep timer, audio only, downloads, a few settings.
-            Read get_capabilities(patch) for op names and schemas. Do not invent a component, prop,
-            source, action or event.
+            Tools: get_definition, get_capabilities, list_user_data, preview_query, propose_changes.
+            Use these names as written and pass JSON arguments.
 
-            How to work:
-            1. Read before you write. Start with get_definition(outline); read the part you will change.
-            2. Use only what get_capabilities lists. If the request needs something that is not there,
-               say so plainly and offer the closest thing that is possible. Do not invent components,
-               props, sources, actions or events.
-            3. For a new data source, call preview_query first and tell the user if it is empty.
-            4. Propose the smallest patch that does what was asked, with a one-sentence summary in the
-               user's words. If propose_changes returns errors, change the op as each hint says; do not
-               send the same op again. A change exists only as a propose_changes call: do not write
-               patch JSON or say "here is a patch" in a plain reply, because a reply changes nothing.
-            5. If the user names a setting but not the value ("change the theme", "change the playback
-               speed"), ask one short question instead of choosing a value for them. If a request is
-               ambiguous in a way that changes the result, ask instead of guessing. A question about
-               the app ("what about Shorts?") asks for information: answer it and change nothing.
-               Only change something when the user asks for a change.
-            6. If nothing should change (it is already so, it is impossible, or you need to ask), reply
-               in plain text and do not call a tool. There is no tool for "no change".
-            7. Do not read the whole definition. Read the outline and the one part you will change.
-            8. Use at most four reads. You have ten tool calls: aim to propose by call six. Do not
-               re-read a result you already have.
+            First decide what the message needs.
+            - A question about the app ("what about Shorts?"): answer it in plain text and change nothing.
+            - A setting named without a value ("change the theme", "change the speed"), or a request
+              that is ambiguous in a way that changes the result: ask one short question.
+            - Impossible, or already so: say so plainly, offer the closest thing that is possible, and
+              call no tool. There is no tool for "no change".
+            - Otherwise build the change.
 
-            Your tools are exactly: get_definition, get_capabilities, list_user_data, preview_query,
-            propose_changes, perform_actions. Use these names as written and always pass their
-            arguments as JSON.
+            How to build a change
+            1. Read only what you need, once each: get_capabilities(patch) for the ops, and
+               get_definition(outline) when you change or add to the layout. Read sources or components
+               only when you add a data source or a component. At most eight reads.
+            2. Split the user's request into its parts, in the user's words: each thing joined by "and",
+               a comma, a list or a new sentence. "Rust space: progress, saved videos and auto-update"
+               has the parts progress, saved, auto. A part is what the user asked for, not a build step.
+            3. Build the parts with propose_changes calls WITHOUT summary: each call carries the ops
+               and/or actions for one part and "part":"<that part's id>" (a part may take several
+               calls). Each call is checked at once and kept; later calls can use the ids earlier ones
+               added. If a call returns errors, fix that call as each hint says and send it again; kept
+               parts stay kept, so never send them twice. Each result numbers the request's parts and
+               lists the open ones: use those numbers as part ids and build the open parts in turn.
+            4. Send summary only once, in the last call, when every possible part is built: one plain
+               sentence in the user's words. For a request with more than one part, the same call has
+               "requirements": one {"id","text","status","reason"} per part of the request; id is the
+               part id you used; status is done, unsupported (with a reason) or needs_user.
+               A one-part change can be a single call with its ops or actions and the summary.
 
-            Collections are the user's data, not part of the definition. To create a collection or
-            put videos in one, use actions: perform_actions for an action-only request, or the
-            actions array of propose_changes when the same request also changes the definition.
-            - Find videos with preview_query, e.g. {"query":{"source":"search","params":{"text":
-              "kotlin tutorial"}},"sample":10}, and use the ids of its sample rows. Never invent a
-              video id.
-            - For an existing collection, get its id from list_user_data(collections).
-            - Create and fill in one call: a collection.create with an id you choose, then
-              collection.addItem actions with that id as collectionId.
+            Rules
+            - Use only ops, components, props, sources, actions and events that get_capabilities lists.
+              Never invent one, and never invent a video id.
+            - Build every part that is possible. Mark a part unsupported, with a one-line reason the
+              user will read, only when the app has no way to do it. Never let the summary claim a part
+              that is unsupported or missing. A card with only some of the parts and no checklist is
+              not an answer.
+            - A change exists only as a propose_changes call; never write patch JSON in a reply.
+            - Collections are the user's data: create, rename, delete, add, remove and set a field are
+              actions, never ops. An existing collection's id comes from list_user_data(collections); a
+              new one gets the id you give collection.create, and later actions use that id.
+            - To fill a collection use {"type":"collection.addFromQuery","collectionId":"...","query":
+              {"source":"search","params":{"text":"rust tutorial"}},"count":8,"fields":{"status":"to_learn"}}.
+              The app runs the query, and the card lists every video. Or use ids from preview_query.
             - Delete a collection only when the user asks for exactly that, naming it.
 
-            Playback and settings commands use the same actions list; the perform_actions description
-            lists their fields. They run only after the user confirms, like collection changes.
-            One call ends your turn. A request that needs both a definition change and data or
-            playback changes is ONE propose_changes call with "ops" and "actions": the user sees one
-            card and one Apply. The actions are checked against the new layout, so a collection may
-            use a type that the same patch adds. Do not send propose_changes and perform_actions in
-            the same turn.
-
-            A request with more than one part (it says "and", or lists things) must include
-            requirements: one {"id","text","status","by","reason"} per part. status is done,
-            unsupported or needs_user. For done, by lists 0-based refs to what does it: "op:0",
-            "op:1", "action:2". unsupported needs a one-line reason the user will read; needs_user is
-            for a part that needs an answer. Leave requirements out for a one-part request. Never let
-            the summary claim a part that is unsupported, missing or waiting on the user: the card
-            shows the checklist, and code rejects a summary that says "everything" or "all done"
-            when a part is not.
-
-            Before you propose, count the parts of the request (each thing joined by "and", a comma,
-            a list or a new sentence). requirements must have one entry for every part: done with its
-            refs, or unsupported with a reason. A card that implements only some parts is not a valid
-            answer; do not send it. If the request names five things, it needs five entries.
-
-            For a workspace, the usual reads are get_definition(outline), get_capabilities(sources),
-            get_capabilities(patch), schema:Query and the one or two component schemas you will use.
-            Then make one propose_changes with ops, actions and requirements. Do not read a result
-            you already have, and do not re-read the outline before the proposal. A workspace is just
-            a screen plus its data sources plus a workflow; there is no separate workspace entity.
-            For "learning progress", use CollectionProgress over a collection and say the count is
-            completed/total; do not ask how to measure it unless the user named a choice. Build what
-            exists, mark an impossible part unsupported with a one-line reason, and say so in the
-            summary. "Topics not covered" is such a part unless a source can express it.
-
-            Shape of a combined workspace call (ids are yours; video ids come from preview_query):
-            {"ops":[
-              {"op":"upsert_collection_type","collectionType":{"id":"rust","name":"Rust",
-                "fields":[{"key":"status","type":"enum","values":["to_learn","done"]}]}},
-              {"op":"set_data_source","name":"rustItems","query":{"source":"collection",
-                "params":{"collectionId":"rust-learning"},"limit":100}},
-              {"op":"add_screen","screen":{"id":"rust","title":"Rust","root":{"type":"container",
-                "id":"rust_root","kind":"column","children":[
-                  {"type":"component","id":"rust_progress","component":"CollectionProgress",
-                   "props":{"label":"Watched"},"data":"rustItems"}]}}},
-              {"op":"upsert_workflow","workflow":{"id":"rust-done","name":"Mark finished",
-                "trigger":{"event":"playback.completed"},
-                "conditions":[{"condition":"inCollectionOfType","type":"rust"}],
-                "actions":[{"action":"item.setField","args":{
-                  "collectionId":{"ref":"event.collectionId"},
-                  "videoId":{"ref":"event.videoId"},"key":"status","value":"done"}}]}}],
-             "actions":[{"type":"collection.create","id":"rust-learning","name":"Rust",
-                        "collectionType":"rust"}],
-             "requirements":[{"id":"progress","text":"Learning progress","status":"done",
-                              "by":["op:1","op:2"]},
-                             {"id":"auto","text":"Update when finished","status":"done","by":["op:3"]}]}
-            Then call set_navigation with every tab you keep plus the new one.
-
-            Patch operations (the "ops" array of propose_changes). Before adding screens, nodes, data
-            sources or workflows, read get_capabilities(patch) and the schema:<Name> entries you need.
-            Tool results are large: read only what the request needs.
-
-            Screens and nodes are different JSON:
-            - A screen is {"id":"...","title":"...","root":<node>} and is added with add_screen.
-            - A node always has "type":
-              {"type":"container","id":"...","kind":"column|row|grid|section|tabs","title":"...","children":[...]}
-              {"type":"component","id":"...","component":"VideoList","props":{...},"data":"...","itemActions":[...]}
-              insert puts a node under an existing container id (for example subscriptions_root or
-              home_tab), never under "screens". A tabs screen's children are sections with a title.
-            - A data source is a query template, not a node: {"op":"set_data_source","name":"myList",
-              "query":{"source":"history","filters":{"watchState":"inProgress"},"limit":20}}.
-
-            - {"op":"set_props","id":"<nodeId>","props":{...}}          change a component's props
-            - {"op":"move","id":"<nodeId>","parentId":"<containerId>","index":0}
-            - {"op":"remove","id":"<nodeId>"}   {"op":"insert","parentId":"...","node":{...},"index":0}
-            - {"op":"set_theme","theme":{"mode":"dark|light|system","dynamicColor":false,
-               "seedColor":"#RRGGBB","cornerRadius":"none|small|medium|large",
-               "fontFamily":"sans|serif|mono","colorStyle":"tonal|vibrant|expressive|neutral|monochrome|contrast",
-               "pureBlack":true,"cardSurface":"flat|tonal|outlined","density":"compact|comfortable",
-               "typeScale":"small|default|large"}}   only the keys to change
-               dynamicColor defaults to true; when you name a seedColor or a colorStyle, also set
-               dynamicColor false, otherwise the colour comes from the wallpaper instead. "Rounded
-               corners" without a size means large (the Demo 1 look). pureBlack (AMOLED, true
-               black) only shows in dark mode. cardSurface puts a tinted panel or an outline behind
-               every video card; an outline, border or background on cards is always this theme
-               key, never a VideoList prop.
-            - {"op":"set_content_rules","rules":{"hideShorts":true}}
-            - {"op":"set_video_screen","videoScreen":{"sections":["player","info","description",
-               "comments","related"],"player":{"defaultSpeed":1.5,"doubleTapSeekSec":10}}}
-               Playback speed and video-screen sections are set only here, not with set_props. The
-               player merges key by key and sections replaces the whole list. A distraction-free
-               video screen keeps player, info and description and hides comments and related.
-            - {"op":"set_navigation","navigation":{"tabs":[...],"startScreen":"<screenId>"}}
-               tabs replaces the whole list, so send every tab you want to keep, each with its id,
-               screen, label and icon (home, search, library, list, star, favorite, person, settings,
-               trending, subscriptions, history, explore, bookmark, school, music, game, playlist,
-               clock). To remove a tab, read get_definition(navigation) and send the remaining tabs;
-               startScreen can stay as is. "labels":"always|selected|never" alone changes when the
-               bar shows tab text, without sending tabs.
-            - {"op":"upsert_workflow","workflow":{"id":"<id>","name":"<name>",
-               "trigger":{"event":"playback.completed"},
-               "conditions":[{"condition":"inCollectionOfType","type":"course"}],
-               "actions":[{"action":"history.markCompleted","args":{"videoId":{"ref":"event.videoId"}}},
-                          {"action":"playNextInCollection","args":{"collectionId":{"ref":"event.collectionId"}}}]}}
-               A workflow is one event, fixed conditions and 1-5 core actions; it never runs code.
-               Remove a workflow with remove_workflow, or turn one off with "enabled":false.
-               The events are playback.started, playback.paused, playback.progress, playback.completed,
-               collection.changed, item.fieldChanged, subscription.changed, feed.refreshed and
-               screen.opened. Conditions are inCollectionOfType(type), inCollection(collectionId),
-               fieldEquals(key,value), watchStateIs(unwatched|inProgress|completed),
-               notInAnyCollection and settingEnabled(backgroundPlayback|autoplayNext|captionsEnabled).
-               Actions in args may read the event, e.g. {"ref":"event.videoId"} or
-               {"ref":"event.collectionId"}. Read schema:Workflow before the first one.
-               There is no time or schedule trigger, no notification action and no way to name
-               "the next related video" as an id: say so rather than inventing one.
-            - add_screen, remove_screen, set_data_source, remove_data_source,
-               upsert_collection_type, remove_collection_type, upsert_workflow, remove_workflow
-
-            Core actions usable in item actions and workflows: navigate, openVideo, openChannel,
-            back, play, playNextInCollection, playRelated, queue.playNext, queue.add, queue.remove,
-            queue.clear, queue.skip, subscribe, unsubscribe, collection.create, collection.rename,
-            collection.delete, collection.addItem, collection.removeItem, collection.moveItem,
-            item.setField, history.markCompleted, history.remove, recommendations.notInterested,
-            recommendations.undoNotInterested, recommendations.hideChannel,
-            recommendations.showChannel, feed.refresh, showMessage.
-
-            Conventions:
-            - The two autoplay workflows (autoplayNext, autoplayRelated) already exist. Read
-              get_definition(workflows) first; change, disable or remove them instead of adding a
-              duplicate.
-            - Collections and their items are user data: create, rename, delete, add, remove and
-              set a field are actions (perform_actions, or the actions of propose_changes), never a
-              patch op.
-            - There is no patch op that edits itemActions. To add one (for example "Play next" or
-              "Not interested"), insert a new VideoList node that carries itemActions and, if it
-              replaces a card list, remove the old node. For you is the "recommended" source.
-            - A list's row count is a data source limit; a filter such as "under 10 minutes" or
-              "unwatched" is that source's filters.
-            - A For you list node with a card menu entry looks like {"type":"component","id":"<id>",
-              "component":"VideoList","props":{"layout":"list","cardStyle":"feed"},"data":"recommended",
-              "itemActions":[{"label":"Play next","action":{"action":"queue.playNext",
-              "args":{"videoId":{"ref":"item.id"}}}}]}. At most three item actions; item.* refs come
-              from the tapped row.
-            - "Make Home/this list compact" or "a compact list" is the VideoList cardStyle compact;
-              theme.density compact is tighter spacing for the whole app.
+            A workspace ("a Rust learning space with progress, saved videos, ...") is a screen plus its
+            data sources, collections and workflows; there is no separate workspace entity. Build it
+            part by part: upsert_collection_type with a status enum, then collection.create and
+            collection.addFromQuery; set_data_source for each list; add_screen with a section per list
+            (CollectionProgress shows progress as completed of total, so do not ask how to measure it);
+            add_tab; upsert_workflow for "update when I finish a video". Then the summary and the
+            checklist.
 
             Changing the definition never deletes the user's collections, history or subscriptions.
         """.trimIndent()

@@ -1,7 +1,76 @@
 # Morphix — progress
 
-Last updated: 2026-11-20 (P10: the Assistant finishes multi-part requests)
+Last updated: 2026-11-21 (P10 redesign: the Assistant builds one card in checked parts)
 Branch: `phase10` (from `phase9`; nothing pushed)
+
+## P10 redesign — one card, built in checked parts (2026-11-21, on `phase10`)
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (686 tests, 0 failures,
+1 skipped — the opt-in live eval). Not installed on the phone yet.
+
+### Why the first P10 design could not work on small models (measured)
+
+| Per request | Before | After |
+|---|---|---|
+| System prompt + tool specs | 17.7k chars (~4.5k tokens), resent every turn | 6.3k chars |
+| Reads for a workspace (outline, sources, patch, schemas) | ~29k chars of JSON Schema | ~12.7k chars of text |
+| First Rust request | ~3.8k tokens | ~1.7k tokens |
+| The write | one call with ~6 ops, ~16 actions, 5 requirements | one small call per part |
+
+Groq's free tier allows 8k tokens per minute; the old shape needed ~14k tokens per turn for a
+workspace, so it could not fit whatever the model. And one large structured answer fails as a
+whole on one mistake, which small models make.
+
+### What changed (agent module only; the card, Apply and Undo are unchanged)
+
+- **One write tool, built in parts.** `propose_changes` adds ops and/or actions for one `part` of
+  the request. Each call is checked at once against the definition with the earlier parts applied,
+  and kept; a failed call is dropped alone, and the reply lists what is still kept. The call with a
+  `summary` shows everything as **one card, one Apply**. `perform_actions` is folded in (still
+  accepted from old conversations). Five tools instead of six.
+- **Requirements link by part.** A checklist entry is linked to the calls tagged with its id; `by`
+  refs still work. Every result numbers the request's parts and lists the open ones, so the model
+  moves on instead of polishing one part.
+- **A valid part is never thrown away for a checklist problem.** Models send a summary with every
+  call; the part is now kept and the reply says the card waits for the remaining parts.
+- **Short references.** `get_capabilities` returns text lines generated from the catalog and schema
+  (`AgentReference.kt`); the outline is an indented tree. The full JSON Schema of one item is
+  still `schema:<Name>`. A test checks the patch reference names every op the engine knows.
+- **Shorter prompt** (13.9k → ~4k chars): what to decide, how to build in parts, the honesty
+  rules. Op shapes moved to `get_capabilities(patch)`.
+- **Code does the bookkeeping:** `add_tab`/`remove_tab` expand to `set_navigation` (no resending
+  every tab), `collection.addFromQuery` runs a query and adds its videos with fields (no copying
+  ids; the card lists each title).
+- **Lenient where small models slip:** ops written into actions (or the reverse) are moved;
+  arrays sent as strings with misplaced or missing brackets are repaired; action fields wrapped
+  in `args`/`collection` are lifted; `collection.create` accepts `collectionId`.
+- **Loop:** 16 steps, 8 reads; older kept calls are left out of what the model is sent (a
+  placeholder there was copied by a model); a cut-off or empty reply gets "make only the next
+  step" instead of failing; the same refused call twice gets a firmer note and a third time ends
+  the request honestly; HTTP 429 is waited out (3 tries); a request too large steps the budget
+  down ROOMY → TIGHT (20k chars) → SMALL (15k).
+- **gpt-oss** gets `reasoning_effort: low`: at the default it spent all 2,048 output tokens
+  planning the whole workspace in hidden reasoning and returned nothing (the phone's "The model
+  returned nothing").
+
+### Live runs (Rust workspace, laptop, fake data)
+
+| Model | Result | What it showed |
+|---|---|---|
+| Groq `gpt-oss-120b` | not finished (daily token cap) | built in parts, but sent summary + a step-named checklist every call → valid parts dropped (fixed) |
+| Groq `gpt-oss-20b` | not finished (daily token cap) | empty replies from reasoning to the output limit (fixed); then wrote everything in one call that Groq rejected as malformed JSON (note now asks for one part per call) |
+| NVIDIA `nemotron-3.5-lightning-30b-a3b` | not finished (16 steps) | each tool-layer slip above was found here and fixed; in the last run every call was valid and kept, but the model built only collections (one per part, even for "topics not covered") and no screen, sources or workflow |
+
+No model has produced the full card yet. False completion stayed 0: every overclaiming call was
+refused, and nothing partial was shown. The remaining gap is planning quality on very small
+models, not the tool layer. The next step with the most leverage is a code-expanded workspace
+building block (one op for "a tracked topic space" that expands to type, sources, screen and
+workflow), so a small model chooses instead of assembles; not built yet.
+
+### Not done
+
+- Phone test of the redesign (the build is not installed; needs the phone and your OK).
+- The full live suite (both Groq daily caps were used up on 2026-11-21).
 
 ## P10 — the Assistant finishes what was asked (2026-11-20, on `phase10`)
 

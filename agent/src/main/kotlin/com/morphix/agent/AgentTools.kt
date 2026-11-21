@@ -15,6 +15,7 @@ import com.morphix.runtime.definition.DefinitionJson
 import com.morphix.runtime.definition.DefinitionPipeline
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.JsonSchemaGenerator
+import com.morphix.runtime.definition.Navigation
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchCodec
@@ -25,6 +26,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -68,10 +70,11 @@ data class ActionProposal(
 data class ToolOutcome(val content: String, val proposal: Proposal? = null, val actions: ActionProposal? = null,)
 
 /**
- * Contract 3: everything the model can do. The read tools return JSON about the definition, the
- * capability catalog and summaries of the user's data. The single write tool, `propose_changes`,
- * validates a patch and hands it back for confirmation. `perform_actions` does the same for a short
- * list of collection and player actions. Nothing runs until the user confirms, and no tool runs
+ * Contract 3: everything the model can do. The read tools return the definition (an outline as
+ * text, or JSON for one part), short text references to the capabilities, and summaries of the
+ * user's data. The single write tool, `propose_changes`, builds one proposal over one or more
+ * calls: each call adds checked patch ops and/or actions, and the call with a summary hands the
+ * whole proposal back for one confirmation. Nothing runs until the user confirms, and no tool runs
  * arbitrary code.
  */
 class AgentTools(
@@ -82,8 +85,17 @@ class AgentTools(
     /** The user's memory notes; null leaves out the remember and forget tools. */
     private val memory: MemoryNotes? = null,
 ) {
-    /** Video ids the model has been shown, with their titles. `perform_actions` accepts only these. */
+    /** Video ids the model has been shown, with their titles. Actions accept only these. */
     private val seenVideos = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** One kept call of the proposal being built: its ops and its (expanded) actions. */
+    private class Piece(val parts: List<String>, val ops: List<JsonObject>, val actions: List<JsonObject>)
+
+    /** The parts of the proposal kept so far in this request; shown to the user only on summary. */
+    private val draft = mutableListOf<Piece>()
+
+    /** The current definition with every kept part applied, or null while nothing is kept. */
+    private var draftExperience: Experience? = null
 
     val specs: List<ToolSpec> get() = baseSpecs + memorySpecs
 
@@ -119,137 +131,89 @@ class AgentTools(
     private val baseSpecs: List<ToolSpec> = listOf(
         ToolSpec(
             GET_DEFINITION,
-            "Read the current experience definition. scope: outline (screen and node ids, the cheapest " +
-                "place to start), screens (every screen's nodes), all, theme, navigation, contentRules, " +
-                "videoScreen, workflows, collectionTypes, dataSources, or screen:<screenId>.",
+            "Read the layout as it would be with what you have proposed so far. scope: outline (start " +
+                "here), screen:<id>, theme, navigation, contentRules, videoScreen, workflows, " +
+                "collectionTypes, dataSources.",
             params("scope" to "string"),
         ),
         ToolSpec(
             GET_CAPABILITIES,
-            "Read what the app can do. scope: sources (queries, filters, sorts), actions, events, " +
-                "patch (the patch operations and the names of every schema), components (names and " +
-                "what each shows), or schema:<Name> for one schema, e.g. schema:Component_VideoList, " +
-                "schema:Workflow, schema:Query. Read only the parts you need.",
+            "Read what the app can do, as short lines. scope: patch (every op and the conventions), " +
+                "sources, components, actions, events, or schema:<Name> for one full schema.",
             params("scope" to "string"),
         ),
         ToolSpec(
             LIST_USER_DATA,
-            "Summaries of the user's data, never its contents. kind: collections, subscriptions or history.",
+            "The user's collections (ids, names, types, counts), or the subscription or history count. " +
+                "kind: collections, subscriptions or history.",
             params("kind" to "string"),
         ),
         ToolSpec(
             PREVIEW_QUERY,
-            "Run a query and return the row count and sample rows (id and title). sample is how many " +
-                "rows to return, 5 by default and at most $MAX_SAMPLE_ROWS. Use it to check that a new data source is " +
-                "valid and not empty, and to find the ids of videos to put in a collection.",
+            "Run a query; returns the row count and sample rows with video ids. sample: 1-$MAX_SAMPLE_ROWS.",
             params("query" to "object", "sample" to "integer"),
         ),
         ToolSpec(
-            PERFORM_ACTIONS,
-            "Change the user's collections or control playback. The actions are shown to the user " +
-                "and run only if they confirm. actions is an array of objects with a \"type\" key. " +
-                "Collections: " +
-                "{\"type\":\"collection.create\",\"id\":\"<new id you choose>\",\"name\":\"...\"," +
-                "\"collectionType\":\"<optional type id>\"}, " +
-                "{\"type\":\"collection.rename\",\"collectionId\":\"...\",\"name\":\"...\"}, " +
-                "{\"type\":\"collection.delete\",\"collectionId\":\"...\"}, " +
-                "{\"type\":\"collection.addItem\",\"collectionId\":\"...\",\"videoId\":\"...\"}, " +
-                "{\"type\":\"collection.removeItem\",\"collectionId\":\"...\",\"videoId\":\"...\"}, " +
-                "{\"type\":\"item.setField\",\"collectionId\":\"...\",\"videoId\":\"...\",\"key\":\"...\",\"value\":\"...\"}. " +
-                "Playback: {\"type\":\"player.sleep\",\"minutes\":30,\"mode\":\"pause\"|\"closeApp\"}, " +
-                "{\"type\":\"player.sleepEndOfItem\"}, {\"type\":\"player.cancelSleep\"}, " +
-                "{\"type\":\"player.audioOnly\",\"enabled\":true}, " +
-                "{\"type\":\"download.save\",\"videoId\":\"<optional, defaults to the current video>\"}, " +
-                "{\"type\":\"download.remove\",\"videoId\":\"...\"}, " +
-                "{\"type\":\"settings.set\",\"key\":\"sponsorBlock|deArrow|pictureInPicture|" +
-                "autoplayNext|pauseHistory|pauseLearning\",\"enabled\":true}. " +
-                "Collection ids come from list_user_data(collections) or from a collection.create earlier " +
-                "in the same call. Video ids must come from a preview_query result. summary is one " +
-                "plain sentence the user will read. requirements is required when the request has " +
-                "more than one part: {id, text, status (done|unsupported|needs_user), by (0-based " +
-                "\"op:0\"/\"action:1\" refs; done needs at least one), reason (a line, required for " +
-                "unsupported)}.",
-            buildJsonObject {
-                put("type", "object")
-                put(
-                    "properties",
-                    buildJsonObject {
-                        put(
-                            "actions",
-                            buildJsonObject {
-                                put("type", "array")
-                                put("items", buildJsonObject { put("type", "object") })
-                            }
-                        )
-                        put("summary", buildJsonObject { put("type", "string") })
-                        put(
-                            "requirements",
-                            buildJsonObject {
-                                put("type", "array")
-                                put("items", buildJsonObject { put("type", "object") })
-                            }
-                        )
-                    }
-                )
-            },
-        ),
-        ToolSpec(
             PROPOSE_CHANGES,
-            "Validate a patch and show it to the user for confirmation. Nothing changes until the user " +
-                "accepts. On errors, fix the ops using each error's hint and call this again. summary " +
-                "is one plain sentence the user will read. actions is optional: a request that needs " +
-                "both a layout change and collection or playback changes is one call with both, so the " +
-                "user sees one card. The actions are checked against the new layout (a collection may " +
-                "use a type this patch adds), then applied after the layout.",
+            "Add to the proposal the user will see. Each call is checked at once: on errors nothing from " +
+                "that call is kept, so fix it and send it again; earlier calls stay kept. A call with " +
+                "summary shows everything kept so far as one card and ends your turn. " +
+                "ops: patch ops (get_capabilities(patch)). actions: changes to the user's data or player, " +
+                "each {\"type\":...}: collection.create {id,name,collectionType?}, collection.rename " +
+                "{collectionId,name}, collection.delete {collectionId}, collection.addItem {collectionId," +
+                "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (the app runs the " +
+                "query and adds its videos, setting fields on each), collection.removeItem {collectionId," +
+                "videoId}, item.setField {collectionId,videoId,key,value}, player.sleep {minutes,mode?: " +
+                "pause|closeApp}, player.sleepEndOfItem, player.cancelSleep, player.audioOnly {enabled}, " +
+                "download.save {videoId?}, download.remove {videoId}, settings.set {key: " +
+                "${SETTING_LABELS.keys.joinToString("|")}, enabled}. " +
+                "part: the id of the part of the user's request this call builds. summary: only in the " +
+                "last call, one plain sentence for the user; it shows the card. requirements (with " +
+                "summary, for a request with several parts): one {id,text,status: done|unsupported|" +
+                "needs_user,reason?} per part of the user's request.",
             buildJsonObject {
                 put("type", "object")
                 put(
                     "properties",
                     buildJsonObject {
-                        put(
-                            "ops",
-                            buildJsonObject {
-                                put("type", "array")
-                                put("description", "Patch operations, each an object with an \"op\" key.")
-                                put("items", buildJsonObject { put("type", "object") })
-                            }
-                        )
-                        put(
-                            "actions",
-                            buildJsonObject {
-                                put("type", "array")
-                                put("description", "Optional actions in the perform_actions format, shown and applied with the patch.")
-                                put("items", buildJsonObject { put("type", "object") })
-                            }
-                        )
+                        put("ops", arrayOfObjects())
+                        put("actions", arrayOfObjects())
+                        put("part", buildJsonObject { put("type", "string") })
                         put("summary", buildJsonObject { put("type", "string") })
-                        put(
-                            "requirements",
-                            buildJsonObject {
-                                put("type", "array")
-                                put(
-                                    "description",
-                                    "One entry per part of a multi-part request: {id, text, status, by, reason}.",
-                                )
-                                put("items", buildJsonObject { put("type", "object") })
-                            }
-                        )
+                        put("requirements", arrayOfObjects())
                     }
                 )
             },
         ),
     )
 
+    /**
+     * Starts a new request: the proposal being built is dropped. The agent calls this once per user
+     * message, so parts kept for an earlier request never leak into the next card.
+     */
+    fun beginRequest() {
+        draft.clear()
+        draftExperience = null
+    }
+
     suspend fun execute(call: ToolCall, request: String = ""): ToolOutcome = try {
         when (call.name) {
             GET_DEFINITION -> ToolOutcome(getDefinition(call.arguments.text("scope") ?: "outline"))
-            GET_CAPABILITIES -> ToolOutcome(getCapabilities(call.arguments.text("scope") ?: "sources"))
+
+            GET_CAPABILITIES -> ToolOutcome(getCapabilities(call.arguments.text("scope") ?: "patch"))
+
             LIST_USER_DATA -> ToolOutcome(listUserData(call.arguments.text("kind") ?: "collections"))
+
             PREVIEW_QUERY -> ToolOutcome(previewQuery(call.arguments["query"], call.arguments["sample"]))
-            PERFORM_ACTIONS -> performActions(call.arguments, request)
-            PROPOSE_CHANGES -> proposeChanges(call.arguments, request)
+
+            // perform_actions is no longer offered, but a model that remembers it from an earlier
+            // conversation still gets the same result: actions are a propose_changes without ops.
+            PROPOSE_CHANGES, PERFORM_ACTIONS -> proposeChanges(call.arguments, request)
+
             REMEMBER -> ToolOutcome(remember(call.arguments.text("text").orEmpty()))
+
             FORGET -> ToolOutcome(forget(call.arguments.text("id").orEmpty()))
+
             else -> ToolOutcome(error("unknown_tool", "There is no tool '${call.name}'.", "Use one of: ${specs.joinToString { it.name }}."))
         }
     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -277,11 +241,14 @@ class AgentTools(
         return buildJsonObject { put("ok", true) }.toString()
     }
 
+    /** The definition the model reads: the current one with every kept part of the proposal applied. */
+    private fun viewed(): Experience? = draftExperience ?: currentExperience()
+
     private fun getDefinition(scope: String): String {
-        val experience = currentExperience() ?: return error("not_loaded", "The definition is not loaded yet.", "Try again.")
+        val experience = viewed() ?: return error("not_loaded", "The definition is not loaded yet.", "Try again.")
         val json = DefinitionJson.encodeToJsonElement(Experience.serializer(), experience).jsonObject
+        if (scope == "outline") return outline(experience)
         if (scope == "all") return json.toString()
-        if (scope == "outline") return outline(experience).toString()
         if (scope == "screens") return (json["screens"] ?: JsonArray(emptyList())).toString()
         if (scope.startsWith("screen:")) {
             val id = scope.removePrefix("screen:")
@@ -293,7 +260,7 @@ class AgentTools(
             val hint = when {
                 scope == "screen" || scope == "screen:" -> "Name the screen: screen:<screenId>, e.g. screen:home."
                 scope in CAPABILITY_SCOPES -> "That is a capability, not the definition: get_capabilities($scope)."
-                else -> "Use outline, screens, all, screen:<id> or one of: ${DEFINITION_SCOPES.joinToString()}."
+                else -> "Use outline, screen:<id> or one of: ${DEFINITION_SCOPES.joinToString()}."
             }
             return error("unknown_scope", "Unknown scope '$scope'.", hint)
         }
@@ -301,104 +268,80 @@ class AgentTools(
         return (json[scope] ?: JsonObject(emptyMap())).toString()
     }
 
-    private fun outline(experience: Experience): JsonObject = buildJsonObject {
-        put("schemaVersion", experience.schemaVersion)
-        put(
-            "tabs",
-            buildJsonArray {
-                experience.navigation.tabs.forEach { tab ->
-                    add(
-                        buildJsonObject {
-                            put("id", tab.id)
-                            put("screen", tab.screen)
-                            put("label", tab.label)
-                        }
-                    )
-                }
-            }
-        )
-        put(
-            "screens",
-            buildJsonArray {
-                experience.screens.forEach { screen ->
-                    add(
-                        buildJsonObject {
-                            put("id", screen.id)
-                            put("title", screen.title)
-                            put("root", outline(screen.root))
-                        }
-                    )
-                }
-            }
-        )
-        put(
-            "dataSources",
-            buildJsonObject {
-                experience.dataSources.forEach { (name, spec) -> put(name, spec.source) }
-            }
-        )
-        put("workflows", buildJsonArray { experience.workflows.forEach { add(JsonPrimitive(it.id)) } })
-        put("collectionTypes", buildJsonArray { experience.collectionTypes.forEach { add(JsonPrimitive(it.id)) } })
+    /**
+     * The whole layout as an indented tree, one node per line: about half the characters of the
+     * same outline in JSON, and easier for a small model to read.
+     */
+    private fun outline(experience: Experience): String = buildString {
+        if (draft.isNotEmpty()) appendLine("(This includes the parts you have added to the proposal.)")
+        append("tabs: ")
+        appendLine(experience.navigation.tabs.joinToString { "${it.id} \"${it.label}\" → ${it.screen}" })
+        appendLine("start: ${experience.navigation.startScreen}")
+        appendLine("screens (container kind id \"title\" / Component id ← data source):")
+        experience.screens.forEach { screen ->
+            appendLine("${screen.id} \"${screen.title}\"")
+            outline(screen.root, 1)
+        }
+        append("dataSources: ")
+        appendLine(experience.dataSources.entries.joinToString { (name, spec) -> "$name=${spec.source}" })
+        appendLine("workflows: ${experience.workflows.joinToString { it.id }.ifEmpty { "none" }}")
+        append("collectionTypes: ${experience.collectionTypes.joinToString { it.id }.ifEmpty { "none" }}")
     }
 
-    private fun outline(node: Node): JsonObject = buildJsonObject {
-        put("id", node.id)
+    private fun StringBuilder.outline(node: Node, depth: Int) {
+        append("  ".repeat(depth))
         when (node) {
             is Node.Container -> {
-                put("container", node.kind.name.lowercase())
-                node.title?.let { put("title", it) }
-                put("children", buildJsonArray { node.children.forEach { add(outline(it)) } })
+                append(node.kind.name.lowercase()).append(' ').append(node.id)
+                node.title?.let { append(" \"").append(it).append('"') }
+                appendLine()
+                node.children.forEach { outline(it, depth + 1) }
             }
 
             is Node.Component -> {
-                put("component", node.component)
-                node.data?.let { put("data", it) }
+                append(node.component).append(' ').append(node.id)
+                node.data?.let { append(" ← ").append(it) }
+                appendLine()
             }
         }
     }
 
-    private fun getCapabilities(scope: String): String {
-        val json = MorphixJson.encodeToJsonElement(CapabilityCatalog.serializer(), catalog).jsonObject
-        return when (scope) {
-            "sources", "actions", "events" -> json.getValue(scope).toString()
+    private fun getCapabilities(scope: String): String = when (scope) {
+        "patch", "ops" -> AgentReference.PATCH
 
-            "patch" -> buildJsonObject {
-                put("ops", schemas().getValue("PatchOp"))
-                put("schemas", buildJsonArray { schemas().keys.filter { it != "PatchOp" }.forEach { add(JsonPrimitive(it)) } })
-                put("hint", "Read one with get_capabilities(schema:<Name>).")
-            }.toString()
+        "sources" -> AgentReference.sources(catalog)
 
-            "components" -> buildJsonObject {
-                schemas().filterKeys { it.startsWith(COMPONENT_PREFIX) || it == "Container" }.forEach { (name, schema) ->
-                    put(name, (schema as? JsonObject)?.text("description").orEmpty())
-                }
-            }.toString()
+        "components" -> AgentReference.components(catalog)
 
-            else -> {
-                val isSchema = scope.startsWith("schema:")
-                val name = scope.removePrefix("schema:")
-                // The data source schema is named Query in the generator; accept the obvious guess.
-                val schemaName = if (name == "DataSource") "Query" else name
-                val schema = if (isSchema) schemas()[schemaName] else null
-                schema?.toString() ?: error(
-                    "unknown_scope",
-                    "Unknown scope '$scope'.",
-                    when {
-                        scope in DEFINITION_SCOPES || scope in setOf("all", "outline", "screens") ->
-                            "That is in the definition: get_definition($scope)."
+        "actions" -> AgentReference.actions(catalog)
 
-                        isSchema && name in PATCH_OP_NAMES ->
-                            "Patch operations have no separate schema; get_capabilities(patch) lists them with their fields. A data source query is schema:Query."
+        "events" -> AgentReference.events(catalog)
 
-                        isSchema ->
-                            "Schema names are in get_capabilities(patch): schema:Query (data sources), schema:Screen, schema:Node, schema:Container, schema:Component_<Name>, schema:Workflow."
-
-                        scope in CAPABILITY_SCOPES -> "Use get_capabilities($scope)."
-
-                        else -> "Use sources, actions, events, patch, components or schema:<Name>; names are in get_capabilities(patch)."
-                    },
-                )
+        else -> {
+            val isSchema = scope.startsWith("schema:")
+            val name = scope.removePrefix("schema:")
+            // The data source schema is named Query in the generator; accept the obvious guesses.
+            val schemaName = when (name) {
+                "DataSource" -> "Query"
+                in schemas().keys -> name
+                else -> "$COMPONENT_PREFIX$name".takeIf { it in schemas().keys } ?: name
             }
+            val schema = if (isSchema) schemas()[schemaName] else null
+            schema?.toString() ?: error(
+                "unknown_scope",
+                "Unknown scope '$scope'.",
+                when {
+                    scope in DEFINITION_SCOPES || scope in setOf("all", "outline", "screens") ->
+                        "That is in the definition: get_definition($scope)."
+
+                    isSchema && name in PATCH_OP_NAMES -> "get_capabilities(patch) lists every op with its fields."
+
+                    isSchema ->
+                        "Schemas: Query, Screen, Node, Container, Component_<Name>, Workflow, CollectionType, Theme, VideoScreen."
+
+                    else -> "Use patch, sources, components, actions, events or schema:<Name>."
+                },
+            )
         }
     }
 
@@ -484,160 +427,606 @@ class AgentTools(
         }
     }
 
+    /**
+     * Adds one part to the proposal being built, or shows the whole proposal.
+     *
+     * Each call is checked against the definition *with every kept part applied*, so a later part
+     * may use a screen, data source or collection type an earlier part added. A call is atomic: if
+     * anything in it fails, nothing from it is kept and the model resends just that call. A call
+     * with a summary checks the whole proposal (requirements, honesty) and returns it for the card;
+     * one call with ops, actions and summary is still the whole proposal, as before.
+     *
+     * Building in parts is what lets a small model finish a workspace: it writes and fixes one
+     * small piece at a time instead of one large answer that fails as a whole.
+     */
     private suspend fun proposeChanges(arguments: JsonObject, request: String): ToolOutcome {
         val current = currentExperience()
             ?: return ToolOutcome(error("not_loaded", "The definition is not loaded yet.", "Try again."))
-        val summary = arguments.text("summary")?.trim().orEmpty().take(MAX_SUMMARY)
-        if (summary.isEmpty()) {
-            return ToolOutcome(error("missing_summary", "summary is required.", "Describe the change in one plain sentence."))
+        val summary = arguments.text("summary")?.trim()?.take(MAX_SUMMARY)?.ifEmpty { null }
+        val givenOps = array(arguments["ops"])
+            ?: return rejected(
+                error(
+                    "invalid_ops",
+                    "ops is not a readable JSON array${if (arguments["ops"] is JsonPrimitive) " (it was sent as a string)" else ""}.",
+                    "Send ops as a JSON array of objects, not inside a string: \"ops\":[{\"op\":\"...\"}].",
+                ),
+            )
+        val givenActions = array(arguments["actions"])
+            ?: return rejected(
+                error(
+                    "invalid_actions",
+                    "actions is not a readable JSON array${if (arguments["actions"] is JsonPrimitive) " (it was sent as a string)" else ""}.",
+                    "Send actions as a JSON array of objects, not inside a string: \"actions\":[{\"type\":\"...\"}].",
+                ),
+            )
+        val (rawOps, rawActions) = sorted(givenOps, givenActions)
+        if (rawOps.isEmpty() && rawActions.isEmpty()) {
+            if (summary == null) {
+                return rejected(
+                    error(
+                        "empty_call",
+                        "The call has no ops, actions or summary.",
+                        "Send the ops or actions of one part, or a summary to show the proposal.",
+                    ),
+                )
+            }
+            if (draft.isEmpty()) {
+                return rejected(
+                    error(
+                        "nothing_to_propose",
+                        "Nothing has been added to the proposal yet.",
+                        "Send ops or actions first. If nothing should change, reply in plain text without a tool.",
+                    ),
+                )
+            }
         }
-        // Models sometimes send the array as a JSON string; accept both.
-        val rawOps = when (val raw = arguments["ops"]) {
-            is JsonArray -> raw
-            is JsonPrimitive -> runCatching { Json.parseToJsonElement(raw.content) as? JsonArray }.getOrNull()
-            else -> null
-        } ?: return ToolOutcome(error("invalid_ops", "ops must be an array of patch operations.", "See get_capabilities(patch)."))
-        val rawActions = parseActions(arguments["actions"])
-        if (rawActions != null && rawActions.isEmpty()) {
-            return ToolOutcome(
-                error("invalid_actions", "actions must not be an empty array.", "Leave actions out when the patch needs none.")
+
+        // 1. The ops of this call, against the definition with the kept parts applied.
+        val base = draftExperience ?: current
+        val (ops, opProblems) = expandOps(preserveTabIcons(rawOps), base)
+        if (opProblems.isNotEmpty()) return rejected(errors(opProblems))
+        val preview: Experience
+        var pieceWarnings: List<DefinitionError> = emptyList()
+        if (ops.isEmpty()) {
+            preview = base
+        } else {
+            val patch = when (val decoded = PatchCodec.decode(JsonObject(mapOf("ops" to JsonArray(ops))).toString())) {
+                is DecodeResult.Failed -> return rejected(errors(decoded.errors))
+                is DecodeResult.Ok -> decoded.value
+            }
+            when (val result = DefinitionPipeline.apply(base, patch, catalog)) {
+                is PatchResult.Rejected -> return rejected(errors(result.errors))
+
+                is PatchResult.Applied -> {
+                    preview = result.experience
+                    pieceWarnings = result.warnings
+                }
+            }
+        }
+
+        // 2. Its actions, after the kept ones, against that definition.
+        val earlier = draft.flatMap { it.actions }
+        val (actions, origin, fillProblems) = expandActions(rawActions)
+        if (fillProblems.isNotEmpty()) return rejected(errors(fillProblems))
+        if (earlier.size + actions.size > MAX_ACTIONS) {
+            return rejected(
+                error(
+                    "too_many_actions",
+                    "At most $MAX_ACTIONS actions fit in one proposal.",
+                    "Add fewer videos (collection.addFromQuery count) or set fewer fields.",
+                ),
             )
         }
-        if (rawActions != null && rawActions.size > MAX_ACTIONS) {
-            return ToolOutcome(error("too_many_actions", "At most $MAX_ACTIONS actions fit in one call.", "Send fewer actions."))
-        }
-        val ops = preserveTabIcons(rawOps)
-
-        val patch = when (val decoded = PatchCodec.decode(JsonObject(mapOf("ops" to ops)).toString())) {
-            is DecodeResult.Failed -> return ToolOutcome(errors(decoded.errors))
-            is DecodeResult.Ok -> decoded.value
-        }
-        return when (val result = DefinitionPipeline.apply(current, patch, catalog)) {
-            is PatchResult.Rejected -> ToolOutcome(errors(result.errors))
-
-            is PatchResult.Applied ->
-                if (result.experience == current && rawActions == null) {
-                    ToolOutcome(error("no_change", "The definition already looks like that.", "Tell the user nothing needs to change."))
-                } else {
-                    // Actions are checked against the previewed definition, so a collection may use a
-                    // type this same patch adds.
-                    val checked = rawActions?.let { checkActions(result.experience, it, summary) }
-                    if (checked != null && checked.problems.isNotEmpty()) {
-                        return ToolOutcome(errors(checked.problems))
+        if (actions.isNotEmpty()) {
+            val checked = checkActions(preview, JsonArray(earlier + actions), summary.orEmpty())
+            if (checked.problems.isNotEmpty()) {
+                // Point each problem at the action as the model wrote it in this call.
+                val located = checked.problems.map { problem ->
+                    val index = ACTION_TARGET.matchEntire(problem.targetId)?.groupValues?.get(1)?.toIntOrNull()
+                    when {
+                        index == null -> problem
+                        index < earlier.size -> problem.copy(targetId = "an earlier part's action")
+                        else -> problem.copy(targetId = "actions[${origin[index - earlier.size]}]")
                     }
-                    val requirements = Requirements.parse(
-                        arguments["requirements"],
-                        request,
-                        ops.size,
-                        checked?.proposal?.actions?.size ?: 0,
-                        Requirements.looksMultiPart(request),
-                    )
-                    if (requirements.problems.isNotEmpty()) return ToolOutcome(errors(requirements.problems))
-                    if (Requirements.overclaims(summary, requirements.requirements)) {
-                        return ToolOutcome(
-                            error(
-                                "summary_overclaims",
-                                "The summary claims the whole request, but a part is not done.",
-                                "Say plainly what is done and what is not; the card shows the checklist.",
-                            ),
-                        )
-                    }
-                    ToolOutcome(
-                        content = buildJsonObject {
-                            put("ok", true)
-                            put(
-                                "status",
-                                if (rawActions == null) {
-                                    "Shown to the user. It is applied only if they accept."
-                                } else {
-                                    "Shown to the user as one change: the layout first, then the actions. It runs only if they accept."
-                                },
-                            )
-                            put("warnings", encode(result.warnings))
-                            put("requirementWarnings", encodeStrings(requirements.warnings))
-                            checked?.let { put("newCollections", encodeStrings(it.newCollections)) }
-                        }.toString(),
-                        // An unchanged definition with actions is an action-only change: no new
-                        // version, so the card must not promise that Undo covers the layout.
-                        proposal = if (result.experience == current) {
-                            null
-                        } else {
-                            Proposal(
-                                patch,
-                                summary,
-                                result.experience,
-                                result.warnings,
-                                requirements.requirements,
-                                requirements.warnings,
-                            )
-                        },
-                        actions = checked?.proposal,
-                    )
                 }
+                return rejected(errors(located))
+            }
         }
+        val piece = Piece(parts(arguments["part"]), ops, actions)
+
+        // 3. Without a summary the part is kept, and the model goes on with the next one.
+        if (summary == null) {
+            val replaced = replacedIds(piece)
+            keep(piece, preview)
+            return ToolOutcome(
+                buildJsonObject {
+                    put("ok", true)
+                    put("kept", draftLines())
+                    if (pieceWarnings.isNotEmpty()) put("warnings", encode(pieceWarnings))
+                    progress(request, replaced, "Nothing is shown yet.")
+                }.toString(),
+            )
+        }
+        return finish(current, piece, preview, summary, arguments["requirements"], request)
     }
 
     /**
-     * Checks a list of collection actions without running any. Every id must be one the agent has
-     * actually read: a collection from the user's data (or created earlier in the same list) and a
-     * video from a `preview_query` result, so a model cannot act on an id it made up.
+     * Puts each item in the list it belongs to. Small models often write a patch op into actions
+     * (`{"type":"upsert_collection_type",...}`) or an action into ops; the name says which it is,
+     * so the code moves it instead of rejecting a call whose content is right.
      */
-    private suspend fun performActions(arguments: JsonObject, request: String): ToolOutcome {
-        val summary = arguments.text("summary")?.trim().orEmpty().take(MAX_SUMMARY)
-        if (summary.isEmpty()) {
-            return ToolOutcome(error("missing_summary", "summary is required.", "Describe the change in one plain sentence."))
+    private fun sorted(ops: JsonArray, actions: JsonArray): Pair<JsonArray, JsonArray> {
+        val outOps = mutableListOf<JsonElement>()
+        val outActions = mutableListOf<JsonElement>()
+        fun place(element: JsonElement, fallback: MutableList<JsonElement>) {
+            val json = element.asObject()
+            val name = json?.text("op") ?: json?.text("type") ?: json?.text("action")
+            when {
+                json == null || name == null -> fallback += element
+                name in ACTION_NAMES -> outActions += flatAction(json, name)
+                name in OP_NAMES -> outOps += JsonObject(json - "type" + ("op" to JsonPrimitive(name)))
+                else -> fallback += json
+            }
         }
-        val raw = parseActions(arguments["actions"])
-        if (raw == null || raw.isEmpty()) {
-            return ToolOutcome(
-                error(
-                    "invalid_actions",
-                    "actions must be a non-empty array.",
-                    "Each action is an object with a \"type\" key.",
-                ),
-            )
-        }
-        if (raw.size > MAX_ACTIONS) {
-            return ToolOutcome(error("too_many_actions", "At most $MAX_ACTIONS actions fit in one call.", "Send fewer actions."))
-        }
-        val checked = checkActions(currentExperience(), raw, summary)
-        if (checked.problems.isNotEmpty()) return ToolOutcome(errors(checked.problems))
-        val requirements = Requirements.parse(
-            arguments["requirements"],
-            request,
-            0,
-            raw.size,
-            Requirements.looksMultiPart(request),
+        ops.forEach { place(it, outOps) }
+        actions.forEach { place(it, outActions) }
+        return JsonArray(outOps) to JsonArray(outActions)
+    }
+
+    /**
+     * An action as `{"type", ...fields}`. Models also write the workflow style
+     * `{"action":"collection.create","args":{...}}` or wrap the fields in one object
+     * (`"collection":{...}`); those fields are lifted to the top.
+     */
+    private fun flatAction(json: JsonObject, name: String): JsonObject {
+        val wrapped = json.filterKeys { it in WRAPPER_KEYS }.values.filterIsInstance<JsonObject>()
+        val flat = json - "op" - "action" - WRAPPER_KEYS
+        return JsonObject(wrapped.fold(flat) { acc, inner -> inner + acc } + ("type" to JsonPrimitive(name)))
+    }
+
+    private fun keep(piece: Piece, preview: Experience) {
+        if (piece.ops.isEmpty() && piece.actions.isEmpty()) return
+        draft += piece
+        draftExperience = preview
+    }
+
+    /**
+     * The card is not shown yet because the checklist does not cover the request, but this call's
+     * ops and actions were valid, so they are kept. Models tend to send a summary with every part;
+     * dropping a valid part for a checklist problem made them rebuild it until the step cap.
+     */
+    private fun notShown(piece: Piece, preview: Experience, problems: List<DefinitionError>, request: String): ToolOutcome {
+        val replaced = replacedIds(piece)
+        keep(piece, preview)
+        if (draft.isEmpty()) return ToolOutcome(errors(problems))
+        return ToolOutcome(
+            buildJsonObject {
+                put("ok", true)
+                put("shown", false)
+                put("kept", draftLines())
+                put("checklist", encode(problems))
+                progress(request, replaced, "This call's changes are kept; do not send them again. The card is not shown yet.")
+            }.toString(),
         )
-        if (requirements.problems.isNotEmpty()) return ToolOutcome(errors(requirements.problems))
-        if (Requirements.overclaims(summary, requirements.requirements)) {
-            return ToolOutcome(
-                error(
-                    "summary_overclaims",
-                    "The summary claims the whole request, but a part is not done.",
-                    "Say plainly what is done and what is not; the card shows the checklist.",
-                ),
+    }
+
+    /**
+     * Where the build stands, so the model moves on instead of polishing one part: the request's
+     * parts numbered as the user listed them, which are still open, and what a call replaced.
+     */
+    private fun kotlinx.serialization.json.JsonObjectBuilder.progress(request: String, replaced: List<String>, lead: String) {
+        val parts = Requirements.requestParts(request)
+        if (replaced.isNotEmpty()) {
+            put(
+                "replaced",
+                "This call replaced ${replaced.joinToString()} that an earlier call had already added. It is built: " +
+                    "move on to an open part.",
             )
+        }
+        if (parts.size < 2) {
+            put("next", "$lead Add the next part, or send summary to show the card.")
+            return
+        }
+        val open = parts.withIndex().filter { (index, text) -> draft.none { piece -> piece.parts.any { covers(it, index + 1, text) } } }
+        put("parts", buildJsonArray { parts.forEachIndexed { i, text -> add(JsonPrimitive("${i + 1}: $text")) } })
+        put("open", buildJsonArray { open.forEach { (i, text) -> add(JsonPrimitive("${i + 1}: $text")) } })
+        put(
+            "next",
+            if (open.isEmpty()) {
+                "$lead Every part has a call. Send ONE last call with summary and one requirement per part " +
+                    "(id = the part number; unsupported with a reason for any the app cannot do)."
+            } else {
+                "$lead Build open part ${open.first().index + 1} next, with \"part\":\"${open.first().index + 1}\" and no " +
+                    "summary. A part the app cannot do needs no call: mark it unsupported in the last call's requirements."
+            },
+        )
+    }
+
+    /** True when a call's part tag names request part [number] ("2") or shares a real word with its [text]. */
+    private fun covers(tag: String, number: Int, text: String): Boolean {
+        val t = tag.trim().lowercase()
+        if (t == number.toString() || t == text.lowercase()) return true
+        fun words(value: String) = value.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 5 }.toSet()
+        return (words(t) intersect words(text)).isNotEmpty()
+    }
+
+    /** Ids that this piece upserts again although an earlier kept part already added them. */
+    private fun replacedIds(piece: Piece): List<String> {
+        fun keyOf(op: JsonObject): String? = when (op.text("op")) {
+            "upsert_collection_type" -> (op["collectionType"] as? JsonObject)?.text("id")?.let { "collection type $it" }
+            "set_data_source" -> op.text("name")?.let { "data source $it" }
+            "upsert_workflow" -> (op["workflow"] as? JsonObject)?.text("id")?.let { "workflow $it" }
+            else -> null
+        }
+        val earlier = draft.flatMap { it.ops }.mapNotNull(::keyOf).toSet()
+        return piece.ops.mapNotNull(::keyOf).filter { it in earlier }.distinct()
+    }
+
+    /** Checks the whole proposal and hands it to the card. The kept parts are cleared on success. */
+    private suspend fun finish(
+        current: Experience,
+        piece: Piece,
+        preview: Experience,
+        summary: String,
+        rawRequirements: JsonElement?,
+        request: String,
+    ): ToolOutcome {
+        val pieces = draft + piece
+        val allOps = pieces.flatMap { it.ops }
+        val allActions = pieces.flatMap { it.actions }
+        // The whole patch once more against the current definition: one definition version, and
+        // the warnings of the whole change rather than of its last part.
+        // An action-only proposal has no patch: the engine rejects an empty one.
+        val patch = if (allOps.isEmpty()) {
+            null
+        } else {
+            when (val decoded = PatchCodec.decode(JsonObject(mapOf("ops" to JsonArray(allOps))).toString())) {
+                is DecodeResult.Failed -> return rejected(errors(decoded.errors))
+                is DecodeResult.Ok -> decoded.value
+            }
+        }
+        val applied = if (patch == null) {
+            PatchResult.Applied(current, emptyList())
+        } else {
+            when (val result = DefinitionPipeline.apply(current, patch, catalog)) {
+                is PatchResult.Rejected -> return rejected(errors(result.errors))
+                is PatchResult.Applied -> result
+            }
+        }
+        if (applied.experience == current && allActions.isEmpty()) {
+            return rejected(error("no_change", "The definition already looks like that.", "Tell the user nothing needs to change."))
+        }
+        val checked = if (allActions.isEmpty()) null else checkActions(applied.experience, JsonArray(allActions), summary)
+        if (checked != null && checked.problems.isNotEmpty()) return rejected(errors(checked.problems))
+
+        val requirements = Requirements.parse(
+            rawRequirements,
+            request,
+            allOps.size,
+            allActions.size,
+            Requirements.looksMultiPart(request),
+            tagged(pieces),
+        )
+        if (requirements.problems.isNotEmpty()) return notShown(piece, preview, requirements.problems, request)
+        if (Requirements.overclaims(summary, requirements.requirements)) {
+            return notShown(
+                piece,
+                preview,
+                listOf(
+                    DefinitionError(
+                        "summary_overclaims",
+                        "tool",
+                        "The summary claims the whole request, but a part is not done.",
+                        "Say plainly what is done and what is not; the card shows the checklist.",
+                    ),
+                ),
+                request,
+            )
+        }
+        draft.clear()
+        draftExperience = null
+        // An unchanged definition with actions is an action-only change: no new version, so the
+        // card must not promise that Undo covers the layout.
+        val proposal = if (patch == null || applied.experience == current) {
+            null
+        } else {
+            Proposal(patch, summary, applied.experience, applied.warnings, requirements.requirements, requirements.warnings)
+        }
+        val actionProposal = checked?.proposal?.let {
+            if (proposal == null) it.copy(requirements = requirements.requirements, requirementWarnings = requirements.warnings) else it
         }
         return ToolOutcome(
             content = buildJsonObject {
                 put("ok", true)
-                put("status", "Shown to the user. It runs only if they confirm.")
-                put("newCollections", encodeStrings(checked.newCollections))
+                put(
+                    "status",
+                    when {
+                        proposal != null && actionProposal != null ->
+                            "Shown to the user as one change: the layout first, then the actions. It runs only if they accept."
+
+                        proposal != null -> "Shown to the user. It is applied only if they accept."
+
+                        else -> "Shown to the user. It runs only if they confirm."
+                    },
+                )
+                put("warnings", encode(applied.warnings))
                 put("requirementWarnings", encodeStrings(requirements.warnings))
+                checked?.let { put("newCollections", encodeStrings(it.newCollections)) }
             }.toString(),
-            actions = checked.proposal?.copy(
-                requirements = requirements.requirements,
-                requirementWarnings = requirements.warnings,
-            ),
+            proposal = proposal,
+            actions = actionProposal,
         )
     }
 
-    /** An action list from an argument, accepting an array or an array as a JSON string. */
-    private fun parseActions(value: JsonElement?): JsonArray? = when (value) {
+    /** The refs each part id names: `op:n` and `action:n` over the whole proposal. */
+    private fun tagged(pieces: List<Piece>): Map<String, List<String>> {
+        val refs = mutableMapOf<String, MutableList<String>>()
+        var op = 0
+        var action = 0
+        pieces.forEach { piece ->
+            val own = (op until op + piece.ops.size).map { "op:$it" } + (action until action + piece.actions.size).map { "action:$it" }
+            piece.parts.forEach { part -> refs.getOrPut(part) { mutableListOf() } += own }
+            op += piece.ops.size
+            action += piece.actions.size
+        }
+        return refs
+    }
+
+    /** One line per kept part, with the refs a requirement's `by` may name. */
+    private fun draftLines(): JsonArray = buildJsonArray {
+        var op = 0
+        var action = 0
+        draft.forEachIndexed { index, piece ->
+            val words = mutableListOf<String>()
+            if (piece.ops.isNotEmpty()) {
+                words += "${range("op", op, piece.ops.size)} " + piece.ops.joinToString { describeOp(it) }
+            }
+            if (piece.actions.isNotEmpty()) {
+                words += "${range("action", action, piece.actions.size)} " + describeActions(piece.actions)
+            }
+            val part = piece.parts.joinToString().ifEmpty { "(no part)" }
+            add(JsonPrimitive("#${index + 1} part $part: ${words.joinToString("; ")}"))
+            op += piece.ops.size
+            action += piece.actions.size
+        }
+    }
+
+    private fun range(kind: String, start: Int, size: Int) =
+        if (size == 1) "$kind:$start" else "$kind:$start-${start + size - 1}"
+
+    private fun describeOp(op: JsonObject): String {
+        val name = op.text("op").orEmpty()
+        val target = op.text("id") ?: op.text("name") ?: op.text("parentId")
+            ?: (op["screen"] as? JsonObject)?.text("id")
+            ?: (op["workflow"] as? JsonObject)?.text("id")
+            ?: (op["collectionType"] as? JsonObject)?.text("id")
+        return if (target == null) name else "$name $target"
+    }
+
+    private fun describeActions(actions: List<JsonObject>): String =
+        actions.groupBy { it.text("type").orEmpty() }.entries.joinToString { (type, list) ->
+            when {
+                type == "collection.create" -> list.joinToString { "collection.create ${it.text("id") ?: it.text("name")}" }
+                list.size == 1 -> type
+                else -> "${list.size} × $type"
+            }
+        }
+
+    /** The part ids of a call: one string, or a list. */
+    private fun parts(value: JsonElement?): List<String> = when (value) {
+        is JsonArray -> value.mapNotNull { it.text()?.trim()?.takeIf(String::isNotEmpty) }
+        is JsonPrimitive -> listOfNotNull(value.contentOrNull?.trim()?.takeIf(String::isNotEmpty))
+        else -> emptyList()
+    }
+
+    /**
+     * Expands the ops that exist only for the model: `add_tab` and `remove_tab` become the full
+     * `set_navigation` the engine knows, so the model never has to resend every tab (a list that
+     * small models used to get wrong by dropping a tab).
+     */
+    private fun expandOps(ops: JsonArray, base: Experience): Pair<List<JsonObject>, List<DefinitionError>> {
+        val problems = mutableListOf<DefinitionError>()
+        val out = mutableListOf<JsonObject>()
+        val encoded = DefinitionJson.encodeToJsonElement(Navigation.serializer(), base.navigation).jsonObject
+        var tabs: List<JsonObject> = (encoded["tabs"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        var start: String = base.navigation.startScreen
+
+        fun problem(index: Int, code: String, message: String, hint: String) {
+            problems += DefinitionError(code, "ops[$index]", message, hint)
+        }
+        ops.forEachIndexed { index, element ->
+            val op = element as? JsonObject
+            if (op == null) {
+                problem(index, "invalid_op", "Each op must be an object with an \"op\" key.", "See get_capabilities(patch).")
+                return@forEachIndexed
+            }
+            when (op.text("op")) {
+                "add_tab" -> {
+                    val tab = op["tab"].asObject()
+                    val screen = tab?.text("screen")
+                    if (tab == null || screen.isNullOrBlank()) {
+                        problem(
+                            index,
+                            "invalid_op",
+                            "add_tab needs a tab with a screen.",
+                            "{\"op\":\"add_tab\",\"tab\":{\"screen\":\"<screen id>\",\"label\":\"...\",\"icon\":\"school\"}}"
+                        )
+                        return@forEachIndexed
+                    }
+                    val id = tab.text("id") ?: screen.removePrefix("native.")
+                    if (tabs.any { it.text("id") == id || it.text("screen") == screen }) {
+                        problem(index, "duplicate_tab", "There is already a tab for '$screen'.", "Leave the navigation as it is.")
+                        return@forEachIndexed
+                    }
+                    val label = tab.text("label") ?: base.screens.firstOrNull { it.id == screen }?.title ?: id
+                    val full = JsonObject(
+                        tab + mapOf(
+                            "id" to JsonPrimitive(id),
+                            "label" to JsonPrimitive(label),
+                            "icon" to (tab["icon"] ?: JsonPrimitive("star")),
+                        ),
+                    )
+                    val at = ((op["index"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: tabs.size).coerceIn(0, tabs.size)
+                    tabs = tabs.take(at) + full + tabs.drop(at)
+                    out += navigationOp(tabs, null)
+                }
+
+                "remove_tab" -> {
+                    val wanted = op.text("id") ?: op.text("tab") ?: op["tab"].asObject()?.text("id")
+                    val target = tabs.firstOrNull { tab ->
+                        listOfNotNull(tab.text("id"), tab.text("screen"), tab.text("label")).any { it.equals(wanted, ignoreCase = true) }
+                    }
+                    if (target == null) {
+                        problem(
+                            index,
+                            "unknown_tab",
+                            "There is no tab '${wanted.orEmpty()}'.",
+                            "Tabs: ${tabs.joinToString { "${it.text("id")} (${it.text("label")})" }}.",
+                        )
+                        return@forEachIndexed
+                    }
+                    val remaining = tabs - target
+                    if (remaining.isEmpty()) {
+                        problem(index, "last_tab", "The last tab cannot be removed.", "Keep at least one tab.")
+                        return@forEachIndexed
+                    }
+                    tabs = remaining
+                    val newStart = if (start == target.text("screen")) remaining.first().text("screen") else null
+                    newStart?.let { start = it }
+                    out += navigationOp(tabs, newStart)
+                }
+
+                "set_navigation" -> {
+                    val navigation = op["navigation"] as? JsonObject
+                    (navigation?.get("tabs") as? JsonArray)?.let { list -> tabs = list.filterIsInstance<JsonObject>() }
+                    navigation?.text("startScreen")?.let { start = it }
+                    out += op
+                }
+
+                else -> out += op
+            }
+        }
+        return out to problems
+    }
+
+    private fun navigationOp(tabs: List<JsonObject>, startScreen: String?): JsonObject = buildJsonObject {
+        put("op", "set_navigation")
+        put(
+            "navigation",
+            buildJsonObject {
+                put("tabs", JsonArray(tabs))
+                startScreen?.let { put("startScreen", it) }
+            },
+        )
+    }
+
+    private data class Expanded(val actions: List<JsonObject>, val origin: List<Int>, val problems: List<DefinitionError>)
+
+    /**
+     * Expands `collection.addFromQuery` into the `collection.addItem` (and `item.setField`) actions it
+     * stands for. The query runs now, so the card lists every video by title before the user
+     * confirms; the model never has to copy video ids from one tool result into another.
+     */
+    private suspend fun expandActions(raw: JsonArray): Expanded {
+        val out = mutableListOf<JsonObject>()
+        val origin = mutableListOf<Int>()
+        val problems = mutableListOf<DefinitionError>()
+        fun problem(index: Int, code: String, message: String, hint: String) {
+            problems += DefinitionError(code, "actions[$index]", message, hint)
+        }
+        raw.forEachIndexed { index, element ->
+            val json = element.asObject() ?: JsonObject(mapOf("type" to JsonPrimitive("?")))
+            if (json.text("type") != FILL_ACTION) {
+                out += json
+                origin += index
+                return@forEachIndexed
+            }
+            val collectionId = json.text("collectionId")
+            if (collectionId.isNullOrBlank()) {
+                problem(index, "invalid_action", "collectionId is required.", "Name the collection to fill (create it first).")
+                return@forEachIndexed
+            }
+            val count = ((json["count"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: DEFAULT_FILL).coerceIn(1, MAX_FILL)
+            val queryJson = json["query"].asObject()
+            val query = queryJson?.let { runCatching { LenientJson.decodeFromJsonElement(Query.serializer(), it) }.getOrNull() }
+            if (query == null) {
+                problem(
+                    index,
+                    "invalid_query",
+                    "query must be a query object.",
+                    "For example {\"source\":\"search\",\"params\":{\"text\":\"rust tutorial\"}}."
+                )
+                return@forEachIndexed
+            }
+            val queryErrors = QueryValidator.validate(query, catalog)
+            if (queryErrors.isNotEmpty()) {
+                problem(index, "invalid_query", queryErrors.first().message, "See get_capabilities(sources).")
+                return@forEachIndexed
+            }
+            val maxLimit = catalog.source(query.source)?.maxLimit ?: count
+            val sized = query.copy(limit = maxOf(query.limit, count).coerceAtMost(maxLimit))
+            val videos = rows(sized).filterIsInstance<Row.Video>().take(count)
+            if (videos.isEmpty()) {
+                problem(
+                    index,
+                    "empty_query",
+                    "The query found no videos.",
+                    "Try other words or another source; preview_query shows what a query returns.",
+                )
+                return@forEachIndexed
+            }
+            val fields = json["fields"].asObject().orEmpty()
+            videos.forEach { video ->
+                seenVideos[video.id] = video.title
+                out += buildJsonObject {
+                    put("type", "collection.addItem")
+                    put("collectionId", collectionId)
+                    put("videoId", video.id)
+                }
+                origin += index
+            }
+            videos.forEach { video ->
+                fields.forEach { (key, value) ->
+                    out += buildJsonObject {
+                        put("type", "item.setField")
+                        put("collectionId", collectionId)
+                        put("videoId", video.id)
+                        put("key", key)
+                        put("value", (value as? JsonPrimitive)?.contentOrNull ?: value.toString())
+                    }
+                    origin += index
+                }
+            }
+        }
+        return Expanded(out, origin, problems)
+    }
+
+    /**
+     * A refused call: the error, plus (when parts are kept) what is still kept, so the model resends
+     * only the call that failed instead of starting over.
+     */
+    private fun rejected(content: String): ToolOutcome {
+        if (draft.isEmpty()) return ToolOutcome(content)
+        val json = runCatching { Json.parseToJsonElement(content).jsonObject }.getOrNull() ?: return ToolOutcome(content)
+        return ToolOutcome(
+            JsonObject(
+                json + mapOf(
+                    "kept" to draftLines(),
+                    "note" to JsonPrimitive("Nothing from this call was kept. The kept parts stay; send only this call again, fixed."),
+                ),
+            ).toString(),
+        )
+    }
+
+    /**
+     * An array argument: absent is empty, and a JSON string holding an array is accepted, even one
+     * whose closing brackets are missing (a common small-model slip). Anything else is null.
+     */
+    private fun array(value: JsonElement?): JsonArray? = when (value) {
+        null, JsonNull -> JsonArray(emptyList())
         is JsonArray -> value
-        is JsonPrimitive -> runCatching { Json.parseToJsonElement(value.content) as? JsonArray }.getOrNull()
-        else -> null
+        is JsonObject -> JsonArray(listOf(value))
+        is JsonPrimitive -> parseLenient(value.content) as? JsonArray
     }
 
     private data class CheckedActions(
@@ -697,7 +1086,13 @@ class AgentTools(
                 )
                 return@forEachIndexed
             }
-            val action = runCatching { LenientJson.decodeFromJsonElement(Action.serializer(), json) }.getOrElse {
+            // collection.create names its own id "id"; models often write "collectionId" as elsewhere.
+            val normalized = if (type == "collection.create" && json["id"] == null && json["collectionId"] != null) {
+                JsonObject(json - "collectionId" + ("id" to json.getValue("collectionId")))
+            } else {
+                json
+            }
+            val action = runCatching { LenientJson.decodeFromJsonElement(Action.serializer(), normalized) }.getOrElse {
                 problem(
                     index,
                     "invalid_action",
@@ -724,11 +1119,11 @@ class AgentTools(
                             index,
                             "unknown_collection_type",
                             "There is no collection type '${action.type}'.",
-                            if (types.isEmpty()) {
-                                "Leave collectionType out."
-                            } else {
-                                "Use one of: ${types.joinToString()}, or leave collectionType out."
-                            },
+                            "Add the type first: {\"op\":\"upsert_collection_type\",\"collectionType\":{\"id\":" +
+                                "\"${action.type}\",\"name\":\"...\",\"fields\":[{\"key\":\"status\",\"type\":\"enum\"," +
+                                "\"values\":[\"to_learn\",\"done\"]}]}} in the ops of this call or an earlier part" +
+                                (if (types.isEmpty()) "" else ", or use one of: ${types.joinToString()}") +
+                                ", or leave collectionType out.",
                         )
 
                         else -> {
@@ -954,7 +1349,18 @@ class AgentTools(
         const val FORGET = "forget"
 
         const val MAX_SUMMARY = 200
-        const val MAX_ACTIONS = 30
+
+        /** Actions in one proposal, after collection.addFromQuery is expanded. */
+        const val MAX_ACTIONS = 80
+        const val FILL_ACTION = "collection.addFromQuery"
+        private const val DEFAULT_FILL = 10
+        private const val MAX_FILL = 25
+
+        /** Keys a model may wrap an action's fields in; never real fields of an agent action. */
+        private val WRAPPER_KEYS = setOf("args", "params", "data", "collection", "item", "payload")
+        private val ACTION_NAMES: Set<String> get() = (DATA_ACTIONS + PLAYER_ACTIONS + FILL_ACTION).toSet()
+        private val OP_NAMES: Set<String> get() = PATCH_OP_NAMES + setOf("add_tab", "remove_tab", "set_screen_params")
+        private val ACTION_TARGET = Regex("""actions\[(\d+)]""")
         private const val SAMPLE_ROWS = 5
         private const val MAX_SAMPLE_ROWS = 25
 
@@ -999,6 +1405,11 @@ class AgentTools(
 
         private val LenientJson = Json(MorphixJson) { ignoreUnknownKeys = true }
 
+        private fun arrayOfObjects(): JsonObject = buildJsonObject {
+            put("type", "array")
+            put("items", buildJsonObject { put("type", "object") })
+        }
+
         private fun params(vararg fields: Pair<String, String>): JsonObject = buildJsonObject {
             put("type", "object")
             put(
@@ -1018,6 +1429,46 @@ internal fun JsonObject.text(key: String): String? = this[key].text()
 /** An object, or a JSON string holding one (lenient argument parsing). */
 internal fun JsonElement?.asObject(): JsonObject? = when (this) {
     is JsonObject -> this
-    is JsonPrimitive -> runCatching { Json.parseToJsonElement(content) as? JsonObject }.getOrNull()
+    is JsonPrimitive -> parseLenient(content) as? JsonObject
     else -> null
+}
+
+/**
+ * Parses JSON, and if that fails, retries after repairing the bracket structure: a closer that does
+ * not match closes what is still open first, a closer with nothing open is dropped, and unclosed
+ * brackets are closed at the end. Small models slip exactly there in long nested arguments.
+ */
+internal fun parseLenient(text: String): JsonElement? {
+    runCatching { return Json.parseToJsonElement(text) }
+    val open = ArrayDeque<Char>()
+    val out = StringBuilder()
+    var inString = false
+    var escaped = false
+    fun closer(c: Char) = if (c == '[') ']' else '}'
+    for (c in text) {
+        when {
+            escaped -> escaped = false.also { out.append(c) }
+
+            c == '\\' && inString -> escaped = true.also { out.append(c) }
+
+            c == '"' -> inString = (!inString).also { out.append(c) }
+
+            inString -> out.append(c)
+
+            c == '[' || c == '{' -> open.addLast(c).also { out.append(c) }
+
+            c == ']' || c == '}' -> {
+                while (open.isNotEmpty() && closer(open.last()) != c) out.append(closer(open.removeLast()))
+                if (open.isNotEmpty()) {
+                    open.removeLast()
+                    out.append(c)
+                }
+            }
+
+            else -> out.append(c)
+        }
+    }
+    if (inString) return null
+    while (open.isNotEmpty()) out.append(closer(open.removeLast()))
+    return runCatching { Json.parseToJsonElement(out.toString()) }.getOrNull()
 }

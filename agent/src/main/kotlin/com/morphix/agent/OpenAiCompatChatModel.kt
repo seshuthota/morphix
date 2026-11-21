@@ -121,6 +121,10 @@ class OpenAiCompatChatModel(
                 }
             }
         )
+        // gpt-oss reasons before it answers. At its default effort it plans a whole workspace in
+        // hidden reasoning and can spend the provider's output limit before making one tool call
+        // (finish_reason "length", no content). The agent builds in small parts, so low is enough.
+        if (REASONING_EFFORT_MODELS.containsMatchIn(profile.model)) put("reasoning_effort", "low")
         if (request.tools.isNotEmpty()) {
             put("tool_choice", "auto")
             put(
@@ -159,10 +163,12 @@ class OpenAiCompatChatModel(
         }
         val text = message.text("content")?.let(::stripThinking)?.trim()?.ifEmpty { null }
         val usage = root["usage"] as? JsonObject
+        val finish = ((root["choices"] as? JsonArray)?.firstOrNull() as? JsonObject)?.text("finish_reason")
         return ChatReply(
             text,
             calls,
             promptTokens = (usage?.get("prompt_tokens") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
+            truncated = finish == "length",
         )
     }
 
@@ -208,6 +214,9 @@ class OpenAiCompatChatModel(
             Regex("tool call|tool_use_failed|which was not in request.tools|did not match schema", RegexOption.IGNORE_CASE)
         private val RETRY_IN = Regex("try again in ([0-9.]+)\\s*s", RegexOption.IGNORE_CASE)
         private val THINKING = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL)
+
+        /** Models that take an OpenAI-style `reasoning_effort` (low, medium, high). */
+        private val REASONING_EFFORT_MODELS = Regex("gpt-oss", RegexOption.IGNORE_CASE)
 
         /** Reasoning models may inline their scratch work; the user should not see it. */
         fun stripThinking(text: String): String = text.replace(THINKING, "")

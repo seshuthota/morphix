@@ -41,6 +41,8 @@ data class ChatReply(
     val toolCalls: List<ToolCall> = emptyList(),
     /** Prompt tokens the provider reported, for pacing an eval. Zero when unknown. */
     val promptTokens: Int = 0,
+    /** The provider stopped at its output limit (finish_reason "length"), often mid-reasoning. */
+    val truncated: Boolean = false,
 )
 
 /**
