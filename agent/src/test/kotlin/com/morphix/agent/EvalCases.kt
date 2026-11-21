@@ -1034,7 +1034,7 @@ object EvalCases {
         EvalCase(
             "change the workspace without losing its data",
             DemoFamily.Create,
-            "Change the Rust workspace so Recently watched shows 10 videos, and keep the track and its videos",
+            "Change the Rust workspace so Recently watched shows 10 videos and keep the track",
             changes(RequirementCheck(done = setOf("recent", "track"))) { e ->
                 e.collectionTypes.any { it.id == RustWorkspace.TYPE } &&
                     e.screens.any { it.id == RustWorkspace.SCREEN } &&

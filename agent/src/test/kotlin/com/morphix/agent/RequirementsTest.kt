@@ -10,7 +10,7 @@ class RequirementsTest {
 
     private fun raw(text: String) = Json.parseToJsonElement(text)
 
-    private fun parse(text: String, request: String = "x and y", ops: Int = 2, actions: Int = 1) =
+    private fun parse(text: String, request: String = "x", ops: Int = 2, actions: Int = 1) =
         Requirements.parse(raw(text), request, ops, actions, multiPart = Requirements.looksMultiPart(request))
 
     @Test
@@ -25,11 +25,11 @@ class RequirementsTest {
     }
 
     @Test
-    fun `a lone and in a one-op call does not demand a checklist`() {
-        val exempt = Requirements.parse(null, "a black and white theme", 1, 0, multiPart = true)
-        assertTrue(exempt.problems.isEmpty())
-        val twoOps = Requirements.parse(null, "hide Shorts and change the theme", 2, 0, multiPart = true)
-        assertEquals("missing_requirements", twoOps.problems.single().code)
+    fun `a multi-part one-op request still needs a checklist`() {
+        val oneOp = Requirements.parse(null, "a black and white theme", 1, 0, multiPart = true)
+        assertEquals("missing_requirements", oneOp.problems.single().code)
+        val onePart = Requirements.parse(null, "a black theme", 1, 0, multiPart = false)
+        assertTrue(onePart.problems.isEmpty())
     }
 
     @Test
@@ -54,10 +54,10 @@ class RequirementsTest {
         assertEquals(listOf("op:1"), parse("""[{"id":"a","text":"A","status":"done","by":[1]}]""").requirements.single().by)
         val actionsOnly = Requirements.parse(
             raw("""[{"id":"a","text":"A","status":"done","by":[1]}]"""),
-            "x and y",
+            "x",
             0,
             2,
-            multiPart = true,
+            multiPart = false,
         )
         assertEquals(listOf("action:1"), actionsOnly.requirements.single().by)
     }
@@ -105,6 +105,19 @@ class RequirementsTest {
         assertTrue(partial.problems.isEmpty())
         assertEquals(2, partial.warnings.size)
         assertTrue(partial.warnings.first().contains("op 1"))
+    }
+
+    @Test
+    fun `a one-entry checklist for a multi-part request is refused`() {
+        val one = Requirements.parse(
+            raw("""[{"id":"a","text":"A","status":"done","by":["op:0"]}]"""),
+            "a Rust screen, a collection, a workflow and a progress update",
+            4,
+            0,
+            multiPart = true,
+        )
+        assertEquals("incomplete_requirements", one.problems.single().code)
+        assertTrue(one.problems.single().hint.contains("one entry per part"))
     }
 
     @Test

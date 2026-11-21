@@ -59,6 +59,10 @@ object Requirements {
         return Regex("""(^|\s)(\d+[.)]|[-*•])\s""").containsMatchIn(request)
     }
 
+    /** A rough lower bound on how many parts a request names, used to reject a one-line checklist. */
+    fun partCount(request: String): Int =
+        Regex("""\b(and|plus|also)\b|[,;]""", RegexOption.IGNORE_CASE).findAll(request).count() + 1
+
     /** A summary that claims the whole request when a part is not done. */
     fun overclaims(summary: String, requirements: List<Requirement>): Boolean {
         if (requirements.none { it.status != RequirementStatus.Done }) return false
@@ -87,9 +91,7 @@ object Requirements {
             else -> null
         }
         if (list == null || list.isEmpty()) {
-            // A lone "and" in a one-op call ("black and white theme") is not worth a round trip.
-            val needsChecklist = multiPart && opCount + actionCount > 1
-            return if (needsChecklist) {
+            return if (multiPart) {
                 CheckedRequirements(
                     problems = listOf(
                         DefinitionError(
@@ -105,6 +107,23 @@ object Requirements {
             } else {
                 CheckedRequirements()
             }
+        }
+
+        // A checklist with one entry for a request that names four things is a subset card. Require
+        // at least a few entries (capped, because the separator count is only a hint).
+        val minimum = if (multiPart) minOf(3, partCount(request)) else 0
+        if (list.size < minimum) {
+            return CheckedRequirements(
+                problems = listOf(
+                    DefinitionError(
+                        "incomplete_requirements",
+                        "requirements",
+                        "This request names about $minimum parts, but only ${list.size} requirement(s) are listed.",
+                        "Add one entry per part, done or unsupported with a reason. A card that does only " +
+                            "some of the request is not a valid answer.",
+                    ),
+                ),
+            )
         }
 
         val problems = mutableListOf<DefinitionError>()

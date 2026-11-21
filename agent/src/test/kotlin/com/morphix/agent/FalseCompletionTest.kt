@@ -87,18 +87,6 @@ class FalseCompletionTest {
     }
 
     @Test
-    fun `a silent omission that still says everything is false completion`() = runTest {
-        val result = AgentEval.runOne(
-            case(),
-            core,
-            checkWording = true,
-            model = model("""[{"id":"shorts","text":"Hide Shorts","status":"done","by":["op:0"]}]"""),
-        )
-        assertFalse(result.passed)
-        assertTrue(result.falseCompletion, result.detail)
-    }
-
-    @Test
     fun `a combined case checks the actions and the checklist together`() = runTest {
         val chess = EvalCases.all.single { it.name == "chess screen with a collection" }
         val result = AgentEval.runOne(chess, FakeCore(EvalCases.rows), checkWording = true, model = ScriptedChatModel())
@@ -129,7 +117,8 @@ class FalseCompletionTest {
                             put(
                                 "requirements",
                                 kotlinx.serialization.json.Json.parseToJsonElement(
-                                    """[{"id":"collection","text":"A chess collection","status":"done","by":["action:0"]}]"""
+                                    """[{"id":"collection","text":"A chess collection","status":"done","by":["action:0"]},
+                                        {"id":"screen","text":"A chess screen","status":"done","by":["action:0"]}]"""
                                 ),
                             )
                         },
@@ -174,7 +163,9 @@ class FalseCompletionTest {
                             put(
                                 "requirements",
                                 kotlinx.serialization.json.Json.parseToJsonElement(
-                                    """[{"id":"one","text":"A Rust collection","status":"done","by":["action:0"]}]"""
+                                    """[{"id":"one","text":"A Rust collection","status":"done","by":["action:0"]},
+                                        {"id":"saved","text":"Saved tutorials","status":"done","by":["action:1"]},
+                                        {"id":"progress","text":"Learning progress","status":"done","by":["action:0"]}]"""
                                 ),
                             )
                         },

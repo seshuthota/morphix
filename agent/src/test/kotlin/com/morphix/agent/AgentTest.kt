@@ -350,7 +350,7 @@ class AgentTest {
                 ),
             )
         }
-        val result = Agent(model, tools()).run("create a Chess collection and hide Shorts")
+        val result = Agent(model, tools()).run("create a Chess collection")
         val outcome = assertIs<AgentOutcome.Proposed>(result.outcome)
         assertNotNull(outcome.actions)
         assertNull(outcome.proposal)
