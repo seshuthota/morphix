@@ -131,20 +131,41 @@ medium/low issues. All were addressed; the build gate above includes the new tes
 The live false-completion percentages reported above were measured with the old metric and are
 **not** meaningful for failing proposals; the live eval was not rerun after the fix.
 
-### Device verification (vivo I2401)
+### Device test (vivo I2401, 2026-11-20/21)
 
-**Not done: the phone never connected.** Tailscale lists `i2401` at `100.126.134.120`, but its
-wireless-debugging port refused connections (a scan found 36151, which came back `offline`), and
-`adb mdns services` found nothing. Nothing was installed or changed on the phone; no real data or
-definition was touched. The done-when check on the phone — one card for the Rust request, "topics not
-yet covered" stated plainly, and progress moving after a tutorial — remains to be seen.
+The phone connected over wireless ADB. The P10 build was installed over the existing data and the
+Rust request was tried with six profiles. **The done-when is not met**: no model produced the full
+workspace. The app never applied a partial card; every test card was discarded, so no data or
+definition changed.
+
+| Profile | Probe | Rust workspace on the phone |
+|---|---|---|
+| Groq `openai/gpt-oss-120b` | pass | asked a clarifying question, then “could not work out a valid change in 10 steps” |
+| Groq `openai/gpt-oss-20b` | pass (410 ms) | “Hide Shorts” card in ~12 s; the workspace returned an empty completion (“The model returned nothing”) |
+| Groq `llama-3.3-70b-versatile` | “Tools no” | Groq lists it as **Enterprise**; the free key cannot use it, and the probe hides the HTTP error |
+| Groq `qwen/qwen3.8-27b` | pass | request not observed cleanly before the profile was switched |
+| NVIDIA `mistral-large-4-1t-a52b` | pass (1.7 s) | **read timeout at 90 s** on the large first prompt |
+| NVIDIA `nemotron-3.5-lightning-30b-a3b` | pass (15.4 s) | before the checklist rule: a **subset card** (type + collection, one checklist item) — discarded; after the rule: 10-step cap |
+
+The UI itself was verified on the phone: one combined card with a checklist, one Apply/Discard,
+the model line, and profile switching. The subset card was exactly the P10 failure mode, and the
+new `incomplete_requirements` rule now refuses it (at the cost of small models looping to the cap).
+
+The prompt was revised for small models after these runs: a short “what you can change” map, a
+read/step budget, a workspace rule (“progress is completed/total; do not ask how to measure it”),
+a compact combined example, and a rule to count and list every part. The code now requires a
+checklist for any multi-part request (the one-op exemption is gone) and rejects a checklist with
+fewer entries than the request’s parts. Stay-awake was restored to off; the screen timeout was not
+changed (1,800,000 ms).
 
 ### Not done / deviations
 
-- No clean live pass of the Rust workspace on either profile, for the reasons in the table.
+- No clean live pass of the Rust workspace on any profile, for the reasons in the device table.
 - The full live suite over the 96 cases was not run (Groq's daily cap, NVIDIA's slowness).
 - `assistant-overhaul.md` is untouched (still untracked).
-- The combined proposal and checklist were seen in tests, not yet on a device.
+- The combined card and checklist were seen on the phone (a Nemotron subset card, discarded); no
+  model produced the full workspace card. The stricter checklist rule came after the successful
+  subset card, and the retry hit the 10-step cap instead of proposing a subset.
 
 ## P9 — Jump start from YouTube, hand-off from the YouTube app (2026-11-19/20, on `phase9`)
 
