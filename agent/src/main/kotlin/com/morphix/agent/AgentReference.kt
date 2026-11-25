@@ -57,6 +57,12 @@ internal object AgentReference {
      * details stay behind get_capabilities.
      */
     fun names(catalog: CapabilityCatalog): String = buildString {
+        appendLine(
+            "Sources: " + catalog.sources.joinToString { source ->
+                val params = source.requiredParams + source.optionalParams.map { "$it?" }
+                if (params.isEmpty()) source.name else "${source.name}(${params.joinToString(",")})"
+            } + ".",
+        )
         appendLine("Workflow and button actions: ${catalog.actions.joinToString { it.name }}.")
         appendLine("Workflow events: ${catalog.events.joinToString { it.name }}.")
         append("List filters: ${catalog.sources.flatMap { it.filters }.map { it.name }.distinct().joinToString()}.")

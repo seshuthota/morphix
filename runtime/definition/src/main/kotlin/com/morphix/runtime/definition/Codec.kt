@@ -336,19 +336,62 @@ object PatchCodec {
             .fold(
                 onSuccess = { DecodeResult.Ok(it) },
                 onFailure = {
-                    DecodeResult.Failed(
-                        listOf(
-                            DefinitionError(
-                                Codes.DECODE_FAILED,
-                                "patch",
-                                it.firstLine(),
-                                OPS_HINT,
-                            ),
-                        ),
-                    )
+                    DecodeResult.Failed(listOf(located(json) ?: DefinitionError(Codes.DECODE_FAILED, "patch", it.firstLine(), OPS_HINT)))
                 },
             )
     }
+
+    /**
+     * The deserializer reports a bad key at the patch's root ("unknown key 'x' at path: $"), which
+     * a model cannot act on. Decoding op by op finds the op; walking it finds where the key is.
+     */
+    private fun located(json: String): DefinitionError? {
+        val ops =
+            runCatching { DefinitionJson.parseToJsonElement(json) as? JsonObject }.getOrNull()?.get("ops") as? JsonArray ?: return null
+        ops.forEachIndexed { index, element ->
+            val failure = runCatching { DefinitionJson.decodeFromJsonElement(PatchOp.serializer(), element) }.exceptionOrNull()
+                ?: return@forEachIndexed
+            val name = ((element as? JsonObject)?.get("op") as? JsonPrimitive)?.content ?: "op"
+            val key = UNKNOWN_KEY.find(failure.message.orEmpty())?.groupValues?.get(1)
+            val where = key?.let { k -> (element as? JsonObject)?.let { findKey(it, k, "") } }
+            return if (key != null && where != null) {
+                val (path, siblings) = where
+                DefinitionError(
+                    Codes.DECODE_FAILED,
+                    "ops[$index]$path",
+                    "$name: '$key' is not a field of ${if (path.isEmpty()) "this op" else path.removePrefix(".")}.",
+                    "Remove '$key' or use a field that exists there (sent: ${siblings.joinToString()}); " +
+                        "get_capabilities(patch) shows the op's shape.",
+                )
+            } else {
+                DefinitionError(Codes.DECODE_FAILED, "ops[$index]", "$name: ${failure.firstLine()}", OPS_HINT)
+            }
+        }
+        return null
+    }
+
+    /** Where [key] first appears in [obj] outside free-form maps, and the keys beside it. */
+    private fun findKey(obj: JsonObject, key: String, path: String): Pair<String, List<String>>? {
+        if (key in obj) return path to obj.keys.filter { it != key }
+        obj.forEach { (name, value) ->
+            if (name in FREE_FORM) return@forEach
+            when (value) {
+                is JsonObject -> findKey(value, key, "$path.$name")?.let { return it }
+
+                is JsonArray -> value.forEachIndexed { i, item ->
+                    (item as? JsonObject)?.let { findKey(it, key, "$path.$name[$i]")?.let { found -> return found } }
+                }
+
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    private val UNKNOWN_KEY = Regex("""unknown key '([^']+)'""")
+
+    /** Objects whose keys are open (props, args, params, extras): an extra key there is not a decode error. */
+    private val FREE_FORM = setOf("props", "args", "params", "extras", "theme", "rules", "navigation")
 
     /** The first structural mistake in the raw patch, with a hint the model can follow. */
     private fun patchHint(json: String): DefinitionError? {

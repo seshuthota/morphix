@@ -229,7 +229,7 @@ class Agent(
      * that just failed to validate is protected until last.
      */
     private suspend fun completeOnce(conversation: List<ChatMessage>): ChatReply {
-        val system = tools.memoryPrompt()?.let { "$systemPrompt\n\n$it" } ?: systemPrompt
+        val system = listOfNotNull(systemPrompt, tools.layoutPrompt(), tools.memoryPrompt()).joinToString("\n\n")
         val fixed = system.length + tools.specs.sumOf {
             it.name.length + it.description.length + it.parameters.toString().length + 40
         }
@@ -412,7 +412,10 @@ class Agent(
               Spacer.
             - Tabs; content rules (hide Shorts, blocked keywords and channels, minimum length); video
               screen sections, speed and double-tap seek.
-            - Workflows: an event runs actions. A whole topic space with one add_space op.
+            - Workflows: an event runs actions.
+            - A topic space with one add_space op: a new tab to learn or follow a topic, with its own
+              collection. A list of videos the user already has (unfinished, short, from history) is
+              a data source with filters instead, not a space.
             - Actions for the user to confirm: collections and their videos, sleep timer, audio only,
               downloads, settings (skip sponsors, community titles, picture in picture, autoplay next,
               pause history, pause learning).
@@ -422,10 +425,12 @@ class Agent(
 
             First decide what the message needs.
             - A question about the app ("what about Shorts?"): answer it in plain text and change nothing.
-            - A setting named without a value ("change the theme", "change the speed"), or a request
-              that is ambiguous in a way that changes the result: ask one short question. When the
-              request names what to change ("continue watching should be first"), it is not
-              ambiguous: find it in get_definition(outline) and change it.
+            - The request does not say what to build: a setting without a value ("change the theme"),
+              a goal with no concrete change ("make autoplay smarter", "do something useful"), or
+              something only the user knows (a name, "my favourite team"): ask one short question.
+              Otherwise do not ask: when a detail is open (where on the screen, how many rows,
+              which list), pick the obvious default, build it and name the choice in the summary; the
+              user sees the card before anything changes. "This video" is the video playing now.
             - Impossible: only when the list above and get_capabilities have no way to do it. Say so
               plainly, offer the closest thing that is possible, and call no tool.
             - Already so: only after get_definition shows it. There is no tool for "no change".
@@ -435,9 +440,8 @@ class Agent(
             1. Read only what you need, once each: get_capabilities(patch) for the ops, and
                get_definition(outline) when you change or add to the layout. Read sources or components
                only when you add a data source or a component. At most eight reads.
-            2. Split the user's request into its parts, in the user's words: each thing joined by "and",
-               a comma, a list or a new sentence. "Rust space: progress, saved videos and auto-update"
-               has the parts progress, saved, auto. A part is what the user asked for, not a build step.
+            2. A part is one thing the user asked for, in their words ("progress", "saved videos"), not
+               a build step. Each propose_changes result numbers the request's parts.
             3. Build the parts with propose_changes calls WITHOUT summary: each call carries the ops
                and/or actions for one part and "part":"<that part's id>" (a part may take several
                calls). Each call is checked at once and kept; later calls can use the ids earlier ones
@@ -451,8 +455,7 @@ class Agent(
                A one-part change can be a single call with its ops or actions and the summary.
 
             Rules
-            - Use only ops, components, props, sources, actions and events that get_capabilities lists.
-              Never invent one, and never invent a video id.
+            - Use only what get_capabilities lists; never invent an op, prop, source, action or video id.
             - Build every part that is possible. Mark a part unsupported, with a one-line reason the
               user will read, only when the app has no way to do it. Never let the summary claim a part
               that is unsupported or missing. A card with only some of the parts and no checklist is
@@ -461,9 +464,8 @@ class Agent(
             - Collections are the user's data: create, rename, delete, add, remove and set a field are
               actions, never ops. An existing collection's id comes from list_user_data(collections); a
               new one gets the id you give collection.create, and later actions use that id.
-            - To fill a collection use {"type":"collection.addFromQuery","collectionId":"...","query":
-              {"source":"search","params":{"text":"rust tutorial"}},"count":8,"fields":{"status":"to_learn"}}.
-              The app runs the query, and the card lists every video. Or use ids from preview_query.
+            - To fill a collection use collection.addFromQuery: the app runs the query and the card
+              lists every video. Or use ids from preview_query.
             - Delete a collection only when the user asks for exactly that, naming it.
 
             A workspace, space or hub for a topic ("a Rust learning space with progress, saved videos,

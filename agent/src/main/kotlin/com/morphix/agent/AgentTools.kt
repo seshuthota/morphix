@@ -9,6 +9,7 @@ import com.morphix.core.api.QueryState
 import com.morphix.core.api.QueryValidator
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
+import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.DecodeResult
 import com.morphix.runtime.definition.DefinitionError
 import com.morphix.runtime.definition.DefinitionJson
@@ -131,6 +132,27 @@ class AgentTools(
             notes.joinToString("\n") { "- [${it.id}] ${it.text}" }
     }
 
+    /**
+     * The layout in one or two lines, sent with every request: the bottom tabs and each screen's
+     * inner tabs. Without it a model read "a tab on Library" as a new bottom-bar screen, and it
+     * cannot tell a bottom tab from a tab inside a screen without a read it often skips.
+     */
+    fun layoutPrompt(): String? {
+        val experience = currentExperience() ?: return null
+        val screens = experience.screens.joinToString("; ") { screen ->
+            val root = screen.root as? Node.Container
+            val inner = if (root?.kind == ContainerKind.Tabs) {
+                " (inner tabs in ${root.id}: " + root.children.joinToString { (it as? Node.Container)?.title ?: it.id } + ")"
+            } else {
+                ""
+            }
+            "${screen.id} \"${screen.title}\"$inner"
+        }
+        return "The layout now. Bottom tabs: " +
+            experience.navigation.tabs.joinToString { "${it.label} → ${it.screen}" } + ". Screens: $screens. " +
+            "\"A tab on <screen>\" means a new inner tab (a section in that tabs container); a bottom tab is add_tab."
+    }
+
     private val baseSpecs: List<ToolSpec> = listOf(
         ToolSpec(
             GET_DEFINITION,
@@ -167,8 +189,9 @@ class AgentTools(
                 "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (the app runs the " +
                 "query and adds its videos, setting fields on each), collection.removeItem {collectionId," +
                 "videoId}, item.setField {collectionId,videoId,key,value}, player.sleep {minutes,mode?: " +
-                "pause|closeApp}, player.sleepEndOfItem, player.cancelSleep, player.audioOnly {enabled}, " +
-                "download.save {videoId?}, download.remove {videoId}, settings.set {key: " +
+                "pause|closeApp}, player.sleepEndOfItem (stop when the video playing now ends), " +
+                "player.cancelSleep, player.audioOnly {enabled}, download.save {videoId?: leave out for the " +
+                "video playing now}, download.remove {videoId}, settings.set {key: " +
                 "${SETTING_LABELS.keys.joinToString("|")}, enabled}. " +
                 "part: the id of the part of the user's request this call builds. summary: only in the " +
                 "last call, one plain sentence for the user; it shows the card. requirements (with " +

@@ -107,6 +107,21 @@ class CodecTest {
     }
 
     @Test
+    fun `an unknown key names its op and where it is`() {
+        val failed = assertIs<DecodeResult.Failed>(
+            PatchCodec.decode(
+                """{"ops":[{"op":"set_theme","theme":{"mode":"dark"}},{"op":"add_screen","screen":{"id":"p","title":"P",
+                   "root":{"type":"container","id":"r","kind":"column","children":[{"type":"component","id":"l",
+                   "component":"VideoList","props":{"progress":true},"data":"d","progress":true}]}}}]}""",
+            ),
+        )
+        val error = failed.errors.single()
+        assertEquals("ops[1].screen.root.children[0]", error.targetId)
+        assertTrue(error.message.startsWith("add_screen: 'progress' is not a field"), error.message)
+        assertTrue("component" in error.hint && "data" in error.hint, error.hint)
+    }
+
+    @Test
     fun `a node without a type gets an actionable hint`() {
         val failed = assertIs<DecodeResult.Failed>(
             PatchCodec.decode(

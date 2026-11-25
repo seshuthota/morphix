@@ -69,6 +69,7 @@ class StreamMediaSourceFactory(private val dataSourceFactory: DataSource.Factory
         val videoUrl = tag.getString(MediaItemFactory.KEY_VIDEO_URL)
         if (videoUrl != null) {
             sources += buildTrack(
+                original = mediaItem,
                 url = videoUrl,
                 manifest = tag.getString(MediaItemFactory.KEY_VIDEO_MANIFEST),
                 delivery = tag.getString(MediaItemFactory.KEY_VIDEO_DELIVERY),
@@ -80,6 +81,7 @@ class StreamMediaSourceFactory(private val dataSourceFactory: DataSource.Factory
         val audioUrl = tag.getString(MediaItemFactory.KEY_AUDIO_URL)
         if (audioUrl != null) {
             sources += buildTrack(
+                original = mediaItem,
                 url = audioUrl,
                 manifest = tag.getString(MediaItemFactory.KEY_AUDIO_MANIFEST),
                 delivery = tag.getString(MediaItemFactory.KEY_AUDIO_DELIVERY),
@@ -112,14 +114,15 @@ class StreamMediaSourceFactory(private val dataSourceFactory: DataSource.Factory
         return if (sources.size == 1) sources.first() else MergingMediaSource(true, *sources.toTypedArray())
     }
 
-    private fun buildTrack(url: String, manifest: String?, delivery: String?, mime: String?, cacheKey: String?): MediaSource {
-        val item = MediaItem.Builder()
-            .setUri(url.toUri())
-            .apply {
-                mime?.let { setMimeType(it) }
-                cacheKey?.let { setCustomCacheKey(it) }
-            }
-            .build()
+    private fun buildTrack(
+        original: MediaItem,
+        url: String,
+        manifest: String?,
+        delivery: String?,
+        mime: String?,
+        cacheKey: String?
+    ): MediaSource {
+        val item = trackItem(original, url, mime, cacheKey)
 
         if (!manifest.isNullOrBlank()) {
             runCatching {
@@ -133,5 +136,24 @@ class StreamMediaSourceFactory(private val dataSourceFactory: DataSource.Factory
             com.morphix.core.model.Delivery.Dash.name -> dashFactory.createMediaSource(item)
             else -> progressiveFactory.createMediaSource(item)
         }
+    }
+
+    companion object {
+        /**
+         * The item one track is played from. It keeps the original item's id and metadata (title,
+         * channel, artwork): the player reports the item of the source it plays, and a merged
+         * source reports its first track's. A bare item here left the media notification and the
+         * lock screen showing "Unknown song / Unknown artist".
+         */
+        internal fun trackItem(original: MediaItem, url: String, mime: String?, cacheKey: String?): MediaItem =
+            MediaItem.Builder()
+                .setMediaId(original.mediaId)
+                .setMediaMetadata(original.mediaMetadata)
+                .setUri(url.toUri())
+                .apply {
+                    mime?.let { setMimeType(it) }
+                    cacheKey?.let { setCustomCacheKey(it) }
+                }
+                .build()
     }
 }

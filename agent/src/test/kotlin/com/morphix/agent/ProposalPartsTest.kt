@@ -577,6 +577,22 @@ class ProposalPartsTest {
         assertEquals(1, (screen.root as com.morphix.runtime.definition.Node.Container).children.size, "only the saved section")
     }
 
+    @Test
+    fun `every request carries the layout, with each screen's inner tabs`() = runTest {
+        val layout = assertNotNull(tools().layoutPrompt())
+        assertTrue("Library → library" in layout, layout)
+        assertTrue("inner tabs in library_root: History, Subscriptions, Collections" in layout, layout)
+        var system = ""
+        Agent(
+            ChatModel { request ->
+                system = (request.messages.first() as ChatMessage.System).text
+                ChatReply("ok")
+            },
+            tools()
+        ).run("hi")
+        assertTrue(layout in system, "the layout is in the system prompt")
+    }
+
     private companion object {
         const val RUST = "a Rust learning workspace: learning progress, recently watched Rust videos, saved tutorials, " +
             "topics not yet covered, and progress updated automatically after a tutorial"

@@ -1,6 +1,6 @@
 # Morphix — progress
 
-Last updated: 2026-11-25 (P10: topic spaces in one op; the Rust workspace passes live)
+Last updated: 2026-11-25 (P10: topic spaces, layout in every request; media notification title fix)
 Branch: `phase10` (from `phase9`; nothing pushed)
 
 ## P10 — topic spaces, and knowing what is possible (2026-11-25, on `phase10`)
@@ -40,6 +40,35 @@ did not name the actions, events and filters, which the generated names now fix 
 grid). About 8 built the wrong thing (a chess screen, a dashboard, a trending music screen, Play
 next / Not interested on a For you tab, play a related video as an action instead of a workflow,
 sleep at the end of the video). 1 patch decode error on an unknown key.
+
+### Second round (same day): traces of the full run, and a playback bug
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (695 tests, 0 failures, 1
+skipped).
+
+- **Media notification showed "Unknown song / Unknown artist"** (seen on the phone while playing
+  in the background). `StreamMediaSourceFactory` built each track from a bare `MediaItem`, and the
+  player reports the item of the source it plays (a merged source reports its first track's), so
+  the title, channel and artwork set in `MediaItemFactory` never reached the session. Live streams
+  were fine (they copy the item). Tracks now keep the original id and metadata
+  (`StreamMediaSourceFactory.trackItem`, Robolectric test; the media module gained Robolectric and
+  the JUnit vintage engine). Needs a check on the phone.
+- **Patch decode errors name the op and the place.** "unknown key 'progress' at path: $" became
+  "add_screen: 'progress' is not a field of screen.root.children[0]" with the fields that were sent.
+- **Ask only when the request does not say what to build** (a setting without a value, a goal with
+  no concrete change, something only the user knows). An open detail gets the obvious default,
+  named in the summary. "This video" is the one playing; `download.save` without an id says so.
+- **The layout in every request.** One generated line in the system prompt: bottom tabs, and each
+  screen's inner tabs ("a tab on Library" is an inner tab, not a bottom tab). Sources and their
+  params are generated into the prompt's map; `player.sleepEndOfItem` is described; add_space is
+  not for lists of videos the user already has.
+- Prompt and tool specs: 9.5k characters (repeated text cut: the addFromQuery example, the
+  request-splitting how-to that the tool results now do).
+
+Live, NVIDIA `nemotron-3.5-lightning-30b-a3b`, the 9 cases gpt-oss-120b called impossible: **8/9**,
+false completion 0 (with the generated action, event and filter names; the run overlapped this
+round's edits). The one failure asked a question instead of building, which the new ask rule
+targets.
 
 ### Not done
 
