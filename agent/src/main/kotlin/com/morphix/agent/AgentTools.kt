@@ -99,6 +99,9 @@ class AgentTools(
 
     val specs: List<ToolSpec> get() = baseSpecs + memorySpecs
 
+    /** True while parts are kept for a proposal that has not been shown yet. */
+    val hasUnshownParts: Boolean get() = draft.isNotEmpty()
+
     private val memorySpecs: List<ToolSpec> = if (memory == null) {
         emptyList()
     } else {
@@ -481,9 +484,12 @@ class AgentTools(
             }
         }
 
-        // 1. The ops of this call, against the definition with the kept parts applied.
+        // 1. The ops of this call, against the definition with the kept parts applied. add_space
+        // becomes its ops and actions first, so they are checked like any other.
         val base = draftExperience ?: current
-        val (ops, opProblems) = expandOps(preserveTabIcons(rawOps), base)
+        val space = expandSpaces(rawOps, base)
+        if (space.problems.isNotEmpty()) return rejected(errors(space.problems))
+        val (ops, opProblems) = expandOps(preserveTabIcons(space.ops), base)
         if (opProblems.isNotEmpty()) return rejected(errors(opProblems))
         val preview: Experience
         var pieceWarnings: List<DefinitionError> = emptyList()
@@ -506,7 +512,7 @@ class AgentTools(
 
         // 2. Its actions, after the kept ones, against that definition.
         val earlier = draft.flatMap { it.actions }
-        val (actions, origin, fillProblems) = expandActions(rawActions)
+        val (actions, origin, fillProblems) = expandActions(JsonArray(space.actions + rawActions))
         if (fillProblems.isNotEmpty()) return rejected(errors(fillProblems))
         if (earlier.size + actions.size > MAX_ACTIONS) {
             return rejected(
@@ -532,7 +538,16 @@ class AgentTools(
                 return rejected(errors(located))
             }
         }
-        val piece = Piece(parts(arguments["part"]), ops, actions)
+        // A space answers several request parts at once; its sections say which.
+        val spaceParts = if (space.sections.isEmpty()) {
+            emptyList()
+        } else {
+            SpaceBlock.answers(
+                Requirements.requestParts(request),
+                space.sections
+            )
+        }
+        val piece = Piece((parts(arguments["part"]) + spaceParts).distinct(), ops, actions)
 
         // 3. Without a summary the part is kept, and the model goes on with the next one.
         if (summary == null) {
@@ -548,6 +563,38 @@ class AgentTools(
             )
         }
         return finish(current, piece, preview, summary, arguments["requirements"], request)
+    }
+
+    private class Spaces(
+        val ops: JsonArray,
+        val actions: List<JsonObject>,
+        val sections: List<SpaceBlock.Section>,
+        val problems: List<DefinitionError>,
+    )
+
+    /** Replaces each add_space op with the ops it stands for, and collects the actions it needs. */
+    private suspend fun expandSpaces(rawOps: JsonArray, base: Experience): Spaces {
+        if (rawOps.none { (it as? JsonObject)?.text("op") == SpaceBlock.OP }) return Spaces(rawOps, emptyList(), emptyList(), emptyList())
+        val collections = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>().map { it.id }.toSet()
+        val ops = mutableListOf<JsonElement>()
+        val actions = mutableListOf<JsonObject>()
+        val sections = mutableListOf<SpaceBlock.Section>()
+        val problems = mutableListOf<DefinitionError>()
+        rawOps.forEachIndexed { index, element ->
+            val op = element as? JsonObject
+            if (op?.text("op") != SpaceBlock.OP) {
+                ops += element
+                return@forEachIndexed
+            }
+            val (expansion, errors) = SpaceBlock.expand(op, index, base, collections)
+            problems += errors
+            expansion?.let {
+                ops += it.ops
+                actions += it.actions
+                sections += it.sections
+            }
+        }
+        return Spaces(JsonArray(ops), actions, sections, problems)
     }
 
     /**
@@ -1359,7 +1406,7 @@ class AgentTools(
         /** Keys a model may wrap an action's fields in; never real fields of an agent action. */
         private val WRAPPER_KEYS = setOf("args", "params", "data", "collection", "item", "payload")
         private val ACTION_NAMES: Set<String> get() = (DATA_ACTIONS + PLAYER_ACTIONS + FILL_ACTION).toSet()
-        private val OP_NAMES: Set<String> get() = PATCH_OP_NAMES + setOf("add_tab", "remove_tab", "set_screen_params")
+        private val OP_NAMES: Set<String> get() = PATCH_OP_NAMES + setOf("add_tab", "remove_tab", "set_screen_params", SpaceBlock.OP)
         private val ACTION_TARGET = Regex("""actions\[(\d+)]""")
         private const val SAMPLE_ROWS = 5
         private const val MAX_SAMPLE_ROWS = 25

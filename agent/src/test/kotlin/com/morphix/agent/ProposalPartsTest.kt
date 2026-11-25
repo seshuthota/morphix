@@ -417,12 +417,25 @@ class ProposalPartsTest {
         val fixed = Agent.SYSTEM_PROMPT.length + tools.specs.sumOf {
             it.name.length + it.description.length + it.parameters.toString().length + 40
         }
-        // About 1.7k tokens: room for a workspace's reads and parts under an 8k-token request.
-        assertTrue(fixed < 7_000, "system prompt and tool specs are $fixed chars")
+        // About 2.3k tokens: room for a workspace's reads and parts under an 8k-token request. About 3k
+        // of it is the map of what the app can change, with the catalog's action, event and filter names;
+        // without it the model called things impossible without reading (live runs 2026-11-25).
+        assertTrue(fixed < 9_500, "system prompt and tool specs are $fixed chars")
         assertEquals(
             listOf("get_definition", "get_capabilities", "list_user_data", "preview_query", "propose_changes"),
             tools.specs.map { it.name },
         )
+    }
+
+    @Test
+    fun `the prompt's map of what can change names every component`() {
+        val components = com.morphix.runtime.definition.JsonSchemaGenerator.patchSchema(com.morphix.core.api.CapabilityCatalog.Default)
+            .getValue("\$defs").jsonObject.keys.filter { it.startsWith("Component_") }.map { it.removePrefix("Component_") }
+        val missing = components.filter { it !in Agent.SYSTEM_PROMPT }
+        assertTrue(components.isNotEmpty() && missing.isEmpty(), "components missing from the prompt: $missing")
+        AgentTools.SETTING_LABELS.values.forEach { label ->
+            assertTrue(label.lowercase().split(" ").first() in Agent.SYSTEM_PROMPT.lowercase(), "setting $label")
+        }
     }
 
     @Test
@@ -433,6 +446,135 @@ class ProposalPartsTest {
             .map { (it["const"] as JsonElement).let { c -> (c as JsonPrimitive).content } }
         val missing = known.filter { it !in AgentReference.PATCH && it != "set_screen_params" }
         assertTrue(missing.isEmpty(), "ops missing from the reference: $missing")
+    }
+
+    @Test
+    fun `add_space builds the Rust workspace in one call and leaves only the impossible part open`() = runTest {
+        val tools = tools()
+        tools.beginRequest()
+        val built = json(
+            tools.propose(
+                """{"ops":[{"op":"add_space","space":{"id":"rust","title":"Rust learning","topic":"rust","icon":"school",
+                   "sections":["progress","lessons","recent","saved","auto"]}}]}""",
+            ).content,
+        )
+        assertEquals("true", built["ok"].toString(), built.toString())
+        assertEquals(listOf("4: topics not yet covered"), built["open"]!!.jsonArray.map { (it as JsonPrimitive).content })
+
+        val shown = tools.propose(
+            """{"summary":"Added a Rust learning tab; a list of topics not yet covered is not possible",
+               "requirements":[
+                 {"id":"1","text":"learning progress","status":"done"},
+                 {"id":"2","text":"recently watched Rust videos","status":"done"},
+                 {"id":"3","text":"saved tutorials","status":"done"},
+                 {"id":"4","text":"topics not yet covered","status":"unsupported","reason":"No source lists uncovered topics."},
+                 {"id":"5","text":"progress updated automatically after a tutorial","status":"done"}]}""",
+        )
+        val proposal = assertNotNull(shown.proposal, shown.content)
+        val e = proposal.preview
+        val screen = assertNotNull(e.screens.firstOrNull { it.id == "rust_space" })
+        assertEquals("rust_space", e.navigation.tabs.last().screen)
+        assertEquals(TabIcon.School, e.navigation.tabs.last().icon)
+        assertTrue(e.collectionTypes.any { type -> type.id == "rust-track" && type.fields.any { it.key == "status" } })
+        assertTrue(e.workflows.any { it.id == "rust-track-status" && it.trigger.event == "playback.completed" })
+        assertTrue(e.dataSources.getValue("rust_recent").source == Sources.HISTORY)
+        assertEquals(4, (screen.root as com.morphix.runtime.definition.Node.Container).children.size, "auto adds no section")
+
+        val actions = assertNotNull(shown.actions).actions
+        assertEquals(Action.CollectionCreate("rust-learning", "Rust learning", "rust-track"), actions.first())
+        assertEquals(8, actions.count { it is Action.CollectionAddItem && it.collectionId == "rust-learning" })
+        assertTrue(actions.any { it is Action.CollectionCreate && it.id == "rust-saved" })
+        assertEquals(RequirementStatus.Unsupported, proposal.requirements.single { it.id == "4" }.status)
+        assertTrue(proposal.requirements.filter { it.id != "4" }.all { it.by.isNotEmpty() }, "tagged parts link without by")
+        assertTrue(core.performed.isEmpty())
+    }
+
+    @Test
+    fun `add_space reuses an existing collection and refuses an unknown section`() = runTest {
+        val withTrack = FakeCore(
+            mapOf(Sources.SEARCH to rust, Sources.COLLECTIONS to listOf(Row.Collection("go-learning", "Go learning", itemCount = 3))),
+        )
+        val tools = AgentTools(withTrack, { defaultExperience() })
+        tools.beginRequest()
+        val bad = json(
+            tools.execute(
+                call("propose_changes", """{"ops":[{"op":"add_space","space":{"topic":"go","sections":["progress","quiz"]}}]}"""),
+                "a Go space",
+            ).content,
+        )
+        assertEquals("unknown_section", bad["errors"]!!.jsonArray.first().jsonObject["code"]!!.let { (it as JsonPrimitive).content })
+
+        // Fields beside "op" work too, and the existing go-learning collection is neither created nor refilled.
+        val shown = tools.execute(
+            call(
+                "propose_changes",
+                """{"ops":[{"op":"add_space","topic":"go","sections":["progress","lessons"]}],"summary":"Added a Go tab"}""",
+            ),
+            "a Go space",
+        )
+        assertNotNull(shown.proposal, shown.content)
+        assertNull(shown.actions, "nothing to create or fill")
+    }
+
+    @Test
+    fun `a text reply over kept parts is sent back once, then the summary call shows the card`() = runTest {
+        var turn = 0
+        val model = ChatModel {
+            turn++
+            when (turn) {
+                1 -> reply(
+                    "propose_changes",
+                    """{"ops":[{"op":"add_space","space":{"topic":"cooking","icon":"star","sections":["saved"]}}]}""",
+                    "a"
+                )
+
+                2 -> ChatReply("{\"summary\":\"Created a Cooking space\"}")
+
+                else -> reply("propose_changes", """{"summary":"Added a Cooking tab with a saved list"}""", "b")
+            }
+        }
+        val result = Agent(model, tools()).run("a cooking space")
+        assertNotNull(assertIs<AgentOutcome.Proposed>(result.outcome).proposal)
+        assertTrue(result.conversation.filterIsInstance<ChatMessage.User>().any { "only kept" in it.text })
+    }
+
+    @Test
+    fun `a text reply that still leaves kept parts unshown says nothing changed`() = runTest {
+        var turn = 0
+        val model = ChatModel {
+            turn++
+            if (turn == 1) {
+                reply(
+                    "propose_changes",
+                    """{"ops":[{"op":"add_space","space":{"topic":"cooking","icon":"star","sections":["saved"]}}]}""",
+                    "a"
+                )
+            } else {
+                ChatReply("Created a Cooking workspace.")
+            }
+        }
+        val text = assertIs<AgentOutcome.Reply>(Agent(model, tools()).run("a cooking space").outcome).text
+        assertTrue(text.endsWith(Agent.NOTHING_CHANGED), text)
+    }
+
+    @Test
+    fun `add_space reads sections written as objects and checks the icon`() = runTest {
+        val tools = tools()
+        tools.beginRequest()
+        val badIcon =
+            json(
+                tools.propose("""{"ops":[{"op":"add_space","space":{"topic":"cooking","icon":"restaurant"}}]}""", "a cooking space").content
+            )
+        val error = badIcon["errors"]!!.jsonArray.first().jsonObject
+        assertEquals("ops[0]", (error["targetId"] as JsonPrimitive).content)
+        assertTrue("school" in error.toString(), error.toString())
+        val shown = tools.propose(
+            """{"ops":[{"op":"add_space","space":{"topic":"cooking","icon":"star","sections":[{"type":"saved","title":"Recipes"}]}}],
+               "summary":"Added a Cooking tab"}""",
+            "a cooking space",
+        )
+        val screen = assertNotNull(shown.proposal, shown.content).preview.screens.single { it.id == "cooking_space" }
+        assertEquals(1, (screen.root as com.morphix.runtime.definition.Node.Container).children.size, "only the saved section")
     }
 
     private companion object {

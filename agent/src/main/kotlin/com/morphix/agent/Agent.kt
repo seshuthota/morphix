@@ -1,5 +1,6 @@
 package com.morphix.agent
 
+import com.morphix.core.api.CapabilityCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
@@ -92,6 +93,7 @@ class Agent(
         var reads = 0
         var kept = false
         var nudges = 0
+        var unshownNudges = 0
         // Failed calls by their exact text: the same call failing twice gets a firmer note, and a
         // model that still sends it a third time is stopped rather than left to use every step.
         val failedCalls = mutableMapOf<String, Int>()
@@ -138,7 +140,19 @@ class Agent(
             }
             conversation += ChatMessage.Assistant(reply.text, reply.toolCalls)
             if (reply.toolCalls.isEmpty()) {
-                val outcome = if (text.isEmpty()) AgentOutcome.Failed("The model returned nothing.") else AgentOutcome.Reply(text)
+                // Kept parts are not a change until the summary call shows them. A text reply here
+                // (often the summary written as text) would drop them while sounding finished.
+                if (text.isNotEmpty() && tools.hasUnshownParts && unshownNudges < MAX_UNSHOWN_NUDGES) {
+                    unshownNudges++
+                    steps += AgentStep("unshown_reply", ok = false)
+                    conversation += ChatMessage.User(UNSHOWN_NUDGE)
+                    return@repeat
+                }
+                val outcome = when {
+                    text.isEmpty() -> AgentOutcome.Failed("The model returned nothing.")
+                    tools.hasUnshownParts -> AgentOutcome.Reply("$text\n\n$NOTHING_CHANGED")
+                    else -> AgentOutcome.Reply(text)
+                }
                 return AgentResult(outcome, steps, conversation)
             }
             var shown: ToolOutcome? = null
@@ -346,6 +360,17 @@ class Agent(
 
         private const val MAX_EMPTY_NUDGES = 2
 
+        private const val MAX_UNSHOWN_NUDGES = 1
+
+        private const val UNSHOWN_NUDGE =
+            "(Automatic note, not from the user.) You replied in text, but the parts you built are only " +
+                "kept: nothing is shown to the user. If the change is ready, call propose_changes with " +
+                "summary (and requirements for a request with several parts) now. If you need to ask the " +
+                "user something first, ask it in one sentence."
+
+        /** Added to a text reply that leaves kept parts unshown, so it cannot read as a done change. */
+        const val NOTHING_CHANGED = "(Nothing was shown or changed yet.)"
+
         /** The same refused call this many times ends the request. */
         private const val MAX_SAME_FAILURE = 3
 
@@ -377,12 +402,33 @@ class Agent(
             Tools: get_definition, get_capabilities, list_user_data, preview_query, propose_changes.
             Use these names as written and pass JSON arguments.
 
+            What the app can change (get_capabilities gives the exact fields):
+            - Theme: mode, seed colour, colour style, corners, font, pure black, card surface, density,
+              text size.
+            - Layout: screens, sections and components (add, remove, move, rename). A list has a
+              source, row count, filters, layout list|grid|carousel and cardStyle
+              standard|compact|large|tile|feed. Components: VideoList, ChannelList, CollectionList,
+              CollectionProgress, Stat, Button, EmptyHint, SearchBar, FilterChips, ChannelHeader, Text,
+              Spacer.
+            - Tabs; content rules (hide Shorts, blocked keywords and channels, minimum length); video
+              screen sections, speed and double-tap seek.
+            - Workflows: an event runs actions. A whole topic space with one add_space op.
+            - Actions for the user to confirm: collections and their videos, sleep timer, audio only,
+              downloads, settings (skip sponsors, community titles, picture in picture, autoplay next,
+              pause history, pause learning).
+            ${AgentReference.names(CapabilityCatalog.Default).prependIndent("            ").trimStart()}
+            Not possible: notifications, time or schedule triggers, sources get_capabilities(sources)
+            does not list, editing YouTube itself.
+
             First decide what the message needs.
             - A question about the app ("what about Shorts?"): answer it in plain text and change nothing.
             - A setting named without a value ("change the theme", "change the speed"), or a request
-              that is ambiguous in a way that changes the result: ask one short question.
-            - Impossible, or already so: say so plainly, offer the closest thing that is possible, and
-              call no tool. There is no tool for "no change".
+              that is ambiguous in a way that changes the result: ask one short question. When the
+              request names what to change ("continue watching should be first"), it is not
+              ambiguous: find it in get_definition(outline) and change it.
+            - Impossible: only when the list above and get_capabilities have no way to do it. Say so
+              plainly, offer the closest thing that is possible, and call no tool.
+            - Already so: only after get_definition shows it. There is no tool for "no change".
             - Otherwise build the change.
 
             How to build a change
@@ -420,13 +466,10 @@ class Agent(
               The app runs the query, and the card lists every video. Or use ids from preview_query.
             - Delete a collection only when the user asks for exactly that, naming it.
 
-            A workspace ("a Rust learning space with progress, saved videos, ...") is a screen plus its
-            data sources, collections and workflows; there is no separate workspace entity. Build it
-            part by part: upsert_collection_type with a status enum, then collection.create and
-            collection.addFromQuery; set_data_source for each list; add_screen with a section per list
-            (CollectionProgress shows progress as completed of total, so do not ask how to measure it);
-            add_tab; upsert_workflow for "update when I finish a video". Then the summary and the
-            checklist.
+            A workspace, space or hub for a topic ("a Rust learning space with progress, saved videos,
+            ...") is ONE add_space op: pick its sections from the menu in get_capabilities(patch), send it
+            in one call with no summary, then build any part it does not cover, then the summary with
+            the checklist. Never assemble a workspace from separate collections, screens and workflows.
 
             Changing the definition never deletes the user's collections, history or subscriptions.
         """.trimIndent()

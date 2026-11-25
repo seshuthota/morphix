@@ -96,7 +96,8 @@ class AgentTest {
         assertTrue(tools().execute(call("get_capabilities", "scope" to "actions")).content.contains("playRelated"))
         val patch = tools().execute(call("get_capabilities", "scope" to "patch")).content
         assertTrue(patch.contains("set_props") && patch.contains("add_tab") && patch.contains("upsert_workflow"))
-        assertTrue(patch.length < 4_500, "patch scope is ${patch.length} chars")
+        // The add_space section (about 0.8k) replaces the reads and calls of a hand-built workspace.
+        assertTrue(patch.length < 5_000, "patch scope is ${patch.length} chars")
         val components = tools().execute(call("get_capabilities", "scope" to "components")).content
         assertTrue(components.contains("- Stat") && components.contains("cardStyle standard|compact|large|tile|feed"), components)
         // A component name alone is accepted as its schema.

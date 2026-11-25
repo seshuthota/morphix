@@ -1,7 +1,51 @@
 # Morphix — progress
 
-Last updated: 2026-11-21 (P10 redesign: the Assistant builds one card in checked parts)
+Last updated: 2026-11-25 (P10: topic spaces in one op; the Rust workspace passes live)
 Branch: `phase10` (from `phase9`; nothing pushed)
+
+## P10 — topic spaces, and knowing what is possible (2026-11-25, on `phase10`)
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (692 tests, 0 failures, 1
+skipped: the opt-in live eval).
+
+- **`add_space`** (`agent/.../SpaceBlock.kt`). One op the model writes, expanded by the agent into
+  ordinary ops and actions before the usual checks: collection type with a status enum, the lessons
+  collection filled from a search (default 8, via `collection.addFromQuery`), data sources, a screen
+  with one section per chosen part, `add_tab`, and the completion workflow. Sections: progress,
+  lessons, recent, saved, finished, explore, auto. Existing collections are reused, never created
+  again or refilled. Icon and sections are checked with the valid values in the hint; sections
+  written as objects are read. The call is tagged with the request parts its sections answer, so
+  only the parts it cannot do stay open (for the Rust request: "topics not yet covered").
+- **What can change, in the prompt.** The first run today failed 5 of 8 because the model called
+  hide Shorts and bigger cards impossible without reading anything. The prompt now has a short map
+  of what the app can change, the catalog's action, event and filter names (generated from the
+  catalog), and "impossible only when the map and get_capabilities have no way". Prompt and tool
+  specs went from 6.3k to 9.1k characters (about 2.3k tokens a turn).
+- **Kept parts left unshown.** A text reply while parts are kept (often the summary written as
+  text) is sent back once with a note; if the model still replies in text, the reply ends with
+  "(Nothing was shown or changed yet.)".
+
+### Live runs (Groq `openai/gpt-oss-120b`, laptop, fake data)
+
+| Run | Result | Notes |
+|---|---|---|
+| Full suite, before today's fixes | stopped at 3/8 | 5 refusals or questions without reading |
+| 10 cases (the 5 failures, workspaces) | 8/10 | **Rust workspace passes in 3 tool calls**, first time on any model; both failures wrote the summary as text (fixed) |
+| Full suite with the map (before the generated names) | 46/78 run (59 %) | daily cap (200k tokens per key) hit after 78 cases; 21 not run |
+
+The 32 real failures of the full run: 9 still called a workflow or filter request impossible (mark
+completed on end, a message on pause, unwatched only, under ten minutes, clear the queue): the map
+did not name the actions, events and filters, which the generated names now fix (not re-run yet).
+3 asked a needless question (download the current video, a collections count, a three-column
+grid). About 8 built the wrong thing (a chess screen, a dashboard, a trending music screen, Play
+next / Not interested on a For you tab, play a related video as an action instead of a workflow,
+sleep at the end of the video). 1 patch decode error on an unknown key.
+
+### Not done
+
+- Re-run of the full suite with the generated names (both Groq keys hit the daily cap today; one
+  full suite needs more than one key's 200k tokens per day).
+- Phone test.
 
 ## P10 redesign — one card, built in checked parts (2026-11-21, on `phase10`)
 

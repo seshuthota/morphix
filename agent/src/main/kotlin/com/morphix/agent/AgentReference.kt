@@ -51,6 +51,17 @@ internal object AgentReference {
         )
     }
 
+    /**
+     * The names a model must know exist before it decides something is impossible: every core action,
+     * workflow event and list filter, generated so the prompt cannot fall behind the catalog. The
+     * details stay behind get_capabilities.
+     */
+    fun names(catalog: CapabilityCatalog): String = buildString {
+        appendLine("Workflow and button actions: ${catalog.actions.joinToString { it.name }}.")
+        appendLine("Workflow events: ${catalog.events.joinToString { it.name }}.")
+        append("List filters: ${catalog.sources.flatMap { it.filters }.map { it.name }.distinct().joinToString()}.")
+    }
+
     /** Components and containers with their props, generated from the patch schema. */
     fun components(catalog: CapabilityCatalog): String = buildString {
         val defs = defs(catalog)
@@ -108,6 +119,12 @@ internal object AgentReference {
      */
     val PATCH: String = """
         Ops for propose_changes "ops" (each {"op":"<name>",...}). Ids are yours: lowercase, letters, digits, _ or -.
+        Spaces: a topic workspace in ONE op
+        - add_space {"space":{"id":"rust","title":"Rust learning","topic":"rust","icon":"school","sections":[...]}}
+          builds its tab, screen, data sources, collections and workflow; it fills the lessons with "fill" (default 8)
+          tutorials found by searching "search" (default "<topic> tutorial"). Sections, in screen order:
+          ${SpaceBlock.menu()}.
+          Add other ops after it in the same or a later call to change any piece.
         Layout
         - add_screen {"screen":{"id","title","root":<container>}}  a screen's root is a container
         - insert {"parentId":"<container id>","node":<node>,"index"?:0}  never under "screens"
