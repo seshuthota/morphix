@@ -16,8 +16,10 @@ import org.junit.jupiter.api.Test
 class OpenAiCompatChatModelTest {
     private class FakeHttp(private val replies: MutableList<HttpReply>) : HttpPost {
         val calls = mutableListOf<Triple<String, String?, String>>()
-        override suspend fun post(url: String, bearer: String?, json: String): HttpReply {
+        val sessions = mutableListOf<String?>()
+        override suspend fun post(url: String, bearer: String?, json: String, session: String?): HttpReply {
             calls += Triple(url, bearer, json)
+            sessions += session
             return replies.removeAt(0)
         }
     }
@@ -33,6 +35,22 @@ class OpenAiCompatChatModelTest {
         assertEquals("https://x/v1/chat/completions", ModelProfile("https://x/v1/chat/completions/", "m", emptyList()).chatUrl)
         assertEquals(listOf("a", "b"), ModelProfile.keys("a, b\n"))
         assertTrue("k1" !in profile.toString())
+    }
+
+    @Test
+    fun `every request names its conversation, the same on every turn`() = runTest {
+        val http = FakeHttp(MutableList(3) { ok("""{"role":"assistant","content":"ok"}""") })
+        val client = OpenAiCompatChatModel(profile, http)
+        val system = ChatMessage.System("rules")
+        val first = listOf(system, ChatMessage.User("make it dark"))
+        client.complete(ChatRequest(first, listOf(tool)))
+        client.complete(ChatRequest(first + ChatMessage.Assistant("done") + ChatMessage.User("thanks"), listOf(tool)))
+        client.complete(ChatRequest(listOf(ChatMessage.System("other rules"), ChatMessage.User("add a tab")), listOf(tool)))
+
+        val (a, b, c) = http.sessions
+        assertTrue(a!!.startsWith("morphix-"))
+        assertEquals(a, b)
+        assertTrue(a != c)
     }
 
     @Test

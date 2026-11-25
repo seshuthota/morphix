@@ -36,9 +36,12 @@ data class ModelProfile(
 
 data class HttpReply(val status: Int, val body: String, val headers: Map<String, String> = emptyMap())
 
-/** The one network call the agent makes. Replaceable so the client is tested without a network. */
+/**
+ * The one network call the agent makes. Replaceable so the client is tested without a network.
+ * [session] is sent as `x-opencode-session`; providers that do not use it ignore the header.
+ */
 fun interface HttpPost {
-    suspend fun post(url: String, bearer: String?, json: String): HttpReply
+    suspend fun post(url: String, bearer: String?, json: String, session: String?): HttpReply
 }
 
 class ModelException(val status: Int, message: String, val retryAfterMs: Long? = null) : Exception(message)
@@ -59,7 +62,7 @@ class OpenAiCompatChatModel(
         val keys = profile.apiKeys.ifEmpty { listOf("") }
         var last: HttpReply? = null
         for (key in keys) {
-            val reply = http.post(profile.chatUrl, key.ifEmpty { null }, body)
+            val reply = http.post(profile.chatUrl, key.ifEmpty { null }, body, request.session)
             if (reply.status in 200..299) return decode(reply.body)
             last = reply
             if (reply.status != 401 && reply.status != 429) break
@@ -228,26 +231,28 @@ class UrlConnectionPost(
     private val connectTimeoutMs: Int = 20_000,
     private val readTimeoutMs: Int = 90_000,
 ) : HttpPost {
-    override suspend fun post(url: String, bearer: String?, json: String): HttpReply = withContext(Dispatchers.IO) {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = connectTimeoutMs
-            connection.readTimeout = readTimeoutMs
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", "morphix-agent")
-            bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-            connection.outputStream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val headers = connection.headerFields.entries
-                .filter { it.key != null }
-                .associate { it.key.lowercase() to it.value.orEmpty().joinToString(", ") }
-            HttpReply(status, stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty(), headers)
-        } finally {
-            connection.disconnect()
+    override suspend fun post(url: String, bearer: String?, json: String, session: String?): HttpReply =
+        withContext(Dispatchers.IO) {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = connectTimeoutMs
+                connection.readTimeout = readTimeoutMs
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("User-Agent", "morphix-agent")
+                bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+                session?.let { connection.setRequestProperty("x-opencode-session", it) }
+                connection.outputStream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val headers = connection.headerFields.entries
+                    .filter { it.key != null }
+                    .associate { it.key.lowercase() to it.value.orEmpty().joinToString(", ") }
+                HttpReply(status, stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty(), headers)
+            } finally {
+                connection.disconnect()
+            }
         }
-    }
 }

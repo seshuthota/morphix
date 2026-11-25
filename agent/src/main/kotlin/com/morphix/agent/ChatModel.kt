@@ -34,7 +34,24 @@ data class ToolCall(val id: String, val name: String, val arguments: JsonObject)
 /** A tool the model may call. [parameters] is a JSON Schema object. */
 data class ToolSpec(val name: String, val description: String, val parameters: JsonObject)
 
-data class ChatRequest(val messages: List<ChatMessage>, val tools: List<ToolSpec>)
+data class ChatRequest(
+    val messages: List<ChatMessage>,
+    val tools: List<ToolSpec>,
+    /**
+     * Names the conversation for providers that route and cache by it (OpenCode Go refuses a
+     * request without one). It comes from the first user message, which every later turn and a
+     * resumed conversation still start with, so it stays the same for the whole conversation.
+     */
+    val session: String = sessionOf(messages),
+) {
+    companion object {
+        fun sessionOf(messages: List<ChatMessage>): String {
+            val first = messages.firstNotNullOfOrNull { (it as? ChatMessage.User)?.text }.orEmpty()
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(first.toByteArray(Charsets.UTF_8))
+            return "morphix-" + digest.take(16).joinToString("") { "%02x".format(it) }
+        }
+    }
+}
 
 data class ChatReply(
     val text: String?,
