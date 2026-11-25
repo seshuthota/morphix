@@ -24,7 +24,7 @@ class SleepTimerTest {
         var stops = 0
         override val playback: StateFlow<PlaybackInfo> = MutableStateFlow(PlaybackInfo(isPlaying = true))
         override val player: StateFlow<Player?> = MutableStateFlow(null)
-        override suspend fun play(videoId: String, startPositionMs: Long, audioOnly: Boolean, details: StreamDetails?) = Unit
+        override suspend fun play(videoId: String, startPositionMs: Long?, audioOnly: Boolean, details: StreamDetails?) = Unit
         override fun togglePlayPause() = Unit
         override fun play() = Unit
         override fun pause() {

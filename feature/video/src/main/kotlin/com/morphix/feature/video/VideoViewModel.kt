@@ -9,7 +9,6 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoPreviews
-import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.youtube.DeArrowBranding
@@ -75,7 +74,6 @@ data class VideoUiState(
 class VideoViewModel @Inject constructor(
     private val videoSource: VideoSource,
     private val subscriptionRepository: SubscriptionRepository,
-    private val historyRepository: HistoryRepository,
     private val playbackController: PlaybackController,
     private val playbackQueue: com.morphix.media.PlaybackQueue,
     private val sleepTimer: com.morphix.media.SleepTimer,
@@ -179,10 +177,7 @@ class VideoViewModel @Inject constructor(
             // Back to this page after another video played (related, queue, autoplay): the page
             // and the player must show the same video, so this one resumes where it was left.
             if (playbackController.playback.value.videoId != newVideoId) {
-                viewModelScope.launch {
-                    val resume = runCatching { historyRepository.getPosition(newVideoId) }.getOrNull() ?: 0L
-                    playbackController.play(videoId = newVideoId, startPositionMs = resume, details = loaded)
-                }
+                viewModelScope.launch { playbackController.play(videoId = newVideoId, details = loaded) }
             }
             return
         }
@@ -206,10 +201,8 @@ class VideoViewModel @Inject constructor(
         detailsState.value = DetailsState(isLoading = true, preview = VideoPreviews.get(newVideoId))
 
         viewModelScope.launch {
-            // A link's own start time wins; otherwise the exact spot where it was left.
+            // A link's own start time wins; otherwise (null) the player resumes where it was left.
             val resumePosition = requestedStartMs.takeIf { it > 0 }
-                ?: runCatching { historyRepository.getPosition(newVideoId) }.getOrNull()
-                ?: 0L
             val started = android.os.SystemClock.elapsedRealtime()
             runCatching { videoSource.streamDetails(newVideoId) }
                 // A saved video plays without extraction: its metadata and tracks are on disk.
@@ -431,7 +424,8 @@ class VideoViewModel @Inject constructor(
     fun setLooping(looping: Boolean) = playbackController.setLooping(looping)
 
     fun retryPlayback() {
-        val position = playbackController.playback.value.positionMs
+        // A failed load can report 0; then the saved position (null) is the right place.
+        val position = playbackController.playback.value.positionMs.takeIf { it > 0 }
         viewModelScope.launch {
             playbackController.play(
                 videoId = videoId,

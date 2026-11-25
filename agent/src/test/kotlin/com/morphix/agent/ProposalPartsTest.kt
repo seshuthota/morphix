@@ -475,18 +475,32 @@ class ProposalPartsTest {
         val screen = assertNotNull(e.screens.firstOrNull { it.id == "rust_space" })
         assertEquals("rust_space", e.navigation.tabs.last().screen)
         assertEquals(TabIcon.School, e.navigation.tabs.last().icon)
-        assertTrue(e.collectionTypes.any { type -> type.id == "rust-track" && type.fields.any { it.key == "status" } })
-        assertTrue(e.workflows.any { it.id == "rust-track-status" && it.trigger.event == "playback.completed" })
+        // "Done" is the watch history's completed state: no status field, no workflow to disagree with it.
+        assertTrue(e.collectionTypes.none { it.id.startsWith("rust") })
+        assertTrue(e.workflows.none { it.id.startsWith("rust") })
         assertTrue(e.dataSources.getValue("rust_recent").source == Sources.HISTORY)
         assertEquals(4, (screen.root as com.morphix.runtime.definition.Node.Container).children.size, "auto adds no section")
 
         val actions = assertNotNull(shown.actions).actions
-        assertEquals(Action.CollectionCreate("rust-learning", "Rust learning", "rust-track"), actions.first())
+        assertEquals(Action.CollectionCreate("rust-learning", "Rust learning"), actions.first())
         assertEquals(8, actions.count { it is Action.CollectionAddItem && it.collectionId == "rust-learning" })
         assertTrue(actions.any { it is Action.CollectionCreate && it.id == "rust-saved" })
         assertEquals(RequirementStatus.Unsupported, proposal.requirements.single { it.id == "4" }.status)
         assertTrue(proposal.requirements.filter { it.id != "4" }.all { it.by.isNotEmpty() }, "tagged parts link without by")
         assertTrue(core.performed.isEmpty())
+    }
+
+    @Test
+    fun `a space's Finished list reads the watch history, like its progress bar`() = runTest {
+        val tools = tools()
+        tools.beginRequest()
+        val shown = tools.propose(
+            """{"ops":[{"op":"add_space","space":{"topic":"go","icon":"school","sections":["progress","finished"]}}],"summary":"Added a Go tab"}""",
+            "a Go space",
+        )
+        val finished = assertNotNull(shown.proposal, shown.content).preview.dataSources.getValue("go_finished")
+        assertEquals(com.morphix.core.api.WatchState.Completed, finished.filters.watchState)
+        assertTrue(finished.filters.fieldEquals.isEmpty())
     }
 
     @Test

@@ -3,10 +3,7 @@ package com.morphix.agent
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
-import com.morphix.runtime.definition.ActionSpec
-import com.morphix.runtime.definition.CollectionField
-import com.morphix.runtime.definition.CollectionFieldType
-import com.morphix.runtime.definition.CollectionType
+import com.morphix.core.api.WatchState
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.DefinitionError
@@ -17,9 +14,6 @@ import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.QuerySpec
 import com.morphix.runtime.definition.Screen
 import com.morphix.runtime.definition.TabIcon
-import com.morphix.runtime.definition.Workflow
-import com.morphix.runtime.definition.WorkflowCondition
-import com.morphix.runtime.definition.WorkflowTrigger
 import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -50,9 +44,13 @@ internal object SpaceBlock {
         LESSONS("lessons", "the lessons, filled now with tutorials found by search", listOf("tutorial", "lesson", "course", "learn")),
         RECENT("recent", "videos about the topic in watch history", listOf("recent", "watched", "history")),
         SAVED("saved", "a new saved collection, empty, to save videos into", listOf("saved", "save", "bookmark", "later")),
-        FINISHED("finished", "lessons marked done", listOf("finished", "completed", "done")),
+        FINISHED("finished", "lessons watched (90% or to the end)", listOf("finished", "completed", "done")),
         EXPLORE("explore", "search results for the topic", listOf("explore", "discover", "search", "new videos")),
-        AUTO("auto", "workflow: a lesson watched to the end is marked done", listOf("automatic", "auto", "update", "finish")),
+        AUTO(
+            "auto",
+            "progress updates by itself: a lesson counts as done once watched to 90% or the end",
+            listOf("automatic", "auto", "update", "finish"),
+        ),
         ;
 
         companion object {
@@ -125,20 +123,15 @@ internal object SpaceBlock {
 
         val name = topic.replaceFirstChar { it.uppercase() }
         val tracked = sections.any { it in TRACK_SECTIONS }
-        val type = "$id-track"
         val track = "$id-learning"
         val saved = "$id-saved"
         val source = id.replace('-', '_')
         val ops = mutableListOf<PatchOp>()
         val actions = mutableListOf<JsonObject>()
+        // A lesson is done when the history says so (watched to 90 % or to the end): the progress
+        // bar, the Finished list and "mark as watched" all read that one fact, so there is no
+        // status field or completion workflow that could disagree with it.
         if (tracked) {
-            ops += PatchOp.UpsertCollectionType(
-                CollectionType(
-                    id = type,
-                    name = "$name track",
-                    fields = listOf(CollectionField("status", CollectionFieldType.Enum, listOf("to_learn", "learning", "done"))),
-                ),
-            )
             ops += PatchOp.SetDataSource(
                 "${source}_lessons",
                 QuerySpec.of(Sources.COLLECTION, params = mapOf("collectionId" to track), sort = SortSpec("position"), limit = 100),
@@ -148,7 +141,6 @@ internal object SpaceBlock {
                     put("type", "collection.create")
                     put("id", track)
                     put("name", "$name learning")
-                    put("collectionType", type)
                 }
                 val fill = (space["fill"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: DEFAULT_FILL
                 if (fill > 0) {
@@ -163,7 +155,6 @@ internal object SpaceBlock {
                             },
                         )
                         put("count", fill.coerceAtMost(MAX_FILL))
-                        put("fields", buildJsonObject { put("status", "to_learn") })
                     }
                 }
             }
@@ -225,7 +216,7 @@ internal object SpaceBlock {
                         QuerySpec.of(
                             Sources.COLLECTION,
                             params = mapOf("collectionId" to track),
-                            filters = VideoFilters(fieldEquals = mapOf("status" to "done")),
+                            filters = VideoFilters(watchState = WatchState.Completed),
                             sort = SortSpec("position"),
                             limit = 50,
                         ),
@@ -241,25 +232,8 @@ internal object SpaceBlock {
                     section("explore", "Explore", list("explore", "${source}_explore", "Nothing found for $topic."))
                 }
 
-                Section.AUTO -> ops += PatchOp.UpsertWorkflow(
-                    Workflow(
-                        id = "$type-status",
-                        name = "Mark a $name lesson done when it finishes",
-                        trigger = WorkflowTrigger("playback.completed"),
-                        conditions = listOf(WorkflowCondition.InCollectionOfType(type)),
-                        actions = listOf(
-                            ActionSpec(
-                                "item.setField",
-                                buildJsonObject {
-                                    put("collectionId", buildJsonObject { put("ref", "event.collectionId") })
-                                    put("videoId", buildJsonObject { put("ref", "event.videoId") })
-                                    put("key", "status")
-                                    put("value", "done")
-                                },
-                            ),
-                        ),
-                    ),
-                )
+                // Progress follows watch history on its own; nothing to add.
+                Section.AUTO -> Unit
             }
         }
         ops += PatchOp.AddScreen(Screen(screenId, title, Node.Container("${screenId}_root", ContainerKind.Column, children = children)))

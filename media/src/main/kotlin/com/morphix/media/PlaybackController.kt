@@ -27,10 +27,15 @@ interface PlaybackController {
     val currentDetails: com.morphix.core.model.StreamDetails?
         get() = null
 
-    /** Resolves streams and starts playback. [startPositionMs] > 0 resumes. */
+    /**
+     * Resolves streams and starts playback. [startPositionMs] null resumes where the user left the
+     * video (its saved history position); a number starts exactly there, 0 from the beginning. Only
+     * this method decides the resume point, so no caller can restart a video at 0 by forgetting to
+     * look it up (the latest position is saved, so such a restart overwrote the user's place).
+     */
     suspend fun play(
         videoId: String,
-        startPositionMs: Long = 0L,
+        startPositionMs: Long? = null,
         audioOnly: Boolean = false,
         details: com.morphix.core.model.StreamDetails? = null
     )
@@ -69,3 +74,7 @@ interface PlaybackController {
 
     fun stop()
 }
+
+/** Where a video starts: the explicit position if one is given, else where it was left, else 0. */
+internal suspend fun startPosition(explicit: Long?, saved: suspend () -> Long?): Long =
+    explicit?.coerceAtLeast(0) ?: runCatching { saved() }.getOrNull()?.coerceAtLeast(0) ?: 0L

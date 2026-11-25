@@ -110,7 +110,7 @@ internal class FakePlaybackController : PlaybackController {
         _playback.value = info
     }
 
-    override suspend fun play(videoId: String, startPositionMs: Long, audioOnly: Boolean, details: StreamDetails?) {
+    override suspend fun play(videoId: String, startPositionMs: Long?, audioOnly: Boolean, details: StreamDetails?) {
         played += videoId
     }
 

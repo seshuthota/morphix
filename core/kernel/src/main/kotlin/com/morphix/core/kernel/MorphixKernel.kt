@@ -636,10 +636,8 @@ class MorphixKernel @Inject constructor(
     }
 
     /** Plays a queued video, resuming where the user left it. */
-    private suspend fun playQueued(videoId: String) {
-        val resume = runCatching { historyRepository.getPosition(videoId) }.getOrNull() ?: 0L
-        playbackController.play(videoId, startPositionMs = resume)
-    }
+    // Resumes where the video was left: the controller reads the saved position.
+    private suspend fun playQueued(videoId: String) = playbackController.play(videoId)
 
     private fun publish(command: UiCommand): ActionResult {
         if (_commands.subscriptionCount.value == 0) {

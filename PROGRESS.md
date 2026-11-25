@@ -1,7 +1,38 @@
 # Morphix — progress
 
-Last updated: 2026-11-25 (P10: topic spaces, layout in every request; media notification title fix)
+Last updated: 2026-11-25 (watch position kept across restarts; one meaning of "done" in spaces)
 Branch: `phase10` (from `phase9`; nothing pushed)
+
+## Watch position and "done" (2026-11-25, on `phase10`)
+
+Build state: `./gradlew spotlessCheck test assembleDebug` **passes** (699 tests, 0 failures, 1
+skipped).
+
+Reported on the phone: background listening, paused, app reopened about an hour later, and the
+video started from the beginning with the timestamp lost. Three causes found in the code:
+
+1. **Starts at 0 that skipped the saved position.** `PlaybackController.play(videoId)` defaulted
+   to 0; the `play` action (workflows, Assistant), autoplay of the next queued and the related
+   video, and the player's retry used that default. History keeps the latest position (so going
+   back works), so a restart at 0 overwrote the real spot after about a second. Now
+   `startPositionMs` is nullable and null means "resume from history" (`startPosition`), decided
+   only in the controller; the video screen and the queue no longer look it up themselves. Retry
+   passes its position only when it is above 0.
+2. **A dead player connection was kept for ever.** When Android stops the paused playback
+   service, the app's `MediaController` disconnects; the controller kept using it (play did
+   nothing, state read as position 0). Now a disconnect is noticed (`MediaController.Listener`):
+   the last state stays, a disconnected controller is never read, and play / play-pause reconnects
+   and resumes from the saved position.
+3. (Not a loss, but the same family) the retry button used the player's position even when a
+   failed load reported 0.
+
+Not verified on the phone yet (it needs the background-pause scenario again).
+
+**One meaning of "done" in learning spaces.** The progress bar counted watch history (90 % or the
+end), while the Finished list read a `status` field set by a workflow only at the very end, so they
+could disagree. `add_space` now uses watch history for both: the Finished list filters
+`watchState = completed`, and there is no status field or completion workflow. "auto" is accepted
+and adds nothing (progress follows history by itself). The live Rust case accepts either design.
 
 ## P10 — topic spaces, and knowing what is possible (2026-11-25, on `phase10`)
 

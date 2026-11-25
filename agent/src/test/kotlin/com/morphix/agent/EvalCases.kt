@@ -905,25 +905,22 @@ object EvalCases {
                     done = setOf("progress", "recent", "saved", "automatic|after a tutorial"),
                     unsupported = setOf("topics"),
                 ),
+                // Progress may follow watch history (add_space) or a status field set by a workflow;
+                // either way there is a filled collection with a progress bar over it.
                 actions = { list ->
-                    val created = list.filterIsInstance<Action.CollectionCreate>().firstOrNull()
-                    created?.type != null &&
+                    list.filterIsInstance<Action.CollectionCreate>().any { created ->
                         list.filterIsInstance<Action.CollectionAddItem>().any { it.collectionId == created.id }
+                    }
                 },
             ) { e ->
-                e.collectionTypes.any { it.fields.any { field -> field.key == "status" } } &&
-                    e.allComponents().any { it.component == ComponentNames.COLLECTION_PROGRESS } &&
+                e.allComponents().any { it.component == ComponentNames.COLLECTION_PROGRESS } &&
                     e.screens.any { screen ->
                         screen.root.components().any { node ->
                             e.queryOf(node)?.let {
                                 it.source == Sources.HISTORY && it.param("q").orEmpty().contains("rust", ignoreCase = true)
                             } == true
                         }
-                    } &&
-                    e.workflowOn("playback.completed") {
-                        it.hasCondition { condition -> condition is WorkflowCondition.InCollectionOfType } &&
-                            it.runs("item.setField")
-                    } != null
+                    }
             },
             scripted = false,
         ),

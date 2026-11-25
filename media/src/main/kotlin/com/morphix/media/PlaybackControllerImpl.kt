@@ -52,6 +52,7 @@ class PlaybackControllerImpl @Inject constructor(
     private val sponsorBlock: SponsorBlockClient,
     private val segmentModel: SegmentModelStore,
     private val segmentPredictor: SegmentPredictor,
+    private val history: com.morphix.data.local.HistoryRepository,
 ) : PlaybackController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -133,7 +134,8 @@ class PlaybackControllerImpl @Inject constructor(
         }
     }
 
-    override suspend fun play(videoId: String, startPositionMs: Long, audioOnly: Boolean, details: com.morphix.core.model.StreamDetails?) {
+    override suspend fun play(videoId: String, startPositionMs: Long?, audioOnly: Boolean, details: com.morphix.core.model.StreamDetails?) {
+        val start = startPosition(startPositionMs) { history.getPosition(videoId) }
         playMutex.withLock {
             // Audio-only is a mode: a new video keeps it until the user turns video back on.
             this.audioOnly = audioOnly || this.audioOnly
@@ -141,7 +143,7 @@ class PlaybackControllerImpl @Inject constructor(
             audioTrackOverride = null
             recoveryJob?.cancel()
             recovery.reset(videoId)
-            start(videoId, startPositionMs, details)
+            start(videoId, start, details)
         }
     }
 
@@ -273,9 +275,24 @@ class PlaybackControllerImpl @Inject constructor(
         _playback.update { it.copy(isBuffering = false, errorMessage = failure.userMessage, failure = failure) }
     }
 
-    override fun togglePlayPause() = onController { if (it.isPlaying) it.pause() else it.play() }
+    override fun togglePlayPause() {
+        val c = controller?.takeIf { it.isConnected } ?: return resumeLost()
+        scope.launch { if (c.isPlaying) c.pause() else c.play() }
+    }
 
-    override fun play() = onController { it.play() }
+    override fun play() {
+        val c = controller?.takeIf { it.isConnected } ?: return resumeLost()
+        scope.launch { c.play() }
+    }
+
+    /**
+     * Play pressed after the playback service went away (Android stops it after a long pause): the
+     * video starts again from its saved position instead of the dead player doing nothing.
+     */
+    private fun resumeLost() {
+        val id = _playback.value.videoId ?: return
+        scope.launch { play(id) }
+    }
 
     override fun pause() = onController { it.pause() }
 
@@ -378,11 +395,15 @@ class PlaybackControllerImpl @Inject constructor(
     }
 
     private suspend fun awaitController(): MediaController {
-        controller?.let { return it }
+        controller?.takeIf { it.isConnected }?.let { return it }
         return connectMutex.withLock {
-            controller?.let { return it }
+            controller?.takeIf { it.isConnected }?.let { return it }
             val c = withContext(Dispatchers.Main.immediate) {
-                val future = MediaController.Builder(context, sessionToken()).buildAsync()
+                val future = MediaController.Builder(context, sessionToken())
+                    .setListener(object : MediaController.Listener {
+                        override fun onDisconnected(controller: MediaController) = lost(controller)
+                    })
+                    .buildAsync()
                 withContext(Dispatchers.IO) { future.get() }
             }
             attach(c)
@@ -395,6 +416,20 @@ class PlaybackControllerImpl @Inject constructor(
         context,
         ComponentName(context, MorphixPlaybackService::class.java),
     )
+
+    /**
+     * The service released its player (Android stops a paused media service after a while). The
+     * last known video and position stay on screen and in history; the next play reconnects and
+     * resumes from the saved position. A disconnected controller reports position 0, so it must not
+     * be read again.
+     */
+    private fun lost(c: MediaController) {
+        if (controller !== c) return
+        controller = null
+        _player.value = null
+        _playback.update { it.copy(isPlaying = false, isBuffering = false, isReady = false) }
+        runCatching { c.release() }
+    }
 
     private fun attach(c: MediaController) {
         _player.value = c
@@ -444,6 +479,8 @@ class PlaybackControllerImpl @Inject constructor(
     }
 
     private fun updateState(player: Player) {
+        // A controller that lost its service reads as an empty player at 0: keep the last state.
+        if (player is MediaController && !player.isConnected) return
         val duration = player.duration.let { if (it > 0 && it != C.TIME_UNSET) it else 0L }
         val metadata = player.mediaMetadata
         val lastVideo = lastDetails?.video
