@@ -251,6 +251,8 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         }
 
         var assistantOpen by rememberSaveable { mutableStateOf(false) }
+        // Settings → AI model opens the Assistant straight into its model settings.
+        var assistantModel by rememberSaveable { mutableStateOf(false) }
 
         // Always reachable, whatever the definition's tabs look like.
         val shellMenuFor: @Composable (Boolean) -> Unit = { withSearch ->
@@ -588,7 +590,11 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                     },
                                     menu = shellMenu,
                                     onOpenWorkflowRuns = { stack.add(WorkflowRunsDestination) },
-                                    onOpenDownloads = { stack.add(DownloadsDestination) }
+                                    onOpenDownloads = { stack.add(DownloadsDestination) },
+                                    onOpenAssistantModel = {
+                                        assistantModel = true
+                                        assistantOpen = true
+                                    }
                                 )
                             }
                             entry<WorkflowRunsDestination> {
@@ -677,7 +683,13 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         }
 
         if (assistantOpen) {
-            AssistantSheet(onDismiss = { assistantOpen = false })
+            AssistantSheet(
+                onDismiss = {
+                    assistantOpen = false
+                    assistantModel = false
+                },
+                openModel = assistantModel,
+            )
         }
 
         addToCollectionVideo?.let { videoId ->

@@ -71,12 +71,17 @@ private val EXAMPLES = listOf(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AssistantSheet(onDismiss: () -> Unit, viewModel: AssistantViewModel = hiltViewModel(),) {
+fun AssistantSheet(
+    onDismiss: () -> Unit,
+    /** Opens straight into the model settings (from Settings → Assistant model). */
+    openModel: Boolean = false,
+    viewModel: AssistantViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
     var input by rememberSaveable { mutableStateOf("") }
-    var modelDialog by rememberSaveable { mutableStateOf(false) }
+    var modelDialog by rememberSaveable { mutableStateOf(openModel) }
     var memoryDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.entries.size, state.busy) {
@@ -124,6 +129,9 @@ fun AssistantSheet(onDismiss: () -> Unit, viewModel: AssistantViewModel = hiltVi
                     .padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (!state.model.isConfigured) {
+                    item { NoModelCard(onAdd = { modelDialog = true }) }
+                }
                 if (state.entries.isEmpty()) {
                     item {
                         Text(
@@ -201,6 +209,28 @@ fun AssistantSheet(onDismiss: () -> Unit, viewModel: AssistantViewModel = hiltVi
             onProbe = viewModel::probe,
             onDismiss = { modelDialog = false },
         )
+    }
+}
+
+/**
+ * Shown while no AI model is set up: the scripted demo only knows a few fixed requests, so the
+ * way to a real Assistant is one tap away instead of behind the small Model button.
+ */
+@Composable
+private fun NoModelCard(onAdd: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        modifier = Modifier.fillMaxWidth().testTag("assistant-no-model"),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Set up an AI model", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Without one, the Assistant is a demo that answers only a few fixed requests. Add any " +
+                    "OpenAI-compatible provider with its address, model name and key.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(onClick = onAdd, modifier = Modifier.testTag("assistant-no-model-add")) { Text("Add a model") }
+        }
     }
 }
 

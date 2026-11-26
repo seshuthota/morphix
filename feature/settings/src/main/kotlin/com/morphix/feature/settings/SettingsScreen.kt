@@ -53,6 +53,8 @@ fun SettingsScreen(
     onOpenExperienceDebug: (() -> Unit)? = null,
     onOpenWorkflowRuns: (() -> Unit)? = null,
     onOpenDownloads: (() -> Unit)? = null,
+    /** Opens the Assistant's model settings; null hides the row. */
+    onOpenAssistantModel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
@@ -218,6 +220,7 @@ fun SettingsScreen(
         onOpenExperienceDebug = onOpenExperienceDebug,
         onOpenWorkflowRuns = onOpenWorkflowRuns,
         onOpenDownloads = onOpenDownloads,
+        onOpenAssistantModel = onOpenAssistantModel,
         onSponsorBlock = viewModel::setSponsorBlock,
         onDeArrow = viewModel::setDeArrow,
         onPictureInPicture = viewModel::setPictureInPicture,
@@ -349,6 +352,7 @@ internal fun SettingsContent(
     onOpenExperienceDebug: (() -> Unit)? = null,
     onOpenWorkflowRuns: (() -> Unit)? = null,
     onOpenDownloads: (() -> Unit)? = null,
+    onOpenAssistantModel: (() -> Unit)? = null,
     onSponsorBlock: (Boolean) -> Unit = {},
     onDeArrow: (Boolean) -> Unit = {},
     onPictureInPicture: (Boolean) -> Unit = {},
@@ -385,6 +389,15 @@ internal fun SettingsContent(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
         ) {
+            if (onOpenAssistantModel != null) {
+                SettingsSection("Assistant")
+                ListItem(
+                    headlineContent = { Text("AI model") },
+                    supportingContent = { Text("The provider, model and key the Assistant uses") },
+                    modifier = Modifier.clickable(onClick = onOpenAssistantModel).testTag("settings-assistant-model")
+                )
+                HorizontalDivider()
+            }
             SettingsSection("Appearance")
             ChoiceRow(
                 title = "Theme",
