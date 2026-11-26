@@ -60,8 +60,86 @@ class SettingsViewModel @Inject constructor(
     private val importedHistory: ImportedHistoryRepository,
     private val usage: UsageStore,
     @ApplicationContext private val context: Context,
-    private val segmentModelStore: com.morphix.media.SegmentModelStore
+    private val segmentModelStore: com.morphix.media.SegmentModelStore,
+    private val appBackup: com.morphix.data.local.backup.AppBackup
 ) : ViewModel() {
+
+    /** The automatic backup in Downloads/Morphix: when it was last written, if ever. */
+    private val _backup = MutableStateFlow(BackupUi())
+    val backup: StateFlow<BackupUi> = _backup
+
+    fun refreshBackup() {
+        viewModelScope.launch { _backup.value = BackupUi(appBackup.latestAutoBackup()?.savedAt, loaded = true) }
+    }
+
+    fun backUpNow() {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            val result = runCatching { appBackup.backUpNow() }
+            _busy.value = false
+            _message.value = result.fold(
+                onSuccess = {
+                    if (it !=
+                        null
+                    ) {
+                        "Backed up to Downloads/Morphix"
+                    } else {
+                        "Automatic backup needs Android 10 or newer; use Save a copy"
+                    }
+                },
+                onFailure = { "Backup failed: ${it.message ?: "could not write the file"}" }
+            )
+            refreshBackup()
+        }
+    }
+
+    fun saveBackup(uri: Uri) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            val result = runCatching { appBackup.saveTo(uri) }
+            _busy.value = false
+            _message.value = result.fold(
+                onSuccess = { "Backup saved" },
+                onFailure = { "Backup failed: ${it.message ?: "could not write the file"}" }
+            )
+        }
+    }
+
+    /** A backup file the user picked, waiting for them to confirm that it replaces everything. */
+    private val _pendingRestore = MutableStateFlow<PendingRestore?>(null)
+    val pendingRestore: StateFlow<PendingRestore?> = _pendingRestore
+
+    fun checkRestore(uri: Uri) {
+        viewModelScope.launch {
+            val manifest = runCatching { appBackup.inspect(uri) }.getOrNull()
+            if (manifest == null) {
+                _message.value = "That file is not a Morphix backup"
+            } else {
+                _pendingRestore.value = PendingRestore(uri, manifest.createdAt)
+            }
+        }
+    }
+
+    fun cancelRestore() {
+        _pendingRestore.value = null
+    }
+
+    /** Stages the picked backup and restarts the app, which swaps it in before anything opens. */
+    fun confirmRestore() {
+        val pending = _pendingRestore.value ?: return
+        _pendingRestore.value = null
+        _busy.value = true
+        viewModelScope.launch {
+            val result = runCatching { appBackup.stageRestore(pending.uri) }
+            _busy.value = false
+            result.fold(
+                onSuccess = { com.morphix.data.local.backup.AppBackup.restart(context) },
+                onFailure = { _message.value = it.message ?: "That backup could not be read" }
+            )
+        }
+    }
 
     /** Notification access is what lets the "Continue in Morphix" tile read YouTube's session. */
     private val _handoff = MutableStateFlow(HandoffSettings())
@@ -619,3 +697,8 @@ enum class Palette(val label: String, val seed: String?, val style: String, val 
         }
     }
 }
+
+/** The Backup section: [savedAt] is the automatic copy's time, null when there is none yet. */
+data class BackupUi(val savedAt: Long? = null, val loaded: Boolean = false)
+
+data class PendingRestore(val uri: Uri, val createdAt: Long)

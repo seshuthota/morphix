@@ -43,6 +43,11 @@ class DatabaseDaoTest {
     }
 
     @Test
+    fun `the version constant matches the schema Room opens`() {
+        assertEquals(MorphixDatabase.VERSION, database.openHelper.readableDatabase.version)
+    }
+
+    @Test
     fun `subscribing twice keeps one row and the original timestamp`() = runTest {
         val dao = database.subscriptionDao()
         val original = SubscriptionEntity(

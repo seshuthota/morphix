@@ -314,9 +314,37 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
 
         // The latest saved layout could not be loaded at launch: say so, once, instead of letting
         // the tabs change silently.
+        // A fresh start (no saved layout, as after "Clear data") offers the automatic backup.
+        var restoreOffer by remember { mutableStateOf<RestoreOffer?>(null) }
+        val context = LocalContext.current
+        val showError: (String) -> Unit = { message -> scope.launch { snackbar.showSnackbar(message) } }
+        val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { viewModel.restoreFrom(it, context, showError) }
+        }
         LaunchedEffect(Unit) {
             // The report lands just after the experience is published, so wait for it.
             val report = viewModel.engineState.mapNotNull { it.loadReport }.first()
+            if (viewModel.takeRestoredNotice()) {
+                snackbar.showSnackbar("Your Morphix data was restored from the backup")
+                return@LaunchedEffect
+            }
+            viewModel.restoreOffer(report)?.let { offer ->
+                if (offer.uri != null) {
+                    restoreOffer = offer
+                } else {
+                    val result = snackbar.showSnackbar(
+                        message = "Starting fresh. Have a Morphix backup file?",
+                        actionLabel = "Restore",
+                        duration = SnackbarDuration.Long
+                    )
+                    if (result ==
+                        SnackbarResult.ActionPerformed
+                    ) {
+                        restorePicker.launch(arrayOf("application/zip", "application/octet-stream"))
+                    }
+                }
+                return@LaunchedEffect
+            }
             val message = viewModel.takeLoadNotice(report) ?: return@LaunchedEffect
             val result = snackbar.showSnackbar(
                 message = message,
@@ -658,6 +686,31 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
 
         managedCollection?.let { (collection, change) ->
             ManageCollectionDialog(collection = collection, change = change, onDismiss = { managedCollection = null })
+        }
+
+        restoreOffer?.let { offer ->
+            val saved = offer.savedAt?.let {
+                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))
+            }
+            AlertDialog(
+                onDismissRequest = { restoreOffer = null },
+                title = { Text("Restore your Morphix data?") },
+                text = {
+                    Text(
+                        "A backup from ${saved ?: "earlier"} is in Downloads/Morphix: your subscriptions, history, " +
+                            "collections, layout and settings. Morphix restarts to restore it."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        restoreOffer = null
+                        offer.uri?.let { viewModel.restoreFrom(it, context, showError) }
+                    }) { Text("Restore") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { restoreOffer = null }) { Text("Start fresh") }
+                }
+            )
         }
 
         when (val state = handoff) {

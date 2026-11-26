@@ -56,6 +56,7 @@ class AppViewModel @Inject constructor(
     /** Recent searches and suggestions for definition SearchBars. */
     val searchAssist: com.morphix.search.AppSearchAssist,
     networkMonitor: com.morphix.media.NetworkMonitor,
+    private val appBackup: com.morphix.data.local.backup.AppBackup,
 ) : ViewModel() {
 
     init {
@@ -89,6 +90,35 @@ class AppViewModel @Inject constructor(
     fun takeLoadNotice(report: com.morphix.runtime.engine.LoadReport?): String? {
         val message = loadNotice(report) ?: return null
         return message.takeIf { loadNoticeShown.compareAndSet(false, true) }
+    }
+
+    /**
+     * On a fresh start (an empty layout store, as after "Clear data"): the automatic backup this
+     * app made of earlier data, if one is in Downloads/Morphix. Null when there is none to offer.
+     */
+    suspend fun restoreOffer(report: com.morphix.runtime.engine.LoadReport?): RestoreOffer? {
+        if (report !is com.morphix.runtime.engine.LoadReport.Seeded ||
+            com.morphix.data.local.backup.AppBackup.restoredThisLaunch
+        ) {
+            return null
+        }
+        if (!restoreOfferShown.compareAndSet(false, true)) return null
+        val found = appBackup.latestAutoBackup() ?: return RestoreOffer(null, null)
+        val manifest = appBackup.offerRestore(found) ?: return null
+        return RestoreOffer(found.uri, manifest.createdAt)
+    }
+
+    /** "Restored your data" once, on the launch right after a restore. */
+    fun takeRestoredNotice(): Boolean =
+        com.morphix.data.local.backup.AppBackup.restoredThisLaunch && restoredNoticeShown.compareAndSet(false, true)
+
+    /** Checks and stages the backup, then restarts the app to apply it; returns the error otherwise. */
+    fun restoreFrom(uri: android.net.Uri, context: android.content.Context, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { appBackup.stageRestore(uri) }
+                .onSuccess { com.morphix.data.local.backup.AppBackup.restart(context) }
+                .onFailure { onError(it.message ?: "That backup could not be read.") }
+        }
     }
 
     /** The snackbar's one-tap Undo. */
@@ -220,6 +250,8 @@ class AppViewModel @Inject constructor(
 
     fun onAppBackgrounded() {
         if (!backgroundPlayRequested && !settings.value.backgroundPlayback) playbackController.pause()
+        // Leaving the app is a quiet moment for the automatic copy (at most every few hours).
+        appBackup.autoBackupSoon()
     }
 
     fun onScreenOpened(screenId: String) = kernel.onScreenOpened(screenId)
@@ -234,6 +266,8 @@ class AppViewModel @Inject constructor(
 
         /** Per process, not per view model: the launch's load report is shown at most once. */
         val loadNoticeShown = java.util.concurrent.atomic.AtomicBoolean(false)
+        val restoreOfferShown = java.util.concurrent.atomic.AtomicBoolean(false)
+        val restoredNoticeShown = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 }
 
@@ -249,3 +283,9 @@ sealed interface HandoffState {
 
     data class Choose(val request: HandoffRequest, val candidates: List<VideoItem>) : HandoffState
 }
+
+/**
+ * A fresh start's restore offer: [uri] is the automatic backup to restore (saved at [savedAt]), or
+ * null when none was found and the user can pick a file instead.
+ */
+data class RestoreOffer(val uri: android.net.Uri?, val savedAt: Long?)

@@ -53,6 +53,9 @@ class MorphixApplication : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
+        // A restore picked in the app is swapped in here, before Hilt builds anything that opens
+        // the database.
+        com.morphix.data.local.backup.AppBackup.applyPendingRestore(this)
         super.onCreate()
         // NewPipe's extractor configuration is process global; initialize once, offline-safe.
         newPipeInitializer.initializeNow()

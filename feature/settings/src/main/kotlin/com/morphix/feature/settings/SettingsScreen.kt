@@ -68,10 +68,26 @@ fun SettingsScreen(
     val undoMessage by viewModel.undoMessage.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val segmentModel by viewModel.segmentModel.collectAsStateWithLifecycle()
+    val backup by viewModel.backup.collectAsStateWithLifecycle()
+    val pendingRestore by viewModel.pendingRestore.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         viewModel.refreshHandoff()
+        viewModel.refreshBackup()
+    }
+    val saveBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(com.morphix.data.local.backup.AppBackup.MIME)
+    ) { uri -> uri?.let(viewModel::saveBackup) }
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(viewModel::checkRestore) }
+    pendingRestore?.let { pending ->
+        RestoreConfirmDialog(
+            createdAt = pending.createdAt,
+            onConfirm = viewModel::confirmRestore,
+            onDismiss = viewModel::cancelRestore
+        )
     }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var confirmResetForYou by remember { mutableStateOf(false) }
@@ -214,6 +230,15 @@ fun SettingsScreen(
         onDeleteSegmentModel = viewModel::deleteSegmentModel,
         modifier = modifier,
         menu = menu,
+        backup = {
+            BackupSection(
+                state = backup,
+                busy = busy,
+                onBackUpNow = viewModel::backUpNow,
+                onSaveCopy = { saveBackupLauncher.launch("morphix-backup.zip") },
+                onRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
+            )
+        },
         forYou = {
             ForYouSection(
                 state = forYou,
@@ -336,7 +361,8 @@ internal fun SettingsContent(
     onDeleteSegmentModel: () -> Unit = {},
     modifier: Modifier = Modifier,
     menu: @Composable () -> Unit = {},
-    forYou: @Composable () -> Unit = {}
+    forYou: @Composable () -> Unit = {},
+    backup: @Composable () -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier,
@@ -536,6 +562,9 @@ internal fun SettingsContent(
 
             HorizontalDivider()
             forYou()
+
+            HorizontalDivider()
+            backup()
 
             HorizontalDivider()
             SettingsSection("Data")
@@ -841,7 +870,7 @@ internal fun SuggestionsSection(
 }
 
 @Composable
-private fun SettingsSection(title: String) {
+internal fun SettingsSection(title: String) {
     Text(
         text = title,
         style = MaterialTheme.typography.titleSmall,

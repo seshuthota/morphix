@@ -57,6 +57,12 @@ abstract class MorphixDatabase : RoomDatabase() {
     companion object {
         const val NAME = "morphix.db"
 
+        /**
+         * The schema version, the same as `@Database(version)` (Room's processor needs a literal
+         * there; a test checks they match). A backup from a higher version cannot be restored.
+         */
+        const val VERSION = 7
+
         /** v2 denormalizes the channel avatar into the feed cache. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(database: SupportSQLiteDatabase) {
