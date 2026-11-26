@@ -97,6 +97,13 @@ class DataSourceHandle internal constructor(
     /** Set by [refresh]: the user asked, so the next held result is shown at once. */
     private var applyNextHeld = false
 
+    /**
+     * Set when a page's cursor expired and the list restarted from the first page. The user
+     * scrolled for more, so the restarted rows follow what is shown (held or not) and the
+     * spinner at the end stops; they are not offered as "New videos".
+     */
+    private var restartedForMore = false
+
     init {
         observe()
     }
@@ -112,6 +119,7 @@ class DataSourceHandle internal constructor(
 
                     is QueryState.Failed -> {
                         applyNextHeld = false
+                        restartedForMore = false
                         _state.update {
                             it.copy(
                                 hasLoaded = true,
@@ -130,6 +138,20 @@ class DataSourceHandle internal constructor(
                         val shown = _state.value
                         // Last time's list only fills an empty screen; what is shown stays.
                         if (result.saved && shown.rows.isNotEmpty()) return@collect
+                        if (restartedForMore) {
+                            restartedForMore = false
+                            cursor = result.cursor
+                            _state.update {
+                                it.copy(
+                                    rows = (it.rows + rows).distinctBy { row -> row.key },
+                                    hasLoaded = true,
+                                    error = null,
+                                    isLoadingMore = false,
+                                    canLoadMore = result.cursor != null,
+                                )
+                            }
+                            return@collect
+                        }
                         if (result.held && !applyNextHeld && shown.rows.isNotEmpty() &&
                             shown.rows.map { it.key } != rows.map { it.key }
                         ) {
@@ -196,8 +218,9 @@ class DataSourceHandle internal constructor(
                 }
 
                 is PageResult.Failed -> if (page.code == PageFailureCodes.EXPIRED) {
-                    // Restart from the first page; the old rows stay until new ones arrive.
+                    // Restart from the first page; the old rows stay and the new ones follow them.
                     cursor = null
+                    restartedForMore = true
                     observe()
                 } else {
                     _state.update {
@@ -212,6 +235,7 @@ class DataSourceHandle internal constructor(
     fun applyPending() {
         val pending = _state.value.pending ?: return
         pageJob?.cancel()
+        restartedForMore = false
         cursor = pendingCursor
         pendingCursor = null
         _state.update {
@@ -230,6 +254,7 @@ class DataSourceHandle internal constructor(
         cursor = null
         pendingCursor = null
         applyNextHeld = true
+        restartedForMore = false
         _state.update { it.copy(isRefreshing = true, pending = null) }
         observe()
     }

@@ -1,7 +1,6 @@
 package com.morphix.runtime.engine
 
 import com.morphix.runtime.definition.DefaultIds
-import com.morphix.runtime.definition.findNode
 import com.morphix.runtime.definition.DefinitionErrorCodes
 import com.morphix.runtime.definition.DemoPatches
 import com.morphix.runtime.definition.ExperienceCodec
@@ -10,12 +9,13 @@ import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.ThemeSpec
 import com.morphix.runtime.definition.VersionSource
 import com.morphix.runtime.definition.defaultExperience
-import kotlinx.coroutines.test.runTest
-import org.junit.jupiter.api.Test
+import com.morphix.runtime.definition.findNode
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 
 class DefinitionEngineTest {
 
@@ -116,7 +116,9 @@ class DefinitionEngineTest {
         val good = ExperienceCodec.encode(defaultExperience().copy(contentRules = defaultExperience().contentRules.copy(hideShorts = true)))
         store.commit(StoredVersion("good", null, good, VersionSource.Manual, "good", null, 1))
         store.commit(StoredVersion("bad1", "good", "{broken", VersionSource.Agent, "bad", null, 2))
-        store.commit(StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":5", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3))
+        store.commit(
+            StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":5", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3)
+        )
 
         val report = assertIs<LoadReport.FellBack>(engine.start())
         assertEquals("bad2", report.brokenId)
@@ -133,6 +135,14 @@ class DefinitionEngineTest {
         assertEquals("bad", report.brokenId)
         assertEquals(defaultExperience(), engine.current)
         assertEquals(report.versionId, store.headId)
+    }
+
+    @Test
+    fun `a recovery to the default keeps the user's seed settings`() = runTest {
+        store.commit(StoredVersion("bad", null, """{"schemaVersion":1}""", VersionSource.Agent, "bad", null, 1))
+        val seeded = defaultExperience().copy(theme = defaultExperience().theme.copy(pureBlack = true))
+        assertIs<LoadReport.BuiltInDefault>(engine.start(seed = { seeded }))
+        assertEquals(seeded, engine.current)
     }
 
     @Test
@@ -187,9 +197,11 @@ class DefinitionEngineTest {
         val first = engine.start(upgrade = { experience, from ->
             upgrades++
             assertEquals(1, from)
-            experience.copy(videoScreen = com.morphix.runtime.definition.VideoScreenSpec(
-                player = com.morphix.runtime.definition.PlayerSpec(defaultSpeed = 1.5f),
-            ))
+            experience.copy(
+                videoScreen = com.morphix.runtime.definition.VideoScreenSpec(
+                    player = com.morphix.runtime.definition.PlayerSpec(defaultSpeed = 1.5f),
+                )
+            )
         })
         val report = assertIs<LoadReport.Upgraded>(first)
         assertEquals(1, report.fromVersion)

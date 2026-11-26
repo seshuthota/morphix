@@ -231,6 +231,33 @@ class QueryRuntimeTest {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
+class ExpiredFeedPageTest {
+    @Test
+    fun `an expired page on For you adds the restarted rows instead of waiting behind New videos`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val core = FakeCore()
+            val results = kotlinx.coroutines.flow.MutableSharedFlow<com.morphix.core.api.QueryState>()
+            core.remoteFlows[Sources.RECOMMENDED] = kotlinx.coroutines.flow.flow { results.collect { emit(it) } }
+            val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+            val handle = QueryRuntime(core, scope).handle(Query(Sources.RECOMMENDED, limit = 50))
+            results.emit(com.morphix.core.api.QueryState.Data(listOf(video("a"), video("b")), "1"))
+
+            // Scrolled to the end after a long pause: the cursor has expired and the feed restarts.
+            core.expireNextCursor = true
+            handle.loadMore()
+            // The restarted feed arrives held, as every rebuild of "For you" does.
+            results.emit(com.morphix.core.api.QueryState.Data(listOf(video("c"), video("a")), "1", held = true))
+
+            val state = handle.state.value
+            assertFalse(state.isLoadingMore, "the spinner at the end of the list stops")
+            assertEquals(listOf("a", "b", "c"), state.rows.map { (it as Row.Video).id }, "what was shown stays; new rows follow")
+            assertEquals(null, state.pending)
+            assertTrue(state.canLoadMore)
+            scope.cancel()
+        }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class ScreenControllerTest {
 
     private fun setup(experience: Experience = defaultExperience()) =

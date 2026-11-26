@@ -121,7 +121,7 @@ class DefinitionEngine(
             val version = commitLocked(seeded, parentId = null, VersionSource.Default, "Default experience", null)
             LoadReport.Seeded(version.id)
         } else {
-            loadWithFallback(head, upgrade)
+            loadWithFallback(head, upgrade, seed)
         }
         _state.value = _state.value.copy(loadReport = report)
         report
@@ -130,6 +130,7 @@ class DefinitionEngine(
     private suspend fun loadWithFallback(
         head: StoredVersion,
         upgrade: suspend (Experience, Int) -> Experience,
+        seed: suspend () -> Experience,
     ): LoadReport {
         val headErrors = when (val decoded = ExperienceCodec.decodeValid(head.json, catalog)) {
             is DecodeResult.Ok -> return publishLoaded(head, decoded.value, upgrade)
@@ -153,7 +154,9 @@ class DefinitionEngine(
             cursor = candidate.parentId
             steps++
         }
-        val version = commitLocked(defaultExperience(), parentId = null, VersionSource.Default, "Recovered: built-in default", null)
+        // The seed carries the user's theme and speed from settings; a recovery keeps them too.
+        val recovered = seed().takeIf { ExperienceValidator.validate(it, catalog).isEmpty() } ?: defaultExperience()
+        val version = commitLocked(recovered, parentId = null, VersionSource.Default, "Recovered: built-in default", null)
         return LoadReport.BuiltInDefault(head.id, version.id, headErrors)
     }
 
@@ -190,6 +193,7 @@ class DefinitionEngine(
         val current = _state.value.experience ?: return notLoaded()
         when (val result = DefinitionPipeline.apply(current, patch, catalog)) {
             is PatchResult.Rejected -> ApplyResult.Rejected(result.errors)
+
             is PatchResult.Applied -> {
                 if (result.experience == current) {
                     ApplyResult.Committed(_state.value.head!!.id, current, result.warnings)
@@ -225,6 +229,7 @@ class DefinitionEngine(
         val parent = store.get(parentId) ?: return UndoResult.NothingToUndo
         when (val decoded = ExperienceCodec.decodeValid(parent.json, catalog)) {
             is DecodeResult.Failed -> UndoResult.Failed(decoded.errors)
+
             is DecodeResult.Ok -> {
                 if (!store.moveHead(parent.id)) return UndoResult.NothingToUndo
                 publish(parent, decoded.value)
@@ -241,10 +246,13 @@ class DefinitionEngine(
         val current = _state.value.experience ?: return notLoaded()
         val target = store.get(versionId)
             ?: return ApplyResult.Rejected(
-                listOf(DefinitionError("unknown_version", versionId, "Version '$versionId' does not exist.", "Pick a version from the list.")),
+                listOf(
+                    DefinitionError("unknown_version", versionId, "Version '$versionId' does not exist.", "Pick a version from the list.")
+                ),
             )
         when (val decoded = ExperienceCodec.decodeValid(target.json, catalog)) {
             is DecodeResult.Failed -> ApplyResult.Rejected(decoded.errors)
+
             is DecodeResult.Ok -> {
                 if (decoded.value == current) {
                     ApplyResult.Committed(_state.value.head?.id ?: versionId, current)
