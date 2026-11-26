@@ -18,6 +18,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
@@ -100,12 +103,20 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
             trendingSlice(extractor, extractor.initialPage)
         } else {
             // "all": one chart failing (YouTube changes them often) must not empty the others.
-            val charts = MIXED_KIOSKS.map { id ->
-                runCatching {
-                    val extractor = service.kioskList.getExtractorById(id, null)
-                    extractor.fetchPage()
-                    extractor.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() }
-                }.onFailure { if (it is CancellationException) throw it }
+            // The charts load side by side: one after another took over 30 s on a slow phone.
+            val charts = coroutineScope {
+                MIXED_KIOSKS.map { id ->
+                    async {
+                        runCatching {
+                            val extractor = service.kioskList.getExtractorById(id, null)
+                            extractor.fetchPage()
+                            extractor.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() }
+                        }.onFailure {
+                            if (it is CancellationException) throw it
+                            Log.w(TAG, "Trending chart $id failed: ${it.javaClass.simpleName}: ${it.message}")
+                        }
+                    }
+                }.awaitAll()
             }
             if (charts.all { it.isFailure }) throw charts.first().exceptionOrNull()!!
             SimplePagedResult(interleave(charts.map { it.getOrDefault(emptyList()) }))

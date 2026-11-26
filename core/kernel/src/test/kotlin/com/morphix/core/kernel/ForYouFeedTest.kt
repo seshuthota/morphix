@@ -7,6 +7,7 @@ import com.morphix.data.local.InterestSource
 import com.morphix.data.local.RecommendationFeedback
 import com.morphix.data.local.imports.ImportedWatch
 import com.morphix.data.local.repo.InterestProfileStoreImpl
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -56,6 +57,45 @@ class ForYouFeedTest {
         feed.build(history, RecommendationFeedback(mutedTopics = setOf("Cooking")))
         assertEquals("labels are stored, not asked for again", 1, asked.size)
         assertEquals(listOf("Rust"), profile.interests.value.map { it.label })
+    }
+
+    @Test
+    fun `with nothing watched the feed starts from trending`() = runTest {
+        val source = FakeVideoSource().apply {
+            trendingVideos = listOf(
+                testVideo("t1").item,
+                testVideo("t2").item.copy(channelId = "UCt1", channelName = "Channel t1"),
+                testVideo("t3").item.copy(isShort = true),
+                testVideo("t4").item
+            )
+        }
+        val feed = ForYouFeed(
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            clock = { now },
+            fetchContext = Dispatchers.Unconfined
+        )
+        val result = feed.build(emptyList())
+        // One video per channel, no Shorts, each marked as trending.
+        assertEquals(listOf("t1", "t4"), result.map { it.item.id })
+        assertTrue(result.all { it.reason == "Trending" })
+    }
+
+    @Test
+    fun `a dismissed trending video does not come back in the starter feed`() = runTest {
+        val source = FakeVideoSource().apply { trendingVideos = listOf(testVideo("t1").item, testVideo("t2").item) }
+        val feed = ForYouFeed(
+            source,
+            FakeRelatedCacheRepository(),
+            FakeFeedRepository(),
+            FakeSubscriptionRepository(),
+            clock = { now },
+            fetchContext = Dispatchers.Unconfined
+        )
+        val result = feed.build(emptyList(), RecommendationFeedback(notInterested = setOf("t1")))
+        assertEquals(listOf("t2"), result.map { it.item.id })
     }
 
     @Test

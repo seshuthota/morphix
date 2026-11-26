@@ -15,6 +15,11 @@ import com.morphix.data.local.RelatedCacheRepository
 import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.local.VideoSignals
 import com.morphix.data.youtube.VideoSource
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -44,10 +49,15 @@ internal class ForYouFeed(
     private val importedHistory: ImportedHistoryRepository? = null,
     private val labelsEnabled: suspend () -> Boolean = { true },
     private val learningEnabled: suspend () -> Boolean = { true },
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Where the trending fetch runs, apart from the build that waits for it. */
+    fetchContext: CoroutineContext = Dispatchers.IO
 ) {
     private val channelUploads = mutableMapOf<String, Pair<Long, List<VideoItem>>>()
-    private var trendingCache: Pair<Long, List<VideoItem>>? = null
+
+    @Volatile private var trendingCache: Pair<Long, List<VideoItem>>? = null
+    private var trendingFetch: Deferred<List<VideoItem>?>? = null
+    private val fetchScope = CoroutineScope(SupervisorJob() + fetchContext)
 
     /** The cache age this build accepts: the hour TTLs, or [FRESH_TTL_MS] when fresh is asked for. */
     @Volatile private var ttl = Long.MAX_VALUE
@@ -84,6 +94,7 @@ internal class ForYouFeed(
             ForYouRanker.channelAffinity(history, now),
             profile?.affinity.orEmpty().map { it.copy(score = it.score * ImportedProfile.affinityShare(importedShare)) }
         )
+        FeedLog.d("build: profile ready at ${clock() - started} ms")
         val subscriptions = subscriptionRepository.subscriptions.first()
         val subscribed = subscriptions.map { it.channelId }.toSet()
 
@@ -104,6 +115,7 @@ internal class ForYouFeed(
             signals = signals + withLabels(seedSignals(unfetched), history, importedTopics.keys)
             seeds = seeds.filterNot { muted(signals, it) }
         }
+        FeedLog.d("build: ${seeds.size} seeds ready at ${clock() - started} ms")
         val titles = history.associate { it.videoId to it.title } +
             imported?.watches.orEmpty().associate { it.videoId to it.title }
         val topics = signals.mapValues { (id, s) ->
@@ -122,7 +134,10 @@ internal class ForYouFeed(
             .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Subscription) }
         frequentChannelUploads(affinity, subscribed + feedback.hiddenChannels, now)
             .forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.FrequentChannel) }
-        trending(now).forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
+        FeedLog.d("build: ${uploads.size} channel uploads at ${clock() - started} ms")
+        val trending = trending(now)
+        FeedLog.d("build: ${trending.size} trending at ${clock() - started} ms")
+        trending.forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
         // What watching says you like decides the topics; what is new decides the videos.
         val channelNames = history.associate { it.videoId to it.channelName.orEmpty() } +
             imported?.watches.orEmpty().associate { it.videoId to it.channelName.orEmpty() }
@@ -132,6 +147,7 @@ internal class ForYouFeed(
         topicUploads(searches, now)
             .forEach { (label, share, item) -> uploads += ForYouRanker.Candidate(item, ForYouRanker.Origin.Topic, label, share) }
 
+        FeedLog.d("build: topic searches done at ${clock() - started} ms")
         // What was offered near the top on earlier days and not watched makes room for the rest.
         val today = Math.floorDiv(now, DAY_MS)
         val importedIds = profile?.watchedIds.orEmpty()
@@ -164,9 +180,18 @@ internal class ForYouFeed(
             justShown = justShown
         )
         val (unseen, seen) = ranked.partition { it.item.id !in justShown }
-        val result = (unseen + seen).map { scored ->
+        val personal = (unseen + seen).map { scored ->
             RankedVideo(scored.item, reasonFor(scored, titles, importedTopics.keys))
         }
+        // The ranker keeps only trending that matches what you watch. With little or nothing
+        // watched yet (a new install, cleared data) that leaves an empty or near-empty feed, so
+        // the rest is filled with trending as it is, behind everything personal.
+        val result = personal + starterFill(
+            personal,
+            trending,
+            excluded = history.map { it.videoId }.toSet() + feedback.notInterested + importedIds,
+            hiddenChannels = feedback.hiddenChannels + feedback.notInterestedChannels
+        )
         runCatching { relatedCache.saveLastFeed(result.map { it.item }) }
         val top = result.take(SHOWN_TOP).map { it.item.id }
         synchronized(this) {
@@ -180,6 +205,26 @@ internal class ForYouFeed(
         top.forEach { id -> updated[id] = (updated[id].orEmpty() + today).distinct() }
         runCatching { relatedCache.saveShownDays(updated) }
         return result
+    }
+
+    /**
+     * Trending videos that top up a feed shorter than [STARTER_MIN]: no Shorts, nothing watched or
+     * dismissed, no hidden channel, and one video per channel so a single chart does not take over.
+     */
+    private fun starterFill(
+        personal: List<RankedVideo>,
+        trending: List<VideoItem>,
+        excluded: Set<String>,
+        hiddenChannels: Set<String>
+    ): List<RankedVideo> {
+        if (personal.size >= STARTER_MIN) return emptyList()
+        val have = personal.map { it.item.id }.toMutableSet()
+        val channels = mutableSetOf<String>()
+        return trending.filter { item ->
+            val key = ForYouRanker.channelKey(item.channelName, item.channelUrl, item.channelId)
+            !item.isShort && item.id !in excluded && (key == null || key !in hiddenChannels) &&
+                have.add(item.id) && (key == null || channels.add(key))
+        }.take(STARTER_MIN - personal.size).map { RankedVideo(it, "Trending") }
     }
 
     /** The derived import profile, kept until the import changes. */
@@ -380,18 +425,32 @@ internal class ForYouFeed(
         return signals.mapValues { (id, s) -> labels[id]?.let { s.copy(topic = it) } ?: s }
     }
 
-    /** The first trending page, at most once an hour; the ranker keeps only what matches. */
+    /**
+     * The first trending page, at most once an hour. The fetch runs apart from the build: a slow
+     * network gives up waiting after [TRENDING_WAIT_MS] (a blocking extractor call ignores a plain
+     * timeout), and the fetch still lands in the cache for the next build.
+     */
     private suspend fun trending(now: Long): List<VideoItem> {
         trendingCache?.let { (at, items) -> if (now - at < minOf(TRENDING_TTL_MS, ttl)) return items }
-        val items = withTimeoutOrNull(CHANNEL_TIMEOUT_MS) {
-            runCatching { videoSource.trending(null).items }.getOrNull()
-        } ?: return trendingCache?.second.orEmpty()
-        trendingCache = now to items
-        return items
+        val fetch = synchronized(this) {
+            trendingFetch?.takeIf { it.isActive } ?: fetchScope.async {
+                runCatching { videoSource.trending(null).items }
+                    .onFailure { FeedLog.d("trending failed: ${it.javaClass.simpleName}: ${it.message}") }
+                    .getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.also { trendingCache = clock() to it }
+            }.also { trendingFetch = it }
+        }
+        return withTimeoutOrNull(TRENDING_WAIT_MS) { fetch.await() } ?: trendingCache?.second.orEmpty()
     }
 
     internal companion object {
         const val TRENDING_TTL_MS = 60 * 60 * 1000L
+
+        const val TRENDING_WAIT_MS = 12_000L
+
+        /** A feed shorter than this is topped up with trending ([starterFill]). */
+        const val STARTER_MIN = 40
         const val LABEL_TIMEOUT_MS = 20_000L
         const val LABEL_TAGS = 10
         const val MAX_LABEL_LENGTH = 40
