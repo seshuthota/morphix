@@ -181,22 +181,6 @@ class DefinitionEngineTest {
     }
 
     @Test
-    fun `restore commits a version as a new head and can be undone`() = runTest {
-        engine.start()
-        val base = store.headId!!
-        engine.apply(DemoPatches.theme, summary = "Theme")
-        val themed = store.headId
-        val restored = assertIs<ApplyResult.Committed>(engine.restore(base))
-        assertEquals(defaultExperience(), engine.current)
-        assertEquals("Restore ${base.take(8)}", engine.state.value.head!!.summary)
-        assertEquals(themed, store.head()!!.parentId)
-        assertTrue("v2" in store.versions)
-        assertIs<UndoResult.Undone>(engine.undoLast())
-        assertEquals(ThemeMode.Dark, engine.current!!.theme.mode)
-        assertEquals(restored.versionId, "v2")
-    }
-
-    @Test
     fun `schema 1 head is upgraded and committed once`() = runTest {
         val v1 = """
             {"schemaVersion":1,

@@ -21,10 +21,6 @@ data object SettingsDestination : Destination
 @Serializable
 data object WorkflowRunsDestination : Destination
 
-/** Native Version history: list stored definitions and restore one (committed as a new version). */
-@Serializable
-data object VersionHistoryDestination : Destination
-
 /** Native list of videos saved for offline playback. */
 @Serializable
 data object DownloadsDestination : Destination

@@ -29,6 +29,10 @@ data class StoredVersion(
 /**
  * The port the definition engine stores versions through (review R1). `data/local` implements it
  * with Room and owns the atomic "insert version + move head" transaction and pruning.
+ *
+ * Only the current layout and the one before it are kept: the built-in default is always there to
+ * reset to, and one step back is enough for Undo and for recovering from a layout that fails to load.
+ * There is no long version history.
  */
 interface DefinitionVersionStore {
     /** The version the head points at, or null when nothing is stored yet. */
@@ -36,7 +40,7 @@ interface DefinitionVersionStore {
 
     suspend fun get(id: String): StoredVersion?
 
-    /** Atomically inserts [version] and moves the head to it, then prunes. */
+    /** Atomically inserts [version] and moves the head to it, then drops all but the head and its parent. */
     suspend fun commit(version: StoredVersion)
 
     /** Moves the head to an existing version (undo, fallback). Returns false when [id] is unknown. */
@@ -46,7 +50,7 @@ interface DefinitionVersionStore {
     suspend fun list(limit: Int): List<StoredVersion>
 
     companion object {
-        const val MAX_VERSIONS = 200
-        const val KEEP_ANCESTORS = 50
+        /** The head and its parent. */
+        const val MAX_VERSIONS = 2
     }
 }

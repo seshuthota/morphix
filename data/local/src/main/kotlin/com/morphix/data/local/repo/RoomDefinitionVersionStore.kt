@@ -52,22 +52,11 @@ class RoomDefinitionVersionStore @Inject constructor(
         dao.newest(limit.coerceIn(1, DefinitionVersionStore.MAX_VERSIONS)).map { it.toStored() }
     }
 
-    /**
-     * Keeps at most [DefinitionVersionStore.MAX_VERSIONS]; deletes the oldest versions that are
-     * neither the head nor one of the head's last [DefinitionVersionStore.KEEP_ANCESTORS] ancestors.
-     */
+    /** Keeps the head and its parent (the one step Undo goes back to); deletes every other version. */
     private suspend fun prune(headId: String) {
-        val excess = dao.count() - DefinitionVersionStore.MAX_VERSIONS
-        if (excess <= 0) return
         val links = dao.oldestFirst()
-        val parents = links.associate { it.id to it.parentId }
-        val keep = mutableSetOf(headId)
-        var cursor = parents[headId]
-        while (cursor != null && keep.size <= DefinitionVersionStore.KEEP_ANCESTORS) {
-            if (!keep.add(cursor)) break
-            cursor = parents[cursor]
-        }
-        val victims = links.asSequence().map { it.id }.filterNot { it in keep }.take(excess).toList()
+        val keep = setOfNotNull(headId, links.firstOrNull { it.id == headId }?.parentId)
+        val victims = links.map { it.id }.filterNot { it in keep }
         victims.chunked(500).forEach { dao.delete(it) }
     }
 

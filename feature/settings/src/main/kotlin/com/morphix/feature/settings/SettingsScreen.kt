@@ -703,7 +703,7 @@ internal fun ForYouSection(
             headlineContent = { Text("Make For you Home's main feed") },
             supportingContent = {
                 Text(
-                    "Replaces Latest and Trending on Home with the endless For you feed. Your other changes stay; undo from Version history."
+                    "Replaces Latest and Trending on Home with the endless For you feed. Your other changes stay; undo from the ⋮ menu."
                 )
             },
             trailingContent = { TextButton(onClick = onUpgradeHome) { Text("Apply") } },
@@ -809,7 +809,7 @@ internal fun ForYouSection(
         ListItem(
             headlineContent = { Text("Customisable search and channel pages") },
             supportingContent = {
-                Text("Search and channel pages become part of your layout, so the Assistant can change them. Undo from Version history.")
+                Text("Search and channel pages become part of your layout, so the Assistant can change them. Undo from the ⋮ menu.")
             },
             trailingContent = { TextButton(onClick = onUseLayoutSearchAndChannel) { Text("Use") } },
             modifier = Modifier.testTag("search-channel-upgrade")
@@ -819,7 +819,7 @@ internal fun ForYouSection(
         ListItem(
             headlineContent = { Text("Remove unused demo screens") },
             supportingContent = {
-                Text("The early Tutorials and Learning tracks screens have no tab any more. Undo from Version history.")
+                Text("The early Tutorials and Learning tracks screens have no tab any more. Undo from the ⋮ menu.")
             },
             trailingContent = { TextButton(onClick = onRemoveDemoScreens) { Text("Remove") } }
         )

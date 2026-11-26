@@ -22,8 +22,8 @@ import androidx.compose.ui.platform.testTag
 
 /**
  * The shell's always-reachable safety net (plan §4.6). It sits on every top-level screen, so a
- * definition can lose its Library tab, or any tab, without locking the user out of Settings, Undo,
- * Version history or Reset.
+ * definition can lose its Library tab, or any tab, without locking the user out of Settings, Undo
+ * or Reset.
  */
 @Composable
 fun ShellOverflowMenu(
@@ -33,7 +33,6 @@ fun ShellOverflowMenu(
     onSearch: (() -> Unit)? = null,
     onSettings: () -> Unit,
     onUndo: () -> Unit,
-    onVersionHistory: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -76,13 +75,6 @@ fun ShellOverflowMenu(
                 },
             )
             DropdownMenuItem(
-                text = { Text("Version history") },
-                onClick = {
-                    open = false
-                    onVersionHistory()
-                },
-            )
-            DropdownMenuItem(
                 text = { Text("Reset to default") },
                 onClick = {
                     open = false
@@ -95,7 +87,7 @@ fun ShellOverflowMenu(
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset to default?") },
-            text = { Text("The built-in experience becomes the current version. You can undo this from Version history.") },
+            text = { Text("Your layout goes back to the built-in one. Undo last change brings your layout back. Your collections, history and subscriptions are not touched.") },
             confirmButton = {
                 TextButton(
                     onClick = {

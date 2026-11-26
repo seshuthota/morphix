@@ -60,20 +60,19 @@ class RoomDefinitionVersionStoreTest {
     }
 
     @Test
-    fun `parent chain and head move for undo`() = runTest {
+    fun `undo moves the head one step back`() = runTest {
         store.commit(version("a", null, 1))
         store.commit(version("b", "a", 2))
         store.commit(version("c", "b", 3))
         val head = store.head()!!
         assertTrue(store.moveHead(head.parentId!!))
         assertEquals("b", store.head()!!.id)
-        assertEquals("a", store.head()!!.parentId)
         assertFalse(store.moveHead("missing"))
         assertEquals("b", store.head()!!.id)
-        // A new commit after undo branches from the new head; the undone version is kept.
+        // A new commit after undo replaces the undone version.
         store.commit(version("d", "b", 4))
         assertEquals("d", store.head()!!.id)
-        assertNotNull(store.get("c"))
+        assertNull(store.get("c"))
     }
 
     @Test
@@ -86,36 +85,30 @@ class RoomDefinitionVersionStoreTest {
     }
 
     @Test
-    fun `pruning keeps at most 200 and never the head or its last 50 ancestors`() = runTest {
-        // v0 (oldest) .. v198 in one chain.
+    fun `only the current layout and the one before it are kept`() = runTest {
         var parent: String? = null
-        repeat(DefinitionVersionStore.MAX_VERSIONS - 1) { i ->
+        repeat(10) { i ->
             store.commit(version("v$i", parent, i.toLong()))
             parent = "v$i"
         }
-        // Undo back to v10, then branch: x is the 200th version, y the 201st.
-        assertTrue(store.moveHead("v10"))
-        store.commit(version("x", "v10", 1_000L))
-        store.commit(version("y", "x", 1_001L))
-
         assertEquals(DefinitionVersionStore.MAX_VERSIONS, database.definitionDao().count())
-        assertEquals("y", store.head()!!.id)
-        // v0..v10 are the oldest rows but ancestors of the head, so they survive; the oldest
-        // unprotected row (v11, on the abandoned branch) is the one pruned.
-        (0..10).forEach { assertNotNull("v$it pruned", store.get("v$it")) }
-        assertNull(store.get("v11"))
-        assertNotNull(store.get("v12"))
+        assertEquals(listOf("v9", "v8"), store.list(10).map { it.id })
+        assertEquals("v8", store.head()!!.parentId)
     }
 
     @Test
-    fun `pruning removes the oldest unprotected versions first`() = runTest {
-        var parent: String? = null
-        repeat(DefinitionVersionStore.MAX_VERSIONS + 5) { i ->
-            store.commit(version("v$i", parent, i.toLong()))
-            parent = "v$i"
+    fun `an install with a long history drops it at the next change`() = runTest {
+        // Rows written before the cap, as an older build kept them.
+        val dao = database.definitionDao()
+        repeat(50) { i ->
+            dao.insert(
+                com.morphix.data.local.db.DefinitionVersionEntity(
+                    "old$i", if (i == 0) null else "old${i - 1}", "{}", "manual", "s", null, i.toLong(),
+                ),
+            )
         }
-        assertEquals(DefinitionVersionStore.MAX_VERSIONS, database.definitionDao().count())
-        (0 until 5).forEach { assertNull(store.get("v$it")) }
-        assertNotNull(store.get("v5"))
+        dao.setHead(com.morphix.data.local.db.DefinitionHeadEntity(versionId = "old49"))
+        store.commit(version("new", "old49", 100))
+        assertEquals(listOf("new", "old49"), store.list(10).map { it.id })
     }
 }

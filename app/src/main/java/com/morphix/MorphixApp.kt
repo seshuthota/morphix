@@ -102,7 +102,6 @@ import com.morphix.feature.video.FloatingMiniPlayer
 import com.morphix.feature.video.PictureInPictureVideo
 import com.morphix.feature.video.VideoScreen
 import com.morphix.feature.video.rememberInPictureInPicture
-import com.morphix.history.VersionHistoryScreen
 import com.morphix.navigation.ChannelDestination
 import com.morphix.navigation.DebugDestination
 import com.morphix.navigation.DownloadsDestination
@@ -110,7 +109,6 @@ import com.morphix.navigation.DynamicDestination
 import com.morphix.navigation.ExperienceDebugDestination
 import com.morphix.navigation.SearchDestination
 import com.morphix.navigation.SettingsDestination
-import com.morphix.navigation.VersionHistoryDestination
 import com.morphix.navigation.VideoDestination
 import com.morphix.navigation.WorkflowRunsDestination
 import com.morphix.runtime.definition.Experience
@@ -264,7 +262,6 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                 onUndo = {
                     viewModel.undoDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
                 },
-                onVersionHistory = { stack.add(VersionHistoryDestination) },
                 onReset = {
                     viewModel.resetDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
                 }
@@ -348,12 +345,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                 return@LaunchedEffect
             }
             val message = viewModel.takeLoadNotice(report) ?: return@LaunchedEffect
-            val result = snackbar.showSnackbar(
-                message = message,
-                actionLabel = "History",
-                duration = SnackbarDuration.Long
-            )
-            if (result == SnackbarResult.ActionPerformed) stack.add(VersionHistoryDestination)
+            snackbar.showSnackbar(message = message, duration = SnackbarDuration.Long)
         }
 
         // The Quick Settings tile found the video: open it, or ask which one it was.
@@ -603,12 +595,6 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                     menu = shellMenu
                                 )
                             }
-                            entry<VersionHistoryDestination> {
-                                VersionHistoryScreen(
-                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                    menu = shellMenu
-                                )
-                            }
                             entry<DownloadsDestination> {
                                 DownloadsScreen(
                                     onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
@@ -781,7 +767,6 @@ private fun NavKey.screenId(): String = when (this) {
     ExperienceDebugDestination -> "debug.experience"
     SearchDestination -> "search"
     SettingsDestination -> "settings"
-    VersionHistoryDestination -> "versions"
     DownloadsDestination -> "downloads"
     WorkflowRunsDestination -> "workflows"
     DebugDestination -> "debug"

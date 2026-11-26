@@ -245,38 +245,6 @@ class DefinitionEngine(
         }
     }
 
-    /** Commits an existing version's definition as the new head, so the restore can itself be undone. */
-    suspend fun restore(
-        versionId: String,
-        summary: String? = null,
-    ): ApplyResult = mutex.withLock {
-        val current = _state.value.experience ?: return notLoaded()
-        val target = store.get(versionId)
-            ?: return ApplyResult.Rejected(
-                listOf(
-                    DefinitionError("unknown_version", versionId, "Version '$versionId' does not exist.", "Pick a version from the list.")
-                ),
-            )
-        when (val decoded = ExperienceCodec.decodeValid(target.json, catalog)) {
-            is DecodeResult.Failed -> ApplyResult.Rejected(decoded.errors)
-
-            is DecodeResult.Ok -> {
-                if (decoded.value == current) {
-                    ApplyResult.Committed(_state.value.head?.id ?: versionId, current)
-                } else {
-                    val version = commitLocked(
-                        decoded.value,
-                        _state.value.head?.id,
-                        VersionSource.Manual,
-                        summary ?: "Restore ${versionId.take(8)}",
-                        null,
-                    )
-                    ApplyResult.Committed(version.id, decoded.value)
-                }
-            }
-        }
-    }
-
     /** Commits the built-in default as a new, undoable version. */
     suspend fun resetToDefault(): ApplyResult = mutex.withLock {
         _state.value.experience ?: return notLoaded()

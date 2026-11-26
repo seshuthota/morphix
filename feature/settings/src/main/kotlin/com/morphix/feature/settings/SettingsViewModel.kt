@@ -190,7 +190,7 @@ class SettingsViewModel @Inject constructor(
             val result = definitionEngine.apply(suggestion.patch, source = VersionSource.Manual, summary = suggestion.title)
             _message.value = when (result) {
                 is ApplyResult.Rejected -> "Layout not changed: ${result.errors.first().message}"
-                else -> "Done: ${suggestion.title}. Undo from the menu or Version history."
+                else -> "Done: ${suggestion.title}. Undo from the ⋮ menu."
             }
         }
     }
@@ -349,7 +349,7 @@ class SettingsViewModel @Inject constructor(
             val result = definitionEngine.apply(patch, source = VersionSource.Manual, summary = HomeUpgrades.FOR_YOU_SUMMARY)
             _message.value = when (result) {
                 is ApplyResult.Rejected -> "Home not changed: ${result.errors.first().message}"
-                else -> "For you is now Home's main feed. Undo from the menu or Version history."
+                else -> "For you is now Home's main feed. Undo from the ⋮ menu."
             }
         }
     }
@@ -365,7 +365,7 @@ class SettingsViewModel @Inject constructor(
             val result = definitionEngine.apply(patch, source = VersionSource.Manual, summary = HomeUpgrades.YOUR_TASTE_SUMMARY)
             _message.value = when (result) {
                 is ApplyResult.Rejected -> "Library not changed: ${result.errors.first().message}"
-                else -> "Your taste is now a Library tab. Undo from the menu or Version history."
+                else -> "Your taste is now a Library tab. Undo from the ⋮ menu."
             }
         }
     }
@@ -374,7 +374,7 @@ class SettingsViewModel @Inject constructor(
     fun groupHistoryByDate() = applyUpgrade(
         HomeUpgrades::historyByDate,
         HomeUpgrades.HISTORY_BY_DATE_SUMMARY,
-        done = "History is grouped by day. Undo from the menu or Version history.",
+        done = "History is grouped by day. Undo from the ⋮ menu.",
         nothing = "History is already grouped by day"
     )
 
@@ -382,7 +382,7 @@ class SettingsViewModel @Inject constructor(
     fun removeDemoScreens() = applyUpgrade(
         HomeUpgrades::removeDemoScreens,
         HomeUpgrades.DEMO_CLEANUP_SUMMARY,
-        done = "Removed the unused demo screens. Undo from the menu or Version history.",
+        done = "Removed the unused demo screens. Undo from the ⋮ menu.",
         nothing = "There are no unused demo screens"
     )
 
@@ -390,7 +390,7 @@ class SettingsViewModel @Inject constructor(
     fun useLayoutSearchAndChannel() = applyUpgrade(
         SearchAndChannel::upgrade,
         SearchAndChannel.UPGRADE_SUMMARY,
-        done = "Search and channel pages now come from your layout. Undo from the menu or Version history.",
+        done = "Search and channel pages now come from your layout. Undo from the ⋮ menu.",
         nothing = "Search and channel pages already come from your layout"
     )
 
@@ -425,7 +425,7 @@ class SettingsViewModel @Inject constructor(
             val result = definitionEngine.apply(patch, source = VersionSource.Manual, summary = HomeUpgrades.HISTORY_SEARCH_SUMMARY)
             _message.value = when (result) {
                 is ApplyResult.Rejected -> "Library not changed: ${result.errors.first().message}"
-                else -> "History now has a search field. Undo from the menu or Version history."
+                else -> "History now has a search field. Undo from the ⋮ menu."
             }
         }
     }
