@@ -125,7 +125,9 @@ import com.morphix.runtime.ui.CollectionChangeKind
 import com.morphix.runtime.ui.DynamicScreen
 import com.morphix.runtime.ui.toThemeProps
 import com.morphix.workflows.WorkflowRunsScreen
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 
 /** The shell's back stack root for a tab or navigate target. */
@@ -308,6 +310,20 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                 )
                 if (result == SnackbarResult.ActionPerformed) viewModel.undoDefinition()
             }
+        }
+
+        // The latest saved layout could not be loaded at launch: say so, once, instead of letting
+        // the tabs change silently.
+        LaunchedEffect(Unit) {
+            // The report lands just after the experience is published, so wait for it.
+            val report = viewModel.engineState.mapNotNull { it.loadReport }.first()
+            val message = viewModel.takeLoadNotice(report) ?: return@LaunchedEffect
+            val result = snackbar.showSnackbar(
+                message = message,
+                actionLabel = "History",
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) stack.add(VersionHistoryDestination)
         }
 
         // The Quick Settings tile found the video: open it, or ask which one it was.

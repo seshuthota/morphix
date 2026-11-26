@@ -37,11 +37,16 @@ sealed interface LoadReport {
         val versionId: String,
     ) : LoadReport
 
-    /** The head was invalid; the nearest valid ancestor became the head. */
+    /**
+     * The head was invalid; the nearest valid ancestor became the head (upgraded first when it was
+     * an older schema, in which case [versionId] is the upgraded copy). [restoredAt] is when the
+     * restored version was first saved, so the user can be told which layout came back.
+     */
     data class FellBack(
         val brokenId: String,
         val versionId: String,
         val errors: List<DefinitionError>,
+        val restoredAt: Long = 0,
     ) : LoadReport
 
     /** No stored version was usable; the built-in default was committed. */
@@ -142,14 +147,16 @@ class DefinitionEngine(
             val candidate = store.get(cursor) ?: break
             val decoded = ExperienceCodec.decodeValid(candidate.json, catalog)
             if (decoded is DecodeResult.Ok) {
+                // Still a fallback when the ancestor also needs an upgrade: the broken head is the
+                // news the user has to hear, not the schema step.
                 if (needsUpgrade(candidate)) {
                     val upgraded = upgrade(decoded.value, fromVersion(candidate))
                     val version = commitLocked(upgraded, candidate.id, VersionSource.Default, upgradeSummary(), null)
-                    return LoadReport.Upgraded(fromVersion(candidate), candidate.id, version.id)
+                    return LoadReport.FellBack(head.id, version.id, headErrors, candidate.createdAt)
                 }
                 store.moveHead(candidate.id)
                 publish(candidate, decoded.value)
-                return LoadReport.FellBack(head.id, candidate.id, headErrors)
+                return LoadReport.FellBack(head.id, candidate.id, headErrors, candidate.createdAt)
             }
             cursor = candidate.parentId
             steps++

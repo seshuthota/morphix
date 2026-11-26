@@ -82,6 +82,15 @@ class AppViewModel @Inject constructor(
         viewModelScope.launch { kernel.perform(action) }
     }
 
+    /**
+     * The message for a launch that could not load the latest saved layout, handed out once per
+     * process (a new activity must not repeat it), or null.
+     */
+    fun takeLoadNotice(report: com.morphix.runtime.engine.LoadReport?): String? {
+        val message = loadNotice(report) ?: return null
+        return message.takeIf { loadNoticeShown.compareAndSet(false, true) }
+    }
+
     /** The snackbar's one-tap Undo. */
     fun undoDefinition() {
         viewModelScope.launch { definitionEngine.undoLast() }
@@ -222,6 +231,9 @@ class AppViewModel @Inject constructor(
     private companion object {
         /** A position below this is not worth resuming at. */
         const val RESUME_MIN_MS = 5_000L
+
+        /** Per process, not per view model: the launch's load report is shown at most once. */
+        val loadNoticeShown = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 }
 

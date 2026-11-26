@@ -123,9 +123,22 @@ class DefinitionEngineTest {
         val report = assertIs<LoadReport.FellBack>(engine.start())
         assertEquals("bad2", report.brokenId)
         assertEquals("good", report.versionId)
+        assertEquals(1, report.restoredAt)
         assertEquals(DefinitionErrorCodes.SCHEMA_TOO_NEW, report.errors.single().code)
         assertEquals("good", store.headId)
         assertTrue(engine.current!!.contentRules.hideShorts)
+    }
+
+    @Test
+    fun `a broken head over an older schema ancestor is still reported as a fallback`() = runTest {
+        val old = ExperienceCodec.encode(defaultExperience()).replace("\"schemaVersion\":5", "\"schemaVersion\":4")
+        store.commit(StoredVersion("old", null, old, VersionSource.Manual, "old", null, 7))
+        store.commit(StoredVersion("bad", "old", "{broken", VersionSource.Agent, "bad", null, 8))
+
+        val report = assertIs<LoadReport.FellBack>(engine.start())
+        assertEquals("bad", report.brokenId)
+        assertEquals(7, report.restoredAt)
+        assertEquals(report.versionId, store.headId)
     }
 
     @Test
