@@ -232,7 +232,7 @@ class AgentTools(
 
             LIST_USER_DATA -> ToolOutcome(listUserData(call.arguments.text("kind") ?: "collections"))
 
-            PREVIEW_QUERY -> ToolOutcome(previewQuery(call.arguments["query"], call.arguments["sample"]))
+            PREVIEW_QUERY -> ToolOutcome(previewQuery(call.arguments["query"], call.arguments["sample"], request))
 
             // perform_actions is no longer offered, but a model that remembers it from an earlier
             // conversation still gets the same result: actions are a propose_changes without ops.
@@ -407,7 +407,7 @@ class AgentTools(
         else -> error("unknown_kind", "Unknown kind '$kind'.", "Use collections, subscriptions or history.")
     }
 
-    private suspend fun previewQuery(argument: JsonElement?, sample: JsonElement?): String {
+    private suspend fun previewQuery(argument: JsonElement?, sample: JsonElement?, request: String = ""): String {
         val sampleRows = ((sample as? JsonPrimitive)?.content?.toIntOrNull() ?: SAMPLE_ROWS).coerceIn(1, MAX_SAMPLE_ROWS)
         val element = argument.asObject()
             ?: return error("invalid_query", "query must be an object.", "Pass {\"source\": \"feed\", ...}.")
@@ -434,6 +434,7 @@ class AgentTools(
                 put("ok", true)
                 put("count", state.rows.size)
                 put("more", state.cursor != null)
+                narrowingNote(request, query, state.rows)?.let { put("note", it) }
                 put(
                     "sample",
                     buildJsonArray {
@@ -647,6 +648,26 @@ class AgentTools(
         )
     }
 
+    /**
+     * A word of the request that only some rows have in their title, while the query does not
+     * select on it: "my unfinished tutorials" over all unfinished videos. The model is told the
+     * fact (how many rows match) and decides; it is not a rule.
+     */
+    private fun narrowingNote(request: String, query: Query, rows: List<Row>): String? {
+        val titles = rows.filterIsInstance<Row.Video>().map { it.title.lowercase() }
+        if (titles.size < 2) return null
+        val selected = (query.filters.titleContainsAny + listOfNotNull(query.params["text"], query.params["q"]))
+            .joinToString(" ").lowercase()
+        val word = Regex("""\p{L}{5,}""").findAll(request.lowercase()).map { it.value.removeSuffix("s") }
+            .distinct()
+            .filterNot { it in selected }
+            .firstOrNull { stem -> titles.count { stem in it } in 1 until titles.size }
+            ?: return null
+        val matching = titles.count { word in it }
+        return "Only $matching of ${titles.size} rows have \"$word\" in the title, and this query keeps all of them. " +
+            "If the request means only those, add filters.titleContainsAny [\"$word\"]."
+    }
+
     /** Indexes of [ops] that, applied in order, leave the definition unchanged. Empty when unsure. */
     private fun inertOps(base: Experience, ops: List<JsonObject>): List<Int> {
         var running = base
@@ -694,21 +715,28 @@ class AgentTools(
     }
 
     /**
-     * "Add … to my Holiday collection" when there is no Holiday collection: creating one answers a
-     * different request. The user should say whether they want it.
+     * "Add … to my Holiday collection" when there is no Holiday collection. Creating one, or using
+     * another collection in its place, answers a different request; the user should say which.
+     * A request that asks for it to be made ("create my Holiday collection") may create it.
      */
     private suspend fun assumedCollection(request: String, actions: List<JsonObject>): DefinitionError? {
         val named = MY_COLLECTION.findAll(request).map { it.groupValues[1].trim().lowercase() }.toList()
         if (named.isEmpty()) return null
         val stored = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>()
-        val created = actions.filter { it.text("type") == "collection.create" }.mapNotNull { it.text("name")?.trim() }
-        val name = named.firstOrNull { wanted ->
-            stored.none { it.name.lowercase().contains(wanted) } && created.any { it.lowercase().contains(wanted) }
-        } ?: return null
+        val missing = named.filter { wanted -> stored.none { it.name.lowercase().contains(wanted) } }
+        if (missing.isEmpty()) return null
+        val asksToCreate = CREATE_WORDS.containsMatchIn(request)
+        val created = actions.filter { it.text("type") == "collection.create" }.mapNotNull { it.text("name")?.trim()?.lowercase() }
+        val storedIds = stored.map { it.id }.toSet()
+        val usesOther = actions.any { it.text("type") != "collection.create" && it.text("collectionId") in storedIds }
+        val name = missing.firstOrNull { wanted -> !asksToCreate && created.any { wanted in it } }
+            ?: missing.firstOrNull().takeIf { usesOther }
+            ?: return null
         return DefinitionError(
             "collection_not_found",
             "actions",
-            "The user spoke of their '$name' collection as if it exists, but there is none, so creating one is a guess.",
+            "The user spoke of their '$name' collection as if it exists, but there is none; creating one or " +
+                "using another collection in its place is a guess.",
             "Ask in plain text, with no tool, whether to create it" +
                 (stored.takeIf { it.isNotEmpty() }?.let { s -> " or use one of: ${s.joinToString { it.name }}" } ?: "") + ".",
         )
@@ -1345,6 +1373,14 @@ class AgentTools(
                     val name = action.name.trim()
                     if (name.isEmpty()) {
                         problem(index, "invalid_action", "name must not be blank.", "Give the new name.")
+                    } else if (name == old) {
+                        problem(
+                            index,
+                            "action_changes_nothing",
+                            "The collection is already called \"$name\"" +
+                                if (action.collectionId in existing) "." else " (an earlier part renames it).",
+                            "Leave this action out.",
+                        )
                     } else {
                         collections[action.collectionId] = name
                         actions += action.copy(name = name)
@@ -1568,6 +1604,9 @@ class AgentTools(
         private val ACTION_NAMES: Set<String> get() = (DATA_ACTIONS + PLAYER_ACTIONS + FILL_ACTION).toSet()
         private val OP_NAMES: Set<String> get() = PATCH_OP_NAMES + setOf("add_tab", "remove_tab", "set_screen_params", SpaceBlock.OP)
         private val ACTION_TARGET = Regex("""actions\[(\d+)]""")
+
+        /** The request asks for a collection to be made, so a missing one may be created. */
+        private val CREATE_WORDS = Regex("""\b(create|make|new|start|set up)\b""", RegexOption.IGNORE_CASE)
 
         /** "my Holiday collection": a collection the user takes to exist. */
         private val MY_COLLECTION = Regex("""\bmy\s+([\p{L}\d][\p{L}\d' -]{0,40}?)\s+(?:collection|playlist)\b""", RegexOption.IGNORE_CASE)

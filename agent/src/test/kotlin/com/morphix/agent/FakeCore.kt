@@ -23,7 +23,23 @@ class FakeCore(private val rows: Map<String, List<Row>> = emptyMap()) : MorphixC
 
     override fun observe(query: Query): Flow<QueryState> {
         observed += query
-        return flowOf(QueryState.Loading, QueryState.Data(rows[query.source].orEmpty().take(query.limit), null))
+        val kept = rows[query.source].orEmpty().filter { matches(it, query) }
+        return flowOf(QueryState.Loading, QueryState.Data(kept.take(query.limit), null))
+    }
+
+    /**
+     * The common filters and the history search, so a model that narrows a preview sees fewer
+     * rows, as in the app. Without this a title filter looks like it does nothing.
+     */
+    private fun matches(row: Row, query: Query): Boolean {
+        val video = row as? Row.Video ?: return true
+        val filters = query.filters
+        val title = video.title
+        val text = query.params["q"] ?: query.params["text"].takeIf { query.source == "history" }
+        return (text == null || title.contains(text, true) || video.channelName.orEmpty().contains(text, true)) &&
+            (filters.titleContainsAny.isEmpty() || filters.titleContainsAny.any { title.contains(it, true) }) &&
+            filters.titleContainsNone.none { title.contains(it, true) } &&
+            (filters.watchState == null || video.watchState == null || video.watchState == filters.watchState)
     }
 
     override suspend fun loadMore(query: Query, cursor: String): PageResult =

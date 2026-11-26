@@ -59,6 +59,13 @@ data class CheckedRequirements(
  */
 object Requirements {
 
+    /** A part about topics the user has not covered yet: the app has no topic coverage to show. */
+    private val NOT_COVERED = Regex(
+        """\b(topics?|subjects?|concepts?)\b.{0,30}\b(not\s+(yet\s+)?(covered|learned|seen)|uncovered|missing|left|gaps?)\b|""" +
+            """\b(uncovered|missing|remaining)\s+(topics?|subjects?|concepts?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** True when the request names several things with "and", a list, a comma list or a line break. */
     fun looksMultiPart(request: String): Boolean {
         if (request.contains('\n') || request.contains(';')) return true
@@ -219,6 +226,15 @@ object Requirements {
             // A ref on an unsupported or needs_user part is not a claim on that op or action.
 
             val reason = json.text("reason")?.trim()?.takeIf { it.isNotEmpty() }
+            if (status == RequirementStatus.Done && NOT_COVERED.containsMatchIn(text)) {
+                problems += problem(
+                    index,
+                    "no_topic_coverage",
+                    "'$text' cannot be done: the app does not know which topics a video or course covers.",
+                    "Mark it unsupported with a one-line reason. A list of unwatched videos may stay as the " +
+                        "closest offer; say so in the reason, not as this part done.",
+                )
+            }
             if (status == RequirementStatus.Already && reason == null) {
                 problems += problem(
                     index,

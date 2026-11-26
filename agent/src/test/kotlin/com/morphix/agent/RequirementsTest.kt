@@ -165,4 +165,20 @@ class RequirementsTest {
         val missing = Requirements.parse(bare, "Rename Weekend and make the cards compact", 0, 1, multiPart = true)
         assertEquals("missing_reason", missing.problems.single().code)
     }
+
+    @Test
+    fun `topics not yet covered cannot be marked done`() {
+        val raw = Json.parseToJsonElement(
+            """[{"id":"recent","text":"Recently watched Rust videos","status":"done","by":["op:0"]},
+                {"id":"topics","text":"Topics not yet covered","status":"done","by":["op:1"]}]""",
+        )
+        val checked = Requirements.parse(raw, "Recent Rust videos and topics not yet covered", 2, 0, multiPart = true)
+        assertEquals("no_topic_coverage", checked.problems.single().code)
+
+        val honest = Json.parseToJsonElement(
+            """[{"id":"recent","text":"Recently watched Rust videos","status":"done","by":["op:0"]},
+                {"id":"topics","text":"Topics not yet covered","status":"unsupported","reason":"Shown as unwatched tutorials instead."}]""",
+        )
+        assertTrue(Requirements.parse(honest, "Recent Rust videos and topics not yet covered", 2, 0, multiPart = true).problems.isEmpty())
+    }
 }

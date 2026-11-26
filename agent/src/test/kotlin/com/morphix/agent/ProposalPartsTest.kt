@@ -663,6 +663,13 @@ class ProposalPartsTest {
         assertTrue("collection_not_found" in guessed.content, guessed.content)
         assertTrue("Watch later" in guessed.content, guessed.content)
 
+        // Nor is another collection quietly used in its place.
+        val swapped = tools.propose(
+            """{"actions":[{"type":"collection.addFromQuery","collectionId":"c1","query":{"source":"search","params":{"text":"rust tutorial"}}}]}""",
+            "Add Rust videos to my Holiday collection",
+        )
+        assertTrue("collection_not_found" in swapped.content, swapped.content)
+
         // A collection the user asks to be new is not a guess.
         tools.beginRequest()
         val asked = tools.propose(
@@ -694,6 +701,36 @@ class ProposalPartsTest {
             request
         )
         assertNotNull(shown.proposal, shown.content)
+    }
+
+    @Test
+    fun `a preview says when only some rows match a word of the request`() = runTest {
+        val mixed = listOf(
+            Row.Video("a", "https://youtube.com/watch?v=a", "Kotlin coroutines tutorial"),
+            Row.Video("b", "https://youtube.com/watch?v=b", "Cooking pasta at home"),
+            Row.Video("c", "https://youtube.com/watch?v=c", "Rust ownership tutorial"),
+        )
+        val tools = AgentTools(FakeCore(mapOf(Sources.HISTORY to mixed)), { defaultExperience() })
+        val request = "Make a dashboard of all my unfinished tutorials"
+        val query = """{"query":{"source":"history"},"sample":3}"""
+        val note = json(tools.execute(call("preview_query", query), request).content)["note"]
+        assertTrue(note.toString().contains("Only 2 of 3 rows have \\\"tutorial\\\""), note.toString())
+
+        val narrowed = """{"query":{"source":"history","filters":{"titleContainsAny":["tutorial"]}},"sample":3}"""
+        assertNull(json(tools.execute(call("preview_query", narrowed), request).content)["note"])
+    }
+
+    @Test
+    fun `renaming a collection to the name it already has is refused`() = runTest {
+        val tools = tools()
+        tools.beginRequest()
+        val request = "Rename my Watch later collection to Later"
+        tools.propose("""{"part":"rename","actions":[{"type":"collection.rename","collectionId":"c1","name":"Later"}]}""", request)
+        val again = tools.propose(
+            """{"part":"rename","actions":[{"type":"collection.rename","collectionId":"c1","name":"Later"}]}""",
+            request
+        )
+        assertTrue("action_changes_nothing" in again.content, again.content)
     }
 
     private suspend fun AgentTools.preview(text: String) =

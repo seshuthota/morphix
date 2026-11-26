@@ -30,6 +30,7 @@ import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.VideoSection
 import com.morphix.runtime.definition.Workflow
 import com.morphix.runtime.definition.WorkflowCondition
+import com.morphix.runtime.definition.allNodes
 import com.morphix.runtime.definition.components
 import com.morphix.runtime.definition.defaultExperience
 import com.morphix.runtime.definition.findNode
@@ -929,15 +930,18 @@ object EvalCases {
             DemoFamily.Create,
             "A cooking tab with a new saved recipes video collection and auto-remove when watched",
             combined(
-                requirements = RequirementCheck(done = setOf("cooking", "collection|saved|recipe", "remove")),
+                // The tab and its collection may be one checklist item, as the request words them.
+                requirements = RequirementCheck(done = setOf("cooking|collection|saved|recipe", "remove")),
                 actions = { list ->
                     list.filterIsInstance<Action.CollectionCreate>()
                         .any { it.name.contains("recipe", ignoreCase = true) || it.name.contains("cook", ignoreCase = true) }
                 },
             ) { e ->
-                e.navigation.tabs.any {
+                // A bottom tab, or an inner tab of a screen such as Home.
+                val tab = e.navigation.tabs.any {
                     it.label.contains("cook", ignoreCase = true) || it.id.contains("cook", ignoreCase = true)
-                } && e.workflowOn("playback.completed") { it.runs("collection.removeItem") } != null
+                } || e.screens.any { screen -> screen.root.allNodes().any { it.id.contains("cook", ignoreCase = true) } }
+                tab && e.workflowOn("playback.completed") { it.runs("collection.removeItem") } != null
             },
             scripted = false,
         ),
@@ -1079,11 +1083,18 @@ object EvalCases {
             DemoFamily.Layout,
             "Show my Rust history on the home screen and make the cards compact",
             changes(RequirementCheck(done = setOf("rust", "compact"))) { e ->
-                e.screen(DefaultIds.HOME)!!.root.components().any { node ->
+                // Rust is a search of history or a title filter; "the cards" are Home's or the new list's.
+                val rust = e.screen(DefaultIds.HOME)!!.root.components().filter { node ->
                     e.queryOf(node)?.let {
-                        it.source == Sources.HISTORY && it.param("q").orEmpty().contains("rust", ignoreCase = true)
+                        it.source == Sources.HISTORY &&
+                            (
+                                it.param("q").orEmpty().contains("rust", ignoreCase = true) ||
+                                    it.filters.titleContainsAny.any { term -> term.contains("rust", ignoreCase = true) }
+                                )
                     } == true
-                } && style(e) == CardStyleSpec.Compact
+                }
+                rust.isNotEmpty() &&
+                    (style(e) == CardStyleSpec.Compact || rust.any { VideoListSpec.of(it).cardStyle == CardStyleSpec.Compact })
             },
             scripted = false,
         ),
