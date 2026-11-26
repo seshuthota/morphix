@@ -577,6 +577,22 @@ class AgentTools(
             )
         }
         if (actions.isNotEmpty()) {
+            // A kept part sent again: the card would list (and run) the same action twice.
+            val repeated = actions.indices.filter { actions[it] in earlier }
+            if (repeated.isNotEmpty()) {
+                return rejected(
+                    errors(
+                        repeated.map { i ->
+                            DefinitionError(
+                                "duplicate_action",
+                                "actions[${origin[i]}]",
+                                "An earlier part already has this ${actions[i].text("type")} action; it is kept.",
+                                "Leave it out; kept parts are never sent again.",
+                            )
+                        },
+                    ),
+                )
+            }
             assumedCollection(request, actions)?.let { return rejected(errors(listOf(it))) }
             val checked = checkActions(preview, JsonArray(earlier + actions), summary.orEmpty())
             if (checked.problems.isNotEmpty()) {

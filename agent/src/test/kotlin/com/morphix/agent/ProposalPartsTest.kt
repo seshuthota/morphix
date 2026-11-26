@@ -725,12 +725,22 @@ class ProposalPartsTest {
         val tools = tools()
         tools.beginRequest()
         val request = "Rename my Watch later collection to Later"
-        tools.propose("""{"part":"rename","actions":[{"type":"collection.rename","collectionId":"c1","name":"Later"}]}""", request)
-        val again = tools.propose(
-            """{"part":"rename","actions":[{"type":"collection.rename","collectionId":"c1","name":"Later"}]}""",
-            request
+        val same = tools.propose(
+            """{"part":"rename","actions":[{"type":"collection.rename","collectionId":"c1","name":"Watch later"}]}""",
+            request,
         )
-        assertTrue("action_changes_nothing" in again.content, again.content)
+        assertTrue("action_changes_nothing" in same.content, same.content)
+    }
+
+    @Test
+    fun `an action an earlier part already has is refused`() = runTest {
+        val tools = tools()
+        tools.beginRequest()
+        val request = "Stop playback after 30 minutes and make it true black"
+        val sleep = """{"part":"sleep","actions":[{"type":"player.sleep","minutes":30}]}"""
+        tools.propose(sleep, request).also { assertTrue(it.content.startsWith("{\"ok\":true"), it.content) }
+        val again = tools.propose(sleep, request)
+        assertTrue("duplicate_action" in again.content, again.content)
     }
 
     private suspend fun AgentTools.preview(text: String) =

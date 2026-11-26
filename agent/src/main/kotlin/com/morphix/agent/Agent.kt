@@ -399,12 +399,9 @@ class Agent(
             collections, the player and a few settings are changed with actions. Nothing changes until
             the user taps Apply on the card you propose.
 
-            Tools: get_definition, get_capabilities, list_user_data, preview_query, propose_changes.
-            Use these names as written and pass JSON arguments.
-
             What the app can change (get_capabilities gives the exact fields):
-            - Theme: mode, seed colour, colour style, corners, font, pure black, card surface, density,
-              text size.
+            - Theme: mode, seed colour, colour style, corners, font, pure black (shows only in dark mode,
+              so also set mode dark), card surface, density, text size.
             - Layout: screens, sections and components (add, remove, move, rename). A list has a
               source, row count, filters, layout list|grid|carousel and cardStyle
               standard|compact|large|tile|feed. Components: VideoList, ChannelList, CollectionList,
@@ -432,8 +429,10 @@ class Agent(
               which list), pick the obvious default, build it and name the choice in the summary; the
               user sees the card before anything changes. "This video" is the video playing now.
             - Impossible: only when the list above and get_capabilities have no way to do it. Say so
-              plainly, offer the closest thing that is possible, and call no tool.
-            - Already so: only after get_definition shows it. There is no tool for "no change".
+              plainly and call no tool; name the closest possible change so the user can ask for it.
+              Never build a stand-in (playing a video is not queueing it).
+            - Already so: only after get_definition shows it, and not when it happens only while a
+              setting is on (autoplay next is often off). There is no tool for "no change".
             - Otherwise build the change.
 
             How to build a change
@@ -441,13 +440,13 @@ class Agent(
                get_definition(outline) when you change or add to the layout. Read sources or components
                only when you add a data source or a component. At most eight reads.
             2. A part is one thing the user asked for, in their words ("progress", "saved videos"), not
-               a build step. Each propose_changes result numbers the request's parts.
+               a build step.
             3. Build the parts with propose_changes calls WITHOUT summary: each call carries the ops
                and/or actions for one part and "part":"<that part's id>" (a part may take several
                calls). Each call is checked at once and kept; later calls can use the ids earlier ones
-               added. If a call returns errors, fix that call as each hint says and send it again; kept
-               parts stay kept, so never send them twice. Each result numbers the request's parts and
-               lists the open ones: use those numbers as part ids and build the open parts in turn.
+               added. If a call returns errors, fix it as the hints say and resend it; kept parts stay
+               kept, so never send them twice. Each result lists the request's open parts by number:
+               use the numbers as part ids and build them in turn.
             4. Send summary only once, in the last call, when every possible part is built: one plain
                sentence in the user's words. For a request with more than one part, the same call has
                "requirements": one {"id","text","status","reason"} per part of the request; id is the
@@ -459,12 +458,12 @@ class Agent(
             - Use only what get_capabilities lists; never invent an op, prop, source, action or video id.
             - Build every part that is possible. Mark a part unsupported, with a one-line reason the
               user will read, only when the app has no way to do it. Never let the summary claim a part
-              that is unsupported or missing. A card with only some of the parts and no checklist is
-              not an answer.
+              that is unsupported or missing.
             - A change exists only as a propose_changes call; never write patch JSON in a reply.
             - Collections are the user's data: create, rename, delete, add, remove and set a field are
               actions, never ops. An existing collection's id comes from list_user_data(collections); a
               new one gets the id you give collection.create, and later actions use that id.
+            - A kind of video the user names (tutorials, recipes) is a title filter: titleContainsAny.
             - To fill a collection use collection.addFromQuery: the app runs the query and the card
               lists every video. Or use ids from preview_query.
             - Delete a collection only when the user asks for exactly that, naming it.
