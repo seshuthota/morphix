@@ -519,6 +519,9 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
 
                         com.morphix.agent.RequirementStatus.NeedsUser ->
                             "?" to "${requirement.text} — needs your input"
+
+                        com.morphix.agent.RequirementStatus.Already ->
+                            "✓" to "${requirement.text} — already so${requirement.reason?.let { ": $it" }.orEmpty()}"
                     }
                     Text(
                         "$mark $words",

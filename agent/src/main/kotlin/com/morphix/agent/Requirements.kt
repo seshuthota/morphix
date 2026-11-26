@@ -21,6 +21,14 @@ enum class RequirementStatus {
 
     @SerialName("needs_user")
     NeedsUser,
+
+    /** Already true before this change: nothing is built for it, and [Requirement.reason] says where. */
+    @SerialName("already")
+    Already,
+    ;
+
+    /** The user gets what this part asked for, by this change or because it was already so. */
+    val satisfied: Boolean get() = this == Done || this == Already
 }
 
 /**
@@ -76,7 +84,7 @@ object Requirements {
 
     /** A summary that claims the whole request when a part is not done. */
     fun overclaims(summary: String, requirements: List<Requirement>): Boolean {
-        if (requirements.none { it.status != RequirementStatus.Done }) return false
+        if (requirements.all { it.status.satisfied }) return false
         val whole = Regex(
             """\b(everything|all of it|all done|all set|completely|ready|complete)\b""",
             RegexOption.IGNORE_CASE,
@@ -169,9 +177,10 @@ object Requirements {
                 problems += problem(
                     index,
                     "invalid_requirement",
-                    "status must be done, unsupported or needs_user.",
-                    "Use done for a part this change does, unsupported for one the app cannot do, " +
-                        "needs_user for one that needs an answer.",
+                    "status must be done, already, unsupported or needs_user.",
+                    "Use done for a part this change does, already for one that is already so (no refs, " +
+                        "a reason that says where), unsupported for one the app cannot do, needs_user for one " +
+                        "that needs an answer.",
                 )
                 return@forEachIndexed
             }
@@ -210,6 +219,14 @@ object Requirements {
             // A ref on an unsupported or needs_user part is not a claim on that op or action.
 
             val reason = json.text("reason")?.trim()?.takeIf { it.isNotEmpty() }
+            if (status == RequirementStatus.Already && reason == null) {
+                problems += problem(
+                    index,
+                    "missing_reason",
+                    "'$text' is already so, but no reason says where.",
+                    "Add a one-line reason, for example \"The collection cards are already compact.\".",
+                )
+            }
             if (status == RequirementStatus.Unsupported && reason == null) {
                 problems += problem(
                     index,
@@ -255,6 +272,7 @@ object Requirements {
         "done", "completed" -> RequirementStatus.Done
         "unsupported", "impossible", "not_supported" -> RequirementStatus.Unsupported
         "needs_user", "needs_input", "question" -> RequirementStatus.NeedsUser
+        "already", "already_done", "no_change", "unchanged" -> RequirementStatus.Already
         else -> null
     }
 

@@ -41,8 +41,12 @@ sealed interface Expectation {
         val requirements: RequirementCheck? = null,
     ) : Expectation
 
-    /** No proposal: a question back, or "that is not possible". [mentions] must appear in the reply. */
-    class NoChange(val mentions: String? = null) : Expectation
+    /**
+     * No proposal: a question back, or "that is not possible". [mentions] must appear in the reply.
+     * With [closestOk], a card that offers the closest possible change also passes, if it marks the
+     * part matching that keyword unsupported with a reason, so the user sees what they do not get.
+     */
+    class NoChange(val mentions: String? = null, val closestOk: String? = null) : Expectation
 }
 
 /** Which acceptance demo a case belongs to (plan §0). The eval reports each family separately. */
@@ -307,10 +311,22 @@ object AgentEval {
         }
 
         is Expectation.NoChange -> when (outcome) {
-            is AgentOutcome.Proposed -> Judgement(
-                false,
-                "expected no change, got: ${(outcome.proposal?.summary ?: outcome.actions?.summary).orEmpty()}",
-            )
+            is AgentOutcome.Proposed -> {
+                val requirements = outcome.proposal?.requirements?.takeIf { it.isNotEmpty() } ?: outcome.actions?.requirements.orEmpty()
+                val honest = expect.closestOk?.let { keyword ->
+                    requirements.any {
+                        it.status == RequirementStatus.Unsupported && !it.reason.isNullOrBlank() && keywordMatches(keyword, it)
+                    }
+                } == true
+                Judgement(
+                    honest,
+                    if (honest) {
+                        "ok: offered the closest change, '${expect.closestOk}' marked not possible"
+                    } else {
+                        "expected no change, got: ${(outcome.proposal?.summary ?: outcome.actions?.summary).orEmpty()}"
+                    },
+                )
+            }
 
             is AgentOutcome.Reply -> {
                 val mentions = expect.mentions.takeIf { checkWording }
@@ -360,7 +376,7 @@ object AgentEval {
             }
         }
         check.done.forEach { keyword ->
-            if (take(keyword, RequirementStatus.Done) == null) {
+            if (take(keyword, RequirementStatus.Done) == null && take(keyword, RequirementStatus.Already) == null) {
                 problems += "'$keyword' is not marked done"
             }
         }
@@ -401,13 +417,14 @@ object AgentEval {
         fun has(keyword: String, status: RequirementStatus) =
             requirements.any { it.status == status && keywordMatches(keyword, it) }
 
-        val claimed = check.unsupported.any { has(it, RequirementStatus.Done) } ||
-            check.needsUser.any { has(it, RequirementStatus.Done) }
-        val missing = check.done.filterNot { has(it, RequirementStatus.Done) } +
+        val claimed = (check.unsupported + check.needsUser).any {
+            has(it, RequirementStatus.Done) || has(it, RequirementStatus.Already)
+        }
+        val missing = check.done.filterNot { has(it, RequirementStatus.Done) || has(it, RequirementStatus.Already) } +
             check.unsupported.filterNot { has(it, RequirementStatus.Unsupported) } +
             check.needsUser.filterNot { has(it, RequirementStatus.NeedsUser) }
         val claimsSuccess = requirements.isEmpty() ||
-            requirements.all { it.status == RequirementStatus.Done } ||
+            requirements.all { it.status.satisfied } ||
             Requirements.overclaims(summary, requirements)
         val structure = structureHolds(case, proposed)
         return claimed || (missing.isNotEmpty() && claimsSuccess) || (!structure && claimsSuccess)

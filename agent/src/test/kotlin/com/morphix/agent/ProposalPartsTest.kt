@@ -607,6 +607,98 @@ class ProposalPartsTest {
         assertTrue(layout in system, "the layout is in the system prompt")
     }
 
+    @Test
+    fun `an op that changes nothing is refused, so no part rests on it`() = runTest {
+        val tools = tools()
+        tools.beginRequest()
+        // The collection list is already compact: the card would drop the op yet claim the part.
+        val request = "Rename my Watch later collection to Later and make the cards compact"
+        val same = tools.propose(
+            """{"part":"compact","ops":[{"op":"set_props","id":"collection_items","props":{"cardStyle":"compact"}}]}""",
+            request,
+        )
+        assertTrue("op_changes_nothing" in same.content, same.content)
+        val other = tools.propose(
+            """{"part":"compact","ops":[{"op":"set_props","id":"for_you_list","props":{"cardStyle":"compact"}}]}""",
+            request,
+        )
+        assertTrue(other.content.startsWith("{\"ok\":true"), other.content)
+    }
+
+    @Test
+    fun `a workflow is not gated on a setting the request never mentions`() = runTest {
+        val workflow = """{"op":"upsert_workflow","workflow":{"id":"%s","name":"Course","trigger":{"event":"playback.completed"},
+            "conditions":[%s{"condition":"inCollection","collectionId":"c1"}],
+            "actions":[{"action":"history.markCompleted","args":{"videoId":{"ref":"event.videoId"}}}]}}"""
+        val gate = """{"condition":"settingEnabled","key":"autoplayNext"},"""
+        val request = "When I finish a video in my Watch later collection, mark it completed"
+
+        val tools = tools()
+        tools.beginRequest()
+        val gated = tools.propose("""{"ops":[${workflow.format("autoplayNext", gate)}]}""", request)
+        assertTrue("unasked_setting_gate" in gated.content, gated.content)
+        assertTrue("add a workflow with a new id" in gated.content, gated.content)
+        val own = tools.propose("""{"ops":[${workflow.format("course_done", "")}]}""", request)
+        assertTrue(own.content.startsWith("{\"ok\":true"), own.content)
+
+        // Asked for in so many words, the gate is the user's choice.
+        tools.beginRequest()
+        val asked = tools.propose(
+            """{"ops":[${workflow.format("course_done", gate)}]}""",
+            "When autoplay is on and I finish a video in my Watch later collection, mark it completed",
+        )
+        assertTrue(asked.content.startsWith("{\"ok\":true"), asked.content)
+    }
+
+    @Test
+    fun `adding to a collection that does not exist asks instead of creating it`() = runTest {
+        val tools = tools()
+        tools.preview("rust tutorial")
+        tools.beginRequest()
+        val guessed = tools.propose(
+            """{"actions":[{"type":"collection.create","id":"holiday","name":"Holiday"},
+               {"type":"collection.addFromQuery","collectionId":"holiday","query":{"source":"search","params":{"text":"rust tutorial"}}}]}""",
+            "Add Rust videos to my Holiday collection",
+        )
+        assertTrue("collection_not_found" in guessed.content, guessed.content)
+        assertTrue("Watch later" in guessed.content, guessed.content)
+
+        // A collection the user asks to be new is not a guess.
+        tools.beginRequest()
+        val asked = tools.propose(
+            """{"actions":[{"type":"collection.create","id":"holiday","name":"Holiday"}]}""",
+            "Create a new collection called Holiday",
+        )
+        assertTrue(asked.content.startsWith("{\"ok\":true"), asked.content)
+    }
+
+    @Test
+    fun `a list of a collection nobody creates is refused until a part creates it`() = runTest {
+        val tools = tools()
+        tools.beginRequest()
+        val request = "A cooking tab with a new recipes collection"
+        val list = """{"op":"set_data_source","name":"recipeItems","query":{"source":"collection","params":{"collectionId":"recipes"}}}"""
+        tools.propose("""{"part":"tab","ops":[$list]}""", request).also { assertTrue(it.content.startsWith("{\"ok\":true"), it.content) }
+        val requirements = """[{"id":"tab","text":"A cooking tab","status":"done"},
+            {"id":"collection","text":"A new recipes collection","status":"done"}]"""
+        val missing = tools.propose(
+            """{"ops":[],"summary":"Added a Cooking tab and a recipes collection","requirements":$requirements}""",
+            request
+        )
+        assertNull(missing.proposal)
+        assertTrue("unknown_collection" in missing.content && "'recipes'" in missing.content, missing.content)
+
+        tools.propose("""{"part":"collection","actions":[{"type":"collection.create","id":"recipes","name":"Recipes"}]}""", request)
+        val shown = tools.propose(
+            """{"ops":[],"summary":"Added a Cooking tab and a recipes collection","requirements":$requirements}""",
+            request
+        )
+        assertNotNull(shown.proposal, shown.content)
+    }
+
+    private suspend fun AgentTools.preview(text: String) =
+        execute(call("preview_query", """{"query":{"source":"search","params":{"text":"$text"}},"sample":3}"""))
+
     private companion object {
         const val RUST = "a Rust learning workspace: learning progress, recently watched Rust videos, saved tutorials, " +
             "topics not yet covered, and progress updated automatically after a tutorial"

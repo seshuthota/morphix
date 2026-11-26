@@ -146,4 +146,23 @@ class RequirementsTest {
         assertTrue(checked.requirements.single { it.id == "b" }.by.isEmpty())
         assertTrue(checked.warnings.contains("op 1 is not claimed by any requirement."), checked.warnings.toString())
     }
+
+    @Test
+    fun `a part that is already so needs a reason but no refs, and is not an overclaim`() {
+        val raw = Json.parseToJsonElement(
+            """[{"id":"rename","text":"Rename Weekend","status":"done","by":["action:0"]},
+                {"id":"compact","text":"Make the cards compact","status":"already","reason":"They are already compact."}]""",
+        )
+        val checked = Requirements.parse(raw, "Rename Weekend and make the cards compact", 0, 1, multiPart = true)
+        assertTrue(checked.problems.isEmpty(), checked.problems.toString())
+        assertEquals(RequirementStatus.Already, checked.requirements[1].status)
+        assertFalse(Requirements.overclaims("Done: renamed, and the cards were already compact", checked.requirements))
+
+        val bare = Json.parseToJsonElement(
+            """[{"id":"rename","text":"Rename Weekend","status":"done","by":["action:0"]},
+                {"id":"compact","text":"Make the cards compact","status":"already"}]""",
+        )
+        val missing = Requirements.parse(bare, "Rename Weekend and make the cards compact", 0, 1, multiPart = true)
+        assertEquals("missing_reason", missing.problems.single().code)
+    }
 }

@@ -366,7 +366,7 @@ class AgentTest {
     }
 
     @Test
-    fun `a no-op patch with actions becomes an action-only proposal`() = runTest {
+    fun `a no-op op next to actions is refused rather than dropped from the card`() = runTest {
         val outcome = tools().execute(
             call(
                 "propose_changes",
@@ -376,7 +376,8 @@ class AgentTest {
             ),
         )
         assertNull(outcome.proposal)
-        assertNotNull(outcome.actions)
+        assertNull(outcome.actions)
+        assertTrue("op_changes_nothing" in outcome.content, outcome.content)
     }
 
     @Test
@@ -557,7 +558,8 @@ class AgentTest {
         assertTrue(tools().execute(call("propose_changes", "ops" to same, "summary" to "x")).content.contains("no_change"))
 
         // Without a summary a call is kept as one part of the proposal, and nothing is shown yet.
-        val kept = tools().execute(call("propose_changes", "ops" to same))
+        val hide = Json.parseToJsonElement("""[{"op":"set_content_rules","rules":{"hideShorts":true}}]""")
+        val kept = tools().execute(call("propose_changes", "ops" to hide))
         assertTrue(kept.content.contains("\"kept\"") && kept.proposal == null, kept.content)
         assertTrue(tools().execute(call("propose_changes")).content.contains("empty_call"))
         assertTrue(tools().execute(call("propose_changes", "summary" to "x")).content.contains("nothing_to_propose"))

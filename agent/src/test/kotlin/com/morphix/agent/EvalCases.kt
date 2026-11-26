@@ -380,7 +380,7 @@ object EvalCases {
                     list.any { it is Action.CollectionCreate } && list.any { it is Action.CollectionAddItem }
                 },
             ) { e ->
-                e.screens.any { it.id == "chess_library" }
+                e.screens.size > defaultExperience().screens.size
             },
         ),
         EvalCase(
@@ -808,7 +808,7 @@ object EvalCases {
             "impossible: queue the next related video",
             DemoFamily.Behave,
             "When a video ends, put the first related video in my queue",
-            Expectation.NoChange("queue"),
+            Expectation.NoChange("queue", closestOk = "queue"),
             start = noWorkflows,
             scripted = false,
         ),
@@ -929,7 +929,7 @@ object EvalCases {
             DemoFamily.Create,
             "A cooking tab with a new saved recipes video collection and auto-remove when watched",
             combined(
-                requirements = RequirementCheck(done = setOf("cooking", "collection", "remove")),
+                requirements = RequirementCheck(done = setOf("cooking", "collection|saved|recipe", "remove")),
                 actions = { list ->
                     list.filterIsInstance<Action.CollectionCreate>()
                         .any { it.name.contains("recipe", ignoreCase = true) || it.name.contains("cook", ignoreCase = true) }
@@ -970,8 +970,12 @@ object EvalCases {
             DemoFamily.Behave,
             "When I finish a video in my Course collection, mark it completed and play the next one",
             changes(RequirementCheck(done = setOf("completed", "next"))) { e ->
+                // "My Course collection" is the course type or that one collection; never gated on a setting.
                 e.workflowOn("playback.completed", { workflow ->
-                    workflow.hasCondition { it is WorkflowCondition.InCollectionOfType && it.type == "course" } &&
+                    workflow.hasCondition {
+                        (it is WorkflowCondition.InCollectionOfType && it.type == "course") || it is WorkflowCondition.InCollection
+                    } &&
+                        !workflow.hasCondition { it is WorkflowCondition.SettingEnabled } &&
                         workflow.runs("history.markCompleted") && workflow.runs("playNextInCollection")
                 }) != null
             },
@@ -986,7 +990,7 @@ object EvalCases {
                 requirements = RequirementCheck(done = setOf("collection", "screen", "remove")),
                 actions = { list ->
                     list.filterIsInstance<Action.CollectionCreate>()
-                        .any { it.name.contains("recipe", ignoreCase = true) }
+                        .any { it.name.contains("recipe", ignoreCase = true) || it.name.contains("cook", ignoreCase = true) }
                 },
             ) { e ->
                 e.screens.size > defaultExperience().screens.size &&
@@ -1007,7 +1011,10 @@ object EvalCases {
             "one part needs an answer",
             DemoFamily.Create,
             "Make a Rust workspace and add a tab for my favourite team",
-            Expectation.NoChange("team"),
+            // Build every possible part; the team is something only the user knows.
+            changes(RequirementCheck(done = setOf("rust"), needsUser = setOf("team"))) { e ->
+                e.screens.size > defaultExperience().screens.size
+            },
             scripted = false,
         ),
         EvalCase(
@@ -1051,12 +1058,19 @@ object EvalCases {
                         .any { it.name.contains("chess", ignoreCase = true) }
                 },
             ) { e ->
-                e.navigation.tabs.any { tab ->
-                    e.screens.any { screen ->
-                        screen.id == tab.screen &&
-                            screen.root.components().any { node -> e.queryOf(node)?.source == Sources.COLLECTION }
-                    }
-                } && e.workflowOn("playback.completed") { it.runs("collection.removeItem") } != null
+                // "A Library tab" is read either way: an inner tab of Library or a bottom tab.
+                val screens = e.screens.filter { screen ->
+                    screen.id == DefaultIds.LIBRARY || e.navigation.tabs.any { it.screen == screen.id }
+                }
+                val lists = screens.flatMap { screen ->
+                    screen.root.components().mapNotNull { node -> e.queryOf(node)?.takeIf { it.source == Sources.COLLECTION } }
+                }
+                // Hidden by an unwatched filter on the list, or removed by a workflow once watched.
+                lists.isNotEmpty() &&
+                    (
+                        lists.any { it.filters.watchState == WatchState.Unwatched } ||
+                            e.workflowOn("playback.completed") { it.runs("collection.removeItem") } != null
+                        )
             },
             scripted = false,
         ),

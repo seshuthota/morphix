@@ -21,6 +21,8 @@ import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchCodec
 import com.morphix.runtime.definition.PatchResult
+import com.morphix.runtime.definition.WorkflowCondition
+import com.morphix.runtime.definition.WorkflowSettingsKeys
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
@@ -195,8 +197,8 @@ class AgentTools(
                 "${SETTING_LABELS.keys.joinToString("|")}, enabled}. " +
                 "part: the id of the part of the user's request this call builds. summary: only in the " +
                 "last call, one plain sentence for the user; it shows the card. requirements (with " +
-                "summary, for a request with several parts): one {id,text,status: done|unsupported|" +
-                "needs_user,reason?} per part of the user's request.",
+                "summary, for a request with several parts): one {id,text,status: done|already|" +
+                "unsupported|needs_user,reason?} per request part.",
             buildJsonObject {
                 put("type", "object")
                 put(
@@ -531,6 +533,33 @@ class AgentTools(
                     pieceWarnings = result.warnings
                 }
             }
+            // A part claimed done must rest on something that changes. An op that leaves the
+            // definition as it was would vanish from the card while the checklist still claims it.
+            // Judged against the definition before the request too: a kept part sent again is a
+            // repeat, not a no-op.
+            if (space.sections.isEmpty()) {
+                val inert = inertOps(base, ops).intersect(inertOps(current, ops).toSet()).toList()
+                if (inert.size == ops.size && rawActions.isEmpty() && draft.isEmpty() && !Requirements.looksMultiPart(request)) {
+                    return rejected(error("no_change", "The definition already looks like that.", "Tell the user nothing needs to change."))
+                }
+                if (inert.isNotEmpty()) {
+                    return rejected(
+                        errors(
+                            inert.map { i ->
+                                DefinitionError(
+                                    "op_changes_nothing",
+                                    "ops[$i]",
+                                    "${describeOp(ops[i])} changes nothing: the definition already looks like that.",
+                                    "Leave it out. If the user meant other places, change those (get_definition " +
+                                        "shows them); if it is already as asked, give that part status already.",
+                                )
+                            },
+                        ),
+                    )
+                }
+            }
+            val gated = unaskedSettingGates(base, preview, request)
+            if (gated.isNotEmpty()) return rejected(errors(gated))
         }
 
         // 2. Its actions, after the kept ones, against that definition.
@@ -547,6 +576,7 @@ class AgentTools(
             )
         }
         if (actions.isNotEmpty()) {
+            assumedCollection(request, actions)?.let { return rejected(errors(listOf(it))) }
             val checked = checkActions(preview, JsonArray(earlier + actions), summary.orEmpty())
             if (checked.problems.isNotEmpty()) {
                 // Point each problem at the action as the model wrote it in this call.
@@ -586,6 +616,102 @@ class AgentTools(
             )
         }
         return finish(current, piece, preview, summary, arguments["requirements"], request)
+    }
+
+    /**
+     * A new list or workflow that names a collection which neither exists nor is created by this
+     * proposal. It would show nothing and act on nothing, while the summary promises the collection.
+     */
+    private suspend fun unknownCollections(current: Experience, after: Experience, actions: List<Action>): DefinitionError? {
+        fun literal(value: JsonElement?) = (value as? JsonPrimitive)?.contentOrNull
+        val used = buildSet {
+            after.dataSources.filter { (name, spec) -> spec.source == Sources.COLLECTION && current.dataSources[name] != spec }
+                .values.forEach { spec -> literal(spec.params["collectionId"])?.let(::add) }
+            after.workflows.filter { it !in current.workflows }.forEach { workflow ->
+                workflow.conditions.filterIsInstance<WorkflowCondition.InCollection>().forEach { add(it.collectionId) }
+                workflow.actions.forEach { spec -> literal(spec.args["collectionId"])?.let(::add) }
+            }
+        }
+        if (used.isEmpty()) return null
+        val stored = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>()
+        val known = stored.map { it.id }.toSet() + actions.filterIsInstance<Action.CollectionCreate>().mapNotNull { it.id }
+        val missing = used.filterNot { it in known }.ifEmpty { return null }
+        return DefinitionError(
+            "unknown_collection",
+            "ops",
+            "The change uses collection ${missing.joinToString { "'$it'" }}, which does not exist and nothing here creates it.",
+            "Add {\"type\":\"collection.create\",\"id\":\"${missing.first()}\",\"name\":\"...\"} as a part, or use an " +
+                "existing collection" +
+                (stored.takeIf { it.isNotEmpty() }?.let { s -> ": ${s.joinToString { "${it.id} (${it.name})" }}" } ?: "") +
+                ".",
+        )
+    }
+
+    /** Indexes of [ops] that, applied in order, leave the definition unchanged. Empty when unsure. */
+    private fun inertOps(base: Experience, ops: List<JsonObject>): List<Int> {
+        var running = base
+        val inert = mutableListOf<Int>()
+        ops.forEachIndexed { i, op ->
+            val decoded = PatchCodec.decode(JsonObject(mapOf("ops" to JsonArray(listOf(op)))).toString())
+            val patch = (decoded as? DecodeResult.Ok)?.value ?: return emptyList()
+            // An op may only be valid together with a later one; then judge nothing.
+            val next = (DefinitionPipeline.apply(running, patch, catalog) as? PatchResult.Applied)?.experience
+                ?: return emptyList()
+            if (next == running) inert += i
+            running = next
+        }
+        return inert
+    }
+
+    /**
+     * A new or changed workflow that runs only while an app setting is on, when the request never
+     * mentions that setting. The setting is the user's (autoplay is often off), so the behaviour
+     * they asked for would silently never happen. Reusing the app's own autoplay workflow is the
+     * usual way this slips in.
+     */
+    private fun unaskedSettingGates(base: Experience, preview: Experience, request: String): List<DefinitionError> {
+        val text = request.lowercase()
+        return preview.workflows.filter { it !in base.workflows }.flatMap { workflow ->
+            workflow.conditions.filterIsInstance<WorkflowCondition.SettingEnabled>()
+                .filterNot { gate -> SETTING_WORDS[gate.key].orEmpty().any { it in text } }
+                .map { gate ->
+                    val own = base.workflows.any { it.id == workflow.id }
+                    DefinitionError(
+                        "unasked_setting_gate",
+                        workflow.id,
+                        "Workflow '${workflow.id}' would run only while the ${gate.key} setting is on, which the " +
+                            "user did not ask for; the setting may be off, and then nothing happens.",
+                        "Leave the settingEnabled condition out." +
+                            if (own) {
+                                " Do not fold new behaviour into the existing '${workflow.id}' workflow; " +
+                                    "add a workflow with a new id."
+                            } else {
+                                ""
+                            },
+                    )
+                }
+        }
+    }
+
+    /**
+     * "Add … to my Holiday collection" when there is no Holiday collection: creating one answers a
+     * different request. The user should say whether they want it.
+     */
+    private suspend fun assumedCollection(request: String, actions: List<JsonObject>): DefinitionError? {
+        val named = MY_COLLECTION.findAll(request).map { it.groupValues[1].trim().lowercase() }.toList()
+        if (named.isEmpty()) return null
+        val stored = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>()
+        val created = actions.filter { it.text("type") == "collection.create" }.mapNotNull { it.text("name")?.trim() }
+        val name = named.firstOrNull { wanted ->
+            stored.none { it.name.lowercase().contains(wanted) } && created.any { it.lowercase().contains(wanted) }
+        } ?: return null
+        return DefinitionError(
+            "collection_not_found",
+            "actions",
+            "The user spoke of their '$name' collection as if it exists, but there is none, so creating one is a guess.",
+            "Ask in plain text, with no tool, whether to create it" +
+                (stored.takeIf { it.isNotEmpty() }?.let { s -> " or use one of: ${s.joinToString { it.name }}" } ?: "") + ".",
+        )
     }
 
     private class Spaces(
@@ -768,6 +894,9 @@ class AgentTools(
         }
         val checked = if (allActions.isEmpty()) null else checkActions(applied.experience, JsonArray(allActions), summary)
         if (checked != null && checked.problems.isNotEmpty()) return rejected(errors(checked.problems))
+        unknownCollections(current, applied.experience, checked?.proposal?.actions.orEmpty())?.let {
+            return rejected(errors(listOf(it)))
+        }
 
         val requirements = Requirements.parse(
             rawRequirements,
@@ -1178,11 +1307,19 @@ class AgentTools(
                     when {
                         name.isEmpty() -> problem(index, "invalid_action", "name must not be blank.", "Give the collection a name.")
 
-                        id in collections -> problem(
+                        id in existing -> problem(
                             index,
                             "duplicate_collection",
                             "A collection with id '$id' already exists.",
                             "Choose another id, or add to the existing collection.",
+                        )
+
+                        // Created by a kept part: a resend, and a new id would make a second copy.
+                        id in collections -> problem(
+                            index,
+                            "duplicate_collection",
+                            "An earlier part of this proposal already creates '$id'; it is kept.",
+                            "Do not create it again under any id. Leave this action out; add only videos it does not have yet.",
                         )
 
                         action.type != null && action.type !in types -> problem(
@@ -1431,6 +1568,16 @@ class AgentTools(
         private val ACTION_NAMES: Set<String> get() = (DATA_ACTIONS + PLAYER_ACTIONS + FILL_ACTION).toSet()
         private val OP_NAMES: Set<String> get() = PATCH_OP_NAMES + setOf("add_tab", "remove_tab", "set_screen_params", SpaceBlock.OP)
         private val ACTION_TARGET = Regex("""actions\[(\d+)]""")
+
+        /** "my Holiday collection": a collection the user takes to exist. */
+        private val MY_COLLECTION = Regex("""\bmy\s+([\p{L}\d][\p{L}\d' -]{0,40}?)\s+(?:collection|playlist)\b""", RegexOption.IGNORE_CASE)
+
+        /** Words that show a request is about a setting a workflow may be gated on. */
+        private val SETTING_WORDS = mapOf(
+            WorkflowSettingsKeys.AUTOPLAY_NEXT to listOf("autoplay", "auto-play", "auto play"),
+            WorkflowSettingsKeys.BACKGROUND_PLAYBACK to listOf("background"),
+            WorkflowSettingsKeys.CAPTIONS_ENABLED to listOf("caption", "subtitle"),
+        )
         private const val SAMPLE_ROWS = 5
         private const val MAX_SAMPLE_ROWS = 25
 

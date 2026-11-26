@@ -451,7 +451,8 @@ class Agent(
             4. Send summary only once, in the last call, when every possible part is built: one plain
                sentence in the user's words. For a request with more than one part, the same call has
                "requirements": one {"id","text","status","reason"} per part of the request; id is the
-               part id you used; status is done, unsupported (with a reason) or needs_user.
+               part id you used; status is done, already (reason says where), unsupported
+               (reason) or needs_user.
                A one-part change can be a single call with its ops or actions and the summary.
 
             Rules
