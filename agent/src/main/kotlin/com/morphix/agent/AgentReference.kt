@@ -126,9 +126,10 @@ internal object AgentReference {
     val PATCH: String = """
         Ops for propose_changes "ops" (each {"op":"<name>",...}). Ids are yours: lowercase, letters, digits, _ or -.
         Spaces: a topic workspace in ONE op
-        - add_space {"space":{"id":"rust","title":"Rust learning","topic":"rust","icon":"school","sections":[...]}}
+        - add_space {"space":{"id":"rust","title":"Rust learning","topic":"rust","search":"rust programming tutorial","icon":"school","sections":[...]}}
           builds its tab, screen, data sources, collections and workflow; it fills the lessons with "fill" (default 8)
-          tutorials found by searching "search" (default "<topic> tutorial"). Sections, in screen order:
+          videos found by searching "search", and Explore shows more from that search. Write "search" so it names
+          only this subject: "rust" alone also finds the game. Sections, in screen order:
           ${SpaceBlock.menu()}.
           Add other ops after it in the same or a later call to change any piece.
         Layout

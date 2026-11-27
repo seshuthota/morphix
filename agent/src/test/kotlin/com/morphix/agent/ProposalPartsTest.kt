@@ -1,5 +1,6 @@
 package com.morphix.agent
 
+import kotlinx.serialization.json.jsonPrimitive
 import com.morphix.core.api.Action
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
@@ -501,6 +502,27 @@ class ProposalPartsTest {
         val finished = assertNotNull(shown.proposal, shown.content).preview.dataSources.getValue("go_finished")
         assertEquals(com.morphix.core.api.WatchState.Completed, finished.filters.watchState)
         assertTrue(finished.filters.fieldEquals.isEmpty())
+    }
+
+    @Test
+    fun `a space's Explore searches what its lessons were found with, never the bare topic`() = runTest {
+        val tools = tools()
+        tools.beginRequest()
+        val plain = tools.propose(
+            """{"ops":[{"op":"add_space","space":{"topic":"rust","icon":"school","sections":["lessons","explore"]}}],"summary":"Added a Rust tab"}""",
+            "a Rust space",
+        )
+        val explore = assertNotNull(plain.proposal, plain.content).preview.dataSources.getValue("rust_explore")
+        assertEquals<String?>("rust tutorial", explore.params["text"]?.jsonPrimitive?.content)
+
+        tools.beginRequest()
+        val named = tools.propose(
+            """{"ops":[{"op":"add_space","space":{"id":"go","topic":"go","search":"golang programming","sections":["explore"]}}],
+               "summary":"Added a Go tab"}""",
+            "a Go space",
+        )
+        val goExplore = assertNotNull(named.proposal, named.content).preview.dataSources.getValue("go_explore")
+        assertEquals<String?>("golang programming", goExplore.params["text"]?.jsonPrimitive?.content)
     }
 
     @Test

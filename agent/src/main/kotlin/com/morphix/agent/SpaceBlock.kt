@@ -45,7 +45,7 @@ internal object SpaceBlock {
         RECENT("recent", "videos about the topic in watch history", listOf("recent", "watched", "history")),
         SAVED("saved", "a new saved collection, empty, to save videos into", listOf("saved", "save", "bookmark", "later")),
         FINISHED("finished", "lessons watched (90% or to the end)", listOf("finished", "completed", "done")),
-        EXPLORE("explore", "search results for the topic", listOf("explore", "discover", "search", "new videos")),
+        EXPLORE("explore", "more videos from the space's search", listOf("explore", "discover", "search", "new videos")),
         AUTO(
             "auto",
             "progress updates by itself: a lesson counts as done once watched to 90% or the end",
@@ -65,7 +65,7 @@ internal object SpaceBlock {
 
     /** The op the model writes, as the reference describes it. */
     const val EXAMPLE =
-        "{\"op\":\"add_space\",\"space\":{\"id\":\"rust\",\"title\":\"Rust learning\",\"topic\":\"rust\",\"icon\":\"school\"," +
+        "{\"op\":\"add_space\",\"space\":{\"id\":\"rust\",\"title\":\"Rust learning\",\"topic\":\"rust\",\"search\":\"rust programming tutorial\",\"icon\":\"school\"," +
             "\"sections\":[\"progress\",\"lessons\",\"recent\",\"saved\",\"auto\"]}}"
 
     fun menu(): String = Section.entries.joinToString("; ") { "${it.key}: ${it.describe}" }
@@ -122,6 +122,9 @@ internal object SpaceBlock {
         }
 
         val name = topic.replaceFirstChar { it.uppercase() }
+        // One search phrase for the whole space: the lessons and Explore must find the same subject.
+        // A bare topic is often ambiguous ("rust" is also a game), so the default says "tutorial".
+        val search = space.text("search") ?: "$topic tutorial"
         val tracked = sections.any { it in TRACK_SECTIONS }
         val track = "$id-learning"
         val saved = "$id-saved"
@@ -151,7 +154,7 @@ internal object SpaceBlock {
                             "query",
                             buildJsonObject {
                                 put("source", Sources.SEARCH)
-                                put("params", buildJsonObject { put("text", space.text("search") ?: "$topic tutorial") })
+                                put("params", buildJsonObject { put("text", search) })
                             },
                         )
                         put("count", fill.coerceAtMost(MAX_FILL))
@@ -227,7 +230,7 @@ internal object SpaceBlock {
                 Section.EXPLORE -> {
                     ops += PatchOp.SetDataSource(
                         "${source}_explore",
-                        QuerySpec.of(Sources.SEARCH, params = mapOf("text" to (space.text("search") ?: topic)), limit = 20),
+                        QuerySpec.of(Sources.SEARCH, params = mapOf("text" to search), limit = 20),
                     )
                     section("explore", "Explore", list("explore", "${source}_explore", "Nothing found for $topic."))
                 }
