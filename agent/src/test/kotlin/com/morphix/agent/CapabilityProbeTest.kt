@@ -48,8 +48,14 @@ class CapabilityProbeTest {
     @Test
     fun `the two checks run at the same time`() = runTest {
         val model = FakeModel(
-            onTool = { delay(10_000); toolCall() },
-            onJson = { delay(10_000); ChatReply("{\"ok\":true,\"n\":3}") },
+            onTool = {
+                delay(10_000)
+                toolCall()
+            },
+            onJson = {
+                delay(10_000)
+                ChatReply("{\"ok\":true,\"n\":3}")
+            },
         )
         CapabilityProbe(model).run()
 
