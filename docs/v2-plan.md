@@ -412,51 +412,35 @@ specific interests from the user's own history, none of it already watched. Afte
 real watching visibly outweighs the import. The Quick Settings tile moves a playing YouTube video
 to Morphix at the same position, give or take a few seconds.
 
-### P11 — Courses: a space you learn from, topic by topic (~3 weeks)
+### P11 — Widen what can be morphed (survey first)
 
-**Why.** A learning space today is a search filled into a collection ("just search results in a
-tab", user, 2026-11-28). The user wants a real course: one well-structured source split into
-topics, in order, with progress per topic, and "topics not covered" answered by the course itself.
+**Why.** Morphix is not a course maker or any other single feature. The user should be able to
+change anything about the experience: the feed, the interface, new screens and features, and how
+the app behaves. All of it sits on the stable core. So each step here is judged by how many
+different requests it unlocks, not by one demo. (A course is one thing a user might build, not a
+phase.)
 
-**What the prototype showed** (2026-11-28, DeepSeek, 7 scenarios; scratch code, not kept):
-1. The model shortlists candidate courses from search titles with a fit score of 1–5.
-2. Code ranks them: chapters per hour, no chapter over 90 minutes, preferred channel, age, views,
-   and fit × 3. It drops badly structured courses.
-3. The model compares the top two foundations by their chapter lists and picks one.
-4. The model writes the plan: every chapter of the foundation; for a goal, only its parts; gap
-   lessons for topics the foundation lacks; prerequisites.
-5. Code checks the plan and gives one retry.
-6. Long chapters are split. On the phone the captions load (NewPipe), so they can be split by
-   their captions; otherwise they become "Part 1/2".
+**Step 1 — Survey.** A broad set of realistic requests across the four areas, plus a few that are
+out of scope (`agent/src/test/.../SurveyRequests.kt`; opt-in run `MORPHIX_SURVEY=1`). A live model
+runs them and the report records what was built, what was marked unsupported and why, and what
+was refused. Each request that falls short is sorted into one of four kinds:
+- **Missing building block:** the core, runtime or definition cannot express it.
+- **Assistant mistake:** the building block exists, but the Assistant did not use it or used it wrongly.
+- **Out of scope:** the backend cannot do it at all (for example uploading).
+- **Fine:** done.
 
-Weak spots: courses with few chapters (React: 7 chapters over 15 h), gap search for non-tech
-topics, and a slow plan step (12–104 s).
+**Step 2 — Building blocks.** Build the few general pieces that unlock the most requests, each the
+way `add_space` was: typed and validated, and composable by a small model. Candidates found before
+the survey:
+- **Parts of a video as items:** a span (start, end, title) in a collection, with "done" for each
+  span. A collection holds each video once today (key = collectionId + videoId) and progress is
+  per video. This covers chapters, saved moments, recipe steps and lessons from a long course.
+- **Feed rules:** how a feed ranks and mixes (more or less of a topic or channel, length, age,
+  freshness, share of new channels), not only which sections it has.
+The survey decides the order and adds whatever else it finds.
 
-**The structural change: a lesson is a span of a video.** A collection holds each video once
-(`collection_items` key = collectionId + videoId) and progress is per video, so 20 chapters of
-one 4-hour course cannot be 20 lessons today.
-- `data/local`: a `lessons` table (courseId, position, videoId, startMs, endMs, title, topic).
-  `lesson_progress` is derived from watch spans, not a status field. A Room migration is needed.
-- Done = 90 % of the lesson's span watched. The player records watched spans per video (a new
-  `watch_spans` table, merged on save), so one long video can finish several lessons.
-- `core/api`: source `course` (rows = lessons, with done/next), actions `course.playLesson`
-  (seek to start, stop or go on at the end per setting) and `course.next`.
-- `runtime/ui`: a course outline component (topics, done marks, "continue at …"), and
-  "Not covered yet" = the lessons not done. This replaces the unsupported "topics not covered".
-- Agent: `add_space` gains `kind: "course"`. The code runs the steps above, calling the model only
-  for the shortlist, the compare and the plan. The card shows the outline before Apply.
-- YouTube load: search pages plus stream details for at most ~6 candidates, cached, and
-  throttled (the user asked us to be gentle with YouTube).
-
-**Decisions for the user before building:**
-1. Lesson end: stop at the lesson's end, or carry straight on to the next lesson?
-2. A course built from many short videos (no chapters): allowed as a fallback, or only courses with
-   chapters?
-3. Gap lessons from other channels: on by default, or only when the user asks?
-
-**Exit:** "Make me a Rust course" on the phone gives an outline from one foundation course, split
-by topic, each lesson playing its own span. Finishing a span marks only that lesson. "Not covered
-yet" lists the rest. Undo of the layout keeps the progress.
+**Exit:** a second survey run shows clearly fewer "missing building block" requests, with no rise
+in false completion on the eval suite.
 
 ## 7. Risks
 
