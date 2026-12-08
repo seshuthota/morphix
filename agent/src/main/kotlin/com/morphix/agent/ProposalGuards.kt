@@ -1,0 +1,220 @@
+package com.morphix.agent
+
+import com.morphix.core.api.Query
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
+import com.morphix.runtime.definition.DefinitionError
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.Node
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/**
+ * Checks that a proposal does what its checklist says, beyond "a done part points at an op". Each
+ * one catches a way a card claimed more than it built in the P11 survey (docs/p11-survey.md).
+ */
+internal object ProposalGuards {
+
+    /** A value the model read from the user's own data, which changes as they watch. */
+    data class ReadValue(val label: String, val source: String)
+
+    /** Sources whose rows follow the user: copying a value out of one freezes it. */
+    val LIVE_SOURCES = setOf(
+        Sources.HISTORY,
+        Sources.FEED,
+        Sources.RECOMMENDED,
+        Sources.SUBSCRIPTIONS,
+        Sources.COLLECTION,
+        Sources.HIDDEN_VIDEOS,
+        Sources.HIDDEN_CHANNELS,
+    )
+
+    /** The values of [rows] (read from [source]) a query could take: video ids, channel names and ids. */
+    fun readValues(source: String, rows: List<Row>): Map<String, ReadValue> {
+        if (source !in LIVE_SOURCES) return emptyMap()
+        val out = mutableMapOf<String, ReadValue>()
+        rows.forEach { row ->
+            when (row) {
+                is Row.Video -> {
+                    out[row.id.lowercase()] = ReadValue(row.title, source)
+                    row.channelName?.let { name ->
+                        out[name.lowercase()] = ReadValue(name, source)
+                        row.channelId?.let { out[it.lowercase()] = ReadValue(name, source) }
+                    }
+                }
+
+                is Row.Channel -> {
+                    out[row.id.lowercase()] = ReadValue(row.name, source)
+                    out[row.name.lowercase()] = ReadValue(row.name, source)
+                }
+
+                else -> Unit
+            }
+        }
+        return out
+    }
+
+    /** Words for something that changes over time: the latest video, channels never watched. */
+    private val CHANGING = Regex(
+        """\b(last|latest|newest|most|never|recent|recently|lately|current|currently|haven'?t|have\s+not|not\s+yet|any\s?more|no\s+longer)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * The `set_data_source` ops (index → what they fix) whose query holds a value the model read
+     * from the user's own data, which the request does not name itself. "Kotlin Daily" in
+     * "show the latest from Kotlin Daily" is the user's choice; a channel list copied from today's
+     * history is a snapshot.
+     */
+    fun frozenOps(ops: List<JsonObject>, read: Map<String, ReadValue>, request: String): Map<Int, String> {
+        if (read.isEmpty()) return emptyMap()
+        val asked = request.lowercase()
+        val out = mutableMapOf<Int, String>()
+        ops.forEachIndexed { index, op ->
+            if (op.text("op") != "set_data_source") return@forEachIndexed
+            val query = op["query"] as? JsonObject ?: return@forEachIndexed
+            val params = (query["params"] as? JsonObject).orEmpty().values.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            val filters = (query["filters"] as? JsonObject).orEmpty()
+            val channels = listOf("channelIn", "channelNotIn").flatMap { key ->
+                (filters[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            }
+            val frozen = (params + channels).mapNotNull { value -> read[value.lowercase()]?.let { value to it } }
+                .filterNot { (value, read) -> value.lowercase() in asked || read.label.lowercase() in asked }
+                .map { it.second }
+                .distinct()
+            if (frozen.isNotEmpty()) {
+                val shown = frozen.take(3).joinToString { "'${it.label}'" } + if (frozen.size > 3) " and ${frozen.size - 3} more" else ""
+                out[index] = "$shown, read from your ${frozen.first().source}"
+            }
+        }
+        return out
+    }
+
+    /**
+     * A done part about something that changes ("the last one I finished", "channels I've never
+     * watched") that rests on a query with values copied from a read. The query keeps today's
+     * values for ever, so the card would claim what it does not do.
+     */
+    fun frozenSnapshots(
+        frozen: Map<Int, String>,
+        requirements: List<Requirement>,
+        request: String,
+    ): List<DefinitionError> {
+        if (frozen.isEmpty()) return emptyList()
+        val hint = "A query keeps the values written into it; it does not follow the user. Use a source that " +
+            "follows them by itself (recommended follows the watch history, feed follows subscriptions), or " +
+            "mark this part unsupported with a one-line reason, for example \"The app cannot yet follow your " +
+            "latest finished video.\" A fixed list may stay on the card only if that reason says it will not update."
+        fun message(what: String, refs: List<Int>) =
+            "'$what' speaks of something that changes, but ${refs.joinToString { "op:$it" }} fixes " +
+                "${refs.joinToString("; ") { frozen.getValue(it) }} into the query, so it will never change."
+        if (requirements.isEmpty()) {
+            if (!CHANGING.containsMatchIn(request)) return emptyList()
+            return listOf(DefinitionError("frozen_snapshot", "requirements", message(request, frozen.keys.sorted()), hint))
+        }
+        return requirements.mapIndexedNotNull { index, requirement ->
+            if (requirement.status != RequirementStatus.Done) return@mapIndexedNotNull null
+            val refs = requirement.by.filter { it.startsWith("op:") }.mapNotNull { it.removePrefix("op:").toIntOrNull() }
+                .filter { it in frozen }
+            if (refs.isEmpty()) return@mapIndexedNotNull null
+            val speaksOfChange = CHANGING.containsMatchIn(requirement.text) ||
+                (requirements.size == 1 && CHANGING.containsMatchIn(request))
+            if (!speaksOfChange) return@mapIndexedNotNull null
+            DefinitionError("frozen_snapshot", "requirements[$index]", message(requirement.text, refs), hint)
+        }
+    }
+
+    /** The request wants the same videos in several lists. */
+    private val SAME_ITEMS = Regex("""\b(both|same|each of (them|these)|all of them)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * New collections that hold the same videos: the Rust course put the same six videos in every
+     * topic. Videos the model added by id are compared; a fill from a query is compared by its
+     * query, since two different searches that overlap are what YouTube returned, not a copy.
+     */
+    fun reusedItems(actions: List<JsonObject>, fills: Map<String, Query>, request: String): DefinitionError? {
+        if (SAME_ITEMS.containsMatchIn(request)) return null
+        val created = actions.filter { it.text("type") == "collection.create" }
+            .mapNotNull { action -> action.text("id")?.let { it to (action.text("name") ?: it) } }
+            .toMap()
+        if (created.size < 2) return null
+        val byHand = actions.filter { it.text("type") == "collection.addItem" }
+            .mapNotNull { action -> action.text("collectionId")?.let { id -> action.text("videoId")?.let { id to it } } }
+            .filter { (collection, _) -> collection in created && collection !in fills }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { it.value.toSet() }
+            .filterValues { it.size >= 2 }
+        val ids = created.keys.toList()
+        for (i in ids.indices) {
+            for (j in i + 1 until ids.size) {
+                val a = ids[i]
+                val b = ids[j]
+                val sameQuery = fills[a] != null && fills[a]?.copy(limit = 0) == fills[b]?.copy(limit = 0)
+                val left = byHand[a]
+                val right = byHand[b]
+                val shared = if (left != null && right != null) left intersect right else emptySet()
+                val overlaps = left != null && right != null && shared.size >= 2 && shared.size * 2 >= minOf(left.size, right.size)
+                if (!sameQuery && !overlaps) continue
+                val what = if (sameQuery) "are filled from the same query" else "share ${shared.size} videos"
+                return DefinitionError(
+                    "reused_items",
+                    "actions",
+                    "The new collections '${created.getValue(a)}' and '${created.getValue(b)}' $what, but they are " +
+                        "shown as different lists.",
+                    "Give each its own videos: fill each from a query with its own words (collection.addFromQuery), " +
+                        "preview_query first to see they fit. A list with no fitting videos stays empty; say so in the " +
+                        "summary. If the user wants one list, make one collection.",
+                )
+            }
+        }
+        return null
+    }
+
+    /** The request asks to take something away or replace it. */
+    private val REMOVAL_WORDS = Regex(
+        """\b(remove|removing|hide|hiding|delete|drop|rid|replace|replacing|instead|swap|without|no|not|don'?t|""" +
+            """stop|only|just|clean|cleanup|declutter|simplify|simpler|minimal|strip|disable|less|fewer|clear|move|""" +
+            """merge|combine|redesign|rebuild|redo|rework|restructure|reorgani[sz]e)\b|\bturn\b.{0,40}\binto\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Screens, tabs and nodes of the current definition that the change takes away, when the
+     * request never asks to remove or replace anything. "Saved moments" removed For you and
+     * History to rebuild them with a menu; "folders" removed the Subscriptions screen.
+     */
+    fun unaskedRemovals(current: Experience, after: Experience, request: String): DefinitionError? {
+        if (REMOVAL_WORDS.containsMatchIn(request)) return null
+        val kept = after.screens.flatMap { screen -> listOf(screen.id) + screen.root.allIds() }.toSet()
+        val screens = current.screens.map { it.id }.filter { it !in kept }
+        val tabs = current.navigation.tabs.filter { tab -> after.navigation.tabs.none { it.screen == tab.screen } }
+        val nodes = current.screens.filter { it.id in kept }.flatMap { removedTops(it.root, kept) }
+        if (screens.isEmpty() && tabs.isEmpty() && nodes.isEmpty()) return null
+        val gone = buildList {
+            screens.forEach { add("screen $it") }
+            tabs.forEach { add("the '${it.label}' tab") }
+            nodes.forEach { add(it) }
+        }
+        return DefinitionError(
+            "unasked_removal",
+            "ops",
+            "This change removes ${gone.joinToString()}, but the request does not ask to remove or replace anything.",
+            "Change things in place: set_props keeps a node and sets its props, data, onItemClick and itemActions; " +
+                "insert adds next to it; a new screen gets its own tab (add_tab) and the old one stays.",
+        )
+    }
+
+    private fun Node.allIds(): List<String> = when (this) {
+        is Node.Container -> listOf(id) + children.flatMap { it.allIds() }
+        is Node.Component -> listOf(id)
+    }
+
+    /** The highest nodes under [node] that are no longer in [kept]. */
+    private fun removedTops(node: Node, kept: Set<String>): List<String> = when {
+        node.id !in kept -> listOf(node.id)
+        node is Node.Container -> node.children.flatMap { removedTops(it, kept) }
+        else -> emptyList()
+    }
+}

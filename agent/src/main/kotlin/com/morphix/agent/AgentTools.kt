@@ -92,7 +92,16 @@ class AgentTools(
     private val seenVideos = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** One kept call of the proposal being built: its ops and its (expanded) actions. */
-    private class Piece(val parts: List<String>, val ops: List<JsonObject>, val actions: List<JsonObject>)
+    private class Piece(
+        val parts: List<String>,
+        val ops: List<JsonObject>,
+        val actions: List<JsonObject>,
+        /** The query each collection.addFromQuery filled a collection from. */
+        val fills: Map<String, Query> = emptyMap(),
+    )
+
+    /** Values the model read from the user's own data (history, subscriptions...), for [ProposalGuards.frozenOps]. */
+    private val readValues = java.util.concurrent.ConcurrentHashMap<String, ProposalGuards.ReadValue>()
 
     /** The parts of the proposal kept so far in this request; shown to the user only on summary. */
     private val draft = mutableListOf<Piece>()
@@ -431,6 +440,7 @@ class AgentTools(
         } ?: return error("timeout", "The query did not answer in time.", "Remote sources need a connection; try again.")
         return when (state) {
             is QueryState.Data -> buildJsonObject {
+                readValues.putAll(ProposalGuards.readValues(query.source, state.rows.take(sampleRows)))
                 put("ok", true)
                 put("count", state.rows.size)
                 put("more", state.cursor != null)
@@ -561,11 +571,12 @@ class AgentTools(
             }
             val gated = unaskedSettingGates(base, preview, request)
             if (gated.isNotEmpty()) return rejected(errors(gated))
+            ProposalGuards.unaskedRemovals(current, preview, request)?.let { return rejected(errors(listOf(it))) }
         }
 
         // 2. Its actions, after the kept ones, against that definition.
         val earlier = draft.flatMap { it.actions }
-        val (actions, origin, fillProblems) = expandActions(JsonArray(space.actions + rawActions))
+        val (actions, origin, fillProblems, fills) = expandActions(JsonArray(space.actions + rawActions))
         if (fillProblems.isNotEmpty()) return rejected(errors(fillProblems))
         if (earlier.size + actions.size > MAX_ACTIONS) {
             return rejected(
@@ -607,6 +618,8 @@ class AgentTools(
                 }
                 return rejected(errors(located))
             }
+            val allFills = draft.fold(emptyMap<String, Query>()) { acc, piece -> acc + piece.fills } + fills
+            ProposalGuards.reusedItems(earlier + actions, allFills, request)?.let { return rejected(errors(listOf(it))) }
         }
         // A space answers several request parts at once; its sections say which.
         val spaceParts = if (space.sections.isEmpty()) {
@@ -617,7 +630,7 @@ class AgentTools(
                 space.sections
             )
         }
-        val piece = Piece((parts(arguments["part"]) + spaceParts).distinct(), ops, actions)
+        val piece = Piece((parts(arguments["part"]) + spaceParts).distinct(), ops, actions, fills)
 
         // 3. Without a summary the part is kept, and the model goes on with the next one.
         if (summary == null) {
@@ -951,6 +964,12 @@ class AgentTools(
             tagged(pieces),
         )
         if (requirements.problems.isNotEmpty()) return notShown(piece, preview, requirements.problems, request)
+        val frozen = ProposalGuards.frozenSnapshots(
+            ProposalGuards.frozenOps(allOps, readValues, request),
+            requirements.requirements,
+            request,
+        )
+        if (frozen.isNotEmpty()) return notShown(piece, preview, frozen, request)
         if (Requirements.overclaims(summary, requirements.requirements)) {
             return notShown(
                 piece,
@@ -1163,7 +1182,12 @@ class AgentTools(
         )
     }
 
-    private data class Expanded(val actions: List<JsonObject>, val origin: List<Int>, val problems: List<DefinitionError>)
+    private data class Expanded(
+        val actions: List<JsonObject>,
+        val origin: List<Int>,
+        val problems: List<DefinitionError>,
+        val fills: Map<String, Query>,
+    )
 
     /**
      * Expands `collection.addFromQuery` into the `collection.addItem` (and `item.setField`) actions it
@@ -1174,6 +1198,7 @@ class AgentTools(
         val out = mutableListOf<JsonObject>()
         val origin = mutableListOf<Int>()
         val problems = mutableListOf<DefinitionError>()
+        val fills = mutableMapOf<String, Query>()
         fun problem(index: Int, code: String, message: String, hint: String) {
             problems += DefinitionError(code, "actions[$index]", message, hint)
         }
@@ -1218,6 +1243,7 @@ class AgentTools(
                 )
                 return@forEachIndexed
             }
+            fills[collectionId] = query
             val fields = json["fields"].asObject().orEmpty()
             videos.forEach { video ->
                 seenVideos[video.id] = video.title
@@ -1241,7 +1267,7 @@ class AgentTools(
                 }
             }
         }
-        return Expanded(out, origin, problems)
+        return Expanded(out, origin, problems, fills)
     }
 
     /**

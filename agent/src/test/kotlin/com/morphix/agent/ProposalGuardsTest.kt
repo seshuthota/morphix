@@ -1,0 +1,226 @@
+package com.morphix.agent
+
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
+import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.findNode
+import com.morphix.runtime.definition.defaultExperience
+import com.morphix.runtime.definition.DefaultIds
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.jupiter.api.Test
+
+/**
+ * The overclaims the P11 survey found that "a done part points at an op" let through: a query
+ * frozen on today's history, the same videos in every topic list, and screens or lists removed
+ * by a change that never asked for it.
+ */
+class ProposalGuardsTest {
+
+    private val history = listOf(
+        Row.Video("tut1", "https://youtube.com/watch?v=tut1", "Kotlin coroutines tutorial", channelId = "uc-kotlin", channelName = "Kotlin Daily"),
+        Row.Video("cook1", "https://youtube.com/watch?v=cook1", "Knife skills", channelId = "uc-kitchen", channelName = "Kitchen Lab"),
+    )
+    private val search = (1..6).map { Row.Video("r$it", "https://youtube.com/watch?v=r$it", "Rust video $it", channelName = "Rusty") }
+    private val core = FakeCore(mapOf(Sources.HISTORY to history, Sources.SEARCH to search, Sources.COLLECTIONS to emptyList()))
+
+    private fun tools() = AgentTools(core, { defaultExperience() }).also { it.beginRequest() }
+
+    private suspend fun AgentTools.call(name: String, arguments: String, request: String) =
+        execute(ToolCall("c", name, Json.parseToJsonElement(arguments).jsonObject), request)
+
+    private suspend fun AgentTools.readHistory(request: String) =
+        call("preview_query", """{"query":{"source":"history","limit":5}}""", request)
+
+    private fun section(id: String, data: String) =
+        """{"op":"insert","parentId":"${DefaultIds.HOME_TAB}","index":0,"node":{"type":"container","id":"${id}_section",
+           "kind":"section","title":"$id","children":[{"type":"component","id":"${id}_list","component":"VideoList","data":"$data"}]}}"""
+
+    // Frozen snapshots -----------------------------------------------------------------------------
+
+    @Test
+    fun `similar to the last finished video is not done when it fixes today's video`() = runTest {
+        val request = "Show me videos similar to the last one I finished."
+        val tools = tools()
+        tools.readHistory(request)
+        val ops = """[{"op":"set_data_source","name":"similar","query":{"source":"related","params":{"videoId":"tut1"}}},${section("similar", "similar")}]"""
+        val refused = tools.call("propose_changes", """{"ops":$ops,"summary":"Added videos like your last finished one."}""", request)
+        assertNull(refused.proposal, refused.content)
+        assertTrue("frozen_snapshot" in refused.content, refused.content)
+        assertTrue("Kotlin coroutines tutorial" in refused.content, "the message names the frozen video: ${refused.content}")
+
+        // Saying the part cannot follow the user is honest; the fixed section may stay.
+        val honest = tools.call(
+            "propose_changes",
+            """{"ops":[],"summary":"Added videos like Kotlin coroutines tutorial; it will not follow later videos.",
+               "requirements":[{"id":"similar","text":"Videos similar to the last one I finished","status":"unsupported",
+               "reason":"The app cannot yet follow your latest finished video; this section stays on Kotlin coroutines tutorial."}]}""",
+            request,
+        )
+        assertNotNull(honest.proposal, honest.content)
+    }
+
+    @Test
+    fun `channels never watched copied from history are a frozen snapshot`() = runTest {
+        val request = "Put videos from channels I've never watched into a separate Discover section on Home."
+        val tools = tools()
+        tools.readHistory(request)
+        val ops = """[{"op":"set_data_source","name":"discover","query":{"source":"recommended","filters":{"channelNotIn":["Kotlin Daily","Kitchen Lab"]}}},
+                     ${section("discover", "discover")}]"""
+        val refused = tools.call(
+            "propose_changes",
+            """{"ops":$ops,"summary":"Added Discover.","requirements":[{"id":"d","text":"Videos from channels I've never watched","status":"done","by":["op:0","op:1"]}]}""",
+            request,
+        )
+        assertNull(refused.proposal, refused.content)
+        assertTrue("frozen_snapshot" in refused.content && "Kitchen Lab" in refused.content, refused.content)
+    }
+
+    @Test
+    fun `a channel the user names is their choice, not a snapshot`() = runTest {
+        val request = "Show the latest videos from Kotlin Daily at the top of Home."
+        val tools = tools()
+        tools.readHistory(request)
+        val ops = """[{"op":"set_data_source","name":"kd","query":{"source":"feed","filters":{"channelIn":["Kotlin Daily"]}}},${section("kd", "kd")}]"""
+        val shown = tools.call("propose_changes", """{"ops":$ops,"summary":"Added the latest from Kotlin Daily."}""", request)
+        assertNotNull(shown.proposal, shown.content)
+    }
+
+    @Test
+    fun `a value that was never read from the user's data is not frozen`() = runTest {
+        val request = "Show me videos similar to the most recent Rust video in search."
+        val tools = tools()
+        tools.call("preview_query", """{"query":{"source":"search","params":{"text":"rust"}}}""", request)
+        val ops = """[{"op":"set_data_source","name":"similar","query":{"source":"related","params":{"videoId":"r1"}}},${section("similar", "similar")}]"""
+        val shown = tools.call("propose_changes", """{"ops":$ops,"summary":"Added videos like Rust video 1."}""", request)
+        assertNotNull(shown.proposal, shown.content)
+    }
+
+    @Test
+    fun `a part that does not speak of change may use a value it read`() = runTest {
+        val request = "Add a section of videos like Knife skills to Home."
+        val tools = tools()
+        tools.readHistory(request)
+        val ops = """[{"op":"set_data_source","name":"like","query":{"source":"related","params":{"videoId":"cook1"}}},${section("like", "like")}]"""
+        val shown = tools.call("propose_changes", """{"ops":$ops,"summary":"Added videos like Knife skills."}""", request)
+        assertNotNull(shown.proposal, shown.content)
+    }
+
+    // One item set reused across lists ------------------------------------------------------------
+
+    private fun topic(id: String, name: String, videos: List<String>) =
+        """{"type":"collection.create","id":"$id","name":"$name"}""" +
+            videos.joinToString("") { """,{"type":"collection.addItem","collectionId":"$id","videoId":"$it"}""" }
+
+    @Test
+    fun `the same videos in every topic collection are refused`() = runTest {
+        val request = "Make me a Rust course split into topics, with progress for each topic."
+        val tools = tools()
+        tools.call("preview_query", """{"query":{"source":"search","params":{"text":"rust"}}}""", request)
+        val videos = listOf("r1", "r2", "r3", "r4")
+        val first = tools.call("propose_changes", """{"part":"1","actions":[${topic("basics", "Basics", videos)}]}""", request)
+        assertTrue(first.content.startsWith("{\"ok\":true"), first.content)
+        val second = tools.call("propose_changes", """{"part":"1","actions":[${topic("ownership", "Ownership", videos)}]}""", request)
+        assertTrue("reused_items" in second.content && "Basics" in second.content && "Ownership" in second.content, second.content)
+
+        // Its own videos are fine, even with one in common.
+        val distinct = tools.call("propose_changes", """{"part":"1","actions":[${topic("ownership", "Ownership", listOf("r4", "r5"))}]}""", request)
+        assertTrue(distinct.content.startsWith("{\"ok\":true"), distinct.content)
+    }
+
+    @Test
+    fun `two topics filled from the same query are refused, different queries are not`() = runTest {
+        val request = "Make me a Rust course split into topics."
+        fun fill(id: String, name: String, text: String) =
+            """{"type":"collection.create","id":"$id","name":"$name"},
+               {"type":"collection.addFromQuery","collectionId":"$id","query":{"source":"search","params":{"text":"$text"}},"count":3}"""
+        val same = tools().call(
+            "propose_changes",
+            """{"actions":[${fill("a", "Basics", "rust tutorial")},${fill("b", "Traits", "rust tutorial")}]}""",
+            request,
+        )
+        assertTrue("reused_items" in same.content && "same query" in same.content, same.content)
+
+        // The fake search returns the same rows for any words: what YouTube returned is not a copy.
+        val different = tools().call(
+            "propose_changes",
+            """{"actions":[${fill("a", "Basics", "rust basics")},${fill("b", "Traits", "rust traits")}]}""",
+            request,
+        )
+        assertTrue(different.content.startsWith("{\"ok\":true"), different.content)
+    }
+
+    @Test
+    fun `the same videos may go into both lists when the user asks for it`() = runTest {
+        val request = "Put the Rust videos in both a Weekend and a Commute collection."
+        val tools = tools()
+        tools.call("preview_query", """{"query":{"source":"search","params":{"text":"rust"}}}""", request)
+        val videos = listOf("r1", "r2")
+        val shown = tools.call(
+            "propose_changes",
+            """{"actions":[${topic("weekend", "Weekend", videos)},${topic("commute", "Commute", videos)}],"summary":"Two collections.",
+               "requirements":[{"id":"w","text":"Weekend","status":"done","by":["action:0"]},{"id":"c","text":"Commute","status":"done","by":["action:3"]}]}""",
+            request,
+        )
+        assertNotNull(shown.actions, shown.content)
+    }
+
+    // Removals the request never asked for ---------------------------------------------------------
+
+    private val saveToMoments =
+        """[{"label":"Save to Moments","action":{"action":"collection.addItem","args":{"collectionId":"moments","videoId":{"ref":"item.id"}}}}]"""
+
+    @Test
+    fun `rebuilding For you to add a menu entry is refused, set_props is the way`() = runTest {
+        val request = "Let me save a moment in a video and see all my saved moments in one place."
+        val refused = tools().call(
+            "propose_changes",
+            """{"ops":[{"op":"remove","id":"${DefaultIds.FOR_YOU_LIST}"},
+                      {"op":"insert","parentId":"${DefaultIds.FOR_YOU_SECTION}","node":{"type":"component","id":"for_you_list_moments",
+                       "component":"VideoList","data":"recommended","itemActions":$saveToMoments}}],
+               "actions":[{"type":"collection.create","id":"moments","name":"Moments"}]}""",
+            request,
+        )
+        assertTrue("unasked_removal" in refused.content && DefaultIds.FOR_YOU_LIST in refused.content, refused.content)
+        assertTrue("set_props" in refused.content, "the hint names the in-place way: ${refused.content}")
+
+        val tools = tools()
+        val inPlace = tools.call(
+            "propose_changes",
+            """{"ops":[{"op":"set_props","id":"${DefaultIds.FOR_YOU_LIST}","props":{"itemActions":$saveToMoments}}],
+               "actions":[{"type":"collection.create","id":"moments","name":"Moments"}],"summary":"Save to Moments on For you.",
+               "requirements":[{"id":"save","text":"Save a moment","status":"done","by":["op:0","action:0"]},
+                 {"id":"see","text":"See saved moments in one place","status":"unsupported","reason":"Not built in this test."}]}""",
+            request,
+        )
+        val proposal = assertNotNull(inPlace.proposal, inPlace.content)
+        val list = proposal.preview.findNode(DefaultIds.FOR_YOU_LIST)!!.second as Node.Component
+        assertEquals(listOf("Save to Moments"), list.itemActions.map { it.label })
+    }
+
+    @Test
+    fun `replacing the Subscriptions screen with folders is refused`() = runTest {
+        val request = "Group my subscriptions into folders, Tech, Cooking and Gaming, each with its own tab."
+        val refused = tools().call(
+            "propose_changes",
+            """{"part":"1","ops":[{"op":"remove_tab","id":"subscriptions"},{"op":"remove_screen","id":"subscriptions"}]}""",
+            request,
+        )
+        assertTrue("unasked_removal" in refused.content && "screen subscriptions" in refused.content, refused.content)
+    }
+
+    @Test
+    fun `a request that asks to remove may remove`() = runTest {
+        val shown = tools().call(
+            "propose_changes",
+            """{"ops":[{"op":"remove","id":"${DefaultIds.FOR_YOU_LIST}"}],"summary":"Removed the For you list."}""",
+            "Remove the For you list from Home",
+        )
+        assertNotNull(shown.proposal, shown.content)
+    }
+}

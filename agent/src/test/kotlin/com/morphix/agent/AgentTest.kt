@@ -897,7 +897,7 @@ class AgentTest {
                 ),
             )
         }
-        val result = Agent(model, tools()).run("keep the tabs")
+        val result = Agent(model, tools()).run("swap the Subscriptions tab for Search")
         val proposal = assertIs<AgentOutcome.Proposed>(result.outcome).proposal!!
         assertEquals(TabIcon.Library, proposal.preview.navigation.tabs.single { it.id == "library" }.icon)
     }
