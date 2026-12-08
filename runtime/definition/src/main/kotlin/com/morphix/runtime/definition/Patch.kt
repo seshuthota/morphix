@@ -107,6 +107,9 @@ sealed interface PatchResult {
  */
 object PatchApplier {
 
+    /** A component's own fields that set_props also sets; every other key is a prop. */
+    private val COMPONENT_FIELDS = setOf("data", "onItemClick", "itemActions")
+
     fun apply(experience: Experience, patch: Patch): PatchResult {
         if (patch.ops.isEmpty()) {
             return rejected(Codes.EMPTY_PATCH, "ops", "The patch has no ops.", "Add at least one op.")
@@ -311,7 +314,30 @@ object PatchApplier {
         val (_, node) = e.findNode(op.id)
             ?: return fail(Codes.UNKNOWN_TARGET, name, op.id, "Node '${op.id}' does not exist.", "Use the id of an existing node.")
         val updated: Node = when (node) {
-            is Node.Component -> node.copy(props = mergeObject(node.props, op.props))
+            // The node's own fields (its data source, tap action and item menu) are set here too, so
+            // a list is changed in place instead of being removed and inserted again under a new id.
+            is Node.Component -> {
+                val own = op.props.filterKeys { it in COMPONENT_FIELDS }
+                val props = mergeObject(node.props, JsonObject(op.props - COMPONENT_FIELDS))
+                if (own.isEmpty()) {
+                    node.copy(props = props)
+                } else {
+                    val encoded = DefinitionJson.encodeToJsonElement(Node.serializer(), node).jsonObject
+                    val merged = mergeObject(encoded, JsonObject(own))
+                    val decoded = runCatching { DefinitionJson.decodeFromJsonElement(Node.serializer(), merged) as Node.Component }
+                        .getOrElse {
+                            return fail(
+                                Codes.INVALID_MERGE,
+                                name,
+                                op.id,
+                                "${own.keys.joinToString()} do not decode: ${it.message?.lineSequence()?.first()}",
+                                "data is a data source name, onItemClick an action, itemActions a list of " +
+                                    "{\"label\",\"action\":{\"action\",\"args\"}}."
+                            )
+                        }
+                    decoded.copy(props = props)
+                }
+            }
 
             is Node.Container -> {
                 val unknown = op.props.keys - setOf("title", "columns")

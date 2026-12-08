@@ -43,6 +43,46 @@ class PatchTest {
     }
 
     @Test
+    fun `set_props sets a list's item menu in place and keeps its props`() {
+        val menu = buildJsonArray {
+            add(
+                buildJsonObject {
+                    put("label", "Save to Moments")
+                    put(
+                        "action",
+                        buildJsonObject {
+                            put("action", "collection.addItem")
+                            put(
+                                "args",
+                                buildJsonObject {
+                                    put("collectionId", "moments")
+                                    put("videoId", buildJsonObject { put("ref", "item.id") })
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+        }
+        val change = buildJsonObject {
+            put("itemActions", menu)
+            put("cardStyle", "compact")
+        }
+        val result = apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, change)).applied()
+        val node = result.findNode(Ids.FOR_YOU_LIST)!!.second as Node.Component
+        assertEquals(listOf("Save to Moments"), node.itemActions.map { it.label })
+        assertNull(node.props["itemActions"], "a node field is not a prop")
+        assertEquals(JsonPrimitive("compact"), node.props["cardStyle"])
+        assertEquals((base.findNode(Ids.FOR_YOU_LIST)!!.second as Node.Component).data, node.data, "the data source stays")
+    }
+
+    @Test
+    fun `set_props with an unreadable item menu is rejected`() {
+        val change = buildJsonObject { put("itemActions", "Save") }
+        assertEquals(listOf(Codes.INVALID_MERGE), apply(PatchOp.SetProps(Ids.FOR_YOU_LIST, change)).rejectedCodes())
+    }
+
+    @Test
     fun `set_props on a section changes its title`() {
         val result = apply(PatchOp.SetProps(Ids.FOR_YOU_SECTION, props("title" to "Subscriptions"))).applied()
         assertEquals("Subscriptions", (result.findNode(Ids.FOR_YOU_SECTION)!!.second as Node.Container).title)

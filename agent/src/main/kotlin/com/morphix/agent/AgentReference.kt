@@ -172,7 +172,9 @@ internal object AgentReference {
         Conventions
         - autoplayNext and autoplayRelated workflows already exist: change, disable or remove them, never duplicate.
         - Collections and items are actions, never ops.
-        - No op edits itemActions: insert a new VideoList that carries them (at most three) and remove the old node.
+        - A list's item menu is set in place: set_props {"id":"<list id>","props":{"itemActions":[...]}} replaces
+          the menu (keep the entries it has, at most three). set_props also sets data and onItemClick. Never
+          remove a list or screen to change it.
           {"label":"Play next","action":{"action":"queue.playNext","args":{"videoId":{"ref":"item.id"}}}}
         - For you is the "recommended" source. A "compact list" is VideoList cardStyle compact; theme density
           compact is tighter spacing for the whole app.
