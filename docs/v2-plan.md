@@ -412,6 +412,52 @@ specific interests from the user's own history, none of it already watched. Afte
 real watching visibly outweighs the import. The Quick Settings tile moves a playing YouTube video
 to Morphix at the same position, give or take a few seconds.
 
+### P11 — Courses: a space you learn from, topic by topic (~3 weeks)
+
+**Why.** A learning space today is a search filled into a collection ("just search results in a
+tab", user, 2026-11-28). The user wants a real course: one well-structured source split into
+topics, in order, with progress per topic, and "topics not covered" answered by the course itself.
+
+**What the prototype showed** (2026-11-28, DeepSeek, 7 scenarios; scratch code, not kept):
+1. The model shortlists candidate courses from search titles with a fit score of 1–5.
+2. Code ranks them: chapters per hour, no chapter over 90 minutes, preferred channel, age, views,
+   and fit × 3. It drops badly structured courses.
+3. The model compares the top two foundations by their chapter lists and picks one.
+4. The model writes the plan: every chapter of the foundation; for a goal, only its parts; gap
+   lessons for topics the foundation lacks; prerequisites.
+5. Code checks the plan and gives one retry.
+6. Long chapters are split. On the phone the captions load (NewPipe), so they can be split by
+   their captions; otherwise they become "Part 1/2".
+
+Weak spots: courses with few chapters (React: 7 chapters over 15 h), gap search for non-tech
+topics, and a slow plan step (12–104 s).
+
+**The structural change: a lesson is a span of a video.** A collection holds each video once
+(`collection_items` key = collectionId + videoId) and progress is per video, so 20 chapters of
+one 4-hour course cannot be 20 lessons today.
+- `data/local`: a `lessons` table (courseId, position, videoId, startMs, endMs, title, topic).
+  `lesson_progress` is derived from watch spans, not a status field. A Room migration is needed.
+- Done = 90 % of the lesson's span watched. The player records watched spans per video (a new
+  `watch_spans` table, merged on save), so one long video can finish several lessons.
+- `core/api`: source `course` (rows = lessons, with done/next), actions `course.playLesson`
+  (seek to start, stop or go on at the end per setting) and `course.next`.
+- `runtime/ui`: a course outline component (topics, done marks, "continue at …"), and
+  "Not covered yet" = the lessons not done. This replaces the unsupported "topics not covered".
+- Agent: `add_space` gains `kind: "course"`. The code runs the steps above, calling the model only
+  for the shortlist, the compare and the plan. The card shows the outline before Apply.
+- YouTube load: search pages plus stream details for at most ~6 candidates, cached, and
+  throttled (the user asked us to be gentle with YouTube).
+
+**Decisions for the user before building:**
+1. Lesson end: stop at the lesson's end, or carry straight on to the next lesson?
+2. A course built from many short videos (no chapters): allowed as a fallback, or only courses with
+   chapters?
+3. Gap lessons from other channels: on by default, or only when the user asks?
+
+**Exit:** "Make me a Rust course" on the phone gives an outline from one foundation course, split
+by topic, each lesson playing its own span. Finishing a span marks only that lesson. "Not covered
+yet" lists the rest. Undo of the layout keeps the progress.
+
 ## 7. Risks
 
 | Risk | Mitigation |
