@@ -1,7 +1,16 @@
 # Morphix — progress
 
-Last updated: 2026-11-25 (watch position kept across restarts; one meaning of "done" in spaces)
+Last updated: 2026-12-09 (P11 overclaim guards)
 Branch: `phase10` (from `phase9`; nothing pushed)
+
+
+## P11 step 1 — overclaim guards (2026-12-09, on `phase10`)
+
+`set_props` now edits a list's `data`, `onItemClick` and `itemActions` in place (d2e843e), so a
+change no longer removes a list to give it a menu. `ProposalGuards` (2feec6a) refuses frozen
+snapshots, the same videos in several new collections, and screens, tabs or nodes removed when the
+request asks for no removal. Agent and definition tests pass. Survey re-run and live eval results
+are in `docs/p11-survey.md` (live eval stopped by low memory at 24/98, all passed). Next: feed rules.
 
 ## Watch position and "done" (2026-11-25, on `phase10`)
 

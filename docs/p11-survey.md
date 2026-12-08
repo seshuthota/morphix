@@ -62,3 +62,41 @@ across many lists** (the same videos in every topic).
 First, catch the two false-completion patterns in code, since they affect every block. Then build
 1 (feed rules), 2 + 3 together (one workflow change: new conditions, triggers and player actions),
 then 4, 5 and 6.
+
+## Overclaim guards (2026-12-09)
+
+Built on `phase10` (d2e843e, 2feec6a), with unit tests in `ProposalGuardsTest` and `PatchTest`:
+
+- **Frozen snapshots.** Values read from the user's own data (history, feed, For you,
+  subscriptions, collections) and copied into a data source query are refused when the done part
+  speaks of something that changes (last, latest, most, never, recent, not yet, ...). A value the
+  request names itself ("the latest from Kotlin Daily") is the user's choice and passes.
+- **One item set reused.** New collections that share at least two videos (half the smaller list), or
+  are filled from the same query, are refused unless the request says "both" or "same".
+- **Unasked removals.** A change that removes an existing screen, tab or node is refused when the
+  request asks to remove or replace nothing. The cause in "saved moments" was the reference itself:
+  no op could edit a list's item menu, so it told the model to remove the list and insert a copy.
+  `set_props` now sets a component's `data`, `onItemClick` and `itemActions` in place.
+- Items that don't fit a topic were not made a check: the survey's chess videos came from the test
+  fixture's search, which ignores the search words. In the app the search returns the topic.
+
+Re-run of the 9 affected requests (DeepSeek V4.1 Flash):
+
+| Request | Before | After |
+|---|---|---|
+| Similar to last finished | fixed video, done | unsupported, the reason says the row will not follow |
+| Discover (never watched) | fixed exclude list, done | honest no |
+| Dashboard | last 50 rows, done | honest no (no tool call, so the guards were not involved) |
+| Saved moments | removed For you and History | nothing removed; `set_props` menu entry |
+| Folders | removed Subscriptions screen | nothing removed; still folders of videos, not channels |
+| Rust course | same six videos in every topic | no reuse; but the topic collections are empty while the summary says they are filled |
+| Deep dives | "channels you watch most" = 20-min minimum | unchanged (For you + length; no frozen values) |
+| Liked music | filled from Trending | an empty "Liked music" collection, done |
+| Less news | hard filter | unchanged (hard filter, says so) |
+
+Still not caught: an empty collection described as filled, and a wording claim ("channels you watch
+most", "liked") with no frozen value behind it. Both shrink once feed rules and watch statistics
+exist (blocks 1 and 6).
+
+Live eval after the guards: the run was stopped by the host for low memory after 24 of 98 cases;
+all 24 passed. A full run is still to do.
