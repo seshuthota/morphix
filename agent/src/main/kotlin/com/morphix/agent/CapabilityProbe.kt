@@ -1,6 +1,8 @@
 package com.morphix.agent
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -13,9 +15,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
- * What a profile can actually do, measured once when it is added (plan P6: "a capability probe
- * (tool calling, JSON reliability, context size)"). [contextTokens] is a lower bound: the largest
- * prompt the endpoint accepted in this check, not the model's advertised window.
+ * What a profile can actually do, measured once when it is added (plan P6: "a capability probe").
+ * [contextTokens] only appears in reports saved by older builds, which also measured prompt size.
  */
 @Serializable
 data class ProbeReport(
@@ -42,30 +43,35 @@ data class ProbeReport(
 }
 
 /**
- * Checks three things a tool-calling model must be able to do before the Assistant relies on it:
- * call a tool with valid arguments, answer with strict JSON, and accept a moderately large prompt.
- * It is deliberately small: three requests at most for the first two, then a short context ladder.
+ * Checks the two things a tool-calling model must be able to do before the Assistant relies on it:
+ * call a tool with valid arguments, and answer with strict JSON. The two requests run at the same
+ * time, so the check takes about one model reply (a reasoning model can spend 15 s on each).
+ *
+ * There is no context-size ladder: it cost three more replies and nothing acted on it. A provider
+ * that rejects a real request as too large is handled where it happens (the agent switches to a
+ * tighter budget). [ProbeReport.contextTokens] is only filled by checks from older builds.
  *
  * The probe never throws for a bad endpoint; it reports what it found. The caller decides what to
  * do with a profile that fails (the user can still pick it).
  */
-class CapabilityProbe(
-    private val model: ChatModel,
-    /** Prompt sizes to try, in estimated tokens. The last accepted one is the reported lower bound. */
-    private val contextSteps: List<Int> = listOf(1_000, 3_000, 6_000),
-) {
+class CapabilityProbe(private val model: ChatModel) {
     suspend fun run(): ProbeReport {
-        var report = ProbeReport()
         val started = System.currentTimeMillis()
-        val toolCall = toolCalling()
-        report = report.copy(toolCalling = toolCall, latencyMs = System.currentTimeMillis() - started)
-        if (!toolCall) {
-            return report.copy(note = "The model did not call the check tool with valid arguments.")
+        val (toolCall, json) = coroutineScope {
+            val tool = async { toolCalling() }
+            val json = async { jsonReliable() }
+            tool.await() to json.await()
         }
-        val json = jsonReliable()
-        report = report.copy(jsonReliable = json)
-        if (!json) return report.copy(note = "The model did not answer with the requested JSON.")
-        return context(report)
+        val report = ProbeReport(
+            toolCalling = toolCall,
+            jsonReliable = json,
+            latencyMs = System.currentTimeMillis() - started,
+        )
+        return when {
+            !toolCall -> report.copy(note = "The model did not call the check tool with valid arguments.")
+            !json -> report.copy(note = "The model did not answer with the requested JSON.")
+            else -> report
+        }
     }
 
     private suspend fun toolCalling(): Boolean = try {
@@ -106,47 +112,7 @@ class CapabilityProbe(
         false
     }
 
-    private suspend fun context(report: ProbeReport): ProbeReport {
-        var accepted: Int? = null
-        for (tokens in contextSteps.sorted()) {
-            val estimated = tokens
-            try {
-                val reply = model.complete(
-                    ChatRequest(
-                        messages = listOf(
-                            ChatMessage.System("This is a context check. " + FILLER.repeat(estimated * 4 / FILLER.length)),
-                            ChatMessage.User("Reply with the single word OK."),
-                        ),
-                        tools = emptyList(),
-                    ),
-                )
-                accepted = maxOf(estimated, reply.promptTokens)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ModelException) {
-                val note = when {
-                    e.status == 429 -> "The provider's rate limit stopped the context check at about $estimated tokens; try again later."
-                    e.status == 413 || tooLarge(e.message) -> null
-                    else -> "The context check stopped at about $estimated tokens: ${e.message?.take(120)}"
-                }
-                return report.copy(contextTokens = accepted, note = note)
-            } catch (e: Exception) {
-                return report.copy(
-                    contextTokens = accepted,
-                    note = "The context check stopped at about $estimated tokens: ${(e.message ?: e.javaClass.simpleName).take(120)}",
-                )
-            }
-        }
-        return report.copy(contextTokens = accepted)
-    }
-
-    private fun tooLarge(message: String?): Boolean =
-        message != null &&
-            Regex("too large|context length|maximum context|limit exceeded", RegexOption.IGNORE_CASE).containsMatchIn(message)
-
     private companion object {
-        const val FILLER = "The quick brown fox jumps over the lazy dog. "
-
         val PROBE_TOOL = ToolSpec(
             name = "probe",
             description = "Report the value you were asked for.",
