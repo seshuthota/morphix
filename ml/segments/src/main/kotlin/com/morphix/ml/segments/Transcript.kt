@@ -87,7 +87,7 @@ fun parseWebVtt(source: String): List<Cue> {
         val start = vttTime(parts[0].trim()) ?: continue
         val end = vttTime(parts[1].trim().substringBefore(' ')) ?: continue
         val textLines = lines.drop(timing + 1)
-            .map { it.replace(TAG, "").replace("&amp;", "&").replace("&nbsp;", " ").trim() }
+            .map { decodeEntities(it.replace(TAG, "")).trim() }
             .filter { it.isNotEmpty() }
         // Auto-generated captions repeat the previous line before adding the next one.
         val fresh = textLines.filterNot { it in previousLines }
@@ -99,6 +99,17 @@ fun parseWebVtt(source: String): List<Cue> {
 }
 
 private val TAG = Regex("<[^>]*>")
+
+/** The entities YouTube emits in caption text. `&amp;` is decoded last so `&amp;lt;` stays literal. */
+private fun decodeEntities(text: String): String = text
+    .replace("&nbsp;", " ")
+    .replace("&lt;", "<")
+    .replace("&gt;", ">")
+    .replace("&quot;", "\"")
+    .replace("&#39;", "'")
+    .replace("&apos;", "'")
+    .replace("&#x27;", "'")
+    .replace("&amp;", "&")
 
 private fun vttTime(value: String): Long? {
     val parts = value.split(':')

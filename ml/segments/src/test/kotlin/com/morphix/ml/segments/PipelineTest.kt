@@ -36,9 +36,17 @@ class PipelineTest {
 
             01:00.000 --> 01:02.000
             by acme
+
+            01:02.000 --> 01:04.000
+            Tom&#39;s &quot;sponsor&quot; &amp; more
         """.trimIndent()
         assertEquals(
-            listOf(Cue(1_000, 2_500, "hello there"), Cue(2_500, 4_000, "this video is sponsored"), Cue(60_000, 62_000, "by acme")),
+            listOf(
+                Cue(1_000, 2_500, "hello there"),
+                Cue(2_500, 4_000, "this video is sponsored"),
+                Cue(60_000, 62_000, "by acme"),
+                Cue(62_000, 64_000, "Tom's \"sponsor\" & more"),
+            ),
             parseWebVtt(vtt)
         )
     }

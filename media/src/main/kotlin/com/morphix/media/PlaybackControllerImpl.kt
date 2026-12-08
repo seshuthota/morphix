@@ -31,7 +31,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -116,6 +118,19 @@ class PlaybackControllerImpl @Inject constructor(
 
     init {
         scope.launch { settingsRepository.settings.collect { autoSkipSegments = it.autoSkipSegments } }
+        // A video can already be playing when either switch changes or the model download that the
+        // switch started finishes. Without these two collectors the change only took effect on the
+        // next start(), which made "Find segments on this phone" look broken while watching.
+        scope.launch {
+            settingsRepository.settings
+                .map { it.sponsorBlock to it.detectSegments }
+                .distinctUntilChanged()
+                .collect { refreshSegments() }
+        }
+        scope.launch {
+            segmentModel.state
+                .collect { if (it is SegmentModelState.Ready) refreshSegments() }
+        }
         scope.launch {
             while (isActive) {
                 controller?.let {
@@ -195,6 +210,10 @@ class PlaybackControllerImpl @Inject constructor(
         sponsorSegments = if (settings.sponsorBlock) sponsorCache[videoId].orEmpty() else emptyList()
         skippedSponsors.clear()
         detectingSegments = false
+        // A restored setting (or a cleared files directory) can have detection on with no files.
+        // Only a missing model is fetched here: after a failure the user retries from Settings, so a
+        // 58 MB download is not restarted on every video.
+        if (settings.detectSegments && segmentModel.state.value is SegmentModelState.Missing) segmentModel.download()
         if (settings.sponsorBlock || settings.detectSegments) {
             sponsorJob = scope.launch { loadSegments(videoId, details, settings) }
         }
@@ -214,6 +233,29 @@ class PlaybackControllerImpl @Inject constructor(
             c.prepare()
             c.setPlaybackSpeed(settings.defaultSpeed.coerceIn(0.25f, 3f))
             c.play()
+        }
+    }
+
+    /**
+     * Re-runs segment loading for the video that is playing after a setting changes or the model
+     * becomes ready. The prediction for a video is cached, so a repeat run is cheap.
+     */
+    private fun refreshSegments() {
+        val details = lastDetails ?: return
+        if (controller?.isConnected != true) return
+        sponsorJob?.cancel()
+        sponsorJob = scope.launch {
+            val settings = settingsRepository.settings.first()
+            if (!settings.sponsorBlock && !settings.detectSegments) {
+                if (lastDetails?.video?.id == details.video.id) {
+                    sponsorSegments = emptyList()
+                    detectingSegments = false
+                }
+                return@launch
+            }
+            if (settings.detectSegments && segmentModel.state.value is SegmentModelState.Missing) segmentModel.download()
+            if (lastDetails?.video?.id != details.video.id) return@launch
+            loadSegments(details.video.id, details, settings)
         }
     }
 
@@ -238,8 +280,18 @@ class PlaybackControllerImpl @Inject constructor(
         if (!current()) return
         sponsorSegments = community
         val missing = SponsorSegments.PredictedCategories - community.map { it.category }.toSet()
-        if (!settings.detectSegments || missing.isEmpty() || !segmentModel.isReady) return
-        if (details.streamKind != com.morphix.core.model.StreamKind.Video || details.captions.isEmpty()) return
+        if (!settings.detectSegments || missing.isEmpty() || !segmentModel.isReady) {
+            android.util.Log.i(
+                "MorphixSegments",
+                "$videoId: detection skipped detect=${settings.detectSegments} " +
+                    "missing=$missing modelReady=${segmentModel.isReady}",
+            )
+            return
+        }
+        if (details.streamKind != com.morphix.core.model.StreamKind.Video || details.captions.isEmpty()) {
+            android.util.Log.i("MorphixSegments", "$videoId: no caption tracks for detection")
+            return
+        }
         detectingSegments = true
         try {
             val predicted = segmentPredictor.predict(
