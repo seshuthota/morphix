@@ -137,6 +137,9 @@ class VideoViewModel @Inject constructor(
     private val replies = MutableStateFlow<Map<String, RepliesUiState>>(emptyMap())
 
     private var videoId: String = ""
+
+    /** The last link start time acted on, so it is applied once. */
+    private var handledStart: Pair<String, Long>? = null
     private var commentsPage: PagedResult<CommentItem>? = null
     private var subscriptionJob: Job? = null
 
@@ -172,12 +175,22 @@ class VideoViewModel @Inject constructor(
     val player = playbackController.player
 
     fun load(newVideoId: String, requestedStartMs: Long = 0L) {
+        // A link's own start time is an instruction, even when this video is already playing (in
+        // the mini player or on this page): go there instead of carrying on. It is acted on once
+        // per page, so a recomposition or rotation does not pull the user back to it.
+        val request = (newVideoId to requestedStartMs).takeIf { requestedStartMs > 0 && it != handledStart }
+        request?.let { handledStart = it }
+        if (request != null && playbackController.playback.value.videoId == newVideoId) {
+            playbackController.seekTo(requestedStartMs)
+        }
         val loaded = detailsState.value.details
         if (newVideoId == videoId && loaded != null) {
             // Back to this page after another video played (related, queue, autoplay): the page
             // and the player must show the same video, so this one resumes where it was left.
             if (playbackController.playback.value.videoId != newVideoId) {
-                viewModelScope.launch { playbackController.play(videoId = newVideoId, details = loaded) }
+                viewModelScope.launch {
+                    playbackController.play(videoId = newVideoId, startPositionMs = request?.second, details = loaded)
+                }
             }
             return
         }
