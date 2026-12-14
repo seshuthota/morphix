@@ -1,22 +1,63 @@
 # Morphix
 
-An Android YouTube client built for a runtime-configurable UI. Phase 1 delivers the working client:
-subscriptions feed, search, playback (foreground + background), channel pages, comments, related
-videos, history/continue watching, subscription import/export, settings and deep links. Phase 2 puts
-one typed capability API (`MorphixCore`) in front of every query, action and event. Phase 3 makes
-Home, the bottom tabs and the theme come from a versioned **Experience Definition** (JSON) that a
-runtime validates, patches, stores and renders. Phase 4 adds custom screens over the user's own
-data: screen params, typed collections, channel/collection/progress/stat/button components, a Tabs
-container, per-item actions, a configurable video screen and a Library that is itself a definition
-screen; a native shell menu keeps Settings, Undo, Version history and Reset reachable. Phase 5 adds
-declarative workflows over core events, an app-scoped workflow runtime with depth/self/rate rules,
-a bounded run log and viewer, and moves autoplay next into the default definition. Phase 6 adds the
-Assistant: a chat sheet on every screen, an OpenAI-compatible model client with a list of profiles,
-a Keystore-sealed key per profile and a capability probe, agent tools that can only propose a
-validated patch or a checked list of collection actions, and an Apply/Discard change card. The
-home feed is a local **For you** feed ranked on the device from watch history, subscriptions and
-channels watched often, with **Trending** (YouTube's kiosk) available as a source, and the video screen is an
-immersive YouTube-style player. See `docs/experience-schema.md`.
+**An Android video app that users can reshape, screens and all, by asking for it.**
+
+Most apps hard-code their screens. In Morphix the whole experience is data: the tabs, the theme,
+every screen's layout, what each card does when tapped, and the automations that run on app events
+all live in one versioned JSON **Experience Definition**. A runtime validates the definition and
+renders it. An assistant can change it ("hide Shorts", "add a tab of unfinished tutorials", "pause
+at the end of every video"), but only by proposing a patch that the user previews and applies, with
+undo and full version history.
+
+## Architecture: three contracts
+
+```
+ ┌───────────────────────────────────────────────────────────────┐
+ │ 3. Agent           (agent/)                 pure Kotlin/JVM   │
+ │    LLM tools that read the definition and propose a validated │
+ │    patch or a checked list of collection actions. Nothing it  │
+ │    writes runs as code; only the user's Apply commits it.     │
+ ├───────────────────────────────────────────────────────────────┤
+ │ 2. Experience      (runtime/definition, runtime/engine,       │
+ │    runtime         runtime/ui)              pure Kotlin/JVM*  │
+ │    Schema v5 definition: screens, components, queries, theme, │
+ │    workflows. Validate → patch → new version; undo, reset,    │
+ │    migrations v1→v5; a Compose renderer draws every screen.   │
+ ├───────────────────────────────────────────────────────────────┤
+ │ 1. Capabilities    (core/api, core/kernel)                    │
+ │    MorphixCore: every query, action and event is a typed      │
+ │    value (Query / Row / Action / AppEvent), checked against   │
+ │    a capability catalog. Nothing above it sees YouTube,       │
+ │    NewPipe, Room or Media3 types.                             │
+ └───────────────────────────────────────────────────────────────┘
+   data/youtube (NewPipe Extractor) · data/local (Room) · media (Media3)
+   * runtime/ui is the Android/Compose renderer; the rest is JVM-only
+```
+
+Each layer only talks to the one below it through a typed contract, so the agent can be tested
+against a scripted model, the runtime against plain JSON, and the capability API without a
+device.
+
+## What it does
+
+- **A full client:** subscriptions, search, background and picture-in-picture playback, channels,
+  comments, history, downloads, subscription import/export, deep links.
+- **Definition-driven screens:** Home, Library, the tabs and the video screen are definition
+  screens built from typed components (video lists, collections, progress, stats, buttons, tabs)
+  over the user's own data.
+- **Workflows:** declarative automations over app events, run by a workflow runtime with depth,
+  self-trigger and rate limits, and a log of every run.
+- **On-device "For you" feed:** ranked locally from watch history, subscriptions and frequently
+  watched channels, with channel diversity rules. No account, and no server-side tracking.
+- **The assistant:** a chat sheet on every screen; any OpenAI-compatible endpoint (including a
+  local Ollama or LM Studio); keys sealed per profile in the Android Keystore; a probe that checks
+  a model's tool calling, JSON reliability and context size before it is used; an eval harness
+  with a live-provider mode.
+
+About 62,000 lines of Kotlin and ~750 tests. The design decisions and their reasons are in
+[`docs/decisions.md`](docs/decisions.md), the schema in
+[`docs/experience-schema.md`](docs/experience-schema.md), and verified results and known risks in
+[`PROGRESS.md`](PROGRESS.md).
 
 Data comes from [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor); playback uses
 Jetpack **Media3** in a `MediaSessionService`.
