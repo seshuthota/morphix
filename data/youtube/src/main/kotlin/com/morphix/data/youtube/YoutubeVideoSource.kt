@@ -22,6 +22,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.ListExtractor
+import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService
@@ -96,24 +99,17 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
     }
 
     override suspend fun trending(category: String?): PagedResult<VideoItem> = guarded {
-        val kiosk = KIOSK_IDS[category]
-        if (kiosk != null) {
-            val extractor = service.kioskList.getExtractorById(kiosk, null)
-            extractor.fetchPage()
-            trendingSlice(extractor, extractor.initialPage)
+        if (category in CHARTS) {
+            chart(category!!)
         } else {
             // "all": one chart failing (YouTube changes them often) must not empty the others.
             // The charts load side by side: one after another took over 30 s on a slow phone.
             val charts = coroutineScope {
-                MIXED_KIOSKS.map { id ->
+                MIXED_CHARTS.map { name ->
                     async {
-                        runCatching {
-                            val extractor = service.kioskList.getExtractorById(id, null)
-                            extractor.fetchPage()
-                            extractor.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() }
-                        }.onFailure {
+                        runCatching { chart(name).items }.onFailure {
                             if (it is CancellationException) throw it
-                            Log.w(TAG, "Trending chart $id failed: ${it.javaClass.simpleName}: ${it.message}")
+                            Log.w(TAG, "Trending chart $name failed: ${it.javaClass.simpleName}: ${it.message}")
                         }
                     }
                 }.awaitAll()
@@ -122,6 +118,22 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
             SimplePagedResult(interleave(charts.map { it.getOrDefault(emptyList()) }))
         }
     }
+
+    /** A chart is never really empty: the extractor hides a refused request that way, so it is a failure here. */
+    private fun chart(category: String): PagedResult<VideoItem> {
+        val extractor = when (category) {
+            TrendingCategories.MUSIC -> playlist(ChartPlaylists.music(NewPipe.getPreferredContentCountry().countryCode))
+            TrendingCategories.MOVIES -> playlist(ChartPlaylists.MOVIES)
+            else -> service.kioskList.getExtractorById(KIOSK_IDS.getValue(category), null)
+        }
+        extractor.fetchPage()
+        val first = trendingSlice(extractor, extractor.initialPage)
+        if (first.items.isEmpty()) throw SourceException(SourceError.ParsingFailed("The $category chart came back empty"))
+        return first
+    }
+
+    private fun playlist(id: String): ListExtractor<out InfoItem> =
+        service.getPlaylistExtractor("https://www.youtube.com/playlist?list=$id")
 
     /** Round-robin over the charts, without repeating a video. */
     private fun interleave(lists: List<List<VideoItem>>): List<VideoItem> {
@@ -135,8 +147,8 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
     }
 
     private fun trendingSlice(
-        extractor: org.schabi.newpipe.extractor.kiosk.KioskExtractor<org.schabi.newpipe.extractor.InfoItem>,
-        page: org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<org.schabi.newpipe.extractor.InfoItem>
+        extractor: ListExtractor<out InfoItem>,
+        page: ListExtractor.InfoItemsPage<out InfoItem>
     ): PagedResult<VideoItem> = Slice(
         items = page.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() },
         next = page.nextPage
@@ -331,12 +343,16 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
     private companion object {
         val KIOSK_IDS = mapOf(
             TrendingCategories.GAMING to "trending_gaming",
-            TrendingCategories.MUSIC to "trending_music",
-            TrendingCategories.MOVIES to "trending_movies_and_shows",
             TrendingCategories.PODCASTS to "trending_podcasts_episodes",
             TrendingCategories.LIVE to "live"
         )
-        val MIXED_KIOSKS = listOf("trending_gaming", "trending_music", "trending_movies_and_shows", "trending_podcasts_episodes")
+        val CHARTS = TrendingCategories.all - TrendingCategories.ALL
+        val MIXED_CHARTS = listOf(
+            TrendingCategories.GAMING,
+            TrendingCategories.MUSIC,
+            TrendingCategories.MOVIES,
+            TrendingCategories.PODCASTS
+        )
         const val TAG = "YoutubeVideoSource"
         const val RSS_FAILURE_THRESHOLD = 3
     }

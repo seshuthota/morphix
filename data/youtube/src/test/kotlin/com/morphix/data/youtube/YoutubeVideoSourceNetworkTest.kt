@@ -40,6 +40,17 @@ class YoutubeVideoSourceNetworkTest {
         assertTrue(all.items.isNotEmpty(), "expected trending videos")
     }
 
+    /** Each on its own: in the mixed list a chart that stopped working goes unnoticed. */
+    @Test
+    fun `every trending category loads`() = runBlocking {
+        val sizes = (TrendingCategories.all - TrendingCategories.ALL).associateWith { category ->
+            runCatching { source.trending(category).items }.onSuccess { println("trending $category: ${it.take(3).map { v -> v.title }}") }
+                .fold({ it.size.toString() }, { "failed: ${it.message}" })
+        }
+        println("trending sizes: $sizes")
+        assertTrue(sizes.values.none { it.startsWith("failed") }, "$sizes")
+    }
+
     @Test
     fun `suggestions work`() = runBlocking {
         val suggestions = source.suggestions("newp")

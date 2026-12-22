@@ -44,7 +44,7 @@ across many lists** (the same videos in every topic).
    Requests: time-of-day feed, night mode at 11pm, Daily 3 refresh, pause on mobile data, audio
    when the screen is off, fitness streak.
 3. **Player actions in workflows** (5). Speed, audio-only, skip a segment category (intros:
-   SponsorBlock and the on-device model already find them), and shuffle play.
+   SponsorBlock marks them; the on-device model does not find intros), and shuffle play.
    Requests: podcasts at 1.5x, podcasts audio-only, skip intros, shuffle button, audio when screen off.
 4. **Collection changes from events** (3). Remove from a collection on completion, plus an
    "oldest first, leaves when watched" inbox.

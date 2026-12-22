@@ -36,9 +36,17 @@ After the fixes: "less Android" went from 9 of 40 (7 in one run of ten) to at mo
 minutes. A Discover section next to For you left out the watched channel. Core 103, agent 122 and app 32
 tests pass.
 
-Open: the same check on the phone with a full history, where little filler is used. Also, YouTube's music
-chart came back empty on the emulator (the Music tab said "Nothing here yet"), so a rule fed by
-`trending`/`music` had nothing to place; not looked into yet.
+Open: the same check on the phone with a full history, where little filler is used.
+
+**Empty Music tab, fixed** (same day). Not an emulator problem: the extractor's music and movie charts ask
+charts.youtube.com, which now answers 403, and the extractor turns that into an empty list. 0.27.2 has the
+same code. Music now comes from YouTube Music's public "Daily top music videos" playlist for the
+phone's country (68 countries, else the global one), and movies from Rotten Tomatoes' new trailers playlist
+(`ChartPlaylists.kt`). An empty chart now counts as a failure, so a screen shows an error, not "Nothing here
+yet". A new network test loads each category by itself: gaming 49, music 100, movies 100, podcasts 100,
+live 15. Run on the PC against YouTube, not on a device yet.
+
+Next: `docs/p11-moments.md` (modes, moments and player actions), approved.
 
 ## P11 step 1 — overclaim guards (2026-12-09, on `phase10`)
 
