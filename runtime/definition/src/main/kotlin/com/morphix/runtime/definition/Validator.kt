@@ -819,7 +819,8 @@ object ExperienceValidator {
         val watched = workflow.conditions.filterIsInstance<WorkflowCondition.InCollection>().map { it.collectionId }
         return workflow.trigger.event == WorkflowActionEvents.COLLECTION_CHANGED && watched.isNotEmpty() && workflow.actions.all { action ->
             val target = (action.args["collectionId"] as? JsonPrimitive)?.contentOrNull
-            WorkflowActionEvents.COLLECTION_CHANGED !in WorkflowActionEvents.byAction[action.action].orEmpty() || (target != null && target !in watched)
+            WorkflowActionEvents.COLLECTION_CHANGED !in WorkflowActionEvents.byAction[action.action].orEmpty() ||
+                (target != null && target !in watched)
         }
     }
 

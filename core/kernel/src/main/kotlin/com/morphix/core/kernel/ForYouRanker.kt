@@ -548,6 +548,7 @@ internal object ForYouRanker {
 
     /** Trending is what everyone watches: it needs a clear match with your interest words. */
     private const val TRENDING_STRONG_MATCH = 0.6
+
     /** A like says a little more than a finished watch, which is 1. */
     private const val LIKED_ENGAGEMENT = 1.5
     private const val DISLIKED_CHANNEL_PENALTY = 0.4

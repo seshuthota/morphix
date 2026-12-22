@@ -602,7 +602,13 @@ class MorphixKernelTest {
 
         assertEquals(listOf("v1" to inbox), events.filterIsInstance<AppEvent.VideoFinished>().map { it.videoId to it.collectionId })
         val order = events.filter { it is AppEvent.VideoFinished || it is AppEvent.PlaybackStarted }
-        assertEquals(listOf("v1", "v1", "v2"), order.map { (it as? AppEvent.VideoFinished)?.videoId ?: (it as AppEvent.PlaybackStarted).videoId })
+        assertEquals(
+            listOf("v1", "v1", "v2"),
+            order.map {
+                (it as? AppEvent.VideoFinished)?.videoId
+                    ?: (it as AppEvent.PlaybackStarted).videoId
+            }
+        )
         assertTrue(events.none { it is AppEvent.PlaybackCompleted })
     }
 
@@ -610,7 +616,8 @@ class MorphixKernelTest {
     fun `a video still playing past 90 percent is not finished yet and one that ends is finished once`() = runTest {
         assertTrue(eventsOf(FakePlaybackController(), infos = arrayOf(at("v1", 95))).none { it is AppEvent.VideoFinished })
 
-        val events = eventsOf(FakePlaybackController(), infos = arrayOf(at("v1", 95), at("v1", 100, ended = true), at("v2", 0), at(null, 0)))
+        val events =
+            eventsOf(FakePlaybackController(), infos = arrayOf(at("v1", 95), at("v1", 100, ended = true), at("v2", 0), at(null, 0)))
         assertEquals("v1", events.filterIsInstance<AppEvent.VideoFinished>().single().videoId)
         val completed = events.indexOfFirst { it is AppEvent.PlaybackCompleted }
         assertTrue(completed in 0 until events.indexOfFirst { it is AppEvent.VideoFinished })

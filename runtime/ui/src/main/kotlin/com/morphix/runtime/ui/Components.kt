@@ -66,6 +66,7 @@ import com.morphix.core.designsystem.component.LoadingState
 import com.morphix.core.designsystem.component.SectionHeader
 import com.morphix.core.designsystem.component.VideoCard
 import com.morphix.core.designsystem.component.VideoCardProps
+import com.morphix.core.model.BuiltInCollections
 import com.morphix.core.model.ChannelSummary
 import com.morphix.runtime.definition.ButtonSpec
 import com.morphix.runtime.definition.ButtonStyle
@@ -393,9 +394,10 @@ internal fun RenderedCollection(
 ) {
     val click = Modifier.clickable { actions.onItemClick(nodeId, row) }
     val manage = actions.onManageCollection?.let { change ->
-        listOf(
+        listOfNotNull(
             "Rename" to { change(row, CollectionChangeKind.Rename) },
-            "Delete" to { change(row, CollectionChangeKind.Delete) }
+            // Liked is built in: the core refuses to delete it, so the menu does not offer it.
+            ("Delete" to { change(row, CollectionChangeKind.Delete) }).takeIf { row.id != BuiltInCollections.LIKED }
         )
     }.orEmpty()
     if (spec.layout == CollectionListLayout.Grid) {

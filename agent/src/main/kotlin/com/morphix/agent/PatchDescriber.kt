@@ -109,18 +109,26 @@ object PatchDescriber {
         val conditions = workflow.conditions.joinToString(" and ") { condition ->
             when (condition) {
                 is WorkflowCondition.InCollectionOfType -> "the video is in a ${condition.type} collection"
+
                 is WorkflowCondition.InCollection -> "the video is in collection ${condition.collectionId}"
+
                 is WorkflowCondition.ChangeIs -> when (condition.change) {
                     CollectionChange.ItemAdded -> "a video was added"
                     CollectionChange.ItemRemoved -> "a video was removed"
                     CollectionChange.ItemMoved -> "a video was moved"
                     else -> "the collection was ${condition.change.name.lowercase()}"
                 }
+
                 is WorkflowCondition.FieldEquals -> "${condition.key} is ${condition.value}"
+
                 is WorkflowCondition.WatchStateIs -> "the video is ${condition.state.name.lowercase()}"
+
                 is WorkflowCondition.SettingEnabled -> "the ${condition.key} setting is on"
+
                 WorkflowCondition.NotInAnyCollection -> "the video is in no collection"
+
                 is WorkflowCondition.During -> "it is ${ModeText.moment(condition.moment)}"
+
                 is WorkflowCondition.VideoMatches -> "the video fits: ${match(condition.match).joinToString()}"
             }
         }

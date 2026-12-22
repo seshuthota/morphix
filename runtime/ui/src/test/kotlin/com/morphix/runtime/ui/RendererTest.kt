@@ -556,6 +556,20 @@ class RendererTest {
         assertEquals(listOf("c1" to CollectionChangeKind.Rename, "c1" to CollectionChangeKind.Delete), picked)
     }
 
+    @Test
+    fun `the built-in Liked collection can be renamed but not deleted`() {
+        val row = Row.Collection(id = "liked", name = "Liked", itemCount = 1, completedCount = 0)
+        val list = Node.Component("cl", ComponentNames.COLLECTION_LIST, JsonObject(emptyMap()), data = "src")
+        render(
+            Screen("s", "S", container("root", ContainerKind.Column, list)),
+            mapOf("cl" to SourceState(listOf(row), hasLoaded = true)),
+            RenderActions(onManageCollection = { _, _ -> }),
+        )
+        compose.onNodeWithTag("item-menu:cl:liked").performClick()
+        compose.onNodeWithText("Rename").assertExists()
+        compose.onNodeWithText("Delete").assertDoesNotExist()
+    }
+
     private fun randomSources(screen: Screen, random: kotlin.random.Random): Map<String, SourceState> {
         val out = mutableMapOf<String, SourceState>()
         fun visit(node: Node) {

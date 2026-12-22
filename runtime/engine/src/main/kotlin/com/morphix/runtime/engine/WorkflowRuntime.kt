@@ -202,7 +202,9 @@ class WorkflowRuntime(
                     is ActionResult.Rejected -> when (result.code) {
                         // Already as asked: the rest of the workflow still runs.
                         RejectCodes.ALREADY_DONE -> Unit
+
                         RejectCodes.NO_NEXT -> return ActionRun(emitted, nothingNext = "${spec.action}: ${result.message}")
+
                         else -> return ActionRun(emitted, failure = "${spec.action}: ${result.message}")
                     }
 

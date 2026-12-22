@@ -753,7 +753,9 @@ class AgentTools(
         }
         if (used.isEmpty()) return null
         val stored = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>()
-        val known = stored.map { it.id }.toSet() + BuiltInCollections.LIKED + actions.filterIsInstance<Action.CollectionCreate>().mapNotNull { it.id }
+        val known =
+            stored.map { it.id }.toSet() + BuiltInCollections.LIKED +
+                actions.filterIsInstance<Action.CollectionCreate>().mapNotNull { it.id }
         val missing = used.filterNot { it in known }.ifEmpty { return null }
         return DefinitionError(
             "unknown_collection",
