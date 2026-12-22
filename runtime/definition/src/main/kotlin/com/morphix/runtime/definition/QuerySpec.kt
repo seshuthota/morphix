@@ -1,6 +1,7 @@
 package com.morphix.runtime.definition
 
 import com.morphix.core.api.FeedRule
+import com.morphix.core.api.Hold
 import com.morphix.core.api.LiveParams
 import com.morphix.core.api.Query
 import com.morphix.core.api.SortSpec
@@ -25,6 +26,8 @@ data class QuerySpec(
     val limit: Int = 20,
     /** For you only; `tune_feed` edits them one by one. */
     val rules: List<FeedRule> = emptyList(),
+    /** `day`: the same rows until 04:00. */
+    val hold: Hold? = null,
 ) {
     /** Param name → ref path, for params written as references. */
     fun refs(): Map<String, String> = params.mapNotNull { (name, value) ->
@@ -48,7 +51,7 @@ data class QuerySpec(
             val resolved = literal(value) ?: refPath(value)?.let(lookup) ?: return null
             out[name] = resolved
         }
-        return Query(source = source, params = out, filters = filters, sort = sort, limit = limit, rules = rules)
+        return Query(source = source, params = out, filters = filters, sort = sort, limit = limit, rules = rules, hold = hold)
     }
 
     /** A query used for static validation: refs become a value the catalog accepts. */
@@ -58,7 +61,7 @@ data class QuerySpec(
             val resolved = literal(value) ?: refPath(value)?.let { placeholder(it) } ?: return null
             out[name] = resolved
         }
-        return Query(source = source, params = out, filters = filters, sort = sort, limit = limit, rules = rules)
+        return Query(source = source, params = out, filters = filters, sort = sort, limit = limit, rules = rules, hold = hold)
     }
 
     /** A live value (`user.lastFinishedVideo`) is the core's to fill in, written plainly or as a ref. */

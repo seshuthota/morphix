@@ -71,7 +71,10 @@ over the definition and never written into it; nothing is scheduled, so a closed
   - A workflow could never use `player.audioOnly` or `settings.set`: the validator did not know their "boolean"
     argument type. Fixed.
   - The "this video only" part lives in the player and has no unit test; it needs the phone.
-- Still to build: daily lists. Still to check: the full
+- Order 5: `"hold":"day"` on a data source keeps its first result until 04:00, across restarts and pull-to-refresh.
+  Watch progress still shows on it, a video marked "Not interested" leaves it, and an empty or failed result is
+  not kept.
+- Still to build: the Assistant's checks. Still to check: the full
   live eval, and everything here on the phone.
 
 **Videos stopping after a minute, "YouTube refused this stream"** (2026-12-22). For some extractions YouTube

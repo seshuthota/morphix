@@ -114,6 +114,8 @@ class MorphixKernel @Inject constructor(
         live = live,
     )
 
+    private val heldLists = HeldLists(relatedCache, historyRepository, feedbackRepository)
+
     private val _events = MutableSharedFlow<AppEvent>(
         extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -157,6 +159,7 @@ class MorphixKernel @Inject constructor(
         if (problem != null) {
             return kotlinx.coroutines.flow.flowOf(QueryState.Failed(SourceError.Unknown(problem)))
         }
+        if (query.hold != null) return heldLists.observe(query, ::observe)
         val source = catalog.source(query.source) ?: return kotlinx.coroutines.flow.flowOf(
             QueryState.Failed(SourceError.Unknown("Unknown source '${query.source}'")),
         )

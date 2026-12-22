@@ -1,6 +1,8 @@
 package com.morphix.data.local.repo
 
+import com.morphix.core.api.MorphixJson
 import com.morphix.core.model.VideoItem
+import com.morphix.data.local.HeldList
 import com.morphix.data.local.RelatedCacheRepository
 import com.morphix.data.local.VideoSignals
 import com.morphix.data.local.db.RelatedCacheDao
@@ -13,6 +15,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Singleton
@@ -68,6 +71,7 @@ class RelatedCacheRepositoryImpl @Inject constructor(
         settingsDao.put(com.morphix.data.local.db.SettingsEntity(LAST_FEED_KEY, "[]"))
         settingsDao.put(com.morphix.data.local.db.SettingsEntity(FILTERED_FEEDS_KEY, "{}"))
         settingsDao.put(com.morphix.data.local.db.SettingsEntity(SHOWN_KEY, "{}"))
+        settingsDao.put(com.morphix.data.local.db.SettingsEntity(HELD_KEY, "{}"))
     }
 
     override suspend fun shownDays(): Map<String, List<Long>> = withContext(Dispatchers.IO) {
@@ -99,6 +103,15 @@ class RelatedCacheRepositoryImpl @Inject constructor(
         if (list.isNotEmpty()) return@withContext filteredFeeds()[list].orEmpty().map { it.toItem() }
         val stored = settingsDao.get(LAST_FEED_KEY) ?: return@withContext emptyList()
         runCatching { json.decodeFromString(serializer, stored).map { it.toItem() } }.getOrDefault(emptyList())
+    }
+
+    override suspend fun heldLists(): Map<String, HeldList> = withContext(Dispatchers.IO) {
+        val stored = settingsDao.get(HELD_KEY) ?: return@withContext emptyMap()
+        runCatching { MorphixJson.decodeFromString<Map<String, HeldList>>(stored) }.getOrDefault(emptyMap())
+    }
+
+    override suspend fun saveHeldLists(lists: Map<String, HeldList>): Unit = withContext(Dispatchers.IO) {
+        settingsDao.put(com.morphix.data.local.db.SettingsEntity(HELD_KEY, MorphixJson.encodeToString(lists)))
     }
 
     @Serializable
@@ -142,6 +155,7 @@ class RelatedCacheRepositoryImpl @Inject constructor(
         /** Saved lists other than For you itself; the oldest goes first. */
         const val FILTERED_FEEDS = 4
         const val SHOWN_KEY = "for_you_shown"
+        const val HELD_KEY = "held_lists"
         val shownSerializer: kotlinx.serialization.KSerializer<Map<String, List<Long>>> =
             kotlinx.serialization.serializer<Map<String, List<Long>>>()
     }

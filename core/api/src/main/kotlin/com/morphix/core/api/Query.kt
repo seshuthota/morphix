@@ -164,6 +164,14 @@ data class VideoFilters(
     }
 }
 
+/** How long a list stays the same. */
+@Serializable
+enum class Hold {
+    /** Until 04:00, when a late evening is over too. */
+    @SerialName("day")
+    Day
+}
+
 /**
  * A request for rows. [params] carries source-specific required inputs (`collectionId`, `text`,
  * `channel`, `videoId`) and optional ones (`kind`, `type`, `parentId`). [limit] is a page size and
@@ -177,5 +185,7 @@ data class Query(
     val sort: SortSpec? = null,
     val limit: Int = 20,
     /** More, less or one in N of something (`recommended` only). */
-    val rules: List<FeedRule> = emptyList()
+    val rules: List<FeedRule> = emptyList(),
+    /** The first result stays, whatever is refreshed, and there is no next page. */
+    val hold: Hold? = null
 )

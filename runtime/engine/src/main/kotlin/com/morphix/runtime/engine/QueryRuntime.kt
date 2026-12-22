@@ -79,7 +79,9 @@ class DataSourceHandle internal constructor(
     /** When a result last came from the source (not last time's saved list); see [resume]. */
     private var fetchedAt = 0L
     private val source = core.catalog.source(query.source)
-    private val isLocal = source?.kind == SourceKind.Local
+
+    /** A list that holds for a day has no more pages, whatever it came from. */
+    private val isLocal = source?.kind == SourceKind.Local && query.hold == null
     private val maxLimit = source?.maxLimit ?: query.limit
     private val pageSize = query.limit.coerceAtLeast(1)
 

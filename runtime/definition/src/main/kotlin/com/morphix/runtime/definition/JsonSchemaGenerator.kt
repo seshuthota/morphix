@@ -565,7 +565,8 @@ object JsonSchemaGenerator {
                     put("minimum", 1)
                     put("maximum", maxLimit)
                 },
-                "rules" to array(ref("FeedRule"), max = FeedRule.MAX_RULES)
+                "rules" to array(ref("FeedRule"), max = FeedRule.MAX_RULES),
+                "hold" to enumOf(listOf("day"))
             )
         )
     }

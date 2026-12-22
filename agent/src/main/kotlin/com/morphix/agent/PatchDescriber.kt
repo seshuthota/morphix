@@ -2,6 +2,7 @@ package com.morphix.agent
 
 import com.morphix.core.api.ChannelSet
 import com.morphix.core.api.FeedRule
+import com.morphix.core.api.Hold
 import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.RuleMatch
 import com.morphix.runtime.definition.ModeText
@@ -39,7 +40,8 @@ object PatchDescriber {
         is PatchOp.SetScreenParams ->
             "Screen ${op.screen} params: " + op.params.joinToString { it.name + if (it.default != null) " (default)" else "" }
 
-        is PatchOp.SetDataSource -> "Set the data source ${op.name} (from ${op.query.source})"
+        is PatchOp.SetDataSource -> "Set the data source ${op.name} (from ${op.query.source}" +
+            (if (op.query.hold == Hold.Day) ", the same ${op.query.limit} until 4 in the morning)" else ")")
 
         is PatchOp.TuneFeed ->
             "Feed ${op.name}: " +

@@ -353,6 +353,7 @@ class AgentTools(
         "patch", "ops" -> AgentReference.PATCH
 
         "feed" -> AgentReference.FEED
+
         "modes" -> AgentReference.MODES
 
         "sources" -> AgentReference.sources(catalog)

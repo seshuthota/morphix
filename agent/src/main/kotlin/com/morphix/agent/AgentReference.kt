@@ -48,7 +48,9 @@ internal object AgentReference {
         append(
             "Examples: {\"source\":\"history\",\"params\":{\"q\":\"rust\"},\"limit\":20} (watched videos about rust); " +
                 "{\"source\":\"collection\",\"params\":{\"collectionId\":\"rust-learning\"},\"filters\":{\"fieldEquals\":" +
-                "{\"status\":\"done\"}}}; {\"source\":\"search\",\"params\":{\"text\":\"rust tutorial\"},\"limit\":10}.",
+                "{\"status\":\"done\"}}}; {\"source\":\"search\",\"params\":{\"text\":\"rust tutorial\"},\"limit\":10}.\n" +
+                "\"hold\":\"day\" keeps the first result until 4 in the morning, so three picks a day is " +
+                "{\"source\":\"recommended\",\"limit\":3,\"hold\":\"day\"}.",
         )
     }
 

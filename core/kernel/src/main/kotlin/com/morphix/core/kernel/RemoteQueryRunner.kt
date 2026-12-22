@@ -12,7 +12,6 @@ import com.morphix.core.api.Row
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
-import com.morphix.core.api.WatchState
 import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.PagedResult
 import com.morphix.core.model.SearchFilter
@@ -396,14 +395,8 @@ internal class RemoteQueryRunner(
         viewCount = viewCount,
         isShort = isShort,
         isLive = isLive,
-        watchState = when {
-            snapshot?.completedAt != null -> WatchState.Completed
-            snapshot != null && snapshot.positionMs > 5_000 -> WatchState.InProgress
-            else -> WatchState.Unwatched
-        },
-        positionMs = snapshot?.positionMs ?: 0L,
         reason = reason
-    )
+    ).watched(snapshot)
 
     /** Unknown values fail an active filter; this mirrors the local SQL exactly. */
     private fun Row.Video.passes(filters: VideoFilters, contained: Set<String>): Boolean {

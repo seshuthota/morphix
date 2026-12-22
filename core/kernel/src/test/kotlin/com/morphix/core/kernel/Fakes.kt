@@ -408,6 +408,14 @@ internal class FakeRelatedCacheRepository : com.morphix.data.local.RelatedCacheR
 
     override suspend fun lastFeed(list: String): List<VideoItem> = if (list.isEmpty()) lastFeed else filteredFeeds[list].orEmpty()
 
+    var held: Map<String, com.morphix.data.local.HeldList> = emptyMap()
+
+    override suspend fun heldLists() = held
+
+    override suspend fun saveHeldLists(lists: Map<String, com.morphix.data.local.HeldList>) {
+        held = lists
+    }
+
     var shown: Map<String, List<Long>> = emptyMap()
 
     override suspend fun shownDays(): Map<String, List<Long>> = shown

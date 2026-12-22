@@ -59,6 +59,10 @@ data class VideoSignals(
     val topic: String? = null
 )
 
+/** The rows a list keeps for [day] (an epoch day). */
+@kotlinx.serialization.Serializable
+data class HeldList(val day: Long, val rows: List<com.morphix.core.api.Row>)
+
 /** Related lists, categories and tags of watched videos, kept on the device for the recommender. */
 interface RelatedCacheRepository {
     /** The entries for [videoIds] that are newer than [maxAgeMs]; missing ids are absent. */
@@ -85,6 +89,11 @@ interface RelatedCacheRepository {
     suspend fun shownDays(): Map<String, List<Long>> = emptyMap()
 
     suspend fun saveShownDays(days: Map<String, List<Long>>) {}
+
+    /** Lists that stay the same for a day, by query. [clear] drops them. */
+    suspend fun heldLists(): Map<String, HeldList> = emptyMap()
+
+    suspend fun saveHeldLists(lists: Map<String, HeldList>) {}
 
     suspend fun clear()
 }
