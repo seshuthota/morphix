@@ -54,8 +54,10 @@ object ActionResolver {
                 val resolved = resolveText(value, item, screenParams, extraItemRefs, eventRefs)
                 when {
                     resolved != null -> args[key] = JsonPrimitive(resolved)
+
                     // An optional param whose ref has no value is left out, not an error.
                     isOptional(spec.action, key) -> Unit
+
                     else -> return Resolution.Unresolved("'$ref' has no value here")
                 }
             }
@@ -63,9 +65,45 @@ object ActionResolver {
         val json = JsonObject(args + ("type" to JsonPrimitive(spec.action)))
         return runCatching { MorphixJson.decodeFromJsonElement(Action.serializer(), json) }
             .fold(
-                onSuccess = { Resolution.Resolved(it) },
+                onSuccess = { Resolution.Resolved(fillPart(it, item)) },
                 onFailure = { Resolution.Unresolved(it.message?.lineSequence()?.first() ?: "cannot build '${spec.action}'") },
             )
+    }
+
+    /**
+     * A saved layout says `item.id`, which stays the video id. On a part row the start and the
+     * item id are filled in here, so every existing open and remove keeps working.
+     */
+    private fun fillPart(action: Action, item: Row?): Action {
+        val video = item as? Row.Video ?: return action
+        val part = video.part ?: return action
+        return when (action) {
+            is Action.OpenVideo -> if (action.startMs == null && action.videoId == video.id) {
+                action.copy(startMs = part.startMs, endMs = action.endMs ?: part.endMs)
+            } else {
+                action
+            }
+
+            is Action.CollectionRemoveItem -> if (action.itemId == null && action.videoId == video.id) {
+                action.copy(itemId = video.itemIdentity)
+            } else {
+                action
+            }
+
+            is Action.CollectionMoveItem -> if (action.itemId == null && action.videoId == video.id) {
+                action.copy(itemId = video.itemIdentity)
+            } else {
+                action
+            }
+
+            is Action.ItemSetField -> if (action.itemId == null && action.videoId == video.id) {
+                action.copy(itemId = video.itemIdentity)
+            } else {
+                action
+            }
+
+            else -> action
+        }
     }
 
     private fun isOptional(action: String, param: String): Boolean =
@@ -99,12 +137,14 @@ object ActionResolver {
             "item.channelName" -> row.channelName
             else -> null
         }
+
         is Row.Channel -> when (ref) {
             "item.id", "item.channelId" -> row.id
             "item.url", "item.channelUrl" -> row.url
             "item.name", "item.title" -> row.name
             else -> null
         }
+
         is Row.Collection -> when (ref) {
             "item.id" -> row.id
             "item.name", "item.title" -> row.name

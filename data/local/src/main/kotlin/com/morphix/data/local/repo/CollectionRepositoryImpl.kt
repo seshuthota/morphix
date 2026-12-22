@@ -65,6 +65,11 @@ class CollectionRepositoryImpl @Inject constructor(
             dao.findItem(collectionId, videoId) != null
         }
 
+    override suspend fun containsEntry(collectionId: String, itemId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            dao.findItem(collectionId, itemId) != null
+        }
+
     override suspend fun rename(collectionId: String, name: String): Boolean =
         withContext(Dispatchers.IO) {
             dao.updateName(collectionId, name) > 0
@@ -101,11 +106,43 @@ class CollectionRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun removeItem(collectionId: String, videoId: String): Boolean =
+    override suspend fun addPart(
+        collectionId: String,
+        videoId: String,
+        startMs: Long,
+        endMs: Long?,
+        title: String?,
+        position: Int?,
+    ): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            if (dao.find(collectionId) == null) return@withTransaction false
+            val itemId = "$videoId@$startMs"
+            if (dao.findItem(collectionId, itemId) != null) return@withTransaction false
+            val now = System.currentTimeMillis()
+            videoDao.insertIfAbsent(placeholderVideo(videoId, now))
+            val nextPosition = position ?: ((dao.maxItemPosition(collectionId) ?: -1) + 1)
+            dao.insertItem(
+                CollectionItemEntity(
+                    collectionId = collectionId,
+                    itemId = itemId,
+                    videoId = videoId,
+                    position = nextPosition,
+                    addedAt = now,
+                    startMs = startMs,
+                    endMs = endMs,
+                    title = title,
+                ),
+            )
+            true
+        }
+    }
+
+    override suspend fun removeItem(collectionId: String, videoId: String, itemId: String?): Boolean =
         withContext(Dispatchers.IO) {
+            val id = itemId ?: videoId
             database.withTransaction {
-                val removed = dao.deleteItem(collectionId, videoId) > 0
-                if (removed) dao.deleteFields(collectionId, videoId)
+                val removed = dao.deleteItem(collectionId, id) > 0
+                if (removed) dao.deleteFields(collectionId, id)
                 removed
             }
         }
@@ -114,10 +151,12 @@ class CollectionRepositoryImpl @Inject constructor(
         collectionId: String,
         videoId: String,
         position: Int,
+        itemId: String?,
     ): Boolean = withContext(Dispatchers.IO) {
+        val id = itemId ?: videoId
         database.withTransaction {
             val items = dao.items(collectionId)
-            val currentIndex = items.indexOfFirst { it.itemId == videoId }
+            val currentIndex = items.indexOfFirst { it.itemId == id }
             if (currentIndex < 0) return@withTransaction false
             val reordered = items.toMutableList()
             val moved = reordered.removeAt(currentIndex)
@@ -137,8 +176,9 @@ class CollectionRepositoryImpl @Inject constructor(
         videoId: String,
         key: String,
         value: String,
+        itemId: String?,
     ) = withContext(Dispatchers.IO) {
-        dao.upsertField(ItemFieldEntity(collectionId, videoId, videoId, key, value))
+        dao.upsertField(ItemFieldEntity(collectionId, itemId ?: videoId, videoId, key, value))
     }
 
     override suspend fun fields(collectionId: String, videoId: String): Map<String, String> =
@@ -161,10 +201,10 @@ class CollectionRepositoryImpl @Inject constructor(
         collectionId: String,
         afterVideoId: String?,
     ): String? = withContext(Dispatchers.IO) {
-        val items = dao.items(collectionId)
+        val items = dao.items(collectionId).filter { it.startMs == null }
         if (items.isEmpty()) return@withContext null
         val index = items.indexOfFirst { it.itemId == afterVideoId }
-        // Not in the collection starts at the first item; the last item has no next (no wrap).
+        // Not in the collection starts at the first whole video; the last one has no next.
         items.getOrNull(index + 1)?.videoId
     }
 

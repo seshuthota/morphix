@@ -37,7 +37,9 @@ interface PlaybackController {
         videoId: String,
         startPositionMs: Long? = null,
         audioOnly: Boolean = false,
-        details: com.morphix.core.model.StreamDetails? = null
+        details: com.morphix.core.model.StreamDetails? = null,
+        /** When set, a saved position inside the start and this end resumes; otherwise the start wins. */
+        endMs: Long? = null,
     )
 
     fun togglePlayPause()
@@ -85,6 +87,15 @@ interface PlaybackController {
     fun stop()
 }
 
-/** Where a video starts: the explicit position if one is given, else where it was left, else 0. */
-internal suspend fun startPosition(explicit: Long?, saved: suspend () -> Long?): Long =
-    explicit?.coerceAtLeast(0) ?: runCatching { saved() }.getOrNull()?.coerceAtLeast(0) ?: 0L
+/**
+ * Where a video starts. No [explicit] position resumes where it was left. An explicit position,
+ * including 0, starts there, unless [endMs] is set and the saved position is still inside that
+ * stretch: then the part resumes where it was left.
+ */
+internal suspend fun startPosition(explicit: Long?, endMs: Long? = null, saved: suspend () -> Long?): Long {
+    val remembered = runCatching { saved() }.getOrNull()?.coerceAtLeast(0)
+    if (explicit == null) return remembered ?: 0L
+    val start = explicit.coerceAtLeast(0)
+    if (endMs != null && remembered != null && remembered in start until endMs) return remembered
+    return start
+}

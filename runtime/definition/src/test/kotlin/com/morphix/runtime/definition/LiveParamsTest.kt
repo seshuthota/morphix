@@ -36,6 +36,13 @@ class LiveParamsTest {
     }
 
     @Test
+    fun `the video playing now is a live video id on chapters`() {
+        val query = spec("{\"source\":\"chapters\",\"params\":{\"videoId\":\"user.nowPlaying\"}}").resolve { null }!!
+        assertEquals(LiveParams.NOW_PLAYING, query.params["videoId"])
+        assertEquals(emptyList(), QueryValidator.validate(query))
+    }
+
+    @Test
     fun `a channel set is allowed on video sources only`() {
         val query = spec("{\"source\":\"recommended\",\"filters\":{\"channelSet\":\"neverWatched\"}}").resolve { null }!!
         assertEquals(ChannelSet.NeverWatched, query.filters.channelSet)

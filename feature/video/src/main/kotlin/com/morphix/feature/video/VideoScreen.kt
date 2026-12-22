@@ -106,7 +106,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun VideoScreen(
     videoId: String,
-    startPositionMs: Long,
+    startPositionMs: Long? = null,
+    endPositionMs: Long? = null,
     onBack: () -> Unit,
     onChannelClick: (channelUrl: String) -> Unit,
     onVideoClick: (videoId: String) -> Unit,
@@ -170,7 +171,9 @@ fun VideoScreen(
         onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
 
-    LaunchedEffect(videoId, startPositionMs) { viewModel.load(videoId, startPositionMs) }
+    LaunchedEffect(videoId, startPositionMs, endPositionMs) {
+        viewModel.load(videoId, startPositionMs, endPositionMs)
+    }
     val sections = remember(videoScreen.sections) {
         videoScreen.sections.map {
             when (it) {

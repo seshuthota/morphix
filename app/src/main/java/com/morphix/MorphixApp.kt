@@ -357,7 +357,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         LaunchedEffect(handoff) {
             when (val state = handoff) {
                 is HandoffState.Open -> {
-                    stack.openVideo(state.videoId, state.startMs)
+                    stack.openVideo(state.videoId, state.startMs.takeIf { it > 0 })
                     viewModel.consumeHandoff()
                 }
 
@@ -373,7 +373,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         LaunchedEffect(pendingLink, tab.id) {
             val link = pendingLink ?: return@LaunchedEffect
             when (link) {
-                is ParsedLink.Video -> stack.openVideo(link.videoId, link.startMs)
+                is ParsedLink.Video -> stack.openVideo(link.videoId, link.startMs.takeIf { it > 0 })
                 is ParsedLink.Channel -> stack.add(channelKey(experience, link.url))
             }
             viewModel.consumePendingLink()
@@ -408,7 +408,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                             if (command.screen == NativeScreens.SEARCH && !dynamicSearch && query != null) pendingSearch = query
                         }
 
-                        is UiCommand.OpenVideo -> stack.openVideo(command.videoId, command.startMs ?: 0L)
+                        is UiCommand.OpenVideo -> stack.openVideo(command.videoId, command.startMs, command.endMs)
 
                         is UiCommand.OpenChannel -> stack.add(channelKey(experience, command.url))
 
@@ -625,6 +625,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                 VideoScreen(
                                     videoId = destination.videoId,
                                     startPositionMs = destination.startMs,
+                                    endPositionMs = destination.endMs,
                                     onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
                                     onChannelClick = { url -> stack.add(channelKey(experience, url)) },
                                     onVideoClick = { videoId -> stack.openVideo(videoId) },
@@ -800,10 +801,10 @@ private const val BAR_SCROLL_SLOP = 6f
  * opened from it (a channel page, say), so Back returns to where the first video was opened from
  * rather than stepping through every video watched.
  */
-private fun NavBackStack<NavKey>.openVideo(videoId: String, startMs: Long = 0L) {
+private fun NavBackStack<NavKey>.openVideo(videoId: String, startMs: Long? = null, endMs: Long? = null) {
     val first = indexOfFirst { it is VideoDestination }
     if (first >= 0) {
         while (size > first) removeAt(lastIndex)
     }
-    add(VideoDestination(videoId, startMs))
+    add(VideoDestination(videoId, startMs, endMs))
 }

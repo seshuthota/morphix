@@ -387,6 +387,7 @@ class WorkflowRuntime(
         is AppEvent.CollectionChanged -> buildString {
             append("collectionId=${event.collectionId}, change=${event.change.wire()}")
             event.videoId?.let { append(", videoId=$it") }
+            event.itemId?.let { append(", itemId=$it") }
         }
 
         is AppEvent.ItemFieldChanged -> "videoId=${event.videoId}, collectionId=${event.collectionId}"
@@ -436,6 +437,7 @@ class WorkflowRuntime(
                 put("event.collectionId", event.collectionId)
                 put("event.change", event.change.wire())
                 event.videoId?.let { put("event.videoId", it) }
+                event.itemId?.let { put("event.itemId", it) }
             }
 
             is AppEvent.ItemFieldChanged -> {

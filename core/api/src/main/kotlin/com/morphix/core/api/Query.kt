@@ -18,6 +18,7 @@ object Sources {
     const val RECOMMENDED = "recommended"
     const val HIDDEN_VIDEOS = "hiddenVideos"
     const val HIDDEN_CHANNELS = "hiddenChannels"
+    const val CHAPTERS = "chapters"
 
     val all: List<String> = listOf(
         FEED,
@@ -32,7 +33,8 @@ object Sources {
         TRENDING,
         RECOMMENDED,
         HIDDEN_VIDEOS,
-        HIDDEN_CHANNELS
+        HIDDEN_CHANNELS,
+        CHAPTERS,
     )
 }
 
@@ -92,9 +94,12 @@ object LiveParams {
     /** The video finished most recently. A `videoId` of the `related` source. */
     const val LAST_FINISHED_VIDEO = "user.lastFinishedVideo"
 
+    /** The video playing now. A `videoId` of the `chapters` source. */
+    const val NOW_PLAYING = "user.nowPlaying"
+
     const val PREFIX = "user."
 
-    val all: Set<String> = setOf(LAST_FINISHED_VIDEO)
+    val all: Set<String> = setOf(LAST_FINISHED_VIDEO, NOW_PLAYING)
 }
 
 /** A sort field and an optional direction. `null` means "use the catalog default". */

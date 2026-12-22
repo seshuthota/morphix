@@ -4,8 +4,11 @@ import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CapabilityCatalog
+import com.morphix.core.api.CollectionChange
+import com.morphix.core.api.LiveParams
 import com.morphix.core.api.PageFailureCodes
 import com.morphix.core.api.PageResult
+import com.morphix.core.api.Part
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.RejectCodes
@@ -17,8 +20,12 @@ import com.morphix.core.api.UiCommand
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchState
 import com.morphix.core.model.AppSettings
+import com.morphix.core.model.BuiltInCollections
+import com.morphix.core.model.Chapter
 import com.morphix.core.model.HistoryEntry
 import com.morphix.core.model.PlaybackInfo
+import com.morphix.core.model.StreamDetails
+import com.morphix.core.model.VideoItem
 import com.morphix.data.local.WatchSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -811,6 +818,118 @@ class MorphixKernelTest {
             assertEquals(ids.toSet(), (order.drop(1) + playback.played.last()).toSet())
             assertEquals(20, order.size)
         }
+    }
+
+    @Test
+    fun `shuffle skips parts and says so when a collection has nothing else`() = runTest {
+        val playback = FakePlaybackController()
+        val queue = com.morphix.media.PlaybackQueue()
+        val collections = FakeCollectionRepository()
+        val local = FakeLocalQueryExecutor()
+        val kernel = testKernel(playback = playback, queue = queue, collections = collections, local = local)
+        collections.create("Lessons", null, null, "c1", null)
+        val part = Row.Video(
+            id = "v1",
+            url = "u",
+            title = "Intro",
+            itemId = "v1@0",
+            part = Part(0, 10_000, "Video"),
+        )
+        local.data = QueryState.Data(listOf(part))
+        val onlyParts = kernel.perform(Action.CollectionShuffle("c1")) as ActionResult.Rejected
+        assertEquals(RejectCodes.NO_NEXT, onlyParts.code)
+        assertTrue(onlyParts.message.contains("only has parts"))
+        assertTrue(playback.played.isEmpty())
+
+        local.data = QueryState.Data(
+            listOf(part, Row.Video(id = "v2", url = "u2", title = "Whole")),
+        )
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionShuffle("c1")))
+        assertEquals(listOf("v2"), playback.played)
+        assertTrue(queue.items.value.none { it.id == "v1" })
+    }
+
+    @Test
+    fun `addPart saves the moment playing now in Moments and a second start is another item`() = runTest {
+        val playback = FakePlaybackController()
+        playback.emit(PlaybackInfo(videoId = "v1", positionMs = 754_000, isPlaying = true))
+        playback.currentDetails = StreamDetails(
+            video = VideoItem("v1", "u", "Talk"),
+            chapters = listOf(Chapter("Intro", 0), Chapter("Middle", 600_000), Chapter("End", 900_000)),
+        )
+        val collections = FakeCollectionRepository()
+        val kernel = testKernel(playback = playback, collections = collections)
+        val events = mutableListOf<AppEvent>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { kernel.events.collect { events += it } }
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddPart()))
+        assertEquals(listOf("v1@754000"), collections.items[BuiltInCollections.MOMENTS]?.toList())
+        assertEquals("Moments", collections.collections[BuiltInCollections.MOMENTS]?.name)
+        assertEquals("Middle", collections.partTitles[BuiltInCollections.MOMENTS to "v1@754000"])
+        assertNull(collections.firstForVideo("v1"))
+        assertFalse(collections.containsItem(BuiltInCollections.MOMENTS, "v1"))
+
+        val again = kernel.perform(Action.CollectionAddPart(startMs = 754_000)) as ActionResult.Rejected
+        assertEquals(RejectCodes.ALREADY_DONE, again.code)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddPart(startMs = 0, endMs = 600_000)))
+        assertEquals("Intro", collections.partTitles[BuiltInCollections.MOMENTS to "v1@0"])
+        assertEquals(1, events.count { it is AppEvent.CollectionChanged && it.change == CollectionChange.Created })
+
+        val badEnd = kernel.perform(Action.CollectionAddPart(startMs = 10, endMs = 10)) as ActionResult.Rejected
+        assertEquals(RejectCodes.INVALID_ARGUMENT, badEnd.code)
+
+        playback.emit(PlaybackInfo())
+        val none = kernel.perform(Action.CollectionAddPart()) as ActionResult.Rejected
+        assertEquals(RejectCodes.INVALID_ARGUMENT, none.code)
+
+        collections.create("Notes", null, null, "c1", null)
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddPart(collectionId = "c1", videoId = "v9", startMs = 754_000)))
+        assertEquals("At 12:34", collections.partTitles["c1" to "v9@754000"])
+        assertTrue(kernel.perform(Action.CollectionDelete(BuiltInCollections.MOMENTS)) is ActionResult.Rejected)
+        collector.cancel()
+    }
+
+    @Test
+    fun `chapters of the video playing come from its details and do not ask YouTube`() = runTest {
+        val source = FakeVideoSource()
+        source.chapters = listOf(Chapter("From network", 0), Chapter("Also", 30_000))
+        val playback = FakePlaybackController()
+        playback.currentDetails = StreamDetails(
+            video = VideoItem("v1", "u", "Talk"),
+            chapters = listOf(Chapter("Intro", 0), Chapter("Next", 60_000)),
+        )
+        playback.emit(PlaybackInfo(videoId = "v1", isPlaying = true))
+        val kernel = testKernel(videoSource = source, playback = playback)
+
+        val playing = kernel.observe(Query(Sources.CHAPTERS, params = mapOf("videoId" to LiveParams.NOW_PLAYING)))
+            .first { it !is QueryState.Loading } as QueryState.Data
+        val rows = playing.rows.filterIsInstance<Row.Video>()
+        assertEquals(listOf("v1@0", "v1@60000"), rows.map { it.itemId })
+        assertEquals(listOf("v1", "v1"), rows.map { it.id })
+        assertEquals(0L, rows[0].part?.startMs)
+        assertEquals(60_000L, rows[0].part?.endMs)
+        assertEquals("Intro", rows[0].title)
+        assertEquals("Talk", rows[0].part?.videoTitle)
+        assertEquals(60L, rows[0].durationSec)
+        assertNull(rows[1].part?.endMs)
+        assertEquals(0, source.detailCalls)
+
+        playback.emit(PlaybackInfo())
+        val idle = kernel.observe(Query(Sources.CHAPTERS, params = mapOf("videoId" to LiveParams.NOW_PLAYING)))
+            .first { it !is QueryState.Loading } as QueryState.Data
+        assertTrue(idle.rows.isEmpty())
+        assertEquals(0, source.detailCalls)
+
+        val fetched = kernel.observe(Query(Sources.CHAPTERS, params = mapOf("videoId" to "v9")))
+            .first { it !is QueryState.Loading } as QueryState.Data
+        assertEquals(listOf("v9@0", "v9@30000"), fetched.rows.filterIsInstance<Row.Video>().map { it.itemId })
+        assertEquals(1, source.detailCalls)
+
+        source.chapters = listOf(Chapter("Only", 0))
+        val one = kernel.observe(Query(Sources.CHAPTERS, params = mapOf("videoId" to "v8")))
+            .first { it !is QueryState.Loading } as QueryState.Data
+        assertTrue(one.rows.isEmpty())
     }
 
     @Test

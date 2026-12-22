@@ -139,7 +139,7 @@ class VideoViewModel @Inject constructor(
 
     private var videoId: String = ""
 
-    /** The last link start time acted on, so it is applied once. */
+    /** The last explicit start acted on, so it is applied once. */
     private var handledStart: Pair<String, Long>? = null
     private var commentsPage: PagedResult<CommentItem>? = null
     private var subscriptionJob: Job? = null
@@ -175,22 +175,28 @@ class VideoViewModel @Inject constructor(
     /** The service's player, for rendering the surface. Owned by the media module. */
     val player = playbackController.player
 
-    fun load(newVideoId: String, requestedStartMs: Long = 0L) {
+    fun load(newVideoId: String, requestedStartMs: Long? = null, endMs: Long? = null) {
         // A link's own start time is an instruction, even when this video is already playing (in
-        // the mini player or on this page): go there instead of carrying on. It is acted on once
-        // per page, so a recomposition or rotation does not pull the user back to it.
-        val request = (newVideoId to requestedStartMs).takeIf { requestedStartMs > 0 && it != handledStart }
-        request?.let { handledStart = it }
-        if (request != null && playbackController.playback.value.videoId == newVideoId) {
-            playbackController.seekTo(requestedStartMs)
+        // the mini player or on this page): go there instead of carrying on. Zero is the
+        // beginning. It is acted on once per page, so a recomposition does not pull the user back.
+        val open = openAt(newVideoId, requestedStartMs, endMs, handledStart)
+        open?.let { handledStart = newVideoId to it.startMs }
+        val playingThis = playbackController.playback.value.videoId == newVideoId
+        if (open != null && playingThis) {
+            seekTarget(playbackController.playback.value.positionMs, open)?.let(playbackController::seekTo)
         }
         val loaded = detailsState.value.details
         if (newVideoId == videoId && loaded != null) {
             // Back to this page after another video played (related, queue, autoplay): the page
             // and the player must show the same video, so this one resumes where it was left.
-            if (playbackController.playback.value.videoId != newVideoId) {
+            if (!playingThis) {
                 viewModelScope.launch {
-                    playbackController.play(videoId = newVideoId, startPositionMs = request?.second, details = loaded)
+                    playbackController.play(
+                        videoId = newVideoId,
+                        startPositionMs = open?.startMs,
+                        endMs = open?.endMs,
+                        details = loaded,
+                    )
                 }
             }
             return
@@ -215,8 +221,8 @@ class VideoViewModel @Inject constructor(
         detailsState.value = DetailsState(isLoading = true, preview = VideoPreviews.get(newVideoId))
 
         viewModelScope.launch {
-            // A link's own start time wins; otherwise (null) the player resumes where it was left.
-            val resumePosition = requestedStartMs.takeIf { it > 0 }
+            // A link's own start time wins, including 0. Null resumes where the video was left.
+            val resumePosition = open?.startMs
             val started = android.os.SystemClock.elapsedRealtime()
             runCatching { videoSource.streamDetails(newVideoId) }
                 // A saved video plays without extraction: its metadata and tracks are on disk.
@@ -229,6 +235,7 @@ class VideoViewModel @Inject constructor(
                         playbackController.play(
                             videoId = newVideoId,
                             startPositionMs = resumePosition,
+                            endMs = open?.endMs,
                             details = details,
                         )
                     }
@@ -467,3 +474,25 @@ private fun StreamDetails.withBranding(branding: DeArrowBranding?): StreamDetail
 }
 
 private const val TAG = "MorphixVideo"
+
+/** A start the page was asked to open at. Null from [openAt] means resume. */
+internal data class OpenAt(val startMs: Long, val endMs: Long?)
+
+/**
+ * The start to honour this time. A missing start resumes. The same start on the same video is
+ * honoured once, so a recomposition does not jump back to it. Zero is the beginning.
+ */
+internal fun openAt(videoId: String, startMs: Long?, endMs: Long?, handled: Pair<String, Long>?): OpenAt? {
+    if (startMs == null || handled == videoId to startMs) return null
+    return OpenAt(startMs, endMs)
+}
+
+/**
+ * Where to seek when this video is already playing. A position already inside the part stays.
+ * A moment, which has no end, always seeks to its start.
+ */
+internal fun seekTarget(positionMs: Long, open: OpenAt): Long? {
+    val end = open.endMs
+    if (end != null && positionMs in open.startMs until end) return null
+    return open.startMs
+}

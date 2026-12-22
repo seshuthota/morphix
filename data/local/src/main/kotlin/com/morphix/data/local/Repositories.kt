@@ -292,17 +292,36 @@ interface CollectionRepository {
 
     suspend fun containsItem(collectionId: String, videoId: String): Boolean
 
+    /** True when this collection item is present. A part's id is `<videoId>@<startMs>`. */
+    suspend fun containsEntry(collectionId: String, itemId: String): Boolean
+
     suspend fun rename(collectionId: String, name: String): Boolean
 
     suspend fun delete(collectionId: String): Boolean
 
     suspend fun addItem(collectionId: String, videoId: String, position: Int? = null): Boolean
 
-    suspend fun removeItem(collectionId: String, videoId: String): Boolean
+    /**
+     * Saves a part. The item id is `<videoId>@<startMs>`. Returns false when that start is already
+     * in the collection, or the collection does not exist.
+     */
+    suspend fun addPart(
+        collectionId: String,
+        videoId: String,
+        startMs: Long,
+        endMs: Long?,
+        title: String?,
+        position: Int? = null,
+    ): Boolean
 
-    suspend fun moveItem(collectionId: String, videoId: String, position: Int): Boolean
+    /** [itemId] absent removes the whole video. */
+    suspend fun removeItem(collectionId: String, videoId: String, itemId: String? = null): Boolean
 
-    suspend fun setField(collectionId: String, videoId: String, key: String, value: String)
+    /** [itemId] absent moves the whole video. */
+    suspend fun moveItem(collectionId: String, videoId: String, position: Int, itemId: String? = null): Boolean
+
+    /** [itemId] absent sets the field on the whole video. */
+    suspend fun setField(collectionId: String, videoId: String, key: String, value: String, itemId: String? = null)
 
     suspend fun fields(collectionId: String, videoId: String): Map<String, String>
 
@@ -310,8 +329,8 @@ interface CollectionRepository {
     suspend fun containedVideoIds(collectionId: String, videoIds: List<String>): Set<String>
 
     /**
-     * The item after [afterVideoId], or the first item when it is null or not in the collection.
-     * Null after the last item: a collection never wraps around.
+     * The whole video after [afterVideoId], or the first whole video when it is null or not in the
+     * collection. Parts are skipped. Null after the last whole video: a collection never wraps.
      */
     suspend fun nextVideoId(collectionId: String, afterVideoId: String?): String?
 

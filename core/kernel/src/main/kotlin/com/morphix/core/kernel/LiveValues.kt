@@ -111,7 +111,7 @@ internal class LiveValues(
      * there is no value (nothing finished yet).
      */
     fun resolve(query: Query): Flow<Query?> {
-        if (query.params.values.none { it in LiveParams.all }) return flowOf(query)
+        if (query.params.values.none { it == LiveParams.LAST_FINISHED_VIDEO }) return flowOf(query)
         return history.history
             .map { entries -> entries.filter { it.completedAt != null }.maxByOrNull { it.completedAt ?: 0L }?.videoId }
             .distinctUntilChanged()

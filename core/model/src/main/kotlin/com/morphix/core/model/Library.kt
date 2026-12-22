@@ -11,6 +11,10 @@ object BuiltInCollections {
     /** The videos the user liked. It is about the video, not a playlist: autoplay does not follow it. */
     const val LIKED = "liked"
     const val LIKED_NAME = "Liked"
+
+    /** Moments saved without a collection named. A part here does not put its video in a playlist. */
+    const val MOMENTS = "moments"
+    const val MOMENTS_NAME = "Moments"
 }
 
 /** A video the user liked, with when. */

@@ -5,6 +5,7 @@ import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CapabilityCatalog
 import com.morphix.core.api.CollectionChange
+import com.morphix.core.api.LiveParams
 import com.morphix.core.api.MorphixCore
 import com.morphix.core.api.PageFailureCodes
 import com.morphix.core.api.PageResult
@@ -118,6 +119,8 @@ class MorphixKernel @Inject constructor(
         subscriptions = subscriptionRepository,
         importedHistory = importedHistory,
         live = live,
+        playingDetails = { playbackController.currentDetails },
+        offlineDetails = { videoId -> downloads.offlineDetails(videoId) },
     )
 
     private val heldLists = HeldLists(relatedCache, historyRepository, feedbackRepository)
@@ -183,9 +186,13 @@ class MorphixKernel @Inject constructor(
                 }
             }
 
-            SourceKind.Remote -> live.resolve(query).flatMapLatest { resolved ->
-                // Nothing finished yet: an empty list, not an error.
-                if (resolved == null) flowOf(QueryState.Data(emptyList())) else remote.first(resolved)
+            SourceKind.Remote -> {
+                val prepared = withNowPlaying(query)
+                    ?: return flowOf(QueryState.Data(emptyList()))
+                live.resolve(prepared).flatMapLatest { resolved ->
+                    // Nothing finished yet: an empty list, not an error.
+                    if (resolved == null) flowOf(QueryState.Data(emptyList())) else remote.first(resolved)
+                }
             }
         }
     }
@@ -205,9 +212,21 @@ class MorphixKernel @Inject constructor(
                 "Local sources are live; observe again with a larger limit",
             )
 
-            SourceKind.Remote -> live.resolveNow(query)?.let { remote.loadMore(it, cursor) }
+            SourceKind.Remote -> withNowPlaying(query)?.let { live.resolveNow(it) }?.let { remote.loadMore(it, cursor) }
                 ?: PageResult.Failed(PageFailureCodes.EXPIRED, "This list has no value to follow any more")
         }
+    }
+
+    /**
+     * Replaces `user.nowPlaying` before any other live value. Null when nothing is playing: that is
+     * an empty list, and a blank video id would fail the required-param check.
+     */
+    private fun withNowPlaying(query: Query): Query? {
+        if (query.params.values.none { it == LiveParams.NOW_PLAYING }) return query
+        val id = playbackController.playback.value.videoId?.takeIf { it.isNotBlank() } ?: return null
+        return query.copy(
+            params = query.params.mapValues { (_, value) -> if (value == LiveParams.NOW_PLAYING) id else value },
+        )
     }
 
     /** The stored video, or null when only its id is known. */
@@ -238,7 +257,7 @@ class MorphixKernel @Inject constructor(
                 if (action.videoId.isBlank()) {
                     reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
                 } else {
-                    publish(UiCommand.OpenVideo(action.videoId, action.startMs))
+                    publish(UiCommand.OpenVideo(action.videoId, action.startMs, action.endMs))
                 }
             }
 
@@ -452,6 +471,8 @@ class MorphixKernel @Inject constructor(
                     reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
                 } else if (action.collectionId == BuiltInCollections.LIKED) {
                     reject(RejectCodes.INVALID_ARGUMENT, "Liked is built in. Take likes back instead.")
+                } else if (action.collectionId == BuiltInCollections.MOMENTS) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "Moments is built in.")
                 } else {
                     collectionRepository.delete(action.collectionId)
                     emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.Deleted))
@@ -478,7 +499,14 @@ class MorphixKernel @Inject constructor(
                         if (storedVideo(action.videoId) == null) {
                             remote.seenVideo(action.videoId)?.let { videoRepository.upsert(it) } ?: lookUp(action.videoId)
                         }
-                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemAdded, action.videoId))
+                        emit(
+                            AppEvent.CollectionChanged(
+                                action.collectionId,
+                                CollectionChange.ItemAdded,
+                                action.videoId,
+                                action.videoId,
+                            ),
+                        )
                         if (action.collectionId == BuiltInCollections.LIKED) emit(AppEvent.VideoLiked(action.videoId))
                         ActionResult.Ok()
                     }
@@ -487,29 +515,42 @@ class MorphixKernel @Inject constructor(
                 }
             }
 
+            is Action.CollectionAddPart -> addPart(action)
+
             is Action.CollectionRemoveItem -> {
+                val itemId = action.itemId ?: action.videoId
                 when {
                     !collectionRepository.exists(action.collectionId) ->
                         reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
 
-                    !collectionRepository.containsItem(action.collectionId, action.videoId) ->
+                    !collectionRepository.containsEntry(action.collectionId, itemId) ->
                         reject(RejectCodes.ALREADY_DONE, "The video is not in this collection")
 
                     else -> {
-                        collectionRepository.removeItem(action.collectionId, action.videoId)
-                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemRemoved, action.videoId))
-                        if (action.collectionId == BuiltInCollections.LIKED) emit(AppEvent.VideoUnliked(action.videoId))
+                        collectionRepository.removeItem(action.collectionId, action.videoId, itemId)
+                        emit(
+                            AppEvent.CollectionChanged(
+                                action.collectionId,
+                                CollectionChange.ItemRemoved,
+                                action.videoId,
+                                itemId,
+                            ),
+                        )
+                        if (action.collectionId == BuiltInCollections.LIKED && itemId == action.videoId) {
+                            emit(AppEvent.VideoUnliked(action.videoId))
+                        }
                         ActionResult.Ok()
                     }
                 }
             }
 
             is Action.CollectionMoveItem -> {
+                val itemId = action.itemId ?: action.videoId
                 when {
                     !collectionRepository.exists(action.collectionId) ->
                         reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
 
-                    !collectionRepository.containsItem(action.collectionId, action.videoId) ->
+                    !collectionRepository.containsEntry(action.collectionId, itemId) ->
                         reject(RejectCodes.NOT_FOUND, "The video is not in this collection")
 
                     action.position < 0 ->
@@ -520,14 +561,23 @@ class MorphixKernel @Inject constructor(
                             action.collectionId,
                             action.videoId,
                             action.position,
+                            itemId,
                         )
-                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemMoved, action.videoId))
+                        emit(
+                            AppEvent.CollectionChanged(
+                                action.collectionId,
+                                CollectionChange.ItemMoved,
+                                action.videoId,
+                                itemId,
+                            ),
+                        )
                         ActionResult.Ok()
                     }
                 }
             }
 
             is Action.ItemSetField -> {
+                val itemId = action.itemId ?: action.videoId
                 when {
                     action.key.isBlank() ->
                         reject(RejectCodes.INVALID_ARGUMENT, "key must not be blank")
@@ -535,7 +585,7 @@ class MorphixKernel @Inject constructor(
                     !collectionRepository.exists(action.collectionId) ->
                         reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
 
-                    !collectionRepository.containsItem(action.collectionId, action.videoId) ->
+                    !collectionRepository.containsEntry(action.collectionId, itemId) ->
                         reject(RejectCodes.NOT_FOUND, "The video is not in this collection")
 
                     else -> {
@@ -544,6 +594,7 @@ class MorphixKernel @Inject constructor(
                             action.videoId,
                             action.key,
                             action.value,
+                            itemId,
                         )
                         emit(
                             AppEvent.ItemFieldChanged(
@@ -712,6 +763,7 @@ class MorphixKernel @Inject constructor(
     }
 
     private val likedLock = Mutex()
+    private val momentsLock = Mutex()
 
     /** True when this made the Liked collection. */
     private suspend fun ensureLiked(): Boolean = likedLock.withLock {
@@ -721,18 +773,77 @@ class MorphixKernel @Inject constructor(
         true
     }
 
+    /** True when this made the Moments collection. */
+    private suspend fun ensureMoments(): Boolean = momentsLock.withLock {
+        if (collectionRepository.exists(BuiltInCollections.MOMENTS)) return false
+        collectionRepository.create(name = BuiltInCollections.MOMENTS_NAME, id = BuiltInCollections.MOMENTS)
+        emit(AppEvent.CollectionChanged(BuiltInCollections.MOMENTS, CollectionChange.Created))
+        true
+    }
+
+    /** Saves a part. No collection means Moments. No video or start means what is playing, now. */
+    private suspend fun addPart(action: Action.CollectionAddPart): ActionResult {
+        val playing = playbackController.playback.value
+        val videoId = action.videoId?.takeIf { it.isNotBlank() }
+            ?: playing.videoId?.takeIf { it.isNotBlank() }
+            ?: return reject(RejectCodes.INVALID_ARGUMENT, "no video is playing; pass videoId")
+        val startMs = action.startMs
+            ?: playing.positionMs.takeIf { playing.videoId == videoId }
+            ?: return reject(RejectCodes.INVALID_ARGUMENT, "pass startMs")
+        val endMs = action.endMs
+        if (endMs != null && endMs <= startMs) {
+            return reject(RejectCodes.INVALID_ARGUMENT, "endMs must be after startMs")
+        }
+        val collectionId = action.collectionId?.takeIf { it.isNotBlank() } ?: BuiltInCollections.MOMENTS
+        if (collectionId == BuiltInCollections.MOMENTS) ensureMoments()
+        if (!collectionRepository.exists(collectionId)) {
+            return reject(RejectCodes.NOT_FOUND, "No collection '$collectionId'")
+        }
+        val title = partTitle(videoId, startMs, action.title)
+        val itemId = "$videoId@$startMs"
+        if (!collectionRepository.addPart(collectionId, videoId, startMs, endMs, title)) {
+            return reject(RejectCodes.ALREADY_DONE, "This part is already in this collection")
+        }
+        if (storedVideo(videoId) == null) {
+            remote.seenVideo(videoId)?.let { videoRepository.upsert(it) } ?: lookUp(videoId)
+        }
+        emit(AppEvent.CollectionChanged(collectionId, CollectionChange.ItemAdded, videoId, itemId))
+        return ActionResult.Ok()
+    }
+
+    /** The chapter covering [startMs] when this video is already loaded, otherwise "At 12:34". */
+    private fun partTitle(videoId: String, startMs: Long, given: String?): String {
+        given?.takeIf { it.isNotBlank() }?.let { return it }
+        val chapters = playbackController.currentDetails
+            ?.takeIf { it.video.id == videoId }
+            ?.chapters
+            .orEmpty()
+        if (chapters.size >= 2) {
+            chapters.indexOfLast { it.startMs <= startMs }
+                .takeIf { it >= 0 }
+                ?.let { chapters[it].title.takeIf { title -> title.isNotBlank() } }
+                ?.let { return it }
+        }
+        return partClock(startMs)
+    }
+
     /** The queue is the only play order there is, so a shuffled collection goes through it. */
     private suspend fun shuffle(collectionId: String): ActionResult {
         if (!collectionRepository.exists(collectionId)) return reject(RejectCodes.NOT_FOUND, "Collection not found: $collectionId")
         if (queueOwnsNext(playbackController.playback.value.videoId)) return reject(RejectCodes.NO_NEXT, QUEUE_PLAYS_NEXT)
         val query = Query(Sources.COLLECTION, params = mapOf("collectionId" to collectionId), limit = SHUFFLE_LIMIT)
         val state = localQuery.observe(query).first { it !is QueryState.Loading }
-        val rows = (state as? QueryState.Data)?.rows.orEmpty().filterIsInstance<Row.Video>().shuffled()
-        val first = rows.firstOrNull() ?: return reject(RejectCodes.NO_NEXT, "the collection is empty")
+        val rows = (state as? QueryState.Data)?.rows.orEmpty().filterIsInstance<Row.Video>()
+        val videos = rows.filter { it.part == null }.shuffled()
+        val first = when {
+            videos.isNotEmpty() -> videos.first()
+            rows.isNotEmpty() -> return reject(RejectCodes.NO_NEXT, "this collection only has parts of videos")
+            else -> return reject(RejectCodes.NO_NEXT, "the collection is empty")
+        }
         // Shuffling again gives a new order; videos of other origins stay, in front.
         queue.remove(first.id)
         queue.putLast(
-            rows.drop(1).map { it.toVideoItem() },
+            videos.drop(1).map { it.toVideoItem() },
         )
         playbackController.play(first.id)
         return ActionResult.Ok()
@@ -964,5 +1075,18 @@ class MorphixKernel @Inject constructor(
 
         /** While playing, progress is saved this often; pauses and switches save the exact spot. */
         const val SAVE_EVERY_MS = 2_000L
+    }
+}
+
+/** "At 12:34", or with hours when the moment is past an hour. */
+internal fun partClock(startMs: Long): String {
+    val total = (startMs.coerceAtLeast(0) / 1000).toInt()
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    return if (hours > 0) {
+        "At %d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "At %d:%02d".format(minutes, seconds)
     }
 }

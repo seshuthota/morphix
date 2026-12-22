@@ -100,7 +100,7 @@ object QueryValidator {
                     QueryErrorCodes.INVALID_PARAM,
                     "params.$name",
                     "'$value' cannot be used for '$name'.",
-                    "The only live value is ${LiveParams.LAST_FINISHED_VIDEO}, for the videoId of the related source."
+                    "Live values are ${LiveParams.LAST_FINISHED_VIDEO} and ${LiveParams.NOW_PLAYING}, and only for a videoId."
                 )
             }
         }

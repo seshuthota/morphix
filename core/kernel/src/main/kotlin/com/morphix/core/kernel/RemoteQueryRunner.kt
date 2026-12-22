@@ -4,6 +4,7 @@ import com.morphix.core.api.ChannelSet
 import com.morphix.core.api.MorphixJson
 import com.morphix.core.api.PageFailureCodes
 import com.morphix.core.api.PageResult
+import com.morphix.core.api.Part
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryError
 import com.morphix.core.api.QueryState
@@ -18,6 +19,7 @@ import com.morphix.core.model.PagedResult
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.SourceError
+import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoItem
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
@@ -58,6 +60,10 @@ internal class RemoteQueryRunner(
     /** A new, changed or forgotten Takeout import rebuilds the feed. */
     private val importedHistory: ImportedHistoryRepository? = null,
     private val live: LiveValues? = null,
+    /** Details already loaded for the video playing now, so chapters do not ask YouTube again. */
+    private val playingDetails: () -> StreamDetails? = { null },
+    /** A download's stored details, used when this video is not the one playing. */
+    private val offlineDetails: (String) -> StreamDetails? = { null },
     capacity: Int = CURSOR_CAPACITY
 ) {
     private val cursors = CursorCache(capacity)
@@ -312,7 +318,37 @@ internal class RemoteQueryRunner(
             SingleRemotePager(list.videos.map { RemoteItem.Video(it.item, it.reason) }, list.rules)
         }
 
+        Sources.CHAPTERS -> chaptersPager(query)
+
         else -> error("Source '${query.source}' is not remote")
+    }
+
+    /**
+     * One row per chapter. Fewer than two chapters is an empty list. The video playing now, and a
+     * saved download, are used before asking YouTube.
+     */
+    private suspend fun chaptersPager(query: Query): RemotePager {
+        val videoId = query.params["videoId"].orEmpty()
+        if (videoId.isBlank()) return SingleRemotePager(emptyList())
+        val details = chapterDetails(videoId) ?: return SingleRemotePager(emptyList())
+        val chapters = details.chapters
+        if (chapters.size < 2) return SingleRemotePager(emptyList())
+        val rows = chapters.mapIndexed { index, chapter ->
+            val end = chapters.getOrNull(index + 1)?.startMs
+            val length = end?.let { (it - chapter.startMs).coerceAtLeast(0) / 1000 }
+            RemoteItem.Video(
+                item = details.video.copy(title = chapter.title, durationSec = length),
+                itemId = "$videoId@${chapter.startMs}",
+                part = Part(startMs = chapter.startMs, endMs = end, videoTitle = details.video.title),
+            )
+        }
+        return SingleRemotePager(rows)
+    }
+
+    private suspend fun chapterDetails(videoId: String): StreamDetails? {
+        playingDetails()?.takeIf { it.video.id == videoId }?.let { return it }
+        offlineDetails(videoId)?.takeIf { it.chapters.size >= 2 }?.let { return it }
+        return runCatching { videoSource.streamDetails(videoId) }.getOrNull()
     }
 
     /**
@@ -378,7 +414,8 @@ internal class RemoteQueryRunner(
                 is RemoteItem.Channel -> item.item.toChannelRow()
 
                 is RemoteItem.Video -> {
-                    val row = item.item.toRow(snapshots[item.item.id], item.reason)
+                    val snapshot = if (item.part == null) snapshots[item.item.id] else null
+                    val row = item.item.toRow(snapshot, item.reason).copy(itemId = item.itemId, part = item.part)
                     row.takeIf {
                         it.passes(query.filters, contained) && channels?.accepts(it.channelId, it.channelName) != false
                     }
@@ -482,7 +519,12 @@ internal class RemoteQueryRunner(
     }
 
     private sealed interface RemoteItem {
-        data class Video(val item: VideoItem, val reason: String? = null) : RemoteItem
+        data class Video(
+            val item: VideoItem,
+            val reason: String? = null,
+            val itemId: String = "",
+            val part: Part? = null,
+        ) : RemoteItem
 
         data class Channel(val item: ChannelSummary) : RemoteItem
     }

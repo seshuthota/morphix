@@ -159,8 +159,14 @@ class PlaybackControllerImpl @Inject constructor(
         }
     }
 
-    override suspend fun play(videoId: String, startPositionMs: Long?, audioOnly: Boolean, details: com.morphix.core.model.StreamDetails?) {
-        val start = startPosition(startPositionMs) { history.getPosition(videoId) }
+    override suspend fun play(
+        videoId: String,
+        startPositionMs: Long?,
+        audioOnly: Boolean,
+        details: com.morphix.core.model.StreamDetails?,
+        endMs: Long?,
+    ) {
+        val start = startPosition(startPositionMs, endMs) { history.getPosition(videoId) }
         playMutex.withLock {
             // Audio-only is a mode: a new video keeps it until the user turns video back on.
             this.audioOnly = audioOnly || (this.audioOnly && !audioOnlyThisVideo)

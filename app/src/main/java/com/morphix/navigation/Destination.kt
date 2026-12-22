@@ -33,8 +33,16 @@ data object DebugDestination : Destination
 @Serializable
 data object ExperienceDebugDestination : Destination
 
+/**
+ * [startMs] null resumes where the video was left. Zero is the beginning, so a saved page that
+ * omitted the start still resumes: the old default of 0 is no longer written for a plain open.
+ */
 @Serializable
-data class VideoDestination(val videoId: String, val startMs: Long = 0L) : Destination
+data class VideoDestination(
+    val videoId: String,
+    val startMs: Long? = null,
+    val endMs: Long? = null,
+) : Destination
 
 @Serializable
 data class ChannelDestination(val url: String) : Destination

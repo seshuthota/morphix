@@ -98,6 +98,8 @@ sealed interface AppEvent {
         val change: CollectionChange,
         /** The video that was added, removed or moved; null when the collection itself changed. */
         val videoId: String? = null,
+        /** The collection item. A part is `<videoId>@<startMs>`; a whole video's item id is the video id. */
+        val itemId: String? = null,
         override val at: Long = System.currentTimeMillis(),
     ) : AppEvent
 

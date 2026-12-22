@@ -253,6 +253,15 @@ private fun defaultSources(): List<SourceCapability> = listOf(
             "left out. Up to 200 rows, paged 50 at a time; rebuilt when you watch something or " +
             "subscriptions upload.",
     ),
+    SourceCapability(
+        name = Sources.CHAPTERS,
+        kind = SourceKind.Remote,
+        rowTypes = listOf(RowType.Video),
+        requiredParams = listOf("videoId"),
+        maxLimit = 50,
+        description = "Chapters of one video, one row each. videoId may be \"user.nowPlaying\". " +
+            "Empty when there are fewer than two. Uses cached details; up to 50 rows; no sort.",
+    ),
 )
 
 private fun defaultActions(): List<ActionCapability> = listOf(
@@ -268,9 +277,11 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "openVideo",
         listOf(
             ParamCapability("videoId", "string"),
-            ParamCapability("startMs", "long", required = false),
+            ParamCapability("startMs", "long", required = false, description = "0 is the beginning. Absent resumes."),
+            ParamCapability("endMs", "long", required = false),
         ),
-        "Open the native video screen. Dropped when not in the foreground.",
+        "Open the native video screen. A saved position inside startMs and endMs resumes there. " +
+            "Dropped when not in the foreground.",
     ),
     ActionCapability(
         "openChannel",
@@ -421,9 +432,24 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "Add a video to a collection, optionally at a position.",
     ),
     ActionCapability(
+        "collection.addPart",
+        listOf(
+            ParamCapability("collectionId", "string", required = false, description = "Absent saves to Moments."),
+            ParamCapability("videoId", "string", required = false),
+            ParamCapability("startMs", "long", required = false, description = "Absent uses the position playing now."),
+            ParamCapability("endMs", "long", required = false, description = "Absent saves a moment."),
+            ParamCapability("title", "string", required = false),
+        ),
+        "Save a part of a video. Without a video or start, it is what is playing now.",
+    ),
+    ActionCapability(
         "collection.removeItem",
-        listOf(ParamCapability("collectionId", "string"), ParamCapability("videoId", "string")),
-        "Remove a video from a collection.",
+        listOf(
+            ParamCapability("collectionId", "string"),
+            ParamCapability("videoId", "string"),
+            ParamCapability("itemId", "string", required = false, description = "Absent removes the whole video."),
+        ),
+        "Remove a video, or one part of it, from a collection.",
     ),
     ActionCapability(
         "video.like",
@@ -439,6 +465,7 @@ private fun defaultActions(): List<ActionCapability> = listOf(
             ParamCapability("collectionId", "string"),
             ParamCapability("videoId", "string"),
             ParamCapability("position", "int"),
+            ParamCapability("itemId", "string", required = false, description = "Absent moves the whole video."),
         ),
         "Move a collection item to a zero-based position.",
     ),
@@ -449,6 +476,7 @@ private fun defaultActions(): List<ActionCapability> = listOf(
             ParamCapability("videoId", "string"),
             ParamCapability("key", "string"),
             ParamCapability("value", "string"),
+            ParamCapability("itemId", "string", required = false, description = "Absent sets the field on the whole video."),
         ),
         "Set a typed field on a collection item.",
     ),
@@ -539,6 +567,7 @@ private fun defaultEvents(): List<EventCapability> = listOf(
                 values = listOf("created", "renamed", "deleted", "itemAdded", "itemRemoved", "itemMoved"),
             ),
             ParamCapability("videoId", "string", required = false, description = "The video added, removed or moved."),
+            ParamCapability("itemId", "string", required = false, description = "The collection item, when one changed."),
         ),
         "A collection or its items changed.",
     ),

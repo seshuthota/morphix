@@ -20,7 +20,7 @@ sealed interface Action {
 
     @Serializable
     @SerialName("openVideo")
-    data class OpenVideo(val videoId: String, val startMs: Long? = null) : Action
+    data class OpenVideo(val videoId: String, val startMs: Long? = null, val endMs: Long? = null) : Action
 
     @Serializable
     @SerialName("openChannel")
@@ -169,7 +169,12 @@ sealed interface Action {
 
     @Serializable
     @SerialName("collection.removeItem")
-    data class CollectionRemoveItem(val collectionId: String, val videoId: String) : Action
+    data class CollectionRemoveItem(
+        val collectionId: String,
+        val videoId: String,
+        /** The collection item. Absent means the whole video, whose item id is [videoId]. */
+        val itemId: String? = null,
+    ) : Action
 
     /** Likes a video, or takes the like back. It stays on the phone, in the built-in Liked collection. */
     @Serializable
@@ -178,11 +183,41 @@ sealed interface Action {
 
     @Serializable
     @SerialName("collection.moveItem")
-    data class CollectionMoveItem(val collectionId: String, val videoId: String, val position: Int) : Action
+    data class CollectionMoveItem(
+        val collectionId: String,
+        val videoId: String,
+        val position: Int,
+        /** The collection item. Absent means the whole video, whose item id is [videoId]. */
+        val itemId: String? = null,
+    ) : Action
 
     @Serializable
     @SerialName("item.setField")
-    data class ItemSetField(val collectionId: String, val videoId: String, val key: String, val value: String) : Action
+    data class ItemSetField(
+        val collectionId: String,
+        val videoId: String,
+        val key: String,
+        val value: String,
+        /** The collection item. Absent means the whole video, whose item id is [videoId]. */
+        val itemId: String? = null,
+    ) : Action
+
+    /**
+     * Saves one stretch of a video. The code builds the item id `<videoId>@<startMs>`. The same
+     * start twice in one collection is the same item. No [endMs] is a moment.
+     */
+    @Serializable
+    @SerialName("collection.addPart")
+    data class CollectionAddPart(
+        /** Absent means the built-in Moments collection. */
+        val collectionId: String? = null,
+        /** Absent means the video playing now. */
+        val videoId: String? = null,
+        /** Absent means the position playing now. Zero is the first moment, not "missing". */
+        val startMs: Long? = null,
+        val endMs: Long? = null,
+        val title: String? = null,
+    ) : Action
 
     @Serializable
     @SerialName("history.markCompleted")
@@ -231,7 +266,7 @@ sealed interface UiCommand {
 
     @Serializable
     @SerialName("openVideo")
-    data class OpenVideo(val videoId: String, val startMs: Long? = null) : UiCommand
+    data class OpenVideo(val videoId: String, val startMs: Long? = null, val endMs: Long? = null) : UiCommand
 
     @Serializable
     @SerialName("openChannel")

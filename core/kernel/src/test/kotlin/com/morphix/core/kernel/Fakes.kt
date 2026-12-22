@@ -60,11 +60,14 @@ internal class FakeVideoSource(private val searchPages: List<List<SearchResultIt
         return FakePaged(listOf(trendingVideos))
     }
 
+    var chapters: List<com.morphix.core.model.Chapter> = emptyList()
+
     override suspend fun streamDetails(videoId: String, startPositionMs: Long): StreamDetails {
         detailCalls++
         return StreamDetails(
             video = VideoItem(videoId, "https://youtube.com/watch?v=$videoId", videoId),
             related = relatedVideos,
+            chapters = chapters,
         )
     }
 
@@ -110,9 +113,20 @@ internal class FakePlaybackController : PlaybackController {
         _playback.value = info
     }
 
-    override suspend fun play(videoId: String, startPositionMs: Long?, audioOnly: Boolean, details: StreamDetails?) {
+    override var currentDetails: StreamDetails? = null
+
+    override suspend fun play(
+        videoId: String,
+        startPositionMs: Long?,
+        audioOnly: Boolean,
+        details: StreamDetails?,
+        endMs: Long?,
+    ) {
         played += videoId
+        starts += startPositionMs
     }
+
+    val starts = mutableListOf<Long?>()
 
     override fun togglePlayPause() = Unit
     override fun play() = Unit
@@ -196,6 +210,7 @@ internal class FakeCollectionRepository : CollectionRepository {
 
     val collections = linkedMapOf<String, Collection>()
     val items = mutableMapOf<String, MutableList<String>>()
+    val partTitles = mutableMapOf<Pair<String, String>, String?>()
     val fields = mutableMapOf<Triple<String, String, String>, String>()
     private var nextId = 1
 
@@ -214,6 +229,9 @@ internal class FakeCollectionRepository : CollectionRepository {
     }
 
     override suspend fun containsItem(collectionId: String, videoId: String): Boolean = items[collectionId]?.contains(videoId) == true
+
+    override suspend fun containsEntry(collectionId: String, itemId: String): Boolean =
+        items[collectionId]?.contains(itemId) == true
 
     override suspend fun rename(collectionId: String, name: String): Boolean {
         val collection = collections[collectionId] ?: return false
@@ -235,17 +253,38 @@ internal class FakeCollectionRepository : CollectionRepository {
         return true
     }
 
-    override suspend fun removeItem(collectionId: String, videoId: String): Boolean = items[collectionId]?.remove(videoId) == true
-
-    override suspend fun moveItem(collectionId: String, videoId: String, position: Int): Boolean {
-        val list = items[collectionId] ?: return false
-        if (!list.remove(videoId)) return false
-        list.add(position.coerceIn(0, list.size), videoId)
+    override suspend fun addPart(
+        collectionId: String,
+        videoId: String,
+        startMs: Long,
+        endMs: Long?,
+        title: String?,
+        position: Int?,
+    ): Boolean {
+        if (collectionId !in collections) return false
+        val itemId = "$videoId@$startMs"
+        val list = items.getOrPut(collectionId) { mutableListOf() }
+        if (itemId in list) return false
+        if (position == null || position >= list.size) list += itemId else list.add(position, itemId)
+        partTitles[collectionId to itemId] = title
         return true
     }
 
-    override suspend fun setField(collectionId: String, videoId: String, key: String, value: String) {
-        fields[Triple(collectionId, videoId, key)] = value
+    override suspend fun removeItem(collectionId: String, videoId: String, itemId: String?): Boolean {
+        partTitles.remove(collectionId to (itemId ?: videoId))
+        return items[collectionId]?.remove(itemId ?: videoId) == true
+    }
+
+    override suspend fun moveItem(collectionId: String, videoId: String, position: Int, itemId: String?): Boolean {
+        val list = items[collectionId] ?: return false
+        val id = itemId ?: videoId
+        if (!list.remove(id)) return false
+        list.add(position.coerceIn(0, list.size), id)
+        return true
+    }
+
+    override suspend fun setField(collectionId: String, videoId: String, key: String, value: String, itemId: String?) {
+        fields[Triple(collectionId, itemId ?: videoId, key)] = value
     }
 
     override suspend fun fields(collectionId: String, videoId: String): Map<String, String> = fields.entries
@@ -260,7 +299,7 @@ internal class FakeCollectionRepository : CollectionRepository {
     override suspend fun liked(limit: Int) = likes.value.take(limit)
 
     override suspend fun nextVideoId(collectionId: String, afterVideoId: String?): String? {
-        val list = items[collectionId] ?: return null
+        val list = items[collectionId]?.filter { '@' !in it } ?: return null
         val index = list.indexOf(afterVideoId)
         return list.getOrNull(index + 1)
     }

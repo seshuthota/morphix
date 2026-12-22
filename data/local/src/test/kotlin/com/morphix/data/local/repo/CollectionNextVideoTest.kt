@@ -97,4 +97,30 @@ class CollectionNextVideoTest {
         assertFalse(repository.containsItem("moments", "v1"))
         assertEquals(listOf("v1@15000"), database.collectionDao().items("moments").map { it.itemId })
     }
+
+    @Test
+    fun `two starts of one video are two items and the next video skips parts`() = runTest {
+        val id = repository.create(name = "Lessons", id = "c1", position = 0)
+        assertTrue(repository.addPart(id, "v1", 0, 60_000, "Intro"))
+        assertFalse(repository.addPart(id, "v1", 0, 60_000, "Intro again"))
+        assertTrue(repository.addPart(id, "v1", 60_000, null, "At 1:00"))
+        assertTrue(repository.addItem(id, "v2", null))
+
+        val items = database.collectionDao().items(id)
+        assertEquals(listOf("v1@0", "v1@60000", "v2"), items.map { it.itemId })
+        assertEquals(0L, items[0].startMs)
+        assertEquals(60_000L, items[0].endMs)
+        assertEquals("Intro", items[0].title)
+        assertFalse(repository.containsItem(id, "v1"))
+        assertTrue(repository.containsEntry(id, "v1@0"))
+        assertNull(repository.firstForVideo("v1"))
+        assertEquals("v2", repository.nextVideoId(id, "other"))
+
+        assertTrue(repository.removeItem(id, "v1", "v1@60000"))
+        assertTrue(repository.addItem(id, "v1", 0))
+        assertEquals("v2", repository.nextVideoId(id, "v1"))
+        assertTrue(repository.removeItem(id, "v1", "v1@0"))
+        assertTrue(repository.containsItem(id, "v1"))
+        assertFalse(repository.containsEntry(id, "v1@0"))
+    }
 }
