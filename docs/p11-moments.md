@@ -1,6 +1,6 @@
 # P11 step 3 — modes, moments and player actions (plan for review, 2026-12-22)
 
-Status: **approved 2026-12-22, with both recommended decisions; steps 1 to 3 of the order of work are built.** Blocks 2 and 3 of `docs/p11-survey.md`.
+Status: **approved 2026-12-22, with both recommended decisions; steps 1 to 4 of the order of work are built.** Blocks 2 and 3 of `docs/p11-survey.md`.
 
 ## What it is
 
@@ -57,7 +57,7 @@ started. Times are the phone's local time. At least one field is required.
 
 - `player.speed {speed}`: this video only; the next one starts at the usual speed again.
 - `player.audioOnly` exists but stays on for later videos. It gets an optional `scope: "video"`.
-- `player.skipSegments {categories}`: skip these kinds in this video.
+- `player.skipSegments {category}`: skip this kind in this video.
 - `collection.shuffle {collectionId}`: play a collection in random order through the queue. It can sit on a button.
 
 **Intros need SponsorBlock.** The survey says the on-device model also finds intros; it does not, it finds

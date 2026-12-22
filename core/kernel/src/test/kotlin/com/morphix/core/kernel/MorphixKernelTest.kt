@@ -667,6 +667,52 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `speed, audio for one video and segment kinds act on what is playing`() = runTest {
+        val playback = FakePlaybackController()
+        val settings = FakeSettingsRepository()
+        val kernel = testKernel(playback = playback, settings = settings)
+        assertTrue(kernel.perform(Action.PlayerSpeed(1.5f)) is ActionResult.Rejected)
+
+        playback.emit(PlaybackInfo(videoId = "v1", isPlaying = true))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayerSpeed(1.5f)))
+        assertEquals(listOf(1.5f), playback.speeds)
+        assertTrue(kernel.perform(Action.PlayerSpeed(9f)) is ActionResult.Rejected)
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayerAudioOnly(true, scope = "video")))
+        assertTrue(playback.audioOnly && playback.audioOnlyThisVideo)
+
+        val off = kernel.perform(Action.PlayerSkipSegments("intro"))
+        assertTrue((off as ActionResult.Rejected).message.contains("Skip sponsors is off"))
+        settings.update { it.copy(sponsorBlock = true) }
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayerSkipSegments("intro")))
+        assertEquals(listOf("intro"), playback.skipped)
+        assertTrue(kernel.perform(Action.PlayerSkipSegments("nope")) is ActionResult.Rejected)
+    }
+
+    @Test
+    fun `shuffle plays the whole collection once and keeps what the user queued in front`() = runTest {
+        val playback = FakePlaybackController()
+        val queue = com.morphix.media.PlaybackQueue()
+        val collections = FakeCollectionRepository()
+        val local = FakeLocalQueryExecutor()
+        val kernel = testKernel(playback = playback, queue = queue, collections = collections, local = local)
+        collections.create("Music", null, null, "c1", null)
+        assertEquals(RejectCodes.NO_NEXT, (kernel.perform(Action.CollectionShuffle("c1")) as ActionResult.Rejected).code)
+        assertEquals(RejectCodes.NOT_FOUND, (kernel.perform(Action.CollectionShuffle("nope")) as ActionResult.Rejected).code)
+
+        val ids = (1..20).map { "m$it" }
+        local.data = QueryState.Data(ids.map { Row.Video(id = it, url = "u/$it", title = it) })
+        queue.add(testVideo("mine").item)
+        repeat(2) {
+            assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionShuffle("c1")))
+            val order = queue.items.value.map { it.id }
+            assertEquals("mine", order.first())
+            assertEquals(ids.toSet(), (order.drop(1) + playback.played.last()).toSet())
+            assertEquals(20, order.size)
+        }
+    }
+
+    @Test
     fun `a video is matched by what is stored or known about it`() = runTest {
         val videos = FakeVideoRepository()
         val cache = FakeRelatedCacheRepository()

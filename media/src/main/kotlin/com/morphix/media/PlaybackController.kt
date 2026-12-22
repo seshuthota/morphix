@@ -50,7 +50,14 @@ interface PlaybackController {
 
     fun seekBy(deltaMs: Long)
 
+    /** The speed of this video, kept when its stream is loaded again; the next one is at the usual speed. */
     fun setSpeed(speed: Float)
+
+    /** The usual speed, used by every video without its own. */
+    fun setDefaultSpeed(speed: Float) {}
+
+    /** Also skips [category] in this video while segments are not skipped automatically. */
+    fun skipSegments(category: String) {}
 
     /** null means Auto (screen-height capped). Re-resolves and keeps the position. */
     suspend fun setQuality(height: Int?)
@@ -63,8 +70,11 @@ interface PlaybackController {
     /** Repeat the current video when it ends. */
     fun setLooping(looping: Boolean) {}
 
-    /** Plays only the audio track (or restores video) without losing the position. */
-    suspend fun setAudioOnly(enabled: Boolean) {}
+    /**
+     * Plays only the audio track (or restores video) without losing the position. It stays on for
+     * the next videos unless [thisVideoOnly].
+     */
+    suspend fun setAudioOnly(enabled: Boolean, thisVideoOnly: Boolean = false) {}
 
     /**
      * Saves the current video's muxed stream, or removes a completed download. Does nothing when

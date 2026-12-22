@@ -64,7 +64,14 @@ over the definition and never written into it; nothing is scheduled, so a closed
 - Order 3: workflows take two more conditions, `moment` and `videoMatches` (the match of feed rules, read by the
   same code), and two more events, `device.screenOff` and `device.screenOn`, sent only while something plays.
   "Podcast" is looked for in the title, channel and topic; a podcast that says so nowhere is missed.
-- Still to build: player actions, daily lists. Still to check: the full
+- Order 4: `player.speed`, `player.audioOnly` with `scope: "video"`, `player.skipSegments` (one `category` per
+  action, not a list) and `collection.shuffle`. Shuffling keeps what the user queued by hand in front.
+  - The usual speed now has one source, the definition, also for videos that start with no screen open. Before,
+    opening the video page reset the speed, and a quality change or a retry did too.
+  - A workflow could never use `player.audioOnly` or `settings.set`: the validator did not know their "boolean"
+    argument type. Fixed.
+  - The "this video only" part lives in the player and has no unit test; it needs the phone.
+- Still to build: daily lists. Still to check: the full
   live eval, and everything here on the phone.
 
 **Videos stopping after a minute, "YouTube refused this stream"** (2026-12-22). For some extractions YouTube

@@ -34,6 +34,13 @@ class PlaybackQueue @Inject constructor(private val store: QueueStore) {
         return true
     }
 
+    /** Puts [items] at the end in this order; those already queued move there. */
+    @Synchronized
+    fun putLast(items: List<VideoItem>) {
+        val ids = items.map { it.id }.toSet()
+        set(_items.value.filterNot { it.id in ids } + items.distinctBy { it.id })
+    }
+
     @Synchronized
     fun remove(videoId: String) = set(_items.value.filterNot { it.id == videoId })
 

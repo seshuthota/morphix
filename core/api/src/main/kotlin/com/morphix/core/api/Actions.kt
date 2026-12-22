@@ -52,7 +52,26 @@ sealed interface Action {
 
     @Serializable
     @SerialName("player.audioOnly")
-    data class PlayerAudioOnly(val enabled: Boolean) : Action
+    data class PlayerAudioOnly(
+        val enabled: Boolean,
+        /** `video`: the next video shows its picture again. Without it, audio only stays on. */
+        val scope: String? = null,
+    ) : Action
+
+    /** The speed of the video playing now; the next one starts at the usual speed. */
+    @Serializable
+    @SerialName("player.speed")
+    data class PlayerSpeed(val speed: Float) : Action
+
+    /** Skips one kind of marked segment in the video playing now. */
+    @Serializable
+    @SerialName("player.skipSegments")
+    data class PlayerSkipSegments(val category: String) : Action
+
+    /** Plays a collection in random order; what the user queued by hand still comes first. */
+    @Serializable
+    @SerialName("collection.shuffle")
+    data class CollectionShuffle(val collectionId: String) : Action
 
     /** Saves a video for offline playback; null means the video playing now. */
     @Serializable

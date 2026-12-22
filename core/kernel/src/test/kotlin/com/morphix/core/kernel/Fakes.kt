@@ -119,11 +119,22 @@ internal class FakePlaybackController : PlaybackController {
     override fun pause() = Unit
     override fun seekTo(positionMs: Long) = Unit
     override fun seekBy(deltaMs: Long) = Unit
-    override fun setSpeed(speed: Float) = Unit
+    val speeds = mutableListOf<Float>()
+    override fun setSpeed(speed: Float) {
+        speeds += speed
+    }
+
+    val skipped = mutableListOf<String>()
+    override fun skipSegments(category: String) {
+        skipped += category
+    }
+
     override suspend fun setQuality(height: Int?) = Unit
     override suspend fun setCaptionsEnabled(enabled: Boolean) = Unit
     var audioOnly = false
-    override suspend fun setAudioOnly(enabled: Boolean) {
+    var audioOnlyThisVideo = false
+    override suspend fun setAudioOnly(enabled: Boolean, thisVideoOnly: Boolean) {
+        audioOnlyThisVideo = thisVideoOnly
         audioOnly = enabled
     }
 

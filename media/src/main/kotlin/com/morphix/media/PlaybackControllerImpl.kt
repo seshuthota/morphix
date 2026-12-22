@@ -77,6 +77,14 @@ class PlaybackControllerImpl @Inject constructor(
     /** The audio track picked in the player's menu for the current video; null follows the setting. */
     private var audioTrackOverride: String? = null
     private var audioOnly = false
+
+    /** What holds for the current video only. */
+    private var audioOnlyThisVideo = false
+    private var speedThisVideo: Float? = null
+    private var skipThisVideo: Set<String> = emptySet()
+
+    /** The definition's speed; until the app has read it, the stored setting counts. */
+    private var defaultSpeed: Float? = null
     private var captionsEnabled = false
 
     /** The caption track the user picked; null follows the device language. */
@@ -155,7 +163,10 @@ class PlaybackControllerImpl @Inject constructor(
         val start = startPosition(startPositionMs) { history.getPosition(videoId) }
         playMutex.withLock {
             // Audio-only is a mode: a new video keeps it until the user turns video back on.
-            this.audioOnly = audioOnly || this.audioOnly
+            this.audioOnly = audioOnly || (this.audioOnly && !audioOnlyThisVideo)
+            audioOnlyThisVideo = false
+            speedThisVideo = null
+            skipThisVideo = emptySet()
             qualityHeightOverride = null
             audioTrackOverride = null
             recoveryJob?.cancel()
@@ -235,7 +246,7 @@ class PlaybackControllerImpl @Inject constructor(
             // and a separate seekTo sent before that finishes is lost (playback starts at 0).
             c.setMediaItem(item, positionMs.coerceAtLeast(0))
             c.prepare()
-            c.setPlaybackSpeed(settings.defaultSpeed.coerceIn(0.25f, 3f))
+            c.setPlaybackSpeed((speedThisVideo ?: defaultSpeed ?: settings.defaultSpeed).coerceIn(0.25f, 3f))
             c.play()
         }
         // While the first minute plays, make sure the rest will too.
@@ -321,9 +332,11 @@ class PlaybackControllerImpl @Inject constructor(
         }
     }
 
+    private fun skips(segment: SponsorSegment): Boolean = autoSkipSegments || segment.category in skipThisVideo
+
     private fun maybeSkipSponsor(player: Player) {
-        if (!autoSkipSegments) return
-        val segment = SponsorSegments.skipAt(sponsorSegments, player.currentPosition, skippedSponsors) ?: return
+        val segments = sponsorSegments.filter { skips(it) }
+        val segment = SponsorSegments.skipAt(segments, player.currentPosition, skippedSponsors) ?: return
         skippedSponsors += segment.uuid
         player.seekTo(SponsorSegments.targetFor(segment))
     }
@@ -361,7 +374,20 @@ class PlaybackControllerImpl @Inject constructor(
         it.seekTo((it.currentPosition + deltaMs).coerceIn(0, it.duration.coerceAtLeast(0)))
     }
 
+    override fun skipSegments(category: String) {
+        scope.launch { skipThisVideo = skipThisVideo + category }
+    }
+
+    override fun setDefaultSpeed(speed: Float) {
+        scope.launch {
+            if (defaultSpeed == speed) return@launch
+            defaultSpeed = speed
+            if (speedThisVideo == null && _playback.value.hasVideo) controller?.setPlaybackSpeed(speed.coerceIn(0.25f, 3f))
+        }
+    }
+
     override fun setSpeed(speed: Float) = onController {
+        speedThisVideo = speed
         it.setPlaybackSpeed(speed.coerceIn(0.25f, 3f))
     }
 
@@ -408,8 +434,10 @@ class PlaybackControllerImpl @Inject constructor(
         it.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
-    override suspend fun setAudioOnly(enabled: Boolean) {
+    override suspend fun setAudioOnly(enabled: Boolean, thisVideoOnly: Boolean) {
         playMutex.withLock {
+            // Already on for every video: one video's wish does not end that.
+            audioOnlyThisVideo = enabled && thisVideoOnly && (!audioOnly || audioOnlyThisVideo)
             if (audioOnly == enabled) return@withLock
             audioOnly = enabled
             val id = _playback.value.videoId ?: return@withLock
@@ -440,6 +468,9 @@ class PlaybackControllerImpl @Inject constructor(
         detectingSegments = false
         recovery.reset()
         audioOnly = false
+        audioOnlyThisVideo = false
+        speedThisVideo = null
+        skipThisVideo = emptySet()
         lastDetails = null
         lastSelection = null
         lastError = null
@@ -605,7 +636,7 @@ class PlaybackControllerImpl @Inject constructor(
             audioTracks = lastDetails?.let { StreamSelector.audioTracks(it.audioStreams) }.orEmpty(),
             selectedAudioTrackId = lastSelection?.audio?.audioTrackId,
             skipOffer = SponsorSegments.at(sponsorSegments, player.currentPosition)
-                ?.takeIf { !autoSkipSegments || it.uuid in skippedSponsors },
+                ?.takeIf { !skips(it) || it.uuid in skippedSponsors },
         )
     }
 

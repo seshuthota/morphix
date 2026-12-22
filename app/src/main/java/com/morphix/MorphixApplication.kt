@@ -14,6 +14,7 @@ import com.morphix.core.model.ThemeMode as ModelThemeMode
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.youtube.NewPipeInitializer
+import com.morphix.media.PlaybackController
 import com.morphix.runtime.definition.PlayerSpec
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.ThemeSpec
@@ -28,7 +29,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -53,6 +56,9 @@ class MorphixApplication : Application() {
     lateinit var workflowRuntime: WorkflowRuntime
 
     @Inject
+    lateinit var playback: PlaybackController
+
+    @Inject
     lateinit var feedRepository: FeedRepository
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -69,6 +75,13 @@ class MorphixApplication : Application() {
         kernel.start()
         workflowRuntime.start()
         reportScreenPower()
+        // The usual speed is part of the definition, and videos also start while no screen is open.
+        appScope.launch {
+            definitionEngine.state
+                .mapNotNull { it.experience?.videoScreen?.player?.defaultSpeed }
+                .distinctUntilChanged()
+                .collect { playback.setDefaultSpeed(it) }
+        }
         // Keep the subscriptions feed warm while the process lives. The repository's global and
         // per-channel TTLs decide what actually gets fetched; an explicit pull-to-refresh forces
         // everything. The first pass waits for one interval, so opening the app does not start a

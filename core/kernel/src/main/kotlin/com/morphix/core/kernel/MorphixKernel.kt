@@ -12,13 +12,16 @@ import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.QueryValidator
 import com.morphix.core.api.RejectCodes
+import com.morphix.core.api.Row
 import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.SourceKind
+import com.morphix.core.api.Sources
 import com.morphix.core.api.UiCommand
 import com.morphix.core.api.UiCommandBus
 import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceError
+import com.morphix.core.model.SponsorSegments
 import com.morphix.core.model.VideoItem
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
@@ -273,9 +276,35 @@ class MorphixKernel @Inject constructor(
             }
 
             is Action.PlayerAudioOnly -> {
-                playbackController.setAudioOnly(action.enabled)
+                playbackController.setAudioOnly(action.enabled, thisVideoOnly = action.scope == "video")
                 ActionResult.Ok()
             }
+
+            is Action.PlayerSpeed -> when {
+                action.speed !in 0.25f..3f -> reject(RejectCodes.INVALID_ARGUMENT, "speed must be between 0.25 and 3")
+
+                playbackController.playback.value.videoId == null -> reject(RejectCodes.INVALID_ARGUMENT, "no video is playing")
+
+                else -> {
+                    playbackController.setSpeed(action.speed)
+                    ActionResult.Ok()
+                }
+            }
+
+            is Action.PlayerSkipSegments -> when {
+                action.category !in SponsorSegments.DefaultCategories ->
+                    reject(RejectCodes.INVALID_ARGUMENT, "unknown segment category '${action.category}'")
+
+                !settingsRepository.settings.first().let { it.sponsorBlock || it.detectSegments } ->
+                    reject(RejectCodes.FAILED, "Skip sponsors is off in Settings, so no segments are known")
+
+                else -> {
+                    playbackController.skipSegments(action.category)
+                    ActionResult.Ok()
+                }
+            }
+
+            is Action.CollectionShuffle -> shuffle(action.collectionId)
 
             is Action.DownloadSave -> {
                 val requested: String? = action.videoId
@@ -653,6 +682,33 @@ class MorphixKernel @Inject constructor(
         return publishQuietly(UiCommand.ShowMessage(message, actionLabel = "Undo", action = Action.QueueRemove(videoId)))
     }
 
+    /** The queue is the only play order there is, so a shuffled collection goes through it. */
+    private suspend fun shuffle(collectionId: String): ActionResult {
+        if (!collectionRepository.exists(collectionId)) return reject(RejectCodes.NOT_FOUND, "Collection not found: $collectionId")
+        if (queueOwnsNext(playbackController.playback.value.videoId)) return reject(RejectCodes.NO_NEXT, QUEUE_PLAYS_NEXT)
+        val query = Query(Sources.COLLECTION, params = mapOf("collectionId" to collectionId), limit = SHUFFLE_LIMIT)
+        val state = localQuery.observe(query).first { it !is QueryState.Loading }
+        val rows = (state as? QueryState.Data)?.rows.orEmpty().filterIsInstance<Row.Video>().shuffled()
+        val first = rows.firstOrNull() ?: return reject(RejectCodes.NO_NEXT, "the collection is empty")
+        // Shuffling again gives a new order; videos of other origins stay, in front.
+        queue.remove(first.id)
+        queue.putLast(
+            rows.drop(1).map { row ->
+                VideoItem(
+                    id = row.id,
+                    url = row.url,
+                    title = row.title,
+                    channelId = row.channelId,
+                    channelName = row.channelName,
+                    thumbnailUrl = row.thumbnailUrl,
+                    durationSec = row.durationSec,
+                )
+            },
+        )
+        playbackController.play(first.id)
+        return ActionResult.Ok()
+    }
+
     /** A confirmation the user may miss in the background; the action itself already succeeded. */
     private fun publishQuietly(command: UiCommand): ActionResult {
         publish(command)
@@ -839,6 +895,7 @@ class MorphixKernel @Inject constructor(
     private companion object {
         val PROGRESS_THRESHOLDS = listOf(25, 50, 75, 90)
         const val QUEUE_PLAYS_NEXT = "the queue plays next"
+        const val SHUFFLE_LIMIT = 500
 
         /** While playing, progress is saved this often; pauses and switches save the exact spot. */
         const val SAVE_EVERY_MS = 2_000L

@@ -167,10 +167,6 @@ fun VideoScreen(
     }
 
     LaunchedEffect(videoId, startPositionMs) { viewModel.load(videoId, startPositionMs) }
-    // The definition's default speed applies when a video opens, and when the definition changes.
-    LaunchedEffect(state.details, videoScreen.player.defaultSpeed) {
-        if (state.details != null) viewModel.setSpeed(videoScreen.player.defaultSpeed)
-    }
     val sections = remember(videoScreen.sections) {
         videoScreen.sections.map {
             when (it) {

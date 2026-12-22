@@ -1,5 +1,6 @@
 package com.morphix.core.api
 
+import com.morphix.core.model.SponsorSegments
 import kotlinx.serialization.Serializable
 
 /** One filter a source accepts, with the one-line description the agent will read. */
@@ -41,6 +42,9 @@ data class ParamCapability(
     val required: Boolean = true,
     val values: List<String> = emptyList(),
     val description: String = "",
+    /** The smallest and largest number allowed. */
+    val min: Double? = null,
+    val max: Double? = null,
 )
 
 @Serializable
@@ -278,7 +282,7 @@ private fun defaultActions(): List<ActionCapability> = listOf(
     ActionCapability(
         "player.sleep",
         listOf(
-            ParamCapability("minutes", "int", description = "1 to 600."),
+            ParamCapability("minutes", "int", description = "1 to 600.", min = 1.0, max = 600.0),
             ParamCapability("mode", "string", required = false, values = listOf("pause", "closeApp")),
         ),
         "Start a sleep timer. mode=pause pauses playback at zero; mode=closeApp stops playback " +
@@ -292,8 +296,23 @@ private fun defaultActions(): List<ActionCapability> = listOf(
     ActionCapability("player.cancelSleep", emptyList(), "Cancel a running sleep timer."),
     ActionCapability(
         "player.audioOnly",
-        listOf(ParamCapability("enabled", "boolean")),
-        "Play only the audio track, or restore video, without losing the position.",
+        listOf(ParamCapability("enabled", "bool"), ParamCapability("scope", "string", required = false, values = listOf("video"))),
+        "Play only the audio track, or restore video, keeping the position; scope video ends it with this video.",
+    ),
+    ActionCapability(
+        "player.speed",
+        listOf(ParamCapability("speed", "number", description = "1 is normal.", min = 0.25, max = 3.0)),
+        "Set the speed of the video playing now; the next one starts at the usual speed.",
+    ),
+    ActionCapability(
+        "player.skipSegments",
+        listOf(ParamCapability("category", "string", values = SponsorSegments.DefaultCategories)),
+        "Skip one kind of segment in the video playing now, where the SponsorBlock community has marked it and with Skip sponsors on.",
+    ),
+    ActionCapability(
+        "collection.shuffle",
+        listOf(ParamCapability("collectionId", "string")),
+        "Play a collection in random order, through the queue.",
     ),
     ActionCapability(
         "download.save",
@@ -314,7 +333,7 @@ private fun defaultActions(): List<ActionCapability> = listOf(
                 "string",
                 values = listOf("sponsorBlock", "deArrow", "pictureInPicture", "autoplayNext", "pauseHistory", "pauseLearning"),
             ),
-            ParamCapability("enabled", "boolean"),
+            ParamCapability("enabled", "bool"),
         ),
         "Turn one player setting on or off. sponsorBlock and deArrow are the community " +
             "integrations; pauseHistory stops new resume points from being saved.",

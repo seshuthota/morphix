@@ -230,7 +230,8 @@ internal object AgentReference {
     private fun param(param: ParamCapability): String {
         val optional = if (param.required) "" else "?"
         val values = if (param.values.isNotEmpty()) " ${param.values.joinToString("|")}" else ""
-        return "${param.name}$optional$values"
+        val range = if (param.min != null && param.max != null) " ${param.min}-${param.max}" else ""
+        return "${param.name}$optional$values$range"
     }
 
     /** A prop's type in a few characters: an enum's values, a range, or the JSON type. */

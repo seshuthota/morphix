@@ -402,8 +402,7 @@ class Agent(
             What the app can change (exact fields: get_capabilities):
             - Theme: mode, seed colour, colour style, corners, font, pure black (shows only in dark mode,
               so also set mode dark), card surface, density, text size.
-            - Layout: screens, sections and components (add, remove, move, rename). A list has a
-              source, row count, filters, layout list|grid|carousel and cardStyle
+            - Layout: screens, sections and components. A list has a source, row count, filters, layout list|grid|carousel and cardStyle
               standard|compact|large|tile|feed. Components: VideoList, ChannelList, CollectionList,
               CollectionProgress, Stat, Button, EmptyHint, SearchBar, FilterChips, ChannelHeader, Text,
               Spacer.
@@ -427,7 +426,7 @@ class Agent(
             - The request does not say what to build: a setting without a value ("change the theme"),
               a goal with no concrete change ("make autoplay smarter", "do something useful"), or
               something only the user knows (a name, "my favourite team"): ask one short question.
-              Otherwise do not ask: when a detail is open (where on the screen, how many rows,
+              Otherwise, when a detail is open (where on the screen, how many rows,
               which list), pick the obvious default, build it and name the choice in the summary.
               "This video" is the video playing now.
             - Impossible: only when the list above and get_capabilities have no way to do it. Say so

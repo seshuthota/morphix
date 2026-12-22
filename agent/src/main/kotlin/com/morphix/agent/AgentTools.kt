@@ -11,6 +11,9 @@ import com.morphix.core.api.Row
 import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
+import com.morphix.runtime.definition.ActionSpec
+import com.morphix.runtime.definition.ButtonSpec
+import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.DecodeResult
 import com.morphix.runtime.definition.DefinitionError
@@ -25,6 +28,7 @@ import com.morphix.runtime.definition.PatchCodec
 import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.WorkflowCondition
 import com.morphix.runtime.definition.WorkflowSettingsKeys
+import com.morphix.runtime.definition.components
 import com.morphix.runtime.definition.query
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -199,8 +203,8 @@ class AgentTools(
                 "ops: patch ops (get_capabilities(patch)). actions: changes to the user's data or player, " +
                 "each {\"type\":...}: collection.create {id,name,collectionType?}, collection.rename " +
                 "{collectionId,name}, collection.delete {collectionId}, collection.addItem {collectionId," +
-                "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (the app runs the " +
-                "query and adds its videos, setting fields on each), collection.removeItem {collectionId," +
+                "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (fields are set on " +
+                "each video), collection.removeItem {collectionId," +
                 "videoId}, item.setField {collectionId,videoId,key,value}, player.sleep {minutes,mode?: " +
                 "pause|closeApp}, player.sleepEndOfItem (stop when the video playing now ends), " +
                 "player.cancelSleep, player.audioOnly {enabled}, download.save {videoId?: leave out for the " +
@@ -692,8 +696,13 @@ class AgentTools(
         return finish(current, piece, preview, summary, arguments["requirements"], request)
     }
 
+    private fun buttonActions(experience: Experience): List<ActionSpec> = experience.screens
+        .flatMap { it.root.components() }
+        .filter { it.component == ComponentNames.BUTTON }
+        .mapNotNull { ButtonSpec.of(it).action }
+
     /**
-     * A new list or workflow that names a collection which neither exists nor is created by this
+     * A new list, workflow or button that names a collection which neither exists nor is created by this
      * proposal. It would show nothing and act on nothing, while the summary promises the collection.
      */
     private suspend fun unknownCollections(current: Experience, after: Experience, actions: List<Action>): DefinitionError? {
@@ -705,6 +714,7 @@ class AgentTools(
                 workflow.conditions.filterIsInstance<WorkflowCondition.InCollection>().forEach { add(it.collectionId) }
                 workflow.actions.forEach { spec -> literal(spec.args["collectionId"])?.let(::add) }
             }
+            (buttonActions(after) - buttonActions(current).toSet()).forEach { spec -> literal(spec.args["collectionId"])?.let(::add) }
         }
         if (used.isEmpty()) return null
         val stored = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>()
@@ -1550,7 +1560,11 @@ class AgentTools(
 
                 is Action.PlayerAudioOnly -> {
                     actions += action
-                    lines += if (action.enabled) "Play audio only" else "Show the video again"
+                    lines += when {
+                        !action.enabled -> "Show the video again"
+                        action.scope == "video" -> "Play audio only for this video"
+                        else -> "Play audio only"
+                    }
                 }
 
                 is Action.DownloadSave -> {

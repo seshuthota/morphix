@@ -78,6 +78,7 @@ object WorkflowActionEvents {
         "play" to setOf("playback.started"),
         "playNextInCollection" to setOf("playback.started"),
         "playRelated" to setOf("playback.started"),
+        "collection.shuffle" to setOf("playback.started"),
         "subscribe" to setOf("subscription.changed"),
         "unsubscribe" to setOf("subscription.changed"),
         "collection.create" to setOf("collection.changed"),

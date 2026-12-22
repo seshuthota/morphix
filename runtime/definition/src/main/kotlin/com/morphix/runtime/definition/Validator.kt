@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
@@ -976,7 +977,7 @@ object ExperienceValidator {
             )
 
             ref == null && !literalMatches(param, value) ->
-                add(Codes.INVALID_ARG, target, "Argument '${param.name}' must be a ${param.type}.", "Write a literal ${param.type}.")
+                add(Codes.INVALID_ARG, target, "Argument '${param.name}' must be a ${expected(param)}.", "Write a literal ${param.type}.")
         }
     }
 
@@ -1058,7 +1059,9 @@ object ExperienceValidator {
                 primitive.isString &&
                     (param.values.isEmpty() || primitive.content in param.values)
 
-            "int" -> !primitive.isString && primitive.intOrNull != null
+            "int" -> !primitive.isString && primitive.intOrNull != null && inRange(param, primitive)
+
+            "number" -> !primitive.isString && primitive.doubleOrNull != null && inRange(param, primitive)
 
             "long" -> !primitive.isString && primitive.longOrNull != null
 
@@ -1067,6 +1070,15 @@ object ExperienceValidator {
             else -> false
         }
     }
+
+    private fun inRange(param: ParamCapability, value: JsonPrimitive): Boolean {
+        val number = value.doubleOrNull ?: return false
+        return number >= (param.min ?: number) && number <= (param.max ?: number)
+    }
+
+    private fun expected(param: ParamCapability): String = param.type +
+        (if (param.values.isNotEmpty()) " out of ${param.values.joinToString()}" else "") +
+        (if (param.min != null || param.max != null) " from ${param.min} to ${param.max}" else "")
 
     // -----------------------------------------------------------------------------------------
     // Semantic

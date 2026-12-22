@@ -861,4 +861,35 @@ class ValidatorTest {
             DefinitionJson.decodeFromString<List<WorkflowCondition>>(json)
         )
     }
+
+    @Test
+    fun `player actions check their arguments`() {
+        fun run(action: String, args: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = base.copy(
+            workflows = listOf(
+                Workflow(
+                    "w",
+                    "W",
+                    trigger = WorkflowTrigger("device.screenOn"),
+                    actions = listOf(ActionSpec(action, buildJsonObject(args)))
+                )
+            )
+        )
+        run("player.speed") { put("speed", 1.5) }.assertValid()
+        run("player.speed") { put("speed", 2) }.assertValid()
+        run("player.speed") { put("speed", 5) }.assertError(Codes.INVALID_ARG)
+        run("player.speed") { put("speed", "fast") }.assertError(Codes.INVALID_ARG)
+        run("player.audioOnly") { put("enabled", true) }.assertValid()
+        run("player.audioOnly") {
+            put("enabled", true)
+            put("scope", "video")
+        }.assertValid()
+        run("player.audioOnly") {
+            put("enabled", true)
+            put("scope", "week")
+        }.assertError(Codes.INVALID_ARG)
+        run("player.skipSegments") { put("category", "intro") }.assertValid()
+        run("player.skipSegments") { put("category", "boring") }.assertError(Codes.INVALID_ARG)
+        run("player.sleep") { put("minutes", 0) }.assertError(Codes.INVALID_ARG)
+        run("collection.shuffle") { put("collectionId", "c1") }.assertValid()
+    }
 }
