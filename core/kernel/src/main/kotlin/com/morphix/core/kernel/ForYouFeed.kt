@@ -1,5 +1,8 @@
 package com.morphix.core.kernel
 
+import com.morphix.core.api.ChannelSet
+import com.morphix.core.api.FeedRule
+import com.morphix.core.api.RuleReport
 import com.morphix.core.model.HistoryEntry
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
@@ -33,12 +36,22 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** One ranked card and the short "Why this" line that belongs with it. */
 internal data class RankedVideo(val item: VideoItem, val reason: String?)
 
+/** A finished list and what its rules did to it. */
+internal data class RankedList(val videos: List<RankedVideo>, val rules: List<RuleReport> = emptyList())
+
 /**
  * One list made from the For you candidates: For you itself, or a filtered one such as a Discover
  * section. [key] tells lists apart, so what one has shown never moves videos in another. [accept]
- * gives the ids that pass the list's filters; null takes everything.
+ * gives the ids that pass the list's filters; null takes everything. [rules] set shares.
+ * [mostWatched] means the list is about the channels watched most, so all their recent uploads
+ * join, not only the few each gives For you.
  */
-internal class ForYouList(val key: String = MAIN, val accept: (suspend (List<VideoItem>) -> Set<String>)? = null) {
+internal class ForYouList(
+    val key: String = MAIN,
+    val rules: List<FeedRule> = emptyList(),
+    val mostWatched: Boolean = false,
+    val accept: (suspend (List<VideoItem>) -> Set<String>)? = null
+) {
     companion object {
         const val MAIN = ""
     }
@@ -64,6 +77,8 @@ internal class ForYouFeed(
     private val starting: StartingProfile = StartingProfile(importedHistory),
     private val labelsEnabled: suspend () -> Boolean = { true },
     private val learningEnabled: suspend () -> Boolean = { true },
+    /** The live channel sets a rule may name. */
+    private val channelSets: suspend (ChannelSet) -> ChannelMatcher? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
     /** Where the trending fetch runs, apart from the build that waits for it. */
     fetchContext: CoroutineContext = Dispatchers.IO
@@ -106,10 +121,15 @@ internal class ForYouFeed(
         val excluded: Set<String>,
         val watched: Set<String>,
         val titles: Map<String, String>,
-        val importedSeeds: Set<String>
+        val importedSeeds: Set<String>,
+        val affinity: List<ForYouRanker.ChannelAffinity>,
+        /** Scores videos found for one list the way the pool's own were. */
+        val scoreExtra: (List<VideoItem>) -> List<ForYouRanker.Scored>
     )
 
     private var pool: Pool? = null
+
+    private val supply = RuleSupply(videoSource, subscriptionRepository)
 
     /** One build at a time: lists on one screen share the first one's pool. */
     private val building = Mutex()
@@ -120,7 +140,15 @@ internal class ForYouFeed(
         /** Asked for (pull-to-refresh, back to the app): network lists older than [FRESH_TTL_MS] are fetched again. */
         fresh: Boolean = false,
         list: ForYouList = ForYouList()
-    ): List<RankedVideo> = building.withLock {
+    ): List<RankedVideo> = buildList(history, feedback, fresh, list).videos
+
+    /** [build] with what the list's rules did. */
+    suspend fun buildList(
+        history: List<HistoryEntry>,
+        feedback: RecommendationFeedback,
+        fresh: Boolean,
+        list: ForYouList
+    ): RankedList = building.withLock {
         val imported = starting.history()
         val inputs = PoolInputs(
             history,
@@ -227,7 +255,22 @@ internal class ForYouFeed(
             channelNames = channelNames
         )
         FeedLog.d("build: ${scored.size} candidates in ${clock() - started} ms")
-        return Pool(inputs, now, fresh, scored, trending, excluded, watched, titles, importedTopics.keys)
+        return Pool(inputs, now, fresh, scored, trending, excluded, watched, titles, importedTopics.keys, affinity) { items ->
+            ForYouRanker.score(
+                seeds = seeds,
+                related = emptyMap(),
+                uploads = items.map { ForYouRanker.Candidate(it, ForYouRanker.Origin.Rule) },
+                affinity = affinity,
+                subscribed = subscribed,
+                excluded = excluded,
+                now = now,
+                topics = topics,
+                hiddenChannels = feedback.hiddenChannels,
+                dislikedChannels = feedback.notInterestedChannels,
+                fatigue = fatigue,
+                jitter = ForYouRanker.DAILY_JITTER
+            )
+        }
     }
 
     /** The days each video was near the top of a list, recent ones only, without what was watched. */
@@ -237,7 +280,7 @@ internal class ForYouFeed(
             .filter { (id, days) -> days.isNotEmpty() && id !in watched }
 
     /** Makes one list from the pool and remembers what it put near its top. */
-    private suspend fun arrange(pool: Pool, list: ForYouList): List<RankedVideo> {
+    private suspend fun arrange(pool: Pool, list: ForYouList): RankedList {
         val now = clock()
         val feedback = pool.inputs.feedback
         val today = Math.floorDiv(now, DAY_MS)
@@ -253,9 +296,27 @@ internal class ForYouFeed(
             before.first == today -> before.second intersect shown.keys
             else -> emptySet()
         }
-        val passing = list.accept?.invoke(pool.scored.map { it.item })
-        val candidates = if (passing == null) pool.scored else pool.scored.filter { it.item.id in passing }
-        val ranked = ForYouRanker.arrange(candidates, now, justShown = justShown)
+        // Reordering cannot show what was never fetched: a list's own videos join the pool's.
+        val found = supply.forRules(list.rules, now, ttl)
+        val known = pool.scored.map { it.item.id }.toSet()
+        val extra = (found.values.flatten() + if (list.mostWatched) mostWatchedUploads(pool) else emptyList())
+            .distinctBy { it.id }.filter { it.id !in known }
+        val all = if (extra.isEmpty()) pool.scored else (pool.scored + pool.scoreExtra(extra)).sortedByDescending { it.score }
+        val passing = list.accept?.invoke(all.map { it.item })
+        val candidates = if (passing == null) all else all.filter { it.item.id in passing }
+        val matching = list.rules.associate { rule -> rule.id to matching(rule, candidates, found[rule.id].orEmpty(), now) }
+        val quotas = list.rules.map { FeedRules.quota(it, matching.getValue(it.id)) }
+        val ranked = ForYouRanker.arrange(candidates, now, justShown = justShown, quotas = quotas)
+        val reports = if (list.rules.isEmpty()) {
+            emptyList()
+        } else {
+            val without = ForYouRanker.arrange(candidates.filter { it.item.id in known }, now, justShown = justShown)
+            list.rules.map { rule ->
+                val ids = matching.getValue(rule.id)
+                fun count(videos: List<ForYouRanker.Scored>) = videos.take(FeedRules.REPORTED).count { it.item.id in ids }
+                RuleReport(rule.id, count(without), count(ranked), minOf(FeedRules.REPORTED, ranked.size), ids.size)
+            }
+        }
         val (unseen, seen) = ranked.partition { it.item.id !in justShown }
         val personal = (unseen + seen).map { scored ->
             RankedVideo(scored.item, reasonFor(scored, pool.titles, pool.importedSeeds))
@@ -267,7 +328,8 @@ internal class ForYouFeed(
         val result = if (passing != null && pool.scored.size >= STARTER_MIN) {
             personal
         } else {
-            val fill = list.accept?.invoke(pool.trending)?.let { ids -> pool.trending.filter { it.id in ids } } ?: pool.trending
+            val fits = list.accept?.invoke(pool.trending)?.let { ids -> pool.trending.filter { it.id in ids } } ?: pool.trending
+            val fill = fits.filter { item -> list.rules.none { FeedRules.matches(it, item, null, false, channelsOf(it), now) } }
             personal + starterFill(
                 personal,
                 fill,
@@ -285,7 +347,25 @@ internal class ForYouFeed(
         val updated = shown.toMutableMap()
         top.forEach { id -> updated[id] = (updated[id].orEmpty() + today).distinct() }
         runCatching { relatedCache.saveShownDays(updated) }
-        return result
+        return RankedList(result, reports)
+    }
+
+    private suspend fun channelsOf(rule: FeedRule): ChannelMatcher? = rule.match.channelSet?.let { channelSets(it) }
+
+    private suspend fun matching(rule: FeedRule, candidates: List<ForYouRanker.Scored>, found: List<VideoItem>, now: Long): Set<String> {
+        val channels = channelsOf(rule)
+        val fetched = found.map { it.id }.toSet()
+        return candidates.filter { scored ->
+            val topic = scored.topic.removePrefix("topic:").takeIf { scored.topic.startsWith("topic:") }
+            FeedRules.matches(rule, scored.item, topic, scored.item.id in fetched, channels, now)
+        }.map { it.item.id }.toSet()
+    }
+
+    /** Every recent upload already at hand from the channels watched most. */
+    private suspend fun mostWatchedUploads(pool: Pool): List<VideoItem> {
+        val top = pool.affinity.take(LiveValues.MOST_WATCHED).mapNotNull { it.channelId }.toSet()
+        val fetched = synchronized(channelUploads) { top.flatMap { channelUploads[it]?.second.orEmpty() } }
+        return feedRepository.feed.first().filter { it.channelId in top } + fetched
     }
 
     /**
@@ -336,6 +416,8 @@ internal class ForYouFeed(
 
         ForYouRanker.Origin.Trending -> "Trending"
 
+        ForYouRanker.Origin.Rule -> "You asked for this"
+
         ForYouRanker.Origin.Topic -> scored.topic.removePrefix("topic:").let { "New in $it" }
 
         ForYouRanker.Origin.Related -> {
@@ -357,11 +439,16 @@ internal class ForYouFeed(
     suspend fun lastFeed(
         history: List<HistoryEntry>,
         feedback: RecommendationFeedback,
-        list: String = ForYouList.MAIN
+        list: String = ForYouList.MAIN,
+        /** A list never saved starts from For you's own; one with rules waits for its first build. */
+        fallback: Boolean = true
     ): List<VideoItem> {
         val imported = starting.history()
         val gone = history.map { it.videoId }.toSet() + feedback.notInterested + imported?.watchedIds.orEmpty()
-        return runCatching { relatedCache.lastFeed(list) }.getOrDefault(emptyList())
+        val saved = runCatching {
+            relatedCache.lastFeed(list).ifEmpty { if (fallback && list != ForYouList.MAIN) relatedCache.lastFeed() else emptyList() }
+        }
+        return saved.getOrDefault(emptyList())
             .filter { item ->
                 item.id !in gone &&
                     ForYouRanker.channelKey(item.channelName, item.channelUrl, item.channelId) !in feedback.hiddenChannels
@@ -439,15 +526,14 @@ internal class ForYouFeed(
         return channels.flatMap { channel ->
             val id = channel.channelId!!
             val hit = synchronized(channelUploads) { channelUploads[id] }
-            if (hit != null && now - hit.first < minOf(CHANNEL_TTL_MS, ttl)) return@flatMap hit.second
+            if (hit != null && now - hit.first < minOf(CHANNEL_TTL_MS, ttl)) return@flatMap hit.second.take(UPLOADS_PER_CHANNEL)
             val items = withTimeoutOrNull(CHANNEL_TIMEOUT_MS) {
                 runCatching { videoSource.channelFeed(id, channel.channelName.orEmpty()).map { it.video } }
                     .recoverCatching { videoSource.channelVideos("https://www.youtube.com/channel/$id").items }
                     .getOrNull()
-            } ?: return@flatMap hit?.second.orEmpty()
-            val recent = items.take(UPLOADS_PER_CHANNEL)
-            synchronized(channelUploads) { channelUploads[id] = now to recent }
-            recent
+            } ?: return@flatMap hit?.second.orEmpty().take(UPLOADS_PER_CHANNEL)
+            synchronized(channelUploads) { channelUploads[id] = now to items }
+            items.take(UPLOADS_PER_CHANNEL)
         }
     }
 

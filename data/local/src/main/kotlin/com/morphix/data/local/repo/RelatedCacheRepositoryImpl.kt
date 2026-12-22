@@ -96,7 +96,7 @@ class RelatedCacheRepositoryImpl @Inject constructor(
     }
 
     override suspend fun lastFeed(list: String): List<VideoItem> = withContext(Dispatchers.IO) {
-        if (list.isNotEmpty()) filteredFeeds()[list]?.let { videos -> return@withContext videos.map { it.toItem() } }
+        if (list.isNotEmpty()) return@withContext filteredFeeds()[list].orEmpty().map { it.toItem() }
         val stored = settingsDao.get(LAST_FEED_KEY) ?: return@withContext emptyList()
         runCatching { json.decodeFromString(serializer, stored).map { it.toItem() } }.getOrDefault(emptyList())
     }

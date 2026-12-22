@@ -28,6 +28,8 @@ sealed interface QueryState {
          * new one is built. A screen already showing rows keeps them.
          */
         val saved: Boolean = false,
+        /** What each rule of the query did to this list. */
+        val rules: List<RuleReport> = emptyList(),
     ) : QueryState
 
     @Serializable

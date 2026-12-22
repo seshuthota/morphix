@@ -31,7 +31,7 @@ internal object ForYouRanker {
     /** A channel the user watches, with its share of all watch weight (0..1). */
     data class ChannelAffinity(val key: String, val channelId: String?, val channelName: String?, val score: Double)
 
-    enum class Origin { Related, Subscription, FrequentChannel, Trending, Topic }
+    enum class Origin { Related, Subscription, FrequentChannel, Trending, Topic, Rule }
 
     /**
      * A candidate that did not come from a related list. A [Origin.Topic] one is a recent upload
@@ -261,7 +261,21 @@ internal object ForYouRanker {
      * One list out of the scored candidates: what it showed a moment ago goes down, then the mix.
      * Several lists (For you, a Discover section) share one [score] and are arranged apart.
      */
-    fun arrange(scored: List<Scored>, now: Long, size: Int = POOL_SIZE, justShown: Set<String> = emptySet()): List<Scored> = mix(
+    fun arrange(
+        scored: List<Scored>,
+        now: Long,
+        size: Int = POOL_SIZE,
+        justShown: Set<String> = emptySet(),
+        quotas: List<Quota> = emptyList()
+    ): List<Scored> {
+        if (quotas.isEmpty()) return arrangePlain(scored, now, size, justShown)
+        // The shares hold in what comes first; what was just shown follows with shares of its own.
+        val (seen, unseen) = scored.partition { it.item.id in justShown }
+        val first = mix(unseen, size, now, quotas)
+        return first + mix(seen, size - first.size, now, quotas)
+    }
+
+    private fun arrangePlain(scored: List<Scored>, now: Long, size: Int, justShown: Set<String>): List<Scored> = mix(
         if (justShown.isEmpty()) {
             scored
         } else {
@@ -422,22 +436,31 @@ internal object ForYouRanker {
      * slots before it repeats; in any [GROUP_WINDOW] slots one seed fills at most [GROUP_SHARE] and
      * one topic (YouTube category) at most [TOPIC_SHARE] (both relaxed when nothing else is left). Every [UPLOAD_EVERY]th slot prefers an upload. When only
      * a channel that just appeared is left, the feed ends there rather than repeat it.
+     *
+     * [quotas] (the list's rules) go before every preference here except the channel gap: a slot
+     * that is due to a rule goes to its best video, and a video over its share waits or stays out.
      */
-    fun mix(scored: List<Scored>, size: Int, now: Long? = null): List<Scored> {
+    fun mix(scored: List<Scored>, size: Int, now: Long? = null, quotas: List<Quota> = emptyList()): List<Scored> {
         val remaining = scored.toMutableList()
         val out = mutableListOf<Scored>()
+        val placed = mutableListOf<String>()
         val groupLimit = max(1, (GROUP_WINDOW * GROUP_SHARE).toInt())
         val topicLimit = max(1, (GROUP_WINDOW * TOPIC_SHARE).toInt())
         while (out.size < size && remaining.isNotEmpty()) {
             val recentChannels = out.takeLast(CHANNEL_GAP).map { channelOf(it) }.toSet()
             val window = out.takeLast(GROUP_WINDOW - 1)
-            fun allowed(s: Scored): Boolean = channelOf(s) !in recentChannels &&
+            fun possible(s: Scored): Boolean = channelOf(s) !in recentChannels && quotas.all { it.allows(s.item.id, placed) }
+            fun allowed(s: Scored): Boolean = possible(s) &&
                 window.count { it.group == s.group } < groupLimit &&
                 window.count { it.topic == s.topic } < topicLimit
             val wantUpload = (out.size + 1) % UPLOAD_EVERY == 0 && out.takeLast(UPLOAD_EVERY - 1).none { it.origin != Origin.Related }
             // Every other slot goes to something uploaded this week, when there is one.
             val wantFresh = now != null && out.size % 2 == 0
-            val pick = (
+            val due = quotas.filter { it.due(placed) }.sortedByDescending { it.exact }
+            val pick = due.firstNotNullOfOrNull { quota ->
+                fun wanted(s: Scored) = s.item.id in quota.ids
+                remaining.firstOrNull { wanted(it) && allowed(it) } ?: remaining.firstOrNull { wanted(it) && possible(it) }
+            } ?: (
                 if (wantFresh) {
                     remaining.firstOrNull { it.tied && it.origin != Origin.Trending && isFresh(it.item.uploadedAt, now!!) && allowed(it) }
                 } else {
@@ -446,10 +469,11 @@ internal object ForYouRanker {
                 )
                 ?: (if (wantUpload) remaining.firstOrNull { it.origin != Origin.Related && allowed(it) } else null)
                 ?: remaining.firstOrNull(::allowed)
-                ?: remaining.firstOrNull { channelOf(it) !in recentChannels }
+                ?: remaining.firstOrNull(::possible)
                 ?: break
             remaining.remove(pick)
             out += pick
+            placed += pick.item.id
         }
         return out
     }

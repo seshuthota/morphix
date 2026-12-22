@@ -175,5 +175,7 @@ data class Query(
     val params: Map<String, String> = emptyMap(),
     val filters: VideoFilters = VideoFilters(),
     val sort: SortSpec? = null,
-    val limit: Int = 20
+    val limit: Int = 20,
+    /** More, less or one in N of something (`recommended` only). */
+    val rules: List<FeedRule> = emptyList()
 )

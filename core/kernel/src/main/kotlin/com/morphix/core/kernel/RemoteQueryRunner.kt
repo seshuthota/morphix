@@ -1,5 +1,6 @@
 package com.morphix.core.kernel
 
+import com.morphix.core.api.ChannelSet
 import com.morphix.core.api.MorphixJson
 import com.morphix.core.api.PageFailureCodes
 import com.morphix.core.api.PageResult
@@ -8,6 +9,7 @@ import com.morphix.core.api.QueryError
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.QueryValidator
 import com.morphix.core.api.Row
+import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchState
@@ -201,7 +203,7 @@ internal class RemoteQueryRunner(
         val feed = forYou ?: return emptyList()
         val history = historyRepository.history.first()
         val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
-        return feed.lastFeed(history, feedback, listKey(query))
+        return feed.lastFeed(history, feedback, listKey(query), fallback = query.rules.isEmpty())
     }
 
     /** The first page of a list already in hand, paged like any remote result. */
@@ -221,7 +223,7 @@ internal class RemoteQueryRunner(
         }
         val state = CursorState(queryKey(query), pager)
         return try {
-            fill(state, query, includeCurrent = true)
+            fill(state, query, includeCurrent = true).copy(rules = (pager as? SingleRemotePager)?.rules.orEmpty())
         } catch (error: Exception) {
             QueryState.Failed(error.toSourceError())
         }
@@ -301,7 +303,7 @@ internal class RemoteQueryRunner(
 
         Sources.TRENDING -> PagedRemotePager(videoSource.trending(query.params["category"])) { RemoteItem.Video(it) }
 
-        Sources.RECOMMENDED -> SingleRemotePager(recommended(query).map { RemoteItem.Video(it.item, it.reason) })
+        Sources.RECOMMENDED -> recommended(query).let { list -> SingleRemotePager(list.videos.map { RemoteItem.Video(it.item, it.reason) }, list.rules) }
 
         else -> error("Source '${query.source}' is not remote")
     }
@@ -314,10 +316,10 @@ internal class RemoteQueryRunner(
      * feed caches its network inputs (related lists on the device, channels and trending for an
      * hour); rebuilds for unchanged inputs are already filtered out by [recommendedFlow].
      */
-    private suspend fun recommended(query: Query): List<RankedVideo> {
+    private suspend fun recommended(query: Query): RankedList {
         val history = historyRepository.history.first()
         val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
-        return forYou?.build(history, feedback, fresh, forYouList(query)) ?: run {
+        return forYou?.buildList(history, feedback, fresh, forYouList(query)) ?: run {
             val watched = history.map { it.videoId }.toSet()
             val seen = mutableSetOf<String>()
             history.take(RECOMMENDED_SEEDS).map { it.videoId }
@@ -326,20 +328,27 @@ internal class RemoteQueryRunner(
                 }
                 .filter { it.id !in watched && seen.add(it.id) }
                 .map { RankedVideo(it, null) }
+                .let { RankedList(it) }
         }
     }
 
     /** Which For you list a query is. Shorts are never in For you, so hiding them changes nothing. */
     private fun listKey(query: Query): String {
         val filters = if (query.filters.isShort == false) query.filters.copy(isShort = null) else query.filters
-        return if (filters.isEmpty) ForYouList.MAIN else MorphixJson.encodeToString(filters)
+        val named = if (filters.isEmpty) ForYouList.MAIN else MorphixJson.encodeToString(filters)
+        return if (query.rules.isEmpty()) named else named + MorphixJson.encodeToString(query.rules)
     }
 
     /** The filters choose among every candidate, before the mix, not among what the mix left. */
     private fun forYouList(query: Query): ForYouList {
         val key = listKey(query)
         if (key == ForYouList.MAIN) return ForYouList()
-        return ForYouList(key) { items -> rows(items.map { RemoteItem.Video(it) }, query).mapNotNull { (it as? Row.Video)?.id }.toSet() }
+        return ForYouList(
+            key,
+            rules = query.rules,
+            mostWatched = query.filters.channelSet == ChannelSet.MostWatched ||
+                query.rules.any { it.match.channelSet == ChannelSet.MostWatched },
+        ) { items -> rows(items.map { RemoteItem.Video(it) }, query).mapNotNull { (it as? Row.Video)?.id }.toSet() }
     }
 
     private suspend fun process(items: List<RemoteItem>, query: Query): List<Row> {
@@ -455,7 +464,7 @@ internal class RemoteQueryRunner(
         }
     }
 
-    private class SingleRemotePager(private val items: List<RemoteItem>) : RemotePager {
+    private class SingleRemotePager(private val items: List<RemoteItem>, val rules: List<RuleReport> = emptyList()) : RemotePager {
         override val hasMore: Boolean get() = false
 
         override fun current(): List<RemoteItem> = items

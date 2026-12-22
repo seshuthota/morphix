@@ -96,6 +96,7 @@ class MorphixKernel @Inject constructor(
             labeler = interestLabeler,
             interestProfile = interestProfile,
             starting = starting,
+            channelSets = { live.channels(it).first() },
             labelsEnabled = {
                 val settings = settingsRepository.settings.first()
                 settings.aiInterestLabels && !settings.pauseLearning

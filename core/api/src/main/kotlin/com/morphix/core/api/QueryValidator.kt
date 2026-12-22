@@ -22,6 +22,7 @@ object QueryErrorCodes {
     const val UNKNOWN_FILTER = "unknown_filter"
     const val FILTER_NOT_ALLOWED = "filter_not_allowed"
     const val INVALID_FILTER = "invalid_filter"
+    const val INVALID_RULE = "invalid_rule"
 }
 
 /**
@@ -62,6 +63,7 @@ object QueryValidator {
         validateLimit(query, source, errors)
         validateSort(query, source, errors)
         validateFilters(query, source, errors)
+        validateRules(query, source, catalog, errors)
 
         return errors
     }
@@ -270,6 +272,57 @@ object QueryValidator {
                 "Field keys must not be blank.",
                 "Use a field key declared by the collection type."
             )
+        }
+    }
+
+    private fun validateRules(query: Query, source: SourceCapability, catalog: CapabilityCatalog, errors: MutableList<QueryError>) {
+        if (query.rules.isEmpty()) return
+        fun wrong(id: String, message: String, hint: String) {
+            errors += error(QueryErrorCodes.INVALID_RULE, "rules.$id", message, hint)
+        }
+        if (source.name != Sources.RECOMMENDED) {
+            wrong("", "Source '${source.name}' takes no rules.", "Rules work on For you (${Sources.RECOMMENDED}); use filters here.")
+            return
+        }
+        if (query.rules.size > FeedRule.MAX_RULES) {
+            wrong("", "${query.rules.size} rules; the limit is ${FeedRule.MAX_RULES}.", "Join rules with the same amount into one.")
+        }
+        query.rules.groupBy { it.id }.filterValues { it.size > 1 }.keys.forEach {
+            wrong(it, "Two rules have the id '$it'.", "Give each rule its own id.")
+        }
+        query.rules.forEach { rule ->
+            val match = rule.match
+            if (rule.id.isBlank()) wrong("", "A rule needs an id.", "Add a short id such as less_news.")
+            if ((rule.amount == null) == (rule.every == null)) {
+                wrong(rule.id, "A rule has exactly one of amount and every.", "amount less or more, or every 6 for one in six.")
+            }
+            if (rule.every != null && rule.every !in FeedRule.EVERY) {
+                wrong(rule.id, "every must be ${FeedRule.EVERY.first} to ${FeedRule.EVERY.last}.", "One per five others is every 6.")
+            }
+            if (match.isEmpty && rule.from == null) {
+                wrong(rule.id, "The rule matches nothing in particular.", "Give match.about, channels, channelSet, a length or an age.")
+            }
+            if (match.about.size > FeedRule.MAX_TERMS || match.channels.size > FeedRule.MAX_CHANNELS) {
+                wrong(rule.id, "At most ${FeedRule.MAX_TERMS} words and ${FeedRule.MAX_CHANNELS} channels.", "Keep the most telling ones.")
+            }
+            if ((match.about + match.channels).any { it.isBlank() }) {
+                wrong(rule.id, "Words and channels must not be blank.", "Remove the blank ones.")
+            }
+            val min = match.durationMinSec
+            val max = match.durationMaxSec
+            if ((min ?: 0) < 0 || (max ?: 0) < 0 || (min != null && max != null && min > max) || (match.uploadedWithinDays ?: 1) <= 0) {
+                wrong(rule.id, "The length or age of the rule is not possible.", "Lengths are seconds, min below max; age is days from 1.")
+            }
+            rule.from?.let { from ->
+                if (rule.amount == RuleAmount.Less) {
+                    wrong(rule.id, "A rule for less does not need from.", "Remove from.")
+                }
+                if (from.source !in FeedRule.SOURCES) {
+                    wrong(rule.id, "from cannot be '${from.source}'.", "Use one of: ${FeedRule.SOURCES.joinToString()}.")
+                } else {
+                    validate(Query(from.source, from.params), catalog).forEach { wrong(rule.id, "from: ${it.message}", it.hint) }
+                }
+            }
         }
     }
 

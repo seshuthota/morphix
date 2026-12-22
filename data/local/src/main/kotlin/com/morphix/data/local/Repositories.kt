@@ -75,7 +75,7 @@ interface RelatedCacheRepository {
      */
     suspend fun saveLastFeed(items: List<com.morphix.core.model.VideoItem>, list: String = "") {}
 
-    /** The saved [list], or For you's own when that list was never saved. */
+    /** The saved [list]; empty when it was never saved. */
     suspend fun lastFeed(list: String = ""): List<com.morphix.core.model.VideoItem> = emptyList()
 
     /**

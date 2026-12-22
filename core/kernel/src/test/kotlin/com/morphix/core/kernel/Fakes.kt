@@ -395,7 +395,7 @@ internal class FakeRelatedCacheRepository : com.morphix.data.local.RelatedCacheR
         if (list.isEmpty()) lastFeed = items else filteredFeeds[list] = items
     }
 
-    override suspend fun lastFeed(list: String): List<VideoItem> = filteredFeeds[list] ?: lastFeed
+    override suspend fun lastFeed(list: String): List<VideoItem> = if (list.isEmpty()) lastFeed else filteredFeeds[list].orEmpty()
 
     var shown: Map<String, List<Long>> = emptyMap()
 
