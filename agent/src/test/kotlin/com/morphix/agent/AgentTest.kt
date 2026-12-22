@@ -100,6 +100,8 @@ class AgentTest {
         assertTrue(patch.length < 5_000, "patch scope is ${patch.length} chars")
         val feed = tools().execute(call("get_capabilities", "scope" to "feed")).content
         assertTrue("tune_feed" in feed && "user.lastFinishedVideo" in feed && feed.length < 2_200, "feed scope is ${feed.length} chars")
+        val modes = tools().execute(call("get_capabilities", "scope" to "modes")).content
+        assertTrue("get_capabilities(modes)" in patch && "set_mode" in modes && modes.length < 2_000, "modes scope is ${modes.length} chars")
         val components = tools().execute(call("get_capabilities", "scope" to "components")).content
         assertTrue(components.contains("- Stat") && components.contains("cardStyle standard|compact|large|tile|feed"), components)
         // A component name alone is accepted as its schema.
@@ -915,5 +917,11 @@ class AgentTest {
 
         val workflow = PatchDescriber.describe(com.morphix.runtime.definition.DemoPatches.continueLearningTrack)
         assertTrue(workflow.last().contains("on playback.completed, if the video is in a course collection"), workflow.last())
+    }
+
+    @Test
+    fun `a comma before and does not make another part`() {
+        assertEquals(2, Requirements.partCount("On weekday mornings show me only short videos, and long ones in the evening."))
+        assertEquals(3, Requirements.partCount("Dark mode, big text, and no Shorts"))
     }
 }

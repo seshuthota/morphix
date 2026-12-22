@@ -177,7 +177,7 @@ class AgentTools(
         ),
         ToolSpec(
             GET_CAPABILITIES,
-            "Read what the app can do, as short lines. scope: patch (every op and the conventions), feed, " +
+            "What the app can do. scope: patch (every op, conventions), feed, modes, " +
                 "sources, components, actions, events, or schema:<Name>.",
             params("scope" to "string"),
         ),
@@ -325,6 +325,7 @@ class AgentTools(
         append("dataSources: ")
         appendLine(experience.dataSources.entries.joinToString { (name, spec) -> "$name=${spec.source}" })
         appendLine("workflows: ${experience.workflows.joinToString { it.id }.ifEmpty { "none" }}")
+        if (experience.modes.isNotEmpty()) appendLine("modes: ${experience.modes.joinToString { it.id }}")
         append("collectionTypes: ${experience.collectionTypes.joinToString { it.id }.ifEmpty { "none" }}")
     }
 
@@ -350,6 +351,7 @@ class AgentTools(
         "patch", "ops" -> AgentReference.PATCH
 
         "feed" -> AgentReference.FEED
+        "modes" -> AgentReference.MODES
 
         "sources" -> AgentReference.sources(catalog)
 
@@ -953,6 +955,7 @@ class AgentTools(
             "upsert_collection_type" -> (op["collectionType"] as? JsonObject)?.text("id")?.let { "collection type $it" }
             "set_data_source" -> op.text("name")?.let { "data source $it" }
             "upsert_workflow" -> (op["workflow"] as? JsonObject)?.text("id")?.let { "workflow $it" }
+            "set_mode" -> (op["mode"] as? JsonObject)?.text("id")?.let { "mode $it" }
             else -> null
         }
         val earlier = draft.flatMap { it.ops }.mapNotNull(::keyOf).toSet()
@@ -1740,12 +1743,13 @@ class AgentTools(
         )
         private const val COMPONENT_PREFIX = "Component_"
         private val DEFINITION_SCOPES =
-            setOf("theme", "navigation", "contentRules", "videoScreen", "workflows", "collectionTypes", "dataSources", "screens")
-        private val CAPABILITY_SCOPES = setOf("sources", "actions", "events", "patch", "components", "feed")
+            setOf("theme", "navigation", "contentRules", "videoScreen", "workflows", "modes", "collectionTypes", "dataSources", "screens")
+        private val CAPABILITY_SCOPES = setOf("sources", "actions", "events", "patch", "components", "feed", "modes")
         private val PATCH_OP_NAMES = setOf(
             "set_props", "insert", "move", "remove", "add_screen", "remove_screen", "set_data_source",
             "tune_feed", "remove_data_source", "set_theme", "set_navigation", "set_content_rules", "set_video_screen",
             "upsert_collection_type", "remove_collection_type", "upsert_workflow", "remove_workflow",
+            "set_mode", "remove_mode",
         )
 
         private val LenientJson = Json(MorphixJson) { ignoreUnknownKeys = true }

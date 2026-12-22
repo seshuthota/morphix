@@ -1,5 +1,8 @@
 package com.morphix.runtime.definition
 
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -14,9 +17,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class JsonSchemaTest {
 
@@ -51,7 +51,12 @@ class JsonSchemaTest {
     @Test
     fun `enums and ranges come from the descriptors`() {
         val props = defs["Component_VideoList"]!!.jsonObject["properties"]!!.jsonObject["props"]!!.jsonObject["properties"]!!.jsonObject
-        assertEquals(listOf("16:9", "4:3", "1:1"), props["thumbnailRatio"]!!.jsonObject["enum"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(
+            listOf("16:9", "4:3", "1:1"),
+            props["thumbnailRatio"]!!.jsonObject["enum"]!!.jsonArray.map {
+                it.jsonPrimitive.content
+            }
+        )
         assertEquals(4, props["columns"]!!.jsonObject["maximum"]!!.jsonPrimitive.int)
         assertEquals(50, props["maxItems"]!!.jsonObject["maximum"]!!.jsonPrimitive.int)
     }
@@ -68,7 +73,19 @@ class JsonSchemaTest {
 
     @Test
     fun `schema covers every schema v2 concept`() {
-        listOf("CollectionType", "CollectionField", "VideoScreen", "Player", "ScreenParam", "ItemAction", "Workflow", "WorkflowTrigger", "WorkflowCondition").forEach {
+        listOf(
+            "CollectionType",
+            "CollectionField",
+            "VideoScreen",
+            "Player",
+            "ScreenParam",
+            "ItemAction",
+            "Workflow",
+            "WorkflowTrigger",
+            "WorkflowCondition",
+            "Moment",
+            "Mode",
+        ).forEach {
             assertTrue(it in defs, "missing $it")
         }
         val experience = defs["Experience"]!!.jsonObject["properties"]!!.jsonObject
@@ -84,6 +101,8 @@ class JsonSchemaTest {
             "remove_collection_type",
             "upsert_workflow",
             "remove_workflow",
+            "set_mode",
+            "remove_mode",
         ).forEach {
             assertTrue(patch.contains(it), "missing op $it")
         }
@@ -187,8 +206,10 @@ private class MiniSchema(private val root: JsonObject) {
                 val propertySchema = properties[key]?.jsonObject
                 when {
                     propertySchema != null -> errors += check(propertySchema, child, "$path.$key")
+
                     schema["additionalProperties"] is JsonObject ->
                         errors += check(schema["additionalProperties"]!!.jsonObject, child, "$path.$key")
+
                     schema["additionalProperties"]?.jsonPrimitive?.booleanOrNull == false && schema["properties"] != null ->
                         errors += "$path: unexpected $key"
                 }

@@ -87,7 +87,8 @@ object Requirements {
 
     /** A rough lower bound on how many parts a request names, used to reject a one-line checklist. */
     fun partCount(request: String): Int =
-        Regex("""\b(and|plus|also)\b|[,;]""", RegexOption.IGNORE_CASE).findAll(request).count() + 1
+        // ", and" is one separator.
+        Regex("""[,;]?\s*\b(and|plus|also)\b|[,;]""", RegexOption.IGNORE_CASE).findAll(request).count() + 1
 
     /** A summary that claims the whole request when a part is not done. */
     fun overclaims(summary: String, requirements: List<Requirement>): Boolean {

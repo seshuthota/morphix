@@ -51,7 +51,8 @@ object JsonSchemaGenerator {
                     },
                     "screens" to array(ref("Screen"), max = Limits.MAX_SCREENS),
                     "videoScreen" to ref("VideoScreen"),
-                    "workflows" to array(ref("Workflow"), max = Limits.MAX_WORKFLOWS)
+                    "workflows" to array(ref("Workflow"), max = Limits.MAX_WORKFLOWS),
+                    "modes" to array(ref("Mode"), max = Limits.MAX_MODES)
                 )
             )
         )
@@ -188,6 +189,36 @@ object JsonSchemaGenerator {
                     },
                     "player" to ref("Player")
                 )
+            )
+        )
+        put(
+            "Moment",
+            obj(
+                properties = mapOf(
+                    "from" to text(TIME_LENGTH, min = TIME_LENGTH),
+                    "to" to text(TIME_LENGTH, min = TIME_LENGTH),
+                    "days" to array(enumOf(Weekday.entries.map { it.name.lowercase() })),
+                    "network" to enumOf(NetworkKind.entries.map { it.name.lowercase() }),
+                    "screen" to enumOf(ScreenPower.entries.map { it.name.lowercase() })
+                ),
+                description = "Every field given must hold. from and to are local HH:mm, come together and may cross midnight."
+            )
+        )
+        put(
+            "Mode",
+            obj(
+                required = listOf("id", "name", "when"),
+                properties = mapOf(
+                    "id" to ref("Id"),
+                    "name" to text(Limits.MAX_WORKFLOW_NAME, min = 1),
+                    "enabled" to type("boolean"),
+                    "when" to ref("Moment"),
+                    "theme" to ref("Theme"),
+                    "show" to array(ref("Id")),
+                    "hide" to array(ref("Id")),
+                    "settings" to obj(properties = mapOf("autoplayNext" to type("boolean")))
+                ),
+                description = "What is different while a moment holds. It goes back by itself."
             )
         )
         put(
@@ -582,6 +613,8 @@ object JsonSchemaGenerator {
         )
     }
 
+    private const val TIME_LENGTH = 5
+
     private fun patchOps(): List<JsonObject> = listOf(
         op(
             "set_props",
@@ -632,7 +665,9 @@ object JsonSchemaGenerator {
         op("upsert_collection_type", "Add or replace a collection type.", "collectionType" to ref("CollectionType")),
         op("remove_collection_type", "Remove a collection type; collections and fields are kept.", "id" to ref("Id")),
         op("upsert_workflow", "Add or replace a workflow by id.", "workflow" to ref("Workflow")),
-        op("remove_workflow", "Remove a workflow; user data is untouched.", "id" to ref("Id"))
+        op("remove_workflow", "Remove a workflow; user data is untouched.", "id" to ref("Id")),
+        op("set_mode", "Add a mode, or replace the one with its id.", "mode" to ref("Mode")),
+        op("remove_mode", "Remove a mode.", "id" to ref("Id"))
     )
 
     private fun condition(name: String, vararg fields: Pair<String, JsonObject>, description: String): JsonObject = obj(

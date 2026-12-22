@@ -170,7 +170,8 @@ internal object AgentReference {
           "actions":[{"action":"item.setField","args":{"collectionId":{"ref":"event.collectionId"},
           "videoId":{"ref":"event.videoId"},"key":"status","value":"done"}}]}}
           One event, fixed conditions, 1-5 core actions; "enabled":false turns one off.  remove_workflow {"id"}
-          No time or schedule trigger, no notification action. get_capabilities(events) and (actions) list the rest.
+          No time trigger, no notifications. See get_capabilities(events), (actions).
+        - set_mode, remove_mode  at some hours, days: read get_capabilities(modes) first
         Conventions
         - autoplayNext and autoplayRelated workflows already exist: change, disable or remove them, never duplicate.
         - Collections and items are actions, never ops.
@@ -201,6 +202,22 @@ internal object AgentReference {
         - filters {"channelSet":"mostWatched|neverWatched|subscribed"} on any video source, so long videos from the
           channels they watch most are {"source":"recommended","filters":{"channelSet":"mostWatched","durationMinSec":1200}}
         - {"source":"related","params":{"videoId":"user.lastFinishedVideo"}}: like the last video they finished.
+    """.trimIndent()
+
+    /** Modes, apart from [PATCH] for the same reason as [FEED]. */
+    val MODES: String = """
+        A mode is for "after 11pm", "on weekday mornings", "on mobile data": while "when" holds, the app is different,
+        then it goes back by itself. Never use set_theme or remove for such a request; those are permanent.
+        - set_mode {"mode":{"id":"night","name":"Night","when":{"from":"23:00","to":"06:00"},
+          "theme":{"mode":"dark"},"settings":{"autoplayNext":false}}}  adds the mode or replaces the one with its id.
+        - when (all given must hold): from and to together, local 24-hour HH:mm, may cross midnight; days
+          ["mon","tue",...]; network wifi|mobile; screen on|off. "After 11pm" with no end: say which end you chose.
+        - It may change: theme (fields of set_theme), "show":["<id>"] (sections or components on screen only while a
+          mode shows them), "hide":["<id>"], settings {"autoplayNext":true|false}. Nothing else.
+        - Short videos in the morning, long in the evening: insert one list for each, then one mode that shows each.
+          Every screen must keep something when no mode holds.
+        - The theme changes at the minute; sections change when the screen is next opened or refreshed.
+        - remove_mode {"id"}; "enabled":false turns one off. Settings lists them with a switch.
     """.trimIndent()
 
     private fun defs(catalog: CapabilityCatalog): JsonObject =

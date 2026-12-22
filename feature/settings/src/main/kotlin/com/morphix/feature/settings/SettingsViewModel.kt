@@ -23,6 +23,7 @@ import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.local.TakeoutSummary
 import com.morphix.runtime.definition.HomeUpgrades
+import com.morphix.runtime.definition.Mode
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.SearchAndChannel
@@ -46,6 +47,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+data class ModeRow(val mode: Mode, val active: Boolean)
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
@@ -61,7 +64,8 @@ class SettingsViewModel @Inject constructor(
     private val usage: UsageStore,
     @ApplicationContext private val context: Context,
     private val segmentModelStore: com.morphix.media.SegmentModelStore,
-    private val appBackup: com.morphix.data.local.backup.AppBackup
+    private val appBackup: com.morphix.data.local.backup.AppBackup,
+    modeRuntime: com.morphix.runtime.engine.ModeRuntime
 ) : ViewModel() {
 
     /** The automatic backup in Downloads/Morphix: when it was last written, if ever. */
@@ -487,6 +491,21 @@ class SettingsViewModel @Inject constructor(
     val theme: StateFlow<ThemeSpec> = definitionEngine.state
         .map { it.experience?.theme ?: ThemeSpec() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), definitionEngine.current?.theme ?: ThemeSpec())
+
+    /** Each mode of the definition, and whether it holds right now. */
+    val modes: StateFlow<List<ModeRow>> =
+        combine(definitionEngine.state.map { it.experience?.modes.orEmpty() }, modeRuntime.active) { all, active ->
+            all.map { mode -> ModeRow(mode, active.any { it.id == mode.id }) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setModeEnabled(mode: Mode, enabled: Boolean) {
+        viewModelScope.launch {
+            val patch = Patch(listOf(PatchOp.SetMode(mode.copy(enabled = enabled))))
+            val summary = "${mode.name}: ${if (enabled) "on" else "off"}"
+            val result = definitionEngine.apply(patch, source = VersionSource.Manual, summary = summary)
+            if (result is ApplyResult.Rejected) _message.value = "Mode not changed: ${result.errors.first().message}"
+        }
+    }
 
     /** Video-screen defaults come from the definition (P4), like the theme. */
     val videoScreen: StateFlow<com.morphix.runtime.definition.VideoScreenSpec> = definitionEngine.state

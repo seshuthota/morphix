@@ -33,6 +33,8 @@ data class Experience(
     val collectionTypes: List<CollectionType> = emptyList(),
     /** Declarative behaviour over core events (plan §4.3). */
     val workflows: List<Workflow> = emptyList(),
+    /** What is different while a [Moment] holds, such as at night. */
+    val modes: List<Mode> = emptyList(),
     /** Data source name → query template. Components bind by name only. */
     val dataSources: Map<String, QuerySpec> = emptyMap(),
     val screens: List<Screen> = emptyList(),

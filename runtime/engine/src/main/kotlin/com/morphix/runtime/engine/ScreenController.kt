@@ -16,6 +16,7 @@ import com.morphix.runtime.definition.ComponentRegistry
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.EmptyHintSpec
 import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.Mode
 import com.morphix.runtime.definition.NativeScreens
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Refs
@@ -25,6 +26,7 @@ import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.components
 import com.morphix.runtime.definition.itemActionSpecs
 import com.morphix.runtime.definition.query
+import com.morphix.runtime.definition.withSections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -85,7 +87,9 @@ class ScreenController(
     val screenId: String,
     private val scope: CoroutineScope,
     val params: ScreenParams = emptyMap(),
-    private val usage: UsageRecorder = UsageRecorder.None
+    private val usage: UsageRecorder = UsageRecorder.None,
+    /** The modes that hold now; asked when the screen opens, is refreshed or comes back. */
+    private val activeModes: (Experience) -> List<Mode> = { emptyList() }
 ) {
     private val runtime = QueryRuntime(core, scope)
     private val refresh = MutableStateFlow(RefreshState())
@@ -94,7 +98,12 @@ class ScreenController(
     /** Values a SearchBar wrote on this screen instance; they override the open-time params. */
     private val overrides = MutableStateFlow<ScreenParams>(emptyMap())
 
-    private val plans: StateFlow<ScreenPlan?> = combine(experience.filterNotNull(), overrides) { e, written ->
+    private val modeChecks = MutableStateFlow(0)
+
+    /** Sections change with a mode only at a check, never under a user who is scrolling. */
+    private val sections = combine(experience.filterNotNull(), modeChecks) { e, _ -> e.withSections(activeModes(e)) }
+
+    private val plans: StateFlow<ScreenPlan?> = combine(sections, overrides) { e, written ->
         plan(e, screenId, params + written) { source -> core.catalog.source(source)?.requiredParams.orEmpty() }
     }
         .distinctUntilChanged()
@@ -200,6 +209,7 @@ class ScreenController(
      * `feed.refresh` when the screen uses the feed.
      */
     fun refresh() {
+        modeChecks.update { it + 1 }
         val plan = plans.value ?: return
         // Every remote section on screen reloads ("For you", "Trending"); the feed also fetches.
         val tab = resolveSelectedTab(plan.screen, selectedTab.value)
@@ -222,6 +232,7 @@ class ScreenController(
 
     /** The app came back to the front: stale remote lists fetch again (see [DataSourceHandle.resume]). */
     fun resume(staleAfterMs: Long) {
+        modeChecks.update { it + 1 }
         runtime.active().values.forEach { it.resume(staleAfterMs) }
     }
 

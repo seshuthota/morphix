@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.morphix.core.designsystem.text.Formatters
 import com.morphix.core.model.ThemeMode
 import com.morphix.core.model.VideoQuality
+import com.morphix.runtime.definition.ModeText
 
 @Composable
 fun SettingsScreen(
@@ -64,6 +65,7 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
     val videoScreen by viewModel.videoScreen.collectAsStateWithLifecycle()
+    val modes by viewModel.modes.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val forYou by viewModel.forYou.collectAsStateWithLifecycle()
@@ -187,6 +189,8 @@ fun SettingsScreen(
         onMobileQuality = viewModel::setMobileQuality,
         onSpeed = viewModel::setDefaultSpeed,
         defaultSpeed = videoScreen.player.defaultSpeed,
+        modes = modes,
+        onModeEnabled = viewModel::setModeEnabled,
         onBackgroundPlayback = viewModel::setBackgroundPlayback,
         onAutoplayNext = viewModel::setAutoplayNext,
         onClearFeed = viewModel::clearFeedCache,
@@ -338,6 +342,8 @@ internal fun SettingsContent(
     onMobileQuality: (VideoQuality) -> Unit,
     onSpeed: (Float) -> Unit,
     defaultSpeed: Float,
+    modes: List<ModeRow> = emptyList(),
+    onModeEnabled: (com.morphix.runtime.definition.Mode, Boolean) -> Unit = { _, _ -> },
     onBackgroundPlayback: (Boolean) -> Unit,
     onAutoplayNext: (Boolean) -> Unit,
     onClearFeed: () -> Unit,
@@ -609,6 +615,18 @@ internal fun SettingsContent(
                     supportingContent = { Text("Videos saved for offline playback") },
                     modifier = Modifier.clickable(onClick = onOpenDownloads).testTag("settings-downloads")
                 )
+            }
+            if (modes.isNotEmpty()) {
+                HorizontalDivider()
+                SettingsSection("Modes")
+                modes.forEach { row ->
+                    SwitchRow(
+                        title = row.mode.name,
+                        subtitle = ModeText.moment(row.mode.moment) + if (row.active) " · on now" else "",
+                        checked = row.mode.enabled,
+                        onCheckedChange = { onModeEnabled(row.mode, it) },
+                    )
+                }
             }
             HorizontalDivider()
             SettingsSection("Workflows")

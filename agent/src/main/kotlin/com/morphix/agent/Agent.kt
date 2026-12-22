@@ -407,19 +407,20 @@ class Agent(
               standard|compact|large|tile|feed. Components: VideoList, ChannelList, CollectionList,
               CollectionProgress, Stat, Button, EmptyHint, SearchBar, FilterChips, ChannelHeader, Text,
               Spacer.
-            - Tabs; content rules (hide Shorts, blocked keywords and channels, minimum length); video
+            - Tabs; content rules (hide Shorts, block keywords or channels, minimum length); video
               screen sections, speed and double-tap seek.
-            - For you: more, less or one in N of something; lists that follow the user (scope feed).
+            - For you: more, less or one in N of something; lists following the user (scope feed).
+            - Modes: theme, sections, autoplay by hour, day, network (scope modes).
             - Workflows: an event runs actions.
-            - A topic space with one add_space op: a new tab to learn or follow a topic, with its own
+            - A topic space with one add_space op: a tab to learn or follow a topic, and its
               collection. A list of videos the user already has (unfinished, short, from history) is
               a data source with filters instead, not a space.
-            - Actions for the user to confirm: collections and their videos, sleep timer, audio only,
+            - Actions to confirm: collections and their videos, sleep timer, audio only,
               downloads, settings (skip sponsors, community titles, picture in picture, autoplay next,
               pause history, pause learning).
             ${AgentReference.names(CapabilityCatalog.Default).prependIndent("            ").trimStart()}
-            Not possible: notifications, time or schedule triggers, sources get_capabilities(sources)
-            does not list, editing YouTube itself.
+            Not possible: notifications, scheduled actions, sources not
+            in get_capabilities(sources), editing YouTube.
 
             First decide what the message needs.
             - A question about the app ("what about Shorts?"): answer it in plain text and change nothing.

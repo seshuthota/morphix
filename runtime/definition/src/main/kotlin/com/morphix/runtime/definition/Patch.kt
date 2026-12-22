@@ -100,6 +100,15 @@ sealed interface PatchOp {
     @Serializable
     @SerialName("remove_workflow")
     data class RemoveWorkflow(val id: String) : PatchOp
+
+    /** Adds a mode, or replaces the one with its id. */
+    @Serializable
+    @SerialName("set_mode")
+    data class SetMode(val mode: Mode) : PatchOp
+
+    @Serializable
+    @SerialName("remove_mode")
+    data class RemoveMode(val id: String) : PatchOp
 }
 
 sealed interface PatchResult {
@@ -261,6 +270,20 @@ object PatchApplier {
             val workflows = e.workflows.toMutableList()
             if (index >= 0) workflows[index] = op.workflow else workflows += op.workflow
             OpOutcome.Ok(e.copy(workflows = workflows))
+        }
+
+        is PatchOp.SetMode -> {
+            val modes = e.modes.map { if (it.id == op.mode.id) op.mode else it }
+            OpOutcome.Ok(e.copy(modes = if (op.mode in modes) modes else modes + op.mode))
+        }
+
+        is PatchOp.RemoveMode -> {
+            if (e.modes.none { it.id == op.id }) {
+                val known = e.modes.joinToString { it.id }.ifEmpty { "none" }
+                fail(Codes.UNKNOWN_TARGET, name, op.id, "Mode '${op.id}' does not exist.", "Modes: $known.")
+            } else {
+                OpOutcome.Ok(e.copy(modes = e.modes.filterNot { it.id == op.id }))
+            }
         }
 
         is PatchOp.RemoveWorkflow -> {

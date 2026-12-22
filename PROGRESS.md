@@ -48,6 +48,22 @@ live 15. Run on the PC against YouTube, not on a device yet.
 
 Next: `docs/p11-moments.md` (modes, moments and player actions), approved.
 
+## P11 step 3 — modes (2026-12-22, on `phase10`; `docs/p11-moments.md`)
+
+Orders 1 and 2 of the plan are built: moments and modes. A mode changes the theme, shows or hides sections, or
+overrides autoplay while its moment holds (hours, days, network, screen), and goes back by itself. It is laid
+over the definition and never written into it; nothing is scheduled, so a closed app misses nothing.
+- Theme and autoplay follow the clock to the minute (a network change too, so up to a minute late). Sections
+  change when a screen is opened, on return to the app, or on a pull, never while scrolling.
+- Ops `set_mode` and `remove_mode`; Settings lists modes with a switch and "on now".
+- `show` means "only then", also while the mode is switched off.
+- Live model (DeepSeek V4.1 Flash): "After 11pm switch to dark mode and stop autoplay" and "On weekday mornings
+  show me only short videos, and long ones in the evening" both gave a correct card. The second first
+  failed because a request's part counter took ", and" for two separators; fixed.
+- The first card listed the same `set_mode` line twice (sent in two parts). Harmless, not fixed.
+- Still to build: moments and video matches in workflows, player actions, daily lists. Still to check: the full
+  live eval, and everything here on the phone.
+
 **Videos stopping after a minute, "YouTube refused this stream"** (2026-12-22). For some extractions YouTube
 hands out links that serve exactly the first 60 seconds and answer 403 after that. It differs between
 extractions of one video (3 of 5 bad, then 0 of 5 for another), and the video and audio links share it. Such

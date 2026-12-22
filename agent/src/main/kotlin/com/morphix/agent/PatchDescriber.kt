@@ -3,6 +3,7 @@ package com.morphix.agent
 import com.morphix.core.api.ChannelSet
 import com.morphix.core.api.FeedRule
 import com.morphix.core.api.RuleAmount
+import com.morphix.runtime.definition.ModeText
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
@@ -58,6 +59,13 @@ object PatchDescriber {
         is PatchOp.RemoveCollectionType -> "Remove the collection type ${op.id} (collections are kept)"
 
         is PatchOp.UpsertWorkflow -> workflow(op.workflow)
+
+        is PatchOp.SetMode -> {
+            val state = if (op.mode.enabled) "" else " (off)"
+            "Mode \"${op.mode.name}\"$state, ${ModeText.moment(op.mode.moment)}: ${ModeText.changes(op.mode)}"
+        }
+
+        is PatchOp.RemoveMode -> "Remove the mode ${op.id}"
 
         is PatchOp.RemoveWorkflow -> "Remove the automation ${op.id}"
     }

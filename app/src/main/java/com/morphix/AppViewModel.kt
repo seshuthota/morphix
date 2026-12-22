@@ -20,6 +20,7 @@ import com.morphix.handoff.ACTION_HANDOFF
 import com.morphix.handoff.HandoffRequests
 import com.morphix.handoff.YouTubeSessions
 import com.morphix.media.PlaybackController
+import com.morphix.runtime.definition.themeIn
 import com.morphix.runtime.engine.ApplyResult
 import com.morphix.runtime.engine.DefinitionEngine
 import com.morphix.runtime.engine.EngineState
@@ -56,6 +57,7 @@ class AppViewModel @Inject constructor(
     /** Recent searches and suggestions for definition SearchBars. */
     val searchAssist: com.morphix.search.AppSearchAssist,
     networkMonitor: com.morphix.media.NetworkMonitor,
+    modes: com.morphix.runtime.engine.ModeRuntime,
     private val appBackup: com.morphix.data.local.backup.AppBackup,
 ) : ViewModel() {
 
@@ -77,6 +79,13 @@ class AppViewModel @Inject constructor(
 
     /** The Experience Definition drives tabs and theme; null experience means "still loading". */
     val engineState: StateFlow<EngineState> = definitionEngine.state
+
+    /** The definition's theme with what the modes that hold now change; null while loading. */
+    val theme: StateFlow<com.morphix.runtime.definition.ThemeSpec?> = modes.theme.stateIn(
+        viewModelScope,
+        kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(),
+        definitionEngine.current?.let { it.themeIn(modes.activeNow(it)) }
+    )
 
     /** Runs a core action for the shell, such as a message's Undo. */
     fun perform(action: com.morphix.core.api.Action) {

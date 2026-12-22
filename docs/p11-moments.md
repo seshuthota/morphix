@@ -1,6 +1,6 @@
 # P11 step 3 — modes, moments and player actions (plan for review, 2026-12-22)
 
-Status: **approved 2026-12-22, with both recommended decisions; being built.** Blocks 2 and 3 of `docs/p11-survey.md`.
+Status: **approved 2026-12-22, with both recommended decisions; steps 1 and 2 of the order of work are built.** Blocks 2 and 3 of `docs/p11-survey.md`.
 
 ## What it is
 
@@ -39,11 +39,11 @@ started. Times are the phone's local time. At least one field is required.
   user's saved settings, so nothing has to be put back, and Undo removes the mode as one change.
 - It can change theme fields, show or hide sections by id, and override `autoplayNext`.
 - If two modes hold at once, the later one in the list wins, field by field.
-- It is worked out when the app opens and again at the next boundary while it is open. No alarms and no
+- It is worked out when the app opens and every minute while it is open. No alarms and no
   background work. A section does not change under the user while they scroll: it changes on the next
   screen open or refresh. The theme changes at once.
 - Settings shows which mode is active and has a switch for each, so a changed look is never a mystery.
-- New op `set_mode` adds, changes or removes one mode by id.
+- New ops: `set_mode` adds a mode or replaces the one with its id, `remove_mode` removes it.
 
 ## 3. Workflows
 

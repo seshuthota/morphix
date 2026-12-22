@@ -1,6 +1,7 @@
 package com.morphix.di
 
 import android.content.Context
+import android.os.PowerManager
 import com.morphix.agent.ChatModel
 import com.morphix.assistant.CapabilityProber
 import com.morphix.assistant.ConfiguredChatModel
@@ -15,9 +16,13 @@ import com.morphix.data.local.SettingsRepository
 import com.morphix.media.QueueStore
 import com.morphix.playback.PrefsQueueStore
 import com.morphix.runtime.definition.DefinitionVersionStore
+import com.morphix.runtime.definition.MomentContext
+import com.morphix.runtime.definition.NetworkKind
+import com.morphix.runtime.definition.ScreenPower
 import com.morphix.runtime.definition.WorkflowRunStore
 import com.morphix.runtime.definition.WorkflowSettingsKeys
 import com.morphix.runtime.engine.DefinitionEngine
+import com.morphix.runtime.engine.ModeRuntime
 import com.morphix.runtime.engine.ScreenStateRegistry
 import com.morphix.runtime.engine.WorkflowRuntime
 import com.morphix.runtime.engine.WorkflowSettings
@@ -28,10 +33,12 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
+import java.time.LocalDateTime
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -45,8 +52,26 @@ object RuntimeModule {
 
     @Provides
     @Singleton
-    fun provideScreenStateRegistry(core: MorphixCore, engine: DefinitionEngine, usage: UsageStore): ScreenStateRegistry =
-        ScreenStateRegistry(core, engine.state.map { it.experience }, usage = usage)
+    fun provideScreenStateRegistry(
+        core: MorphixCore,
+        engine: DefinitionEngine,
+        usage: UsageStore,
+        modes: ModeRuntime
+    ): ScreenStateRegistry = ScreenStateRegistry(core, engine.state.map { it.experience }, usage = usage, activeModes = modes::activeNow)
+
+    @Provides
+    @Singleton
+    fun provideModeRuntime(
+        @ApplicationContext context: Context,
+        engine: DefinitionEngine,
+        network: com.morphix.media.NetworkMonitor
+    ): ModeRuntime = ModeRuntime(engine.state.map { it.experience }.distinctUntilChanged()) {
+        MomentContext(
+            time = LocalDateTime.now(),
+            network = if (network.isUnmetered()) NetworkKind.Wifi else NetworkKind.Mobile,
+            screen = if (context.getSystemService(PowerManager::class.java).isInteractive) ScreenPower.On else ScreenPower.Off
+        )
+    }
 
     /** The opt-in, on-device usage log behind layout suggestions (P7). Records nothing while off. */
     @Provides
@@ -67,7 +92,8 @@ object RuntimeModule {
         core: MorphixCore,
         engine: DefinitionEngine,
         runs: WorkflowRunStore,
-        settingsRepository: SettingsRepository
+        settingsRepository: SettingsRepository,
+        modes: ModeRuntime
     ): WorkflowRuntime = WorkflowRuntime(
         core = core,
         currentExperience = { engine.current },
@@ -76,7 +102,7 @@ object RuntimeModule {
             val settings = settingsRepository.settings.first()
             when (key) {
                 WorkflowSettingsKeys.BACKGROUND_PLAYBACK -> settings.backgroundPlayback
-                WorkflowSettingsKeys.AUTOPLAY_NEXT -> settings.autoplayNext
+                WorkflowSettingsKeys.AUTOPLAY_NEXT -> modes.autoplayNow(engine.current) ?: settings.autoplayNext
                 WorkflowSettingsKeys.CAPTIONS_ENABLED -> settings.captionsEnabled
                 else -> false
             }

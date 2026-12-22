@@ -39,6 +39,7 @@ object Limits {
     const val MAX_WORKFLOW_ACTIONS = 5
     const val MAX_WORKFLOW_CONDITIONS = 10
     const val MAX_WORKFLOW_NAME = 60
+    const val MAX_MODES = 10
 }
 
 /** Identifier syntax for screens, nodes, tabs, data sources, collection types and fields. */
@@ -201,6 +202,7 @@ object ExperienceValidator {
             add(Codes.DUPLICATE_ID, it, "Workflow id '$it' is used more than once.", "Give every workflow a unique id.")
         }
         e.workflows.forEach { workflow -> checkWorkflowShape(workflow, add) }
+        checkModes(e, add)
 
         // Screens and nodes
         duplicates(e.screens.map { it.id }).forEach {
@@ -359,6 +361,54 @@ object ExperienceValidator {
                         "Enum values must be unique.",
                         "Remove the duplicate value."
                     )
+            }
+        }
+    }
+
+    private fun checkModes(e: Experience, add: Add) {
+        if (e.modes.size > Limits.MAX_MODES) {
+            add(Codes.LIMIT_EXCEEDED, "modes", "${e.modes.size} modes; the limit is ${Limits.MAX_MODES}.", "Remove a mode.")
+        }
+        duplicates(e.modes.map { it.id }).forEach {
+            add(Codes.DUPLICATE_ID, it, "Mode id '$it' is used more than once.", "Give every mode its own id.")
+        }
+        val nodes = e.allNodes().map { it.id }.toSet()
+        val roots = e.screens.map { it.root.id }.toSet()
+        e.modes.forEach { mode ->
+            fun bad(message: String, hint: String) = add(Codes.INVALID_MODE, mode.id, message, hint)
+            checkId(mode.id, "mode", add)
+            if (mode.name.isBlank() || mode.name.length > Limits.MAX_WORKFLOW_NAME) {
+                bad("A mode name must be 1–${Limits.MAX_WORKFLOW_NAME} characters.", "Give the mode a short name.")
+            }
+            val moment = mode.moment
+            if (moment.isEmpty) bad("\"when\" is empty.", "Say when it holds: from and to, days, network or screen.")
+            if ((moment.from == null) != (moment.to == null)) bad("from and to come together.", "Give both, such as 23:00 and 06:00.")
+            listOfNotNull(moment.from, moment.to).filter { Moment.parseTime(it) == null }.forEach {
+                bad("'$it' is not a time.", "Use 24-hour HH:mm, such as 06:30 or 23:00.")
+            }
+            if (moment.from != null && moment.from == moment.to) {
+                bad("from and to are the same time.", "Leave both out for the whole day and use days.")
+            }
+            if (mode.changesNothing) bad("The mode changes nothing.", "Give it theme, show, hide or settings.")
+            val themed = e.theme.withFields(mode.theme)
+            if (themed == null || themed.seedColor?.let { !SEED_COLOR.matches(it) } == true) {
+                bad("The mode's theme does not decode.", "Use the same fields and values as set_theme.")
+            }
+            (mode.show + mode.hide).distinct().forEach {
+                when (it) {
+                    !in nodes -> bad("There is no section or component '$it'.", "Use the id of a section or component on a screen.")
+                    in roots -> bad("'$it' is a whole screen.", "Name sections or components inside it.")
+                }
+            }
+            (mode.show intersect mode.hide.toSet()).forEach { bad("'$it' is in both show and hide.", "Keep it in one of them.") }
+        }
+        // Every mode alone and none at all: a screen that has content must keep some.
+        (listOf(null) + e.modes).forEach { mode ->
+            e.withSections(listOfNotNull(mode)).screens.zip(e.screens).forEach { (left, full) ->
+                if (left.root.components().isEmpty() && full.root.components().isNotEmpty()) {
+                    val whenText = if (mode == null) "while no mode holds" else "in the mode '${mode.id}'"
+                    add(Codes.INVALID_MODE, mode?.id ?: full.id, "Screen '${full.id}' would be empty $whenText.", "Leave something on it.")
+                }
             }
         }
     }

@@ -3,6 +3,7 @@ package com.morphix.runtime.engine
 import com.morphix.core.api.MorphixCore
 import com.morphix.core.api.UsageRecorder
 import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.Mode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +26,7 @@ class ScreenStateRegistry(
     experience: Flow<Experience?>,
     private val parentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val usage: UsageRecorder = UsageRecorder.None,
+    private val activeModes: (Experience) -> List<Mode> = { emptyList() },
 ) {
     private val experienceFlow = experience.map { it }.distinctUntilChanged()
     private val entries = LinkedHashMap<ScreenKey, Entry>()
@@ -41,7 +43,7 @@ class ScreenStateRegistry(
         val key = ScreenKey(screenId, params.toMap())
         entries[key]?.let { return it.controller }
         val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
-        val controller = ScreenController(core, experienceFlow, screenId, scope, key.params, usage)
+        val controller = ScreenController(core, experienceFlow, screenId, scope, key.params, usage, activeModes)
         entries[key] = Entry(controller, scope)
         _active.value = entries.keys.toSet()
         return controller

@@ -26,6 +26,7 @@ object DefinitionErrorCodes {
     const val DUPLICATE_ID = "duplicate_id"
     const val LIMIT_EXCEEDED = "limit_exceeded"
     const val INVALID_VALUE = "invalid_value"
+    const val INVALID_MODE = "invalid_mode"
     const val INVALID_CONTAINER = "invalid_container"
     const val UNKNOWN_COMPONENT = "unknown_component"
     const val UNKNOWN_PROP = "unknown_prop"

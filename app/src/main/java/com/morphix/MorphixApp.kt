@@ -186,7 +186,8 @@ fun MorphixApp(viewModel: AppViewModel) {
     val engine by viewModel.engineState.collectAsStateWithLifecycle()
     val experience = engine.experience
     // The definition is the single source of truth for theme (review R3).
-    val themeProps = remember(experience?.theme) { experience?.theme?.toThemeProps() ?: ThemeProps() }
+    val theme by viewModel.theme.collectAsStateWithLifecycle()
+    val themeProps = remember(theme, experience?.theme) { (theme ?: experience?.theme)?.toThemeProps() ?: ThemeProps() }
 
     MorphixTheme(themeProps) {
         val context = LocalContext.current
