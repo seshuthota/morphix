@@ -97,6 +97,14 @@ class FeedRulesTest {
     }
 
     @Test
+    fun `a channel may be named by the start of its name`() {
+        assertTrue(FeedRules.isNamed("kurzgesagt", "Kurzgesagt – In a Nutshell"))
+        assertTrue(FeedRules.isNamed("Veritasium", "Veritasium"))
+        assertFalse(FeedRules.isNamed("Vox", "Voxel Art"))
+        assertFalse(FeedRules.isNamed("Nutshell", "Kurzgesagt – In a Nutshell"))
+    }
+
+    @Test
     fun `words match whole, in any case, with a plural`() {
         assertTrue(FeedRules.mentions("WAR in space", "war"))
         assertTrue(FeedRules.mentions("Two elections", "election"))

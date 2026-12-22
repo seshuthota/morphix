@@ -63,11 +63,13 @@ internal class RuleSupply(private val videoSource: VideoSource, private val subs
         val wanted = channel.trim()
         if (wanted.startsWith("http")) return wanted
         if (CHANNEL_ID.matches(wanted)) return "https://www.youtube.com/channel/$wanted"
-        subscriptions.subscriptions.first().firstOrNull { it.name.equals(wanted, ignoreCase = true) }
+        val followed = subscriptions.subscriptions.first().filter { FeedRules.isNamed(wanted, it.name) }
+        (followed.firstOrNull { it.name.trim().equals(wanted, ignoreCase = true) } ?: followed.firstOrNull())
             ?.let { return "https://www.youtube.com/channel/${it.channelId}" }
         // Only the channel of that name: the first result for a wrong name is somebody else.
-        return videoSource.search(wanted, SearchFilter.Channels).items.filterIsInstance<SearchResultItem.Channel>()
-            .firstOrNull { it.item.name.trim().equals(wanted, ignoreCase = true) }?.item?.url
+        val found = videoSource.search(wanted, SearchFilter.Channels).items.filterIsInstance<SearchResultItem.Channel>()
+            .map { it.item }.filter { FeedRules.isNamed(wanted, it.name) }
+        return (found.firstOrNull { it.name.trim().equals(wanted, ignoreCase = true) } ?: found.firstOrNull())?.url
     }
 
     private companion object {

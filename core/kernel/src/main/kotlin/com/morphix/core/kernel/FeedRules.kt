@@ -59,7 +59,14 @@ internal object FeedRules {
     }
 
     private fun isChannel(wanted: String, item: VideoItem): Boolean =
-        wanted == item.channelId || wanted.trim().equals(item.channelName?.trim(), ignoreCase = true)
+        wanted == item.channelId || isNamed(wanted, item.channelName.orEmpty())
+
+    /** "Kurzgesagt" names "Kurzgesagt – In a Nutshell": people leave out what follows the name. */
+    fun isNamed(wanted: String, name: String): Boolean {
+        val short = wanted.trim()
+        val full = name.trim()
+        return short.isNotEmpty() && full.startsWith(short, ignoreCase = true) && full.getOrNull(short.length)?.isLetterOrDigit() != true
+    }
 
     /** "war" is in "War in space" and "wars", not in "software". */
     fun mentions(text: String, term: String): Boolean = pattern(listOf(term)).containsMatchIn(text)

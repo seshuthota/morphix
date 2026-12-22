@@ -2,6 +2,7 @@ package com.morphix.agent
 
 import com.morphix.core.api.CapabilityCatalog
 import com.morphix.core.api.ParamCapability
+import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.JsonSchemaGenerator
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -186,7 +187,7 @@ internal object AgentReference {
     val FEED: String = """
         Rules set how much of For you something takes; they hide nothing. "No", "hide" and "only" are filters or
         content rules instead.
-        - tune_feed {"name":"for_you","rules":[<rule>],"remove"?:["<rule id>"]}  adds or replaces rules by id and
+        - tune_feed {"name":"${DefaultIds.FOR_YOU_SOURCE}","rules":[<rule>],"remove"?:["<rule id>"]}  adds or replaces rules by id and
           keeps the others. name is a data source whose source is recommended.
         - Rule: {"id":"less_news","match":{"about":["news","politics","election"]},"amount":"less"}
           amount less is at most 1 in 10, more is at least 4 in 10. Or "every":6 instead of amount: one in six,
