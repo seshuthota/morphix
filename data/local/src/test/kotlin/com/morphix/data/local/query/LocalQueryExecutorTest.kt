@@ -250,6 +250,8 @@ class LocalQueryExecutorTest {
         val rows = data(query)
         assertEquals(listOf("v1", "v2"), rows.rows.ids())
         val first = rows.rows.first() as Row.Video
+        assertEquals("v1", first.itemId)
+        assertEquals(null, first.part)
         assertEquals(mapOf("finished" to "true", "score" to "9"), first.fields)
 
         val finished = data(query.copy(filters = VideoFilters(fieldEquals = mapOf("finished" to "true"))))
@@ -257,6 +259,70 @@ class LocalQueryExecutorTest {
 
         val byField = data(query.copy(sort = SortSpec("finished")))
         assertEquals(listOf("v2", "v1"), byField.rows.ids())
+    }
+
+    @Test
+    fun `a part is its own row and does not put the video in the collection`() = runTest {
+        database.collectionDao().insertItem(
+            CollectionItemEntity(
+                collectionId = "c1",
+                itemId = "v1@15000",
+                videoId = "v1",
+                position = 2,
+                addedAt = 300,
+                startMs = 15_000,
+                endMs = 75_000,
+                title = "Intro",
+            ),
+        )
+        database.collectionDao().upsertField(ItemFieldEntity("c1", "v1@15000", "v1", "finished", "false"))
+        database.collectionDao().insert(CollectionEntity("c4", "Moments", null, null, 3, 4))
+        database.collectionDao().insertItem(
+            CollectionItemEntity(
+                collectionId = "c4",
+                itemId = "v3@0",
+                videoId = "v3",
+                position = 0,
+                addedAt = 400,
+                startMs = 0,
+                endMs = 10_000,
+                title = "Start",
+            ),
+        )
+
+        val rows = data(
+            Query(Sources.COLLECTION, params = mapOf("collectionId" to "c1"), limit = 50),
+        ).rows.filterIsInstance<Row.Video>()
+        assertEquals(listOf("v1", "v2", "v1@15000"), rows.map { it.itemId })
+        val part = rows.single { it.itemId == "v1@15000" }
+        assertEquals("v1", part.id)
+        assertEquals("Intro", part.title)
+        assertEquals("Kotlin coroutines", part.part?.videoTitle)
+        assertEquals(15_000L, part.part?.startMs)
+        assertEquals(75_000L, part.part?.endMs)
+        assertEquals(60L, part.durationSec)
+        assertEquals(WatchState.Unwatched, part.watchState)
+        assertEquals(0L, part.positionMs)
+        assertEquals(mapOf("finished" to "false"), part.fields)
+        val whole = rows.single { it.itemId == "v1" }
+        assertEquals(null, whole.part)
+        assertEquals("Kotlin coroutines", whole.title)
+        assertEquals(WatchState.InProgress, whole.watchState)
+
+        val finished = data(
+            Query(
+                Sources.COLLECTION,
+                params = mapOf("collectionId" to "c1"),
+                filters = VideoFilters(fieldEquals = mapOf("finished" to "true")),
+                limit = 50,
+            ),
+        )
+        assertEquals(listOf("v1"), finished.rows.filterIsInstance<Row.Video>().map { it.itemId })
+
+        val momentsOnly = data(Query(Sources.FEED, filters = VideoFilters(inCollection = "c4")))
+        assertEquals(emptyList<String>(), momentsOnly.rows.ids())
+        val learning = data(Query(Sources.FEED, filters = VideoFilters(inCollection = "c1")))
+        assertEquals(setOf("v1", "v2"), learning.rows.ids().toSet())
     }
 
     @Test
@@ -347,13 +413,13 @@ class LocalQueryExecutorTest {
         database.collectionDao().insert(CollectionEntity("c1", "Learning", "track", null, 0, 1))
         database.collectionDao().insert(CollectionEntity("c2", "Watch later", "track", null, 1, 2))
         database.collectionDao().insert(CollectionEntity("c3", "Child", "note", "c1", 2, 3))
-        database.collectionDao().insertItem(CollectionItemEntity("c1", "v1", 0, 100))
-        database.collectionDao().insertItem(CollectionItemEntity("c1", "v2", 1, 200))
-        database.collectionDao().insertItem(CollectionItemEntity("c2", "v3", 0, 300))
-        database.collectionDao().upsertField(ItemFieldEntity("c1", "v1", "finished", "true"))
-        database.collectionDao().upsertField(ItemFieldEntity("c1", "v1", "score", "9"))
-        database.collectionDao().upsertField(ItemFieldEntity("c1", "v2", "finished", "false"))
-        database.collectionDao().upsertField(ItemFieldEntity("c1", "v2", "score", "3"))
+        database.collectionDao().insertItem(CollectionItemEntity("c1", "v1", "v1", 0, 100))
+        database.collectionDao().insertItem(CollectionItemEntity("c1", "v2", "v2", 1, 200))
+        database.collectionDao().insertItem(CollectionItemEntity("c2", "v3", "v3", 0, 300))
+        database.collectionDao().upsertField(ItemFieldEntity("c1", "v1", "v1", "finished", "true"))
+        database.collectionDao().upsertField(ItemFieldEntity("c1", "v1", "v1", "score", "9"))
+        database.collectionDao().upsertField(ItemFieldEntity("c1", "v2", "v2", "finished", "false"))
+        database.collectionDao().upsertField(ItemFieldEntity("c1", "v2", "v2", "score", "3"))
     }
 
     private fun feed(

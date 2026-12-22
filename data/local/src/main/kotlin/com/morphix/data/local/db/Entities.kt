@@ -105,30 +105,55 @@ data class CollectionEntity(
     val createdAt: Long,
 )
 
-/** Ordered membership of a video in a collection. */
+/**
+ * One thing in a collection. A whole video uses [itemId] equal to [videoId]. A part uses
+ * `<videoId>@<startMs>`, which the code builds and the user never types.
+ */
 @Entity(
     tableName = "collection_items",
-    primaryKeys = ["collectionId", "videoId"],
+    primaryKeys = ["collectionId", "itemId"],
     indices = [Index(value = ["videoId"]), Index(value = ["collectionId", "position"])],
 )
 data class CollectionItemEntity(
     val collectionId: String,
+    val itemId: String,
     val videoId: String,
     val position: Int,
     val addedAt: Long,
+    /** Null for a whole video. Zero is a real start, the first chapter. */
+    val startMs: Long? = null,
+    val endMs: Long? = null,
+    /** The part's title. Null for a whole video, whose title comes from `videos`. */
+    val title: String? = null,
+    val doneAt: Long? = null,
+    @ColumnInfo(defaultValue = "0")
+    val watchedMs: Long = 0,
 )
 
-/** A typed value attached to a collection item. Entity definitions live in the experience. */
+/** A typed value attached to one collection item, whole video or part. */
 @Entity(
     tableName = "item_fields",
-    primaryKeys = ["collectionId", "videoId", "key"],
+    primaryKeys = ["collectionId", "itemId", "key"],
     indices = [Index(value = ["videoId"])],
 )
 data class ItemFieldEntity(
     val collectionId: String,
+    val itemId: String,
     val videoId: String,
     val key: String,
     val value: String,
+)
+
+/** A stretch of a video that was really played. Overlaps are merged when a span is saved. */
+@Entity(
+    tableName = "watched_spans",
+    primaryKeys = ["videoId", "startMs", "endMs"],
+    indices = [Index(value = ["videoId"])],
+)
+data class WatchedSpanEntity(
+    val videoId: String,
+    val startMs: Long,
+    val endMs: Long,
 )
 
 /** A previously typed search query. */

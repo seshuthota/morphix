@@ -89,12 +89,19 @@ class HistoryRepositoryImpl @Inject constructor(
         }
 
     override suspend fun delete(videoId: String) = withContext(Dispatchers.IO) {
-        dao.delete(videoId)
-        Unit
+        database.withTransaction {
+            dao.delete(videoId)
+            dao.clearSpans(videoId)
+            dao.clearPartProgress(videoId)
+        }
     }
 
     override suspend fun clear() = withContext(Dispatchers.IO) {
-        dao.clear()
+        database.withTransaction {
+            dao.clear()
+            dao.clearAllSpans()
+            dao.clearAllPartProgress()
+        }
     }
 
     private companion object {

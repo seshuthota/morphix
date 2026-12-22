@@ -3,12 +3,15 @@ package com.morphix.data.local.repo
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.morphix.data.local.db.CollectionItemEntity
 import com.morphix.data.local.db.MorphixDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,5 +64,37 @@ class CollectionNextVideoTest {
 
         assertEquals(setOf("v1"), repository.likedIds.first())
         assertEquals(listOf("v1"), repository.liked(10).map { it.video.id })
+    }
+
+    @Test
+    fun `a part does not put its video in the collection`() = runTest {
+        repository.create(name = "Moments", id = "moments", position = 0)
+        database.collectionDao().insertItem(
+            CollectionItemEntity(
+                collectionId = "moments",
+                itemId = "v1@15000",
+                videoId = "v1",
+                position = 0,
+                addedAt = 1,
+                startMs = 15_000,
+                title = "At 0:15",
+            ),
+        )
+
+        assertNull(repository.firstForVideo("v1"))
+        assertFalse(repository.containsItem("moments", "v1"))
+        assertEquals(emptySet<String>(), repository.containedVideoIds("moments", listOf("v1")))
+
+        assertTrue(repository.addItem("moments", "v1", null))
+        assertEquals("moments", repository.firstForVideo("v1")?.id)
+        assertTrue(repository.containsItem("moments", "v1"))
+        assertEquals(setOf("v1"), repository.containedVideoIds("moments", listOf("v1")))
+
+        assertTrue(repository.moveItem("moments", "v1", 0))
+        assertEquals(listOf("v1", "v1@15000"), database.collectionDao().items("moments").map { it.itemId })
+
+        assertTrue(repository.removeItem("moments", "v1"))
+        assertFalse(repository.containsItem("moments", "v1"))
+        assertEquals(listOf("v1@15000"), database.collectionDao().items("moments").map { it.itemId })
     }
 }

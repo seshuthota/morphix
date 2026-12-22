@@ -45,4 +45,16 @@ interface HistoryDao {
 
     @Query("DELETE FROM watch_history")
     suspend fun clear()
+
+    @Query("DELETE FROM watched_spans WHERE videoId = :videoId")
+    suspend fun clearSpans(videoId: String)
+
+    @Query("DELETE FROM watched_spans")
+    suspend fun clearAllSpans()
+
+    @Query("UPDATE collection_items SET watchedMs = 0, doneAt = NULL WHERE videoId = :videoId")
+    suspend fun clearPartProgress(videoId: String)
+
+    @Query("UPDATE collection_items SET watchedMs = 0, doneAt = NULL")
+    suspend fun clearAllPartProgress()
 }

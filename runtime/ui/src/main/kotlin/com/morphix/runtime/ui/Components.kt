@@ -229,7 +229,7 @@ internal fun RenderedCarousel(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.testTag("carousel:$nodeId")
     ) {
-        items(rows, key = { it.id }, contentType = { "carousel-card" }) { row ->
+        items(rows, key = { it.itemIdentity }, contentType = { "carousel-card" }) { row ->
             val width = if (spec.cardStyle == CardStyleSpec.Tile) CarouselTileWidth else CarouselCardWidth
             RenderedVideo(nodeId, row, spec, actions, Modifier.width(width), itemActions)
         }

@@ -253,7 +253,7 @@ class WorkflowRuntime(
             val candidates = (listOfNotNull(namedCollection(event)) + collectionIds).distinct()
             candidates.any { id ->
                 queryRows(collectionQuery(id)).filterIsInstance<Row.Video>()
-                    .any { it.id == videoId && it.fields[condition.key] == condition.value }
+                    .any { it.itemIdentity == videoId && it.fields[condition.key] == condition.value }
             }
         }
 
@@ -295,7 +295,7 @@ class WorkflowRuntime(
     private suspend fun collectionContains(collectionId: String, videoId: String): Boolean =
         queryRows(collectionQuery(collectionId))
             .filterIsInstance<Row.Video>()
-            .any { it.id == videoId }
+            .any { it.itemIdentity == videoId }
 
     private fun collectionQuery(collectionId: String) =
         Query(Sources.COLLECTION, params = mapOf("collectionId" to collectionId), limit = LIMIT)

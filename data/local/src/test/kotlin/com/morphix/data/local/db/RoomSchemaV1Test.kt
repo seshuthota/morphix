@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,6 +55,7 @@ class RoomSchemaV1Test {
                 "imported_batch",
                 "imported_watch",
                 "imported_search",
+                "watched_spans",
             ),
             tables,
         )
@@ -403,6 +405,138 @@ class RoomSchemaV1Test {
     }
 
     @Test
+    fun `migration seven to eight keeps collections order and fields and adds item ids`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = openHelper(
+            context,
+            MIGRATION_DATABASE,
+            7,
+            "collections",
+            "collection_items",
+            "item_fields",
+        )
+        try {
+            val database = helper.writableDatabase
+            database.execSQL(
+                "INSERT INTO collections (id, name, type, parentId, position, createdAt) " +
+                    "VALUES ('track', 'Kotlin track', 'track', NULL, 0, 5)",
+            )
+            database.execSQL(
+                "INSERT INTO collections (id, name, type, parentId, position, createdAt) " +
+                    "VALUES ('later', 'Later', NULL, 'track', 1, 8)",
+            )
+            database.execSQL(
+                "INSERT INTO collection_items (collectionId, videoId, position, addedAt) " +
+                    "VALUES ('track', 'v1', 0, 6)",
+            )
+            database.execSQL(
+                "INSERT INTO collection_items (collectionId, videoId, position, addedAt) " +
+                    "VALUES ('track', 'v2', 1, 7)",
+            )
+            database.execSQL(
+                "INSERT INTO item_fields (collectionId, videoId, `key`, value) " +
+                    "VALUES ('track', 'v1', 'note', 'chapter 2')",
+            )
+
+            MorphixDatabase.MIGRATION_7_8.migrate(database)
+
+            assertTrue(tableExists(database, "watched_spans"))
+            assertEquals(
+                setOf(
+                    "collectionId",
+                    "itemId",
+                    "videoId",
+                    "position",
+                    "addedAt",
+                    "startMs",
+                    "endMs",
+                    "title",
+                    "doneAt",
+                    "watchedMs",
+                ),
+                columns(database, "collection_items"),
+            )
+            assertEquals(
+                setOf("collectionId", "itemId", "videoId", "key", "value"),
+                columns(database, "item_fields"),
+            )
+            database.query(
+                "SELECT itemId, videoId, position, addedAt, startMs, endMs, title, doneAt, watchedMs " +
+                    "FROM collection_items WHERE collectionId = 'track' ORDER BY position",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("v1", cursor.getString(0))
+                assertEquals("v1", cursor.getString(1))
+                assertEquals(0, cursor.getInt(2))
+                assertEquals(6L, cursor.getLong(3))
+                assertTrue(cursor.isNull(4))
+                assertTrue(cursor.isNull(5))
+                assertTrue(cursor.isNull(6))
+                assertTrue(cursor.isNull(7))
+                assertEquals(0L, cursor.getLong(8))
+                assertTrue(cursor.moveToNext())
+                assertEquals("v2", cursor.getString(0))
+                assertEquals(1, cursor.getInt(2))
+                assertEquals(7L, cursor.getLong(3))
+                assertFalse(cursor.moveToNext())
+            }
+            database.query("SELECT itemId, videoId, value FROM item_fields WHERE `key` = 'note'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("v1", cursor.getString(0))
+                assertEquals("v1", cursor.getString(1))
+                assertEquals("chapter 2", cursor.getString(2))
+            }
+            database.query("SELECT id, position FROM collections ORDER BY position").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("track", cursor.getString(0))
+                assertEquals(0, cursor.getInt(1))
+                assertTrue(cursor.moveToNext())
+                assertEquals("later", cursor.getString(0))
+                assertEquals(1, cursor.getInt(1))
+            }
+            database.query("SELECT COUNT(*) FROM watched_spans").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(0, cursor.getInt(0))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(MIGRATION_DATABASE)
+        }
+    }
+
+    @Test
+    fun `room opens a database migrated from version seven`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "room-from-seven.db"
+        context.deleteDatabase(name)
+        val tables = schemaJson(7)["database"]!!.jsonObject["entities"]!!.jsonArray
+            .map { it.jsonObject["tableName"]!!.jsonPrimitive.content }
+        val helper = openHelper(context, name, 7, *tables.toTypedArray())
+        helper.writableDatabase.execSQL(
+            "INSERT INTO collection_items (collectionId, videoId, position, addedAt) VALUES ('track', 'v1', 0, 6)",
+        )
+        helper.close()
+
+        val database = Room.databaseBuilder(context, MorphixDatabase::class.java, name)
+            .allowMainThreadQueries()
+            .addMigrations(*MorphixDatabase.ALL_MIGRATIONS)
+            .build()
+        try {
+            assertEquals(CURRENT_VERSION, database.openHelper.readableDatabase.version)
+            val item = database.collectionDao().items("track").single()
+            assertEquals("v1", item.itemId)
+            assertEquals("v1", item.videoId)
+            assertEquals(0, item.position)
+            assertEquals(6L, item.addedAt)
+            assertEquals(null, item.startMs)
+            assertEquals(0L, item.watchedMs)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun `generated database opens at the current version and serves queries`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.databaseBuilder(context, MorphixDatabase::class.java, TEST_DATABASE)
@@ -481,7 +615,7 @@ class RoomSchemaV1Test {
     }
 
     private companion object {
-        const val CURRENT_VERSION = 7
+        const val CURRENT_VERSION = 8
         const val TEST_DATABASE = "schema-test.db"
         const val MIGRATION_DATABASE = "migration-test.db"
     }

@@ -3,6 +3,7 @@ package com.morphix.data.local.query
 import android.database.Cursor
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SimpleSQLiteQuery
+import com.morphix.core.api.Part
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryError
 import com.morphix.core.api.QueryState
@@ -122,13 +123,13 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
     private suspend fun withFields(query: Query, rows: List<Row>): List<Row> {
         if (query.source != Sources.COLLECTION) return rows
         val collectionId = query.params["collectionId"].orEmpty()
-        val ids = rows.mapNotNull { (it as? Row.Video)?.id }
+        val ids = rows.mapNotNull { (it as? Row.Video)?.itemIdentity }
         if (ids.isEmpty()) return rows
         val fields = collectionDao.fieldsFor(collectionId, ids)
-            .groupBy({ it.videoId }, { it.key to it.value })
+            .groupBy({ it.itemId }, { it.key to it.value })
             .mapValues { (_, pairs) -> pairs.toMap() }
         return rows.map { row ->
-            if (row is Row.Video) row.copy(fields = fields[row.id].orEmpty()) else row
+            if (row is Row.Video) row.copy(fields = fields[row.itemIdentity].orEmpty()) else row
         }
     }
 
@@ -167,27 +168,40 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                     createdAt = long("createdAt")
                 )
 
-                else -> Row.Video(
-                    id = string("id"),
-                    url = string("url"),
-                    title = string("title"),
-                    channelId = stringOrNull("channelId"),
-                    channelName = stringOrNull("channelName"),
-                    channelUrl = stringOrNull("channelUrl"),
-                    channelAvatarUrl = stringOrNull("channelAvatarUrl"),
-                    thumbnailUrl = stringOrNull("thumbnailUrl"),
-                    durationSec = longOrNull("durationSec"),
-                    uploadedAt = longOrNull("uploadedAt"),
-                    viewCount = longOrNull("viewCount"),
-                    isShort = intOrNull("isShort") == 1,
-                    isLive = intOrNull("isLive") == 1,
-                    watchState = watchState(
-                        completedAt = longOrNull("completedAt"),
-                        positionMs = longOrNull("positionMs")
-                    ),
-                    positionMs = longOrNull("positionMs") ?: 0L,
-                    watchedAt = longIfPresent("watchedAt")
-                )
+                else -> {
+                    val id = string("id")
+                    val startMs = longIfPresent("startMs")
+                    val part = startMs?.let {
+                        Part(
+                            startMs = it,
+                            endMs = longIfPresent("endMs"),
+                            videoTitle = stringIfPresent("videoTitle") ?: string("title"),
+                        )
+                    }
+                    Row.Video(
+                        id = id,
+                        url = string("url"),
+                        title = string("title"),
+                        channelId = stringOrNull("channelId"),
+                        channelName = stringOrNull("channelName"),
+                        channelUrl = stringOrNull("channelUrl"),
+                        channelAvatarUrl = stringOrNull("channelAvatarUrl"),
+                        thumbnailUrl = stringOrNull("thumbnailUrl"),
+                        durationSec = longOrNull("durationSec"),
+                        uploadedAt = longOrNull("uploadedAt"),
+                        viewCount = longOrNull("viewCount"),
+                        isShort = intOrNull("isShort") == 1,
+                        isLive = intOrNull("isLive") == 1,
+                        watchState = watchState(
+                            completedAt = longOrNull("completedAt"),
+                            positionMs = longOrNull("positionMs")
+                        ),
+                        positionMs = longOrNull("positionMs") ?: 0L,
+                        watchedAt = longIfPresent("watchedAt"),
+                        itemId = stringIfPresent("itemId").orEmpty(),
+                        part = part,
+                    )
+                }
             }
         }
         return rows
@@ -318,17 +332,20 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         val where = mutableListOf("ci.collectionId = ?")
         val args = mutableListOf<Any?>(collectionId)
         val columns = VideoColumns(
-            duration = "COALESCE(v.durationSec, f.durationSec)",
-            title = "COALESCE(v.title, f.title)",
+            duration = "CASE WHEN ci.startMs IS NULL THEN COALESCE(v.durationSec, f.durationSec) " +
+                "WHEN ci.endMs IS NOT NULL THEN (ci.endMs - ci.startMs) / 1000 ELSE NULL END",
+            title = "CASE WHEN ci.startMs IS NOT NULL " +
+                "THEN COALESCE(ci.title, v.title, f.title, ci.videoId) ELSE COALESCE(v.title, f.title) END",
             channelId = "COALESCE(v.channelId, f.channelId)",
             isShort = "COALESCE(v.isShort, f.isShort)",
             isLive = "COALESCE(v.isLive, f.isLive)",
             uploadedAt = "COALESCE(v.uploadedAt, f.uploadedAt)",
             videoId = "ci.videoId",
-            positionMs = "h.positionMs",
-            durationMs = "h.durationMs",
-            completedAt = "h.completedAt",
-            collectionId = "ci.collectionId"
+            positionMs = "CASE WHEN ci.startMs IS NOT NULL THEN ci.watchedMs ELSE h.positionMs END",
+            durationMs = "CASE WHEN ci.startMs IS NOT NULL THEN NULL ELSE h.durationMs END",
+            completedAt = "CASE WHEN ci.startMs IS NOT NULL THEN ci.doneAt ELSE h.completedAt END",
+            collectionId = "ci.collectionId",
+            itemId = "ci.itemId",
         )
         appendVideoFilters(where, args, query.filters, columns)
         val sort = collectionSort(query.sort, args)
@@ -337,23 +354,31 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             append(
                 """
                 SELECT ci.videoId AS id,
+                       ci.itemId AS itemId,
                        COALESCE(v.url, f.url, 'https://www.youtube.com/watch?v=' || ci.videoId) AS url,
-                       COALESCE(v.title, f.title, ci.videoId) AS title,
+                       CASE WHEN ci.startMs IS NOT NULL
+                            THEN COALESCE(ci.title, v.title, f.title, ci.videoId)
+                            ELSE COALESCE(v.title, f.title, ci.videoId) END AS title,
+                       COALESCE(v.title, f.title, ci.videoId) AS videoTitle,
                        COALESCE(v.channelId, f.channelId) AS channelId,
                        COALESCE(v.channelName, f.channelName) AS channelName,
                        COALESCE(v.channelUrl, f.channelUrl) AS channelUrl,
                        COALESCE(v.channelAvatarUrl, f.channelAvatarUrl) AS channelAvatarUrl,
                        COALESCE(v.thumbnailUrl, f.thumbnailUrl) AS thumbnailUrl,
-                       COALESCE(v.durationSec, f.durationSec) AS durationSec,
+                       CASE WHEN ci.startMs IS NULL THEN COALESCE(v.durationSec, f.durationSec)
+                            WHEN ci.endMs IS NOT NULL THEN (ci.endMs - ci.startMs) / 1000
+                            ELSE NULL END AS durationSec,
                        COALESCE(v.uploadedAt, f.uploadedAt) AS uploadedAt,
                        COALESCE(v.viewCount, f.viewCount) AS viewCount,
                        COALESCE(v.isShort, f.isShort) AS isShort,
                        COALESCE(v.isLive, f.isLive) AS isLive,
                        ci.position AS position,
                        ci.addedAt AS addedAt,
-                       h.positionMs AS positionMs,
-                       h.durationMs AS durationMs,
-                       h.completedAt AS completedAt
+                       ci.startMs AS startMs,
+                       ci.endMs AS endMs,
+                       CASE WHEN ci.startMs IS NOT NULL THEN ci.watchedMs ELSE h.positionMs END AS positionMs,
+                       CASE WHEN ci.startMs IS NOT NULL THEN NULL ELSE h.durationMs END AS durationMs,
+                       CASE WHEN ci.startMs IS NOT NULL THEN ci.doneAt ELSE h.completedAt END AS completedAt
                 FROM collection_items ci
                 LEFT JOIN collections c ON c.id = ci.collectionId
                 LEFT JOIN videos v ON v.id = ci.videoId
@@ -384,7 +409,7 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                 args += sort.field
                 "(SELECT value FROM item_fields fsort " +
                     "WHERE fsort.collectionId = ci.collectionId " +
-                    "AND fsort.videoId = ci.videoId AND fsort.key = ?) $direction"
+                    "AND fsort.itemId = ci.itemId AND fsort.key = ?) $direction"
             }
         }
     }
@@ -566,15 +591,16 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         }
         filters.inCollection?.let { collectionId ->
             where += "EXISTS (SELECT 1 FROM collection_items cic " +
-                "WHERE cic.videoId = ${columns.videoId} AND cic.collectionId = ?)"
+                "WHERE cic.videoId = ${columns.videoId} AND cic.itemId = cic.videoId AND cic.collectionId = ?)"
             args += collectionId
         }
         filters.fieldEquals.forEach { (key, value) ->
             val collectionId = columns.collectionId
             if (collectionId != null) {
+                val item = columns.itemId ?: columns.videoId
                 where += "EXISTS (SELECT 1 FROM item_fields fif " +
                     "WHERE fif.collectionId = $collectionId " +
-                    "AND fif.videoId = ${columns.videoId} AND fif.key = ? AND fif.value = ?)"
+                    "AND fif.itemId = $item AND fif.key = ? AND fif.value = ?)"
                 args += key
                 args += value
             }
@@ -623,7 +649,13 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
 
     private fun Cursor.long(column: String): Long = getLong(getColumnIndexOrThrow(column))
 
-    /** For a column only some sources select (history's `watchedAt`). */
+    /** For a column only some sources select (a collection row's `itemId`). */
+    private fun Cursor.stringIfPresent(column: String): String? {
+        val index = getColumnIndex(column)
+        return if (index < 0 || isNull(index)) null else getString(index)
+    }
+
+    /** For a column only some sources select (history's `watchedAt`, a part's start). */
     private fun Cursor.longIfPresent(column: String): Long? {
         val index = getColumnIndex(column)
         return if (index < 0 || isNull(index)) null else getLong(index)
@@ -654,6 +686,8 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         val positionMs: String,
         val durationMs: String,
         val completedAt: String,
-        val collectionId: String? = null
+        val collectionId: String? = null,
+        /** Set on collection rows, so a field filter matches that item and not every part of the video. */
+        val itemId: String? = null,
     )
 }

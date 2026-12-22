@@ -6,11 +6,23 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
 
 /**
+ * One stretch of a video saved on its own. [startMs] of zero is the first moment, not "missing".
+ * [videoTitle] is the video's own title; the row's title is the part's.
+ */
+@Serializable
+data class Part(
+    val startMs: Long,
+    val endMs: Long? = null,
+    val videoTitle: String,
+)
+
+/**
  * One result row. Sealed so a renderer can match exhaustively; serializable so the agent and the
  * debug screen can see exactly what the core returned.
  *
- * A [Video] from a `collection` source carries the item's typed [fields]. Video rows from other
- * sources carry an empty map.
+ * A [Video] from a `collection` source carries the item's typed [Video.fields]. Video rows from other
+ * sources carry an empty map. [Video.id] stays the video id. [Video.itemIdentity] is the collection
+ * item: the video id for a whole video, or `<videoId>@<startMs>` for a part.
  */
 @Serializable
 @JsonClassDiscriminator("type")
@@ -39,8 +51,18 @@ sealed interface Row {
         /** Optional "Why this" line, set by the For you source. */
         val reason: String? = null,
         /** When the user last watched it, in epoch millis; set by the history source only. */
-        val watchedAt: Long? = null
-    ) : Row
+        val watchedAt: Long? = null,
+        /**
+         * Collection-item identity. Blank means this row is the whole video, so [itemIdentity] is [id].
+         * A part uses `<videoId>@<startMs>`. Like, queue, download and share keep using [id].
+         */
+        val itemId: String = "",
+        /** Set when this row is a part. Whole videos leave it null. */
+        val part: Part? = null,
+    ) : Row {
+        /** The collection item this row is. A blank [itemId] is the whole video. */
+        val itemIdentity: String get() = itemId.ifEmpty { id }
+    }
 
     @Serializable
     @SerialName("channel")

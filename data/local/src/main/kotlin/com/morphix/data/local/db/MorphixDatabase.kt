@@ -25,8 +25,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ImportedBatchEntity::class,
         ImportedWatchEntity::class,
         ImportedSearchEntity::class,
+        WatchedSpanEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class MorphixDatabase : RoomDatabase() {
@@ -61,7 +62,7 @@ abstract class MorphixDatabase : RoomDatabase() {
          * The schema version, the same as `@Database(version)` (Room's processor needs a literal
          * there; a test checks they match). A backup from a higher version cannot be restored.
          */
-        const val VERSION = 7
+        const val VERSION = 8
 
         /** v2 denormalizes the channel avatar into the feed cache. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -341,7 +342,96 @@ abstract class MorphixDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v8 gives each collection item its own id. Existing rows are whole videos, so `itemId`
+         * copies `videoId`. Parts and watched stretches are new columns and a new table.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `collection_items_new` (
+                        `collectionId` TEXT NOT NULL,
+                        `itemId` TEXT NOT NULL,
+                        `videoId` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `addedAt` INTEGER NOT NULL,
+                        `startMs` INTEGER,
+                        `endMs` INTEGER,
+                        `title` TEXT,
+                        `doneAt` INTEGER,
+                        `watchedMs` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`collectionId`, `itemId`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    """
+                    INSERT INTO `collection_items_new`
+                        (`collectionId`, `itemId`, `videoId`, `position`, `addedAt`, `watchedMs`)
+                    SELECT `collectionId`, `videoId`, `videoId`, `position`, `addedAt`, 0
+                    FROM `collection_items`
+                    """.trimIndent(),
+                )
+                database.execSQL("DROP TABLE `collection_items`")
+                database.execSQL("ALTER TABLE `collection_items_new` RENAME TO `collection_items`")
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_collection_items_videoId` ON `collection_items` (`videoId`)",
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_collection_items_collectionId_position` " +
+                        "ON `collection_items` (`collectionId`, `position`)",
+                )
+
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `item_fields_new` (
+                        `collectionId` TEXT NOT NULL,
+                        `itemId` TEXT NOT NULL,
+                        `videoId` TEXT NOT NULL,
+                        `key` TEXT NOT NULL,
+                        `value` TEXT NOT NULL,
+                        PRIMARY KEY(`collectionId`, `itemId`, `key`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    """
+                    INSERT INTO `item_fields_new` (`collectionId`, `itemId`, `videoId`, `key`, `value`)
+                    SELECT `collectionId`, `videoId`, `videoId`, `key`, `value` FROM `item_fields`
+                    """.trimIndent(),
+                )
+                database.execSQL("DROP TABLE `item_fields`")
+                database.execSQL("ALTER TABLE `item_fields_new` RENAME TO `item_fields`")
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_item_fields_videoId` ON `item_fields` (`videoId`)",
+                )
+
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `watched_spans` (
+                        `videoId` TEXT NOT NULL,
+                        `startMs` INTEGER NOT NULL,
+                        `endMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`videoId`, `startMs`, `endMs`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_watched_spans_videoId` ON `watched_spans` (`videoId`)",
+                )
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+            arrayOf(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+                MIGRATION_6_7,
+                MIGRATION_7_8,
+            )
     }
 }

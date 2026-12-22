@@ -4,6 +4,7 @@ import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CollectionChange
+import com.morphix.core.api.Part
 import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
 import com.morphix.core.api.RuleMatch
@@ -287,6 +288,59 @@ class WorkflowRuntimeTest {
         core.emit(AppEvent.PlaybackCompleted("v1", collectionId = "c1", collectionType = "course"))
         advanceUntilIdle()
         assertEquals(WorkflowOutcome.Ran, runs.all.single().outcome)
+        runtime.stop()
+    }
+
+    @Test
+    fun `a part does not count as its video being in a collection`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.localRows(Sources.COLLECTIONS).value = listOf(Row.Collection("moments", "Moments"))
+        core.localRows(Sources.COLLECTION).value = listOf(
+            Row.Video(
+                id = "v1",
+                url = "url",
+                title = "At 0:15",
+                fields = mapOf("level" to "advanced"),
+                itemId = "v1@15000",
+                part = Part(startMs = 15_000, videoTitle = "Video"),
+            ),
+        )
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val experience = defaultExperience().copy(
+            workflows = listOf(
+                workflow(
+                    "inside",
+                    "playback.started",
+                    conditions = listOf(WorkflowCondition.InCollection("moments")),
+                    actions = arrayOf(action("feed.refresh")),
+                ),
+                workflow(
+                    "field",
+                    "playback.started",
+                    conditions = listOf(WorkflowCondition.FieldEquals("level", "advanced")),
+                    actions = arrayOf(action("feed.refresh")),
+                ),
+                workflow(
+                    "outside",
+                    "playback.started",
+                    conditions = listOf(WorkflowCondition.NotInAnyCollection),
+                    actions = arrayOf(action("feed.refresh")),
+                ),
+            ),
+        )
+        val runtime = sandbox(experience, core, runs, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.PlaybackStarted("v1"))
+        advanceUntilIdle()
+        assertEquals(
+            listOf(WorkflowOutcome.Skipped, WorkflowOutcome.Skipped, WorkflowOutcome.Ran),
+            runs.all.map { it.outcome },
+        )
+        assertEquals(1, core.performed.size)
+        assertEquals("v:v1@0", Row.Video(id = "v1", url = "u", title = "A", itemId = "v1@0").key)
+        assertEquals("v:v1@15000", Row.Video(id = "v1", url = "u", title = "B", itemId = "v1@15000").key)
+        assertEquals("v:v1", Row.Video(id = "v1", url = "u", title = "V").key)
         runtime.stop()
     }
 

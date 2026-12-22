@@ -58,7 +58,7 @@ data class PendingRows(val rows: List<Row>, val newRows: List<Row>) {
 /** Stable identity of a row for lazy keys and de-duplication. */
 val Row.key: String
     get() = when (this) {
-        is Row.Video -> "v:$id"
+        is Row.Video -> "v:$itemIdentity"
         is Row.Channel -> "c:$id"
         is Row.Collection -> "l:$id"
     }

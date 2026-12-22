@@ -18,14 +18,21 @@ interface CollectionDao {
 
     @Query(
         "SELECT c.* FROM collections c INNER JOIN collection_items i ON i.collectionId = c.id " +
-            "WHERE i.videoId = :videoId AND c.id != '" + BuiltInCollections.LIKED + "' ORDER BY c.position ASC, c.createdAt ASC LIMIT 1",
+            "WHERE i.videoId = :videoId AND i.itemId = i.videoId AND c.id != '" + BuiltInCollections.LIKED +
+            "' ORDER BY c.position ASC, c.createdAt ASC LIMIT 1",
     )
     suspend fun firstForVideo(videoId: String): CollectionEntity?
 
-    @Query("SELECT videoId FROM collection_items WHERE collectionId = :collectionId")
+    /** Whole videos only. A part does not stand in for its video. */
+    @Query(
+        "SELECT videoId FROM collection_items WHERE collectionId = :collectionId AND itemId = videoId",
+    )
     fun itemIds(collectionId: String): Flow<List<String>>
 
-    @Query("SELECT * FROM collection_items WHERE collectionId = :collectionId ORDER BY addedAt DESC LIMIT :limit")
+    @Query(
+        "SELECT * FROM collection_items WHERE collectionId = :collectionId AND itemId = videoId " +
+            "ORDER BY addedAt DESC LIMIT :limit",
+    )
     suspend fun newestItems(collectionId: String, limit: Int): List<CollectionItemEntity>
 
     @Query("SELECT COUNT(*) FROM collections")
@@ -46,8 +53,8 @@ interface CollectionDao {
     @Query("SELECT * FROM collection_items WHERE collectionId = :collectionId ORDER BY position ASC")
     suspend fun items(collectionId: String): List<CollectionItemEntity>
 
-    @Query("SELECT * FROM collection_items WHERE collectionId = :collectionId AND videoId = :videoId")
-    suspend fun findItem(collectionId: String, videoId: String): CollectionItemEntity?
+    @Query("SELECT * FROM collection_items WHERE collectionId = :collectionId AND itemId = :itemId")
+    suspend fun findItem(collectionId: String, itemId: String): CollectionItemEntity?
 
     @Query("SELECT MAX(position) FROM collection_items WHERE collectionId = :collectionId")
     suspend fun maxItemPosition(collectionId: String): Int?
@@ -55,35 +62,36 @@ interface CollectionDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertItem(row: CollectionItemEntity)
 
-    @Query("DELETE FROM collection_items WHERE collectionId = :collectionId AND videoId = :videoId")
-    suspend fun deleteItem(collectionId: String, videoId: String): Int
+    @Query("DELETE FROM collection_items WHERE collectionId = :collectionId AND itemId = :itemId")
+    suspend fun deleteItem(collectionId: String, itemId: String): Int
 
     @Query("DELETE FROM collection_items WHERE collectionId = :collectionId")
     suspend fun deleteItems(collectionId: String): Int
 
-    @Query("UPDATE collection_items SET position = :position WHERE collectionId = :collectionId AND videoId = :videoId")
-    suspend fun updateItemPosition(collectionId: String, videoId: String, position: Int): Int
+    @Query("UPDATE collection_items SET position = :position WHERE collectionId = :collectionId AND itemId = :itemId")
+    suspend fun updateItemPosition(collectionId: String, itemId: String, position: Int): Int
 
+    /** Whole-video rows only, so a part does not make its video count as collected. */
     @Query(
         "SELECT videoId FROM collection_items WHERE collectionId = :collectionId " +
-            "AND videoId IN (:videoIds)",
+            "AND itemId = videoId AND videoId IN (:videoIds)",
     )
     suspend fun containedVideoIds(collectionId: String, videoIds: List<String>): List<String>
 
     @Upsert
     suspend fun upsertField(row: ItemFieldEntity)
 
-    @Query("SELECT * FROM item_fields WHERE collectionId = :collectionId AND videoId = :videoId")
-    suspend fun fields(collectionId: String, videoId: String): List<ItemFieldEntity>
+    @Query("SELECT * FROM item_fields WHERE collectionId = :collectionId AND itemId = :itemId")
+    suspend fun fields(collectionId: String, itemId: String): List<ItemFieldEntity>
 
     @Query(
         "SELECT * FROM item_fields WHERE collectionId = :collectionId " +
-            "AND videoId IN (:videoIds)",
+            "AND itemId IN (:itemIds)",
     )
-    suspend fun fieldsFor(collectionId: String, videoIds: List<String>): List<ItemFieldEntity>
+    suspend fun fieldsFor(collectionId: String, itemIds: List<String>): List<ItemFieldEntity>
 
-    @Query("DELETE FROM item_fields WHERE collectionId = :collectionId AND videoId = :videoId")
-    suspend fun deleteFields(collectionId: String, videoId: String): Int
+    @Query("DELETE FROM item_fields WHERE collectionId = :collectionId AND itemId = :itemId")
+    suspend fun deleteFields(collectionId: String, itemId: String): Int
 
     @Query("DELETE FROM item_fields WHERE collectionId = :collectionId")
     suspend fun deleteCollectionFields(collectionId: String): Int

@@ -91,6 +91,7 @@ class CollectionRepositoryImpl @Inject constructor(
             dao.insertItem(
                 CollectionItemEntity(
                     collectionId = collectionId,
+                    itemId = videoId,
                     videoId = videoId,
                     position = nextPosition,
                     addedAt = now,
@@ -116,7 +117,7 @@ class CollectionRepositoryImpl @Inject constructor(
     ): Boolean = withContext(Dispatchers.IO) {
         database.withTransaction {
             val items = dao.items(collectionId)
-            val currentIndex = items.indexOfFirst { it.videoId == videoId }
+            val currentIndex = items.indexOfFirst { it.itemId == videoId }
             if (currentIndex < 0) return@withTransaction false
             val reordered = items.toMutableList()
             val moved = reordered.removeAt(currentIndex)
@@ -124,7 +125,7 @@ class CollectionRepositoryImpl @Inject constructor(
             reordered.add(target, moved)
             reordered.forEachIndexed { index, item ->
                 if (item.position != index) {
-                    dao.updateItemPosition(collectionId, item.videoId, index)
+                    dao.updateItemPosition(collectionId, item.itemId, index)
                 }
             }
             true
@@ -137,7 +138,7 @@ class CollectionRepositoryImpl @Inject constructor(
         key: String,
         value: String,
     ) = withContext(Dispatchers.IO) {
-        dao.upsertField(ItemFieldEntity(collectionId, videoId, key, value))
+        dao.upsertField(ItemFieldEntity(collectionId, videoId, videoId, key, value))
     }
 
     override suspend fun fields(collectionId: String, videoId: String): Map<String, String> =
@@ -162,7 +163,7 @@ class CollectionRepositoryImpl @Inject constructor(
     ): String? = withContext(Dispatchers.IO) {
         val items = dao.items(collectionId)
         if (items.isEmpty()) return@withContext null
-        val index = items.indexOfFirst { it.videoId == afterVideoId }
+        val index = items.indexOfFirst { it.itemId == afterVideoId }
         // Not in the collection starts at the first item; the last item has no next (no wrap).
         items.getOrNull(index + 1)?.videoId
     }

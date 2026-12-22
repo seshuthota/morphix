@@ -205,6 +205,77 @@ class DatabaseDaoTest {
     }
 
     @Test
+    fun `clearing history clears watched spans and part progress`() = runTest {
+        val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
+        database.collectionDao().insert(CollectionEntity("c", "Moments", null, null, 0, 1))
+        database.collectionDao().insertItem(
+            CollectionItemEntity(
+                collectionId = "c",
+                itemId = "v1@1000",
+                videoId = "v1",
+                position = 0,
+                addedAt = 1,
+                startMs = 1_000,
+                doneAt = 9,
+                watchedMs = 800,
+            ),
+        )
+        database.openHelper.writableDatabase.execSQL(
+            "INSERT INTO watched_spans (videoId, startMs, endMs) VALUES ('v1', 0, 800)",
+        )
+        repository.record(
+            com.morphix.core.model.VideoItem(id = "v1", url = "u", title = "Video"),
+            positionMs = 1_000,
+            durationMs = 10_000,
+        )
+
+        repository.delete("v1")
+
+        assertNull(database.historyDao().find("v1"))
+        val cleared = database.collectionDao().items("c").single()
+        assertEquals(0L, cleared.watchedMs)
+        assertNull(cleared.doneAt)
+        assertSpanCount(0)
+
+        database.collectionDao().insertItem(
+            CollectionItemEntity(
+                collectionId = "c",
+                itemId = "v2@0",
+                videoId = "v2",
+                position = 1,
+                addedAt = 2,
+                startMs = 0,
+                doneAt = 3,
+                watchedMs = 50,
+            ),
+        )
+        database.openHelper.writableDatabase.execSQL(
+            "INSERT INTO watched_spans (videoId, startMs, endMs) VALUES ('v2', 0, 50)",
+        )
+        repository.record(
+            com.morphix.core.model.VideoItem(id = "v2", url = "u", title = "Two"),
+            positionMs = 1_000,
+            durationMs = 10_000,
+        )
+
+        repository.clear()
+
+        assertNull(database.historyDao().find("v2"))
+        val both = database.collectionDao().items("c").associate { it.videoId to it }
+        assertEquals(0L, both.getValue("v1").watchedMs)
+        assertEquals(0L, both.getValue("v2").watchedMs)
+        assertNull(both.getValue("v2").doneAt)
+        assertSpanCount(0)
+    }
+
+    private fun assertSpanCount(expected: Int) {
+        database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM watched_spans").use { cursor ->
+            cursor.moveToFirst()
+            assertEquals(expected, cursor.getInt(0))
+        }
+    }
+
+    @Test
     fun `settings round trip and fall back to defaults when malformed`() = runTest {
         val repository = SettingsRepositoryImpl(database, database.settingsDao())
 
