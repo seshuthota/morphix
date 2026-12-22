@@ -36,7 +36,7 @@ After the fixes: "less Android" went from 9 of 40 (7 in one run of ten) to at mo
 minutes. A Discover section next to For you left out the watched channel. Core 103, agent 122 and app 32
 tests pass.
 
-Open: the same check on the phone with a full history, where little filler is used.
+The phone check with real history passed too (see steps 3 to 6 above).
 
 **Empty Music tab, fixed** (same day). Not an emulator problem: the extractor's music and movie charts ask
 charts.youtube.com, which now answers 403, and the extractor turns that into an empty list. 0.27.2 has the
@@ -63,7 +63,18 @@ API 35 emulator, with a test definition put straight into the app's database (re
 - **Found and fixed:** a video added to a collection from a `hold` list after a restart was saved
   with its id as title. Held rows now count as seen, and any video added by id alone is looked up.
 
-Open: the same on the phone, and feed rules with a full history.
+**Phone check** (2026-12-22, vivo I2401, 32 watched videos, test patch applied through Experience debug,
+data restored afterwards): all of the above passed, except mobile data, which was not tried (it would cut
+the wireless adb connection).
+
+- Stream links: YouTube refused three links in a row (403); the fourth worked and the video played past two minutes.
+- Feed rules: "less AI" went from up to 7 in any ten to at most 1; "one in 6 is music" filled every sixth slot.
+- Shuffle: one Rust video started and the other 11 were queued; Next played the first queued one.
+- Screen off: the video decoder was released while the sound went on, and was back with the screen
+  (one sample: the screen came on again within two seconds).
+- When a mode ends, a section it hid comes back on reopening the app, not on switching tabs.
+
+Open: the mobile-data workflow on the phone.
 
 ## P11 step 3 — modes (2026-12-22, on `phase10`; `docs/p11-moments.md`)
 

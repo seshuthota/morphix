@@ -1,6 +1,6 @@
 # P11 step 2 — feed rules (plan for review, 2026-12-22)
 
-Status: **approved 2026-12-22, with both recommended decisions; built; checked on the emulator, phone check with a full history open.** Block 1 of `docs/p11-survey.md`.
+Status: **approved 2026-12-22, with both recommended decisions; built; checked on the emulator and on the phone with real history.** Block 1 of `docs/p11-survey.md`.
 
 ## What it is
 
