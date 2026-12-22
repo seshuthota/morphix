@@ -3,6 +3,7 @@ package com.morphix.agent
 import com.morphix.core.api.Query
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
+import com.morphix.core.model.BuiltInCollections
 import com.morphix.runtime.definition.DefinitionError
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.Node
@@ -178,6 +179,41 @@ internal object ProposalGuards {
             }
         }
         return null
+    }
+
+    /** The list is to hold what the user picks: "my liked music", "videos I save", an inbox. */
+    private val OWN_PICKS = Regex(
+        """\b(?:i|i've|my|we)\s+(?:have\s+)?(?:like|liked|save|saved|add|added|pick|picked|bookmark(?:ed)?|favou?rites?)\b|""" +
+            """\bwatch later\b|\binbox\b|\bfavou?rites\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** The request asks for videos to put in, whatever else it says. */
+    private val ASKS_TO_FILL = Regex(
+        """\b(fill|find|search|pick (?:some|a few|\d+)|start (?:it )?with|with (?:some|a few|\d+|one|two|three|four|five|six|ten)|""" +
+            """add (?:some|a few|\d+|one|two|three|four|five|six|ten|this|these|the))\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Videos put into a list that is the user's to fill. The survey's "my liked music" was done with
+     * six videos nobody had liked. Liked itself is only ever filled by the user.
+     */
+    fun inventedPicks(actions: List<JsonObject>, request: String): DefinitionError? {
+        val created = actions.filter { it.text("type") == "collection.create" }.mapNotNull { it.text("id") }.toSet()
+        val filled = actions.filter { it.text("type") in setOf("collection.addItem", "collection.addFromQuery") }
+            .mapNotNull { it.text("collectionId") }.toSet()
+        val wrong = when {
+            BuiltInCollections.LIKED in filled -> BuiltInCollections.LIKED
+            !OWN_PICKS.containsMatchIn(request) || ASKS_TO_FILL.containsMatchIn(request) -> null
+            else -> filled.firstOrNull { it in created }
+        } ?: return null
+        return DefinitionError(
+            "invented_picks",
+            "actions",
+            "'$wrong' is for videos the user chooses, and the request names none to put in it.",
+            "Leave it empty, give its list an emptyMessage, and say in the summary how videos get there."
+        )
     }
 
     /** The request asks to take something away or replace it. */

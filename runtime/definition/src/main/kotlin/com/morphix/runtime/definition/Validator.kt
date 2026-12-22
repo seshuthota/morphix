@@ -791,6 +791,16 @@ object ExperienceValidator {
                 e.collectionTypes.singleOrNull()?.let { type -> checkKnownField(type, condition.key, condition.value, workflow.id, add) }
             }
         }
+        // The user may finish a video by opening another one, which must not be replaced.
+        val plays = workflow.actions.firstOrNull { "playback.started" in WorkflowActionEvents.byAction[it.action].orEmpty() }
+        if (event.name == "video.finished" && plays != null) {
+            add(
+                Codes.INVALID_WORKFLOW,
+                workflow.id,
+                "'${plays.action}' on video.finished would interrupt the video the user went on to.",
+                "Use playback.completed, which is the very end, for what plays next."
+            )
+        }
         val refs = event.payload.map { "event.${it.name}" }.toSet()
         workflow.actions.forEach { action -> checkAction(action, workflow.id, refs, e, catalog, add) }
         val emitted = workflow.actions.flatMap { WorkflowActionEvents.byAction[it.action].orEmpty() }.toSet()

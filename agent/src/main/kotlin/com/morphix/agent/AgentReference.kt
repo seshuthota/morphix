@@ -49,6 +49,8 @@ internal object AgentReference {
             "Examples: {\"source\":\"history\",\"params\":{\"q\":\"rust\"},\"limit\":20} (watched videos about rust); " +
                 "{\"source\":\"collection\",\"params\":{\"collectionId\":\"rust-learning\"},\"filters\":{\"fieldEquals\":" +
                 "{\"status\":\"done\"}}}; {\"source\":\"search\",\"params\":{\"text\":\"rust tutorial\"},\"limit\":10}.\n" +
+                "Liked videos: {\"source\":\"collection\",\"params\":{\"collectionId\":\"liked\"},\"sort\":{\"field\":\"addedAt\"}}; " +
+                "built in, and every kind of video: for one kind (liked music) read get_capabilities(events).\n" +
                 "\"hold\":\"day\" keeps the first result until 4 in the morning, so three picks a day is " +
                 "{\"source\":\"recommended\",\"limit\":3,\"hold\":\"day\"}.",
         )
@@ -118,11 +120,16 @@ internal object AgentReference {
         }
         append(
             "Conditions: inCollectionOfType(type), inCollection(collectionId), fieldEquals(key,value), " +
-                "watchStateIs(state), notInAnyCollection, settingEnabled(key), moment(when), videoMatches(match).\n" +
+                "changeIs(change), watchStateIs(state), notInAnyCollection, settingEnabled(key), moment(when), videoMatches(match).\n" +
                 "moment: {\"condition\":\"moment\",\"when\":{\"network\":\"mobile\"}}; when has from and to (HH:mm), days, " +
                 "network wifi|mobile, screen on|off.\n" +
                 "videoMatches: {\"condition\":\"videoMatches\",\"match\":{\"about\":[\"podcast\"]}}; match has about (words in the " +
                 "title, channel or topic), channels, channelSet, durationMinSec, durationMaxSec, uploadedWithinDays.\n" +
+                "\"When I add a video to X\" is collection.changed with inCollection X and changeIs itemAdded.\n" +
+                "\"When I finish or have watched a video\" is video.finished; what plays next needs playback.completed.\n" +
+                "Liking is the thumbs-up the user taps, never you. \"My liked music\" is a new empty collection that a workflow " +
+                "fills: video.liked, videoMatches music, collection.addItem.\n" +
+                "\"Watch later\" is a Morphix collection, created if missing; say once it is not YouTube's list.\n" +
                 "What a workflow does to one kind of video must end with it: player.speed does, player.audioOnly only with " +
                 "\"scope\":\"video\". Skip sponsors already skips every marked kind in every video, unless the user turned " +
                 "automatic skipping off; say so when you turn it on for player.skipSegments.",

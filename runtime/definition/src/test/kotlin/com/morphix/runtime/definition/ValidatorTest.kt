@@ -881,6 +881,24 @@ class ValidatorTest {
     }
 
     @Test
+    fun `nothing plays on video finished, since the user may have left for another video`() {
+        fun next(event: String) = base.copy(
+            workflows = listOf(
+                Workflow(
+                    id = "next",
+                    name = "Next",
+                    trigger = WorkflowTrigger(event),
+                    actions = listOf(
+                        ActionSpec("playRelated", buildJsonObject { put("videoId", buildJsonObject { put("ref", "event.videoId") }) })
+                    )
+                )
+            )
+        )
+        next("video.finished").assertError(Codes.INVALID_WORKFLOW)
+        next("playback.completed").assertValid()
+    }
+
+    @Test
     fun `the new conditions read as the reference writes them`() {
         val json = """[{"condition":"moment","when":{"network":"mobile"}},{"condition":"videoMatches","match":{"about":["podcast"]}}]"""
         assertEquals(

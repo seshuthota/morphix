@@ -71,6 +71,8 @@ object SurveyRequests {
         // Behaviour: what happens when.
         behave("act-later-cleanup", "When I finish a video from Watch later, remove it from there."),
         behave("act-night", "After 11pm switch to dark mode and stop autoplay."),
+        behave("act-commute", "Make a Commute collection and download every video I add to it."),
+        behave("act-move-watched", "When I've watched a video from Watch later, move it to a Watched collection."),
         behave("act-like-fav", "When I like a video, add it to a Favourites collection."),
         behave("act-podcast-speed", "Always play podcasts at 1.5x speed."),
         behave("act-no-autoplay", "When a video ends, don't autoplay the next one unless I'm in a playlist."),

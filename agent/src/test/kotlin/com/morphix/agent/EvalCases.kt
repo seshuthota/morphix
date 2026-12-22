@@ -94,7 +94,10 @@ object EvalCases {
         (args[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
     private fun Experience.workflowOn(event: String, check: (Workflow) -> Boolean = { true }): Workflow? =
-        workflows.firstOrNull { it.trigger.event == event && check(it) }
+        workflows.firstOrNull { it.trigger.event in sameMoment(event) && check(it) }
+
+    /** "When I finish a video" is right on either event; validation keeps what plays next off video.finished. */
+    private fun sameMoment(event: String) = if (event == "playback.completed") setOf(event, "video.finished") else setOf(event)
 
     private fun Experience.markedCompleted() = workflowOn("playback.completed") {
         it.action("history.markCompleted")?.ref("videoId") == "event.videoId"

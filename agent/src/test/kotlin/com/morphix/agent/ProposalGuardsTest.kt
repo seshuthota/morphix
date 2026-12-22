@@ -157,6 +157,24 @@ class ProposalGuardsTest {
     }
 
     @Test
+    fun `a list of the user's own picks is not filled for them`() = runTest {
+        suspend fun fill(request: String): String {
+            val tools = tools()
+            tools.call("preview_query", """{"query":{"source":"search","params":{"text":"rust"}}}""", request)
+            return tools.call("propose_changes", """{"actions":[${topic("mine", "Mine", listOf("r1", "r2"))}]}""", request).content
+        }
+        assertTrue("invented_picks" in fill("A Music tab with my liked music and a shuffle button."))
+        assertTrue("invented_picks" in fill("Make a Watch later inbox tab"))
+        assertTrue("invented_picks" !in fill("Make a Watch later collection with two rust videos"))
+        assertTrue("invented_picks" !in fill("Create a collection of rust videos"))
+        val liked = ProposalGuards.inventedPicks(
+            listOf(Json.parseToJsonElement("""{"type":"collection.addItem","collectionId":"liked","videoId":"r1"}""").jsonObject),
+            "Add some videos to Liked"
+        )
+        assertEquals("invented_picks", liked?.code)
+    }
+
+    @Test
     fun `two topics filled from the same query are refused, different queries are not`() = runTest {
         val request = "Make me a Rust course split into topics."
         fun fill(id: String, name: String, text: String) =

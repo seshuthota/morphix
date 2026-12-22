@@ -12,6 +12,7 @@ import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
+import com.morphix.core.model.BuiltInCollections
 import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.ButtonSpec
 import com.morphix.runtime.definition.ComponentNames
@@ -676,6 +677,7 @@ class AgentTools(
                 return rejected(errors(located))
             }
             val allFills = draft.fold(emptyMap<String, Query>()) { acc, piece -> acc + piece.fills } + fills
+            ProposalGuards.inventedPicks(earlier + actions, request)?.let { return rejected(errors(listOf(it))) }
             ProposalGuards.reusedItems(earlier + actions, allFills, request)?.let { return rejected(errors(listOf(it))) }
         }
         // A space answers several request parts at once; its sections say which.
@@ -751,7 +753,7 @@ class AgentTools(
         }
         if (used.isEmpty()) return null
         val stored = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>()
-        val known = stored.map { it.id }.toSet() + actions.filterIsInstance<Action.CollectionCreate>().mapNotNull { it.id }
+        val known = stored.map { it.id }.toSet() + BuiltInCollections.LIKED + actions.filterIsInstance<Action.CollectionCreate>().mapNotNull { it.id }
         val missing = used.filterNot { it in known }.ifEmpty { return null }
         return DefinitionError(
             "unknown_collection",
