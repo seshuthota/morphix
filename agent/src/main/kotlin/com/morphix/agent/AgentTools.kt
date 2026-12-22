@@ -8,6 +8,8 @@ import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.QueryValidator
 import com.morphix.core.api.Row
+import com.morphix.core.api.RuleReport
+import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.DecodeResult
@@ -23,6 +25,7 @@ import com.morphix.runtime.definition.PatchCodec
 import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.WorkflowCondition
 import com.morphix.runtime.definition.WorkflowSettingsKeys
+import com.morphix.runtime.definition.query
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
@@ -174,8 +177,8 @@ class AgentTools(
         ),
         ToolSpec(
             GET_CAPABILITIES,
-            "Read what the app can do, as short lines. scope: patch (every op and the conventions), " +
-                "sources, components, actions, events, or schema:<Name> for one full schema.",
+            "Read what the app can do, as short lines. scope: patch (every op and the conventions), feed, " +
+                "sources, components, actions, events, or schema:<Name>.",
             params("scope" to "string"),
         ),
         ToolSpec(
@@ -346,6 +349,8 @@ class AgentTools(
     private fun getCapabilities(scope: String): String = when (scope) {
         "patch", "ops" -> AgentReference.PATCH
 
+        "feed" -> AgentReference.FEED
+
         "sources" -> AgentReference.sources(catalog)
 
         "components" -> AgentReference.components(catalog)
@@ -435,9 +440,7 @@ class AgentTools(
                 put("errors", MorphixJson.encodeToJsonElement(ListSerializer(com.morphix.core.api.QueryError.serializer()), errors))
             }.toString()
         }
-        val state = withTimeoutOrNull(queryTimeoutMs) {
-            core.observe(query).first { it is QueryState.Data || it is QueryState.Failed }
-        } ?: return error("timeout", "The query did not answer in time.", "Remote sources need a connection; try again.")
+        val state = built(query) ?: return error("timeout", "The query did not answer in time.", "Remote sources need a connection; try again.")
         return when (state) {
             is QueryState.Data -> buildJsonObject {
                 readValues.putAll(ProposalGuards.readValues(query.source, state.rows.take(sampleRows)))
@@ -445,6 +448,7 @@ class AgentTools(
                 put("count", state.rows.size)
                 put("more", state.cursor != null)
                 narrowingNote(request, query, state.rows)?.let { put("note", it) }
+                ruleLines(state.rules)?.let { put("rules", it) }
                 put(
                     "sample",
                     buildJsonArray {
@@ -463,6 +467,40 @@ class AgentTools(
             }.toString()
 
             else -> error("query_failed", "The query failed.", "Check the params and try again.")
+        }
+    }
+
+    /** The query's first new result: not the list kept from last time, which knows nothing of new rules. */
+    private suspend fun built(query: Query): QueryState? =
+        withTimeoutOrNull(if (query.source == Sources.RECOMMENDED) queryTimeoutMs * FEED_TIMEOUT_FACTOR else queryTimeoutMs) {
+            core.observe(query).first { (it is QueryState.Data && !it.saved) || it is QueryState.Failed }
+        }
+
+    /** What the new or changed rules between [before] and [after] do, per data source. */
+    private suspend fun tunedFeeds(before: Experience, after: Experience): Map<String, List<RuleReport>> =
+        after.dataSources.filter { (name, spec) -> spec.rules.isNotEmpty() && before.dataSources[name] != spec }.keys
+            .mapNotNull { name ->
+                val query = after.query(name, emptyMap()) ?: return@mapNotNull null
+                (built(query) as? QueryState.Data)?.let { name to it.rules }
+            }.toMap()
+
+    /** A rule for more of something that finds nothing would change nothing while the card promises it. */
+    private fun emptyRules(name: String, after: Experience, reports: List<RuleReport>): List<DefinitionError> {
+        val rules = after.dataSources[name]?.rules.orEmpty().associateBy { it.id }
+        return reports.filter { it.available == 0 && rules[it.id]?.let { rule -> rule.amount != RuleAmount.Less } == true }.map {
+            DefinitionError(
+                "rule_finds_nothing",
+                "$name.rules.${it.id}",
+                "The rule '${it.id}' matches no video For you can find now, so it would do nothing.",
+                "Use broader words in match.about, check the channel names with a search, or add from " +
+                    "(search or trending). If nothing fits, mark the part unsupported and say no such videos were found."
+            )
+        }
+    }
+
+    private fun ruleLines(reports: List<RuleReport>): JsonArray? = reports.takeIf { it.isNotEmpty() }?.let { list ->
+        buildJsonArray {
+            list.forEach { add(JsonPrimitive("${it.id}: ${it.after} of the first ${it.of} videos match, ${it.before} without the rules")) }
         }
     }
 
@@ -529,6 +567,7 @@ class AgentTools(
         if (opProblems.isNotEmpty()) return rejected(errors(opProblems))
         val preview: Experience
         var pieceWarnings: List<DefinitionError> = emptyList()
+        var ruleReports: Map<String, List<RuleReport>> = emptyMap()
         if (ops.isEmpty()) {
             preview = base
         } else {
@@ -572,6 +611,9 @@ class AgentTools(
             val gated = unaskedSettingGates(base, preview, request)
             if (gated.isNotEmpty()) return rejected(errors(gated))
             ProposalGuards.unaskedRemovals(current, preview, request)?.let { return rejected(errors(listOf(it))) }
+            ruleReports = tunedFeeds(base, preview)
+            val empty = ruleReports.flatMap { (name, reports) -> emptyRules(name, preview, reports) }
+            if (empty.isNotEmpty()) return rejected(errors(empty))
         }
 
         // 2. Its actions, after the kept ones, against that definition.
@@ -641,6 +683,7 @@ class AgentTools(
                     put("ok", true)
                     put("kept", draftLines())
                     if (pieceWarnings.isNotEmpty()) put("warnings", encode(pieceWarnings))
+                    ruleLines(ruleReports.values.flatten())?.let { put("rules", it) }
                     progress(request, replaced, "Nothing is shown yet.")
                 }.toString(),
             )
@@ -1628,6 +1671,9 @@ class AgentTools(
         const val GET_CAPABILITIES = "get_capabilities"
         const val LIST_USER_DATA = "list_user_data"
         const val PREVIEW_QUERY = "preview_query"
+
+        /** For you is built from many lists; it may take longer than one query. */
+        private const val FEED_TIMEOUT_FACTOR = 3
         const val PROPOSE_CHANGES = "propose_changes"
         const val PERFORM_ACTIONS = "perform_actions"
         const val REMEMBER = "remember"
@@ -1694,10 +1740,10 @@ class AgentTools(
         private const val COMPONENT_PREFIX = "Component_"
         private val DEFINITION_SCOPES =
             setOf("theme", "navigation", "contentRules", "videoScreen", "workflows", "collectionTypes", "dataSources", "screens")
-        private val CAPABILITY_SCOPES = setOf("sources", "actions", "events", "patch", "components")
+        private val CAPABILITY_SCOPES = setOf("sources", "actions", "events", "patch", "components", "feed")
         private val PATCH_OP_NAMES = setOf(
             "set_props", "insert", "move", "remove", "add_screen", "remove_screen", "set_data_source",
-            "remove_data_source", "set_theme", "set_navigation", "set_content_rules", "set_video_screen",
+            "tune_feed", "remove_data_source", "set_theme", "set_navigation", "set_content_rules", "set_video_screen",
             "upsert_collection_type", "remove_collection_type", "upsert_workflow", "remove_workflow",
         )
 

@@ -1,6 +1,7 @@
 package com.morphix.agent
 
 import com.morphix.core.api.Row
+import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.findNode
@@ -222,5 +223,59 @@ class ProposalGuardsTest {
             "Remove the For you list from Home",
         )
         assertNotNull(shown.proposal, shown.content)
+    }
+
+    // Feed rules ---------------------------------------------------------------------------------
+
+    private fun tune(rule: String) = """{"ops":[{"op":"tune_feed","name":"${DefaultIds.FOR_YOU_SOURCE}","rules":[$rule]}]"""
+
+    @Test
+    fun `a live channel set and the last finished video are not frozen`() = runTest {
+        val request = "Show me videos similar to the last one I finished, from channels I've never watched."
+        val tools = tools()
+        tools.readHistory(request)
+        val ops = """[{"op":"set_data_source","name":"similar","query":{"source":"related","params":{"videoId":"user.lastFinishedVideo"},
+            "filters":{"channelSet":"neverWatched"}}},${section("similar", "similar")}]"""
+        val shown = tools.call("propose_changes", """{"ops":$ops,"summary":"Added videos like the last one you finished."}""", request)
+        assertNotNull(shown.proposal, shown.content)
+    }
+
+    @Test
+    fun `channels copied from history into a rule are a frozen snapshot`() = runTest {
+        val request = "Show me more from the channels I watch most."
+        val tools = tools()
+        tools.readHistory(request)
+        val refused = tools.call(
+            "propose_changes",
+            tune("""{"id":"top","match":{"channels":["Kotlin Daily"]},"amount":"more"}""") + ""","summary":"More from your top channels."}""",
+            request,
+        )
+        assertNull(refused.proposal, refused.content)
+        assertTrue("frozen_snapshot" in refused.content && "mostWatched" in refused.content, refused.content)
+    }
+
+    @Test
+    fun `a rule that finds nothing is refused and one that works says what it did`() = runTest {
+        val request = "I want more chess in my feed."
+        val rule = """{"id":"chess","match":{"about":["chess"]},"amount":"more"}"""
+        fun tools(report: RuleReport) = AgentTools(
+            FakeCore(mapOf(Sources.RECOMMENDED to search), listOf(report)),
+            { defaultExperience() },
+        ).also { it.beginRequest() }
+
+        val refused = tools(RuleReport("chess", 0, 0, 20, 0))
+            .call("propose_changes", tune(rule) + ""","summary":"More chess."}""", request)
+        assertNull(refused.proposal, refused.content)
+        assertTrue("rule_finds_nothing" in refused.content, refused.content)
+
+        val kept = tools(RuleReport("chess", 1, 8, 20, 30)).call("propose_changes", tune(rule) + ""","part":"1"}""", request)
+        assertTrue("chess: 8 of the first 20 videos match, 1 without the rules" in kept.content, kept.content)
+
+        val shown = tools(RuleReport("chess", 1, 8, 20, 30)).call("propose_changes", tune(rule) + ""","summary":"More chess."}""", request)
+        val patch = assertNotNull(shown.proposal, shown.content).patch
+        assertEquals(
+            listOf("Feed ${DefaultIds.FOR_YOU_SOURCE}: more of chess (at least 4 in 10 when there are enough)"),
+            PatchDescriber.describe(patch),
+        )
     }
 }

@@ -73,14 +73,21 @@ internal object ProposalGuards {
         val asked = request.lowercase()
         val out = mutableMapOf<Int, String>()
         ops.forEachIndexed { index, op ->
-            if (op.text("op") != "set_data_source") return@forEachIndexed
-            val query = op["query"] as? JsonObject ?: return@forEachIndexed
+            val query = when (op.text("op")) {
+                "set_data_source" -> op["query"] as? JsonObject ?: return@forEachIndexed
+                "tune_feed" -> op
+                else -> return@forEachIndexed
+            }
+            val ruleChannels = (query["rules"] as? JsonArray).orEmpty().flatMap { rule ->
+                (((rule as? JsonObject)?.get("match") as? JsonObject)?.get("channels") as? JsonArray).orEmpty()
+                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            }
             val params = (query["params"] as? JsonObject).orEmpty().values.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             val filters = (query["filters"] as? JsonObject).orEmpty()
             val channels = listOf("channelIn", "channelNotIn").flatMap { key ->
                 (filters[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             }
-            val frozen = (params + channels).mapNotNull { value -> read[value.lowercase()]?.let { value to it } }
+            val frozen = (params + channels + ruleChannels).mapNotNull { value -> read[value.lowercase()]?.let { value to it } }
                 .filterNot { (value, read) -> value.lowercase() in asked || read.label.lowercase() in asked }
                 .map { it.second }
                 .distinct()
@@ -103,10 +110,10 @@ internal object ProposalGuards {
         request: String,
     ): List<DefinitionError> {
         if (frozen.isEmpty()) return emptyList()
-        val hint = "A query keeps the values written into it; it does not follow the user. Use a source that " +
-            "follows them by itself (recommended follows the watch history, feed follows subscriptions), or " +
-            "mark this part unsupported with a one-line reason, for example \"The app cannot yet follow your " +
-            "latest finished video.\" A fixed list may stay on the card only if that reason says it will not update."
+        val hint = "A query keeps the values written into it; it does not follow the user. Use what follows them by " +
+            "itself: filters.channelSet mostWatched, neverWatched or subscribed; related with videoId " +
+            "\"user.lastFinishedVideo\"; recommended for their taste. If none fits, mark this part unsupported with a one-line reason, for example \"The app cannot follow " +
+            "your latest search.\" A fixed list may stay on the card only if that reason says it will not update."
         fun message(what: String, refs: List<Int>) =
             "'$what' speaks of something that changes, but ${refs.joinToString { "op:$it" }} fixes " +
                 "${refs.joinToString("; ") { frozen.getValue(it) }} into the query, so it will never change."

@@ -399,7 +399,7 @@ class Agent(
             collections, the player and a few settings are changed with actions. Nothing changes until
             the user taps Apply on the card you propose.
 
-            What the app can change (get_capabilities gives the exact fields):
+            What the app can change (exact fields: get_capabilities):
             - Theme: mode, seed colour, colour style, corners, font, pure black (shows only in dark mode,
               so also set mode dark), card surface, density, text size.
             - Layout: screens, sections and components (add, remove, move, rename). A list has a
@@ -409,6 +409,7 @@ class Agent(
               Spacer.
             - Tabs; content rules (hide Shorts, blocked keywords and channels, minimum length); video
               screen sections, speed and double-tap seek.
+            - For you: more, less or one in N of something; lists that follow the user (scope feed).
             - Workflows: an event runs actions.
             - A topic space with one add_space op: a new tab to learn or follow a topic, with its own
               collection. A list of videos the user already has (unfinished, short, from history) is
@@ -426,8 +427,8 @@ class Agent(
               a goal with no concrete change ("make autoplay smarter", "do something useful"), or
               something only the user knows (a name, "my favourite team"): ask one short question.
               Otherwise do not ask: when a detail is open (where on the screen, how many rows,
-              which list), pick the obvious default, build it and name the choice in the summary; the
-              user sees the card before anything changes. "This video" is the video playing now.
+              which list), pick the obvious default, build it and name the choice in the summary.
+              "This video" is the video playing now.
             - Impossible: only when the list above and get_capabilities have no way to do it. Say so
               plainly and call no tool; name the closest possible change so the user can ask for it.
               Never build a stand-in (playing a video is not queueing it).
@@ -438,7 +439,7 @@ class Agent(
             How to build a change
             1. Read only what you need, once each: get_capabilities(patch) for the ops, and
                get_definition(outline) when you change or add to the layout. Read sources or components
-               only when you add a data source or a component. At most eight reads.
+               only when you add a data source or a component.
             2. A part is one thing the user asked for, in their words ("progress", "saved videos"), not
                a build step.
             3. Build the parts with propose_changes calls WITHOUT summary: each call carries the ops

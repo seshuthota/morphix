@@ -1,6 +1,7 @@
 package com.morphix.runtime.definition
 
 import com.morphix.core.api.CapabilityCatalog
+import com.morphix.core.api.FeedRule
 import com.morphix.core.api.WatchState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -125,6 +126,7 @@ object JsonSchemaGenerator {
             )
         )
         put("Query", querySchema(catalog))
+        put("FeedRule", feedRuleSchema())
         put(
             "Screen",
             obj(
@@ -528,7 +530,54 @@ object JsonSchemaGenerator {
                     put("type", "integer")
                     put("minimum", 1)
                     put("maximum", maxLimit)
-                }
+                },
+                "rules" to array(ref("FeedRule"), max = FeedRule.MAX_RULES)
+            )
+        )
+    }
+
+    private fun feedRuleSchema(): JsonObject {
+        val seconds = buildJsonObject {
+            put("type", "integer")
+            put("minimum", 0)
+        }
+        return obj(
+            required = listOf("id"),
+            description = "recommended only: less (at most 1 in 10), more (at least 4 in 10) or one in every N of what matches. " +
+                "Exactly one of amount and every.",
+            properties = mapOf(
+                "id" to ref("Id"),
+                "match" to obj(
+                    description = "Every field given must hold. about: whole words in the title, channel or topic.",
+                    properties = mapOf(
+                        "about" to array(text(60, min = 1), max = FeedRule.MAX_TERMS),
+                        "channels" to array(text(200, min = 1), max = FeedRule.MAX_CHANNELS),
+                        "channelSet" to enumOf(listOf("mostWatched", "neverWatched", "subscribed")),
+                        "durationMinSec" to seconds,
+                        "durationMaxSec" to seconds,
+                        "uploadedWithinDays" to buildJsonObject {
+                            put("type", "integer")
+                            put("minimum", 1)
+                        }
+                    )
+                ),
+                "amount" to enumOf(listOf("less", "more")),
+                "every" to buildJsonObject {
+                    put("type", "integer")
+                    put("minimum", FeedRule.EVERY.first)
+                    put("maximum", FeedRule.EVERY.last)
+                },
+                "from" to obj(
+                    required = listOf("source"),
+                    description = "Where matching videos also come from.",
+                    properties = mapOf(
+                        "source" to enumOf(FeedRule.SOURCES.toList()),
+                        "params" to buildJsonObject {
+                            put("type", "object")
+                            put("additionalProperties", type("string"))
+                        }
+                    )
+                )
             )
         )
     }
@@ -567,6 +616,14 @@ object JsonSchemaGenerator {
             required = listOf("screen", "params")
         ),
         op("set_data_source", "Add or replace a data source.", "name" to ref("Id"), "query" to ref("Query")),
+        op(
+            "tune_feed",
+            "Add or replace rules of a For you data source by id; remove drops rules by id.",
+            "name" to ref("Id"),
+            "rules" to array(ref("FeedRule"), max = FeedRule.MAX_RULES),
+            "remove" to array(ref("Id")),
+            required = listOf("name")
+        ),
         op("remove_data_source", "Remove a data source.", "name" to ref("Id")),
         op("set_theme", "Merge theme fields.", "theme" to ref("Theme")),
         op("set_navigation", "Merge navigation fields (tabs replaces the whole list).", "navigation" to type("object")),

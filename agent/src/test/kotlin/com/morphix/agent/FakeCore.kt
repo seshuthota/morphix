@@ -10,13 +10,18 @@ import com.morphix.core.api.PageResult
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.Row
+import com.morphix.core.api.RuleReport
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.flowOf
 
 /** A core with canned rows per source. Records every action so tests can prove none was performed. */
-class FakeCore(private val rows: Map<String, List<Row>> = emptyMap()) : MorphixCore {
+class FakeCore(
+    private val rows: Map<String, List<Row>> = emptyMap(),
+    /** What the rules of a tuned feed did; none means the core did not say. */
+    private val rules: List<RuleReport> = emptyList(),
+) : MorphixCore {
     override val catalog: CapabilityCatalog = CapabilityCatalog.Default
     val performed = mutableListOf<Action>()
     val observed = mutableListOf<Query>()
@@ -24,7 +29,7 @@ class FakeCore(private val rows: Map<String, List<Row>> = emptyMap()) : MorphixC
     override fun observe(query: Query): Flow<QueryState> {
         observed += query
         val kept = rows[query.source].orEmpty().filter { matches(it, query) }
-        return flowOf(QueryState.Loading, QueryState.Data(kept.take(query.limit), null))
+        return flowOf(QueryState.Loading, QueryState.Data(kept.take(query.limit), null, rules = if (query.rules.isEmpty()) emptyList() else rules))
     }
 
     /**

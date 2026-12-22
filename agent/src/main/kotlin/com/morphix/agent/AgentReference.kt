@@ -142,6 +142,7 @@ internal object AgentReference {
         Data
         - set_data_source {"name":"<name>","query":{"source":"history","params":{},"filters":{},"limit":20}}
           A list's row count is the query limit; "unwatched" or "under 10 minutes" are filters.  remove_data_source {"name"}
+        - tune_feed  more, less or one in N of something in For you: read get_capabilities(feed) first
         - upsert_collection_type {"collectionType":{"id","name","fields":[{"key","type":"text|int|bool|enum","values"?:[...]}]}}
           remove_collection_type {"id"}
         Navigation
@@ -179,7 +180,26 @@ internal object AgentReference {
         - For you is the "recommended" source. A "compact list" is VideoList cardStyle compact; theme density
           compact is tighter spacing for the whole app.
         - Learning progress is CollectionProgress over a collection data source: completed of total.
-        - Changing the definition never deletes the user's collections, history or subscriptions.
+    """.trimIndent()
+
+    /** Feed rules and live values, apart from [PATCH] so only a request about a feed pays for them. */
+    val FEED: String = """
+        Rules set how much of For you something takes; they hide nothing. "No", "hide" and "only" are filters or
+        content rules instead.
+        - tune_feed {"name":"for_you","rules":[<rule>],"remove"?:["<rule id>"]}  adds or replaces rules by id and
+          keeps the others. name is a data source whose source is recommended.
+        - Rule: {"id":"less_news","match":{"about":["news","politics","election"]},"amount":"less"}
+          amount less is at most 1 in 10, more is at least 4 in 10. Or "every":6 instead of amount: one in six,
+          which is one for every five others.
+        - match (all given must hold): about (whole words in the title, channel or topic; more and every also
+          search the first), channels ["<name>"], channelSet, durationMinSec, durationMaxSec, uploadedWithinDays.
+        - "from":{"source":"trending","params":{"category":"music"}} (or search with "text") adds videos from there:
+          {"id":"music","from":{"source":"trending","params":{"category":"music"}},"every":6}
+        - The result says how many of the first videos match. Name that share in the summary, not more.
+        Lists that follow the user by themselves; never copy ids or channel names from their history:
+        - filters {"channelSet":"mostWatched|neverWatched|subscribed"} on any video source, so long videos from the
+          channels they watch most are {"source":"recommended","filters":{"channelSet":"mostWatched","durationMinSec":1200}}
+        - {"source":"related","params":{"videoId":"user.lastFinishedVideo"}}: like the last video they finished.
     """.trimIndent()
 
     private fun defs(catalog: CapabilityCatalog): JsonObject =

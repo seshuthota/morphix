@@ -1,5 +1,8 @@
 package com.morphix.agent
 
+import com.morphix.core.api.ChannelSet
+import com.morphix.core.api.FeedRule
+import com.morphix.core.api.RuleAmount
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
@@ -36,6 +39,9 @@ object PatchDescriber {
 
         is PatchOp.SetDataSource -> "Set the data source ${op.name} (from ${op.query.source})"
 
+        is PatchOp.TuneFeed -> "Feed ${op.name}: " +
+            (op.rules.map(::rule) + op.remove.map { "drop the rule $it" }).joinToString("; ").ifEmpty { "no change" }
+
         is PatchOp.RemoveDataSource -> "Remove the data source ${op.name}"
 
         is PatchOp.SetTheme -> "Theme: ${pairs(op.theme)}"
@@ -53,6 +59,30 @@ object PatchDescriber {
         is PatchOp.UpsertWorkflow -> workflow(op.workflow)
 
         is PatchOp.RemoveWorkflow -> "Remove the automation ${op.id}"
+    }
+
+    /** "less of news, politics (at most 1 in 10)" */
+    private fun rule(rule: FeedRule): String {
+        val match = rule.match
+        val what = listOfNotNull(
+            match.about.takeIf { it.isNotEmpty() }?.joinToString(),
+            match.channels.takeIf { it.isNotEmpty() }?.joinToString(prefix = "from "),
+            when (match.channelSet) {
+                ChannelSet.MostWatched -> "from the channels you watch most"
+                ChannelSet.NeverWatched -> "from channels you never watched"
+                ChannelSet.Subscribed -> "from your subscriptions"
+                null -> null
+            },
+            match.durationMinSec?.let { "at least ${it / 60} min" },
+            match.durationMaxSec?.let { "at most ${it / 60} min" },
+            match.uploadedWithinDays?.let { "from the last $it days" }
+        ).joinToString(" ").ifEmpty { rule.id }
+        val from = rule.from?.let { " (also from ${(listOf(it.source) + it.params.values).joinToString(" ")})" }.orEmpty()
+        return when {
+            rule.every != null -> "one in ${rule.every} videos: $what$from"
+            rule.amount == RuleAmount.Less -> "less of $what (at most 1 in 10)"
+            else -> "more of $what (at least 4 in 10 when there are enough)$from"
+        }
     }
 
     /** Workflow changes always spell out trigger, conditions and actions. */

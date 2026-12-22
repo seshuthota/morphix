@@ -1,5 +1,7 @@
 package com.morphix.runtime.definition
 
+import com.morphix.core.api.FeedRule
+import com.morphix.core.api.Sources
 import com.morphix.core.api.Query
 import com.morphix.runtime.definition.DefinitionErrorCodes as Codes
 import kotlinx.serialization.SerialName
@@ -56,6 +58,11 @@ sealed interface PatchOp {
     @Serializable
     @SerialName("set_data_source")
     data class SetDataSource(val name: String, val query: QuerySpec) : PatchOp
+
+    /** Adds or replaces [rules] of a For you data source by id and removes others; the rest of the source stays. */
+    @Serializable
+    @SerialName("tune_feed")
+    data class TuneFeed(val name: String, val rules: List<FeedRule> = emptyList(), val remove: List<String> = emptyList()) : PatchOp
 
     @Serializable
     @SerialName("remove_data_source")
@@ -199,6 +206,8 @@ object PatchApplier {
 
         is PatchOp.SetDataSource -> OpOutcome.Ok(e.copy(dataSources = e.dataSources + (op.name to op.query)))
 
+        is PatchOp.TuneFeed -> tuneFeed(e, op, name)
+
         is PatchOp.RemoveDataSource -> {
             if (op.name !in e.dataSources) {
                 fail(
@@ -269,6 +278,28 @@ object PatchApplier {
                 OpOutcome.Ok(e.copy(workflows = e.workflows.filterNot { it.id == op.id }))
             }
         }
+    }
+
+    private fun tuneFeed(e: Experience, op: PatchOp.TuneFeed, name: String): OpOutcome {
+        val source = e.dataSources[op.name]
+        val feeds = e.dataSources.filterValues { it.source == Sources.RECOMMENDED }.keys
+        if (source == null || op.name !in feeds) {
+            return fail(
+                Codes.UNKNOWN_TARGET,
+                name,
+                op.name,
+                if (source == null) "Data source '${op.name}' does not exist." else "'${op.name}' is '${source.source}', which takes no rules.",
+                "For you data sources: ${feeds.joinToString().ifEmpty { "none; add one with set_data_source" }}."
+            )
+        }
+        val ids = source.rules.map { it.id }
+        op.remove.firstOrNull { it !in ids }?.let {
+            return fail(Codes.UNKNOWN_TARGET, name, it, "'${op.name}' has no rule '$it'.", "Its rules: ${ids.joinToString().ifEmpty { "none" }}.")
+        }
+        val changed = op.rules.associateBy { it.id }
+        val kept = source.rules.filter { it.id !in op.remove }.map { changed[it.id] ?: it }
+        val rules = kept + op.rules.filter { rule -> kept.none { it.id == rule.id } }
+        return OpOutcome.Ok(e.copy(dataSources = e.dataSources + (op.name to source.copy(rules = rules))))
     }
 
     /**
