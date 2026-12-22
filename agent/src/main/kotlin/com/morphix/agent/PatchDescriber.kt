@@ -39,8 +39,9 @@ object PatchDescriber {
 
         is PatchOp.SetDataSource -> "Set the data source ${op.name} (from ${op.query.source})"
 
-        is PatchOp.TuneFeed -> "Feed ${op.name}: " +
-            (op.rules.map(::rule) + op.remove.map { "drop the rule $it" }).joinToString("; ").ifEmpty { "no change" }
+        is PatchOp.TuneFeed ->
+            "Feed ${op.name}: " +
+                (op.rules.map(::rule) + op.remove.map { "drop the rule $it" }).joinToString("; ").ifEmpty { "no change" }
 
         is PatchOp.RemoveDataSource -> "Remove the data source ${op.name}"
 

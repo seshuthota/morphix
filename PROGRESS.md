@@ -1,15 +1,29 @@
 # Morphix — progress
 
-Last updated: 2026-12-22 (P11 feed rules, step 1)
+Last updated: 2026-12-22 (P11 feed rules)
 Branch: `phase10` (from `phase9`; nothing pushed)
 
 
-## P11 step 2 — feed rules (in progress, on `phase10`)
+## P11 step 2 — feed rules (2026-12-22, on `phase10`; phone check open)
 
-Plan: `docs/p11-feed-rules.md`. Built so far: For you gathers and scores its candidates once and
-arranges each list from them, so several lists on one screen no longer push each other's videos
-down or overwrite each other's saved list, and a list's filters choose among every candidate
-instead of the 200 left after the mix. Kernel and data tests pass; not yet checked on the phone.
+Plan: `docs/p11-feed-rules.md`; survey results: `docs/p11-survey.md`.
+
+- **One gathering, many lists.** For you scores its candidates once and arranges each list from them, so
+  several lists on one screen no longer push each other's videos down or overwrite each other's saved
+  list. A list's filters choose among every candidate, not the 200 left after the mix.
+- **Rules** (`tune_feed`): less (at most 1 in 10), more (at least 4 in 10) or one in N of what matches.
+  More and one-in-N also fetch videos. A rule for more that finds nothing is refused.
+- **Live values:** `channelSet` (mostWatched, neverWatched, subscribed) and `user.lastFinishedVideo`.
+- **Fixed:** blocking one channel hid every video without a channel id.
+
+Checks: 583 tests in the changed modules pass; `assembleDebug` passes; all seven survey requests build what
+they say (none did before). Live eval 95/98, false completion 2/86. The three failures were run three more
+times on the code before and after this work: "rename a collection and compact cards" fails 2 of 3 on
+both, the other two pass every time on both, so no regression was seen. That rename case is a real weak
+spot: the model takes a compact Collection screen as "already compact". `spotlessCheck` still fails on
+`ProposalPartsTest.kt`, not touched here.
+
+Not yet seen on the phone: a rule applied to the real feed, pull to refresh, two For you lists on Home.
 
 ## P11 step 1 — overclaim guards (2026-12-09, on `phase10`)
 

@@ -1,6 +1,6 @@
 # P11 step 2 — feed rules (plan for review, 2026-12-22)
 
-Status: **approved 2026-12-22, with both recommended decisions; step 1 built.** Block 1 of `docs/p11-survey.md`.
+Status: **approved 2026-12-22, with both recommended decisions; steps 1–4 built; phone check open.** Block 1 of `docs/p11-survey.md`.
 
 ## What it is
 
@@ -56,7 +56,8 @@ hides every video that arrived without a channel id.
 
 ## 3. Live video reference
 
-`{"ref":"user.lastFinishedVideo"}` is accepted where `related` takes a `videoId`. The section
+`"user.lastFinishedVideo"` is accepted where `related` takes a `videoId` (a plain string, so it also works in
+`preview_query`; the `{"ref":...}` form is read too). The section
 updates when another video is finished and stays hidden until there is one.
 
 ## A change needed underneath

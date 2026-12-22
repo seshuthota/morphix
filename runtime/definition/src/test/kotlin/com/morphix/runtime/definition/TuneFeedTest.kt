@@ -55,7 +55,8 @@ class TuneFeedTest {
     fun `only a For you source takes rules and only its own can be removed`() {
         val history = "{\"op\":\"tune_feed\",\"name\":\"nope\",\"remove\":[\"a\"]}"
         assertIs<PatchResult.Rejected>(apply(defaultExperience(), history))
-        val unknown = assertIs<PatchResult.Rejected>(apply(defaultExperience(), "{\"op\":\"tune_feed\",\"name\":\"$source\",\"remove\":[\"a\"]}"))
+        val unknown =
+            assertIs<PatchResult.Rejected>(apply(defaultExperience(), "{\"op\":\"tune_feed\",\"name\":\"$source\",\"remove\":[\"a\"]}"))
         assertTrue("has no rule 'a'" in unknown.errors.single().message)
     }
 }

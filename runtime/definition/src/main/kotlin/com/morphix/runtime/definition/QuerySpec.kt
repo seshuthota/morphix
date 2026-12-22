@@ -27,7 +27,12 @@ data class QuerySpec(
     val rules: List<FeedRule> = emptyList(),
 ) {
     /** Param name → ref path, for params written as references. */
-    fun refs(): Map<String, String> = params.mapNotNull { (name, value) -> refPath(value)?.takeIf { it !in LiveParams.all }?.let { name to it } }.toMap()
+    fun refs(): Map<String, String> = params.mapNotNull { (name, value) ->
+        refPath(value)?.takeIf { it !in LiveParams.all }?.let {
+            name to
+                it
+        }
+    }.toMap()
 
     /** True when the value is neither a string literal nor a `{"ref": ...}` object. */
     fun firstMalformedParam(): Map.Entry<String, JsonElement>? =

@@ -101,7 +101,7 @@ interface MorphixCore {
 
 `durationMinSec`, `durationMaxSec`, `isShort`, `isLive`, `titleContainsAny`, `titleContainsNone`,
 `channelIn`, `channelNotIn`, `uploadedWithinDays`, `watchState` (`unwatched | inProgress |
-completed`), `inCollection`, plus `field` equality on `collection` rows.
+completed`), `inCollection`, `channelSet` (`mostWatched | neverWatched | subscribed`, worked out live), plus `field` equality on `collection` rows.
 
 Rules the implementation must keep:
 - Local sources apply filters and sort in SQL. Remote sources post-filter; the kernel fetches at
@@ -218,6 +218,7 @@ why something did or did not happen.
 set_props(id, props)            insert(parentId, index, node)     move(id, parentId, index)
 remove(id)                      add_screen(screen)                remove_screen(id)
 set_data_source(name, query)    remove_data_source(name)          set_theme(props)
+tune_feed(name, rules, remove)
 set_navigation(props)           set_content_rules(rules)          set_video_screen(props)
 upsert_collection_type(type)    upsert_workflow(workflow)         remove_workflow(id)
 ```

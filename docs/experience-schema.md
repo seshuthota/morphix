@@ -310,6 +310,7 @@ a parent; Undo moves the head back to the parent.
 | `remove_screen` | `id` | Remove a screen |
 | `set_screen_params` | `screen`, `params` | Replace a screen's param list |
 | `set_data_source` | `name`, `query` | Add or replace a data source |
+| `tune_feed` | `name`, `rules`?, `remove`? | Add or replace rules (less, more, one in N) of a `recommended` source by id; the rest of the source stays |
 | `remove_data_source` | `name` | Remove a data source |
 | `set_theme` | `theme` | Merge into the theme (`null` resets a field) |
 | `set_navigation` | `navigation` | Merge into navigation; `tabs` replaces the whole list |

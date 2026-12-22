@@ -8,8 +8,8 @@ import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.QueryValidator
 import com.morphix.core.api.Row
-import com.morphix.core.api.RuleReport
 import com.morphix.core.api.RuleAmount
+import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.DecodeResult
@@ -440,7 +440,8 @@ class AgentTools(
                 put("errors", MorphixJson.encodeToJsonElement(ListSerializer(com.morphix.core.api.QueryError.serializer()), errors))
             }.toString()
         }
-        val state = built(query) ?: return error("timeout", "The query did not answer in time.", "Remote sources need a connection; try again.")
+        val state =
+            built(query) ?: return error("timeout", "The query did not answer in time.", "Remote sources need a connection; try again.")
         return when (state) {
             is QueryState.Data -> buildJsonObject {
                 readValues.putAll(ProposalGuards.readValues(query.source, state.rows.take(sampleRows)))

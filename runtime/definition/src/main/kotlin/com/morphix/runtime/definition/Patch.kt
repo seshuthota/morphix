@@ -1,8 +1,8 @@
 package com.morphix.runtime.definition
 
 import com.morphix.core.api.FeedRule
-import com.morphix.core.api.Sources
 import com.morphix.core.api.Query
+import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.DefinitionErrorCodes as Codes
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -288,13 +288,27 @@ object PatchApplier {
                 Codes.UNKNOWN_TARGET,
                 name,
                 op.name,
-                if (source == null) "Data source '${op.name}' does not exist." else "'${op.name}' is '${source.source}', which takes no rules.",
+                if (source ==
+                    null
+                ) {
+                    "Data source '${op.name}' does not exist."
+                } else {
+                    "'${op.name}' is '${source.source}', which takes no rules."
+                },
                 "For you data sources: ${feeds.joinToString().ifEmpty { "none; add one with set_data_source" }}."
             )
         }
         val ids = source.rules.map { it.id }
         op.remove.firstOrNull { it !in ids }?.let {
-            return fail(Codes.UNKNOWN_TARGET, name, it, "'${op.name}' has no rule '$it'.", "Its rules: ${ids.joinToString().ifEmpty { "none" }}.")
+            return fail(
+                Codes.UNKNOWN_TARGET,
+                name,
+                it,
+                "'${op.name}' has no rule '$it'.",
+                "Its rules: ${ids.joinToString().ifEmpty {
+                    "none"
+                }}."
+            )
         }
         val changed = op.rules.associateBy { it.id }
         val kept = source.rules.filter { it.id !in op.remove }.map { changed[it.id] ?: it }

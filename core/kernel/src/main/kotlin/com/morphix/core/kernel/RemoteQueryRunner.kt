@@ -303,7 +303,9 @@ internal class RemoteQueryRunner(
 
         Sources.TRENDING -> PagedRemotePager(videoSource.trending(query.params["category"])) { RemoteItem.Video(it) }
 
-        Sources.RECOMMENDED -> recommended(query).let { list -> SingleRemotePager(list.videos.map { RemoteItem.Video(it.item, it.reason) }, list.rules) }
+        Sources.RECOMMENDED -> recommended(query).let { list ->
+            SingleRemotePager(list.videos.map { RemoteItem.Video(it.item, it.reason) }, list.rules)
+        }
 
         else -> error("Source '${query.source}' is not remote")
     }

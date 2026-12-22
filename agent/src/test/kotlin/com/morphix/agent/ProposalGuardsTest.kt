@@ -3,10 +3,10 @@ package com.morphix.agent
 import com.morphix.core.api.Row
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
-import com.morphix.runtime.definition.Node
-import com.morphix.runtime.definition.findNode
-import com.morphix.runtime.definition.defaultExperience
 import com.morphix.runtime.definition.DefaultIds
+import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.defaultExperience
+import com.morphix.runtime.definition.findNode
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -24,7 +24,13 @@ import org.junit.jupiter.api.Test
 class ProposalGuardsTest {
 
     private val history = listOf(
-        Row.Video("tut1", "https://youtube.com/watch?v=tut1", "Kotlin coroutines tutorial", channelId = "uc-kotlin", channelName = "Kotlin Daily"),
+        Row.Video(
+            "tut1",
+            "https://youtube.com/watch?v=tut1",
+            "Kotlin coroutines tutorial",
+            channelId = "uc-kotlin",
+            channelName = "Kotlin Daily"
+        ),
         Row.Video("cook1", "https://youtube.com/watch?v=cook1", "Knife skills", channelId = "uc-kitchen", channelName = "Kitchen Lab"),
     )
     private val search = (1..6).map { Row.Video("r$it", "https://youtube.com/watch?v=r$it", "Rust video $it", channelName = "Rusty") }
@@ -49,7 +55,10 @@ class ProposalGuardsTest {
         val request = "Show me videos similar to the last one I finished."
         val tools = tools()
         tools.readHistory(request)
-        val ops = """[{"op":"set_data_source","name":"similar","query":{"source":"related","params":{"videoId":"tut1"}}},${section("similar", "similar")}]"""
+        val ops = """[{"op":"set_data_source","name":"similar","query":{"source":"related","params":{"videoId":"tut1"}}},${section(
+            "similar",
+            "similar"
+        )}]"""
         val refused = tools.call("propose_changes", """{"ops":$ops,"summary":"Added videos like your last finished one."}""", request)
         assertNull(refused.proposal, refused.content)
         assertTrue("frozen_snapshot" in refused.content, refused.content)
@@ -87,7 +96,10 @@ class ProposalGuardsTest {
         val request = "Show the latest videos from Kotlin Daily at the top of Home."
         val tools = tools()
         tools.readHistory(request)
-        val ops = """[{"op":"set_data_source","name":"kd","query":{"source":"feed","filters":{"channelIn":["Kotlin Daily"]}}},${section("kd", "kd")}]"""
+        val ops = """[{"op":"set_data_source","name":"kd","query":{"source":"feed","filters":{"channelIn":["Kotlin Daily"]}}},${section(
+            "kd",
+            "kd"
+        )}]"""
         val shown = tools.call("propose_changes", """{"ops":$ops,"summary":"Added the latest from Kotlin Daily."}""", request)
         assertNotNull(shown.proposal, shown.content)
     }
@@ -97,7 +109,10 @@ class ProposalGuardsTest {
         val request = "Show me videos similar to the most recent Rust video in search."
         val tools = tools()
         tools.call("preview_query", """{"query":{"source":"search","params":{"text":"rust"}}}""", request)
-        val ops = """[{"op":"set_data_source","name":"similar","query":{"source":"related","params":{"videoId":"r1"}}},${section("similar", "similar")}]"""
+        val ops = """[{"op":"set_data_source","name":"similar","query":{"source":"related","params":{"videoId":"r1"}}},${section(
+            "similar",
+            "similar"
+        )}]"""
         val shown = tools.call("propose_changes", """{"ops":$ops,"summary":"Added videos like Rust video 1."}""", request)
         assertNotNull(shown.proposal, shown.content)
     }
@@ -107,7 +122,10 @@ class ProposalGuardsTest {
         val request = "Add a section of videos like Knife skills to Home."
         val tools = tools()
         tools.readHistory(request)
-        val ops = """[{"op":"set_data_source","name":"like","query":{"source":"related","params":{"videoId":"cook1"}}},${section("like", "like")}]"""
+        val ops = """[{"op":"set_data_source","name":"like","query":{"source":"related","params":{"videoId":"cook1"}}},${section(
+            "like",
+            "like"
+        )}]"""
         val shown = tools.call("propose_changes", """{"ops":$ops,"summary":"Added videos like Knife skills."}""", request)
         assertNotNull(shown.proposal, shown.content)
     }
@@ -130,7 +148,11 @@ class ProposalGuardsTest {
         assertTrue("reused_items" in second.content && "Basics" in second.content && "Ownership" in second.content, second.content)
 
         // Its own videos are fine, even with one in common.
-        val distinct = tools.call("propose_changes", """{"part":"1","actions":[${topic("ownership", "Ownership", listOf("r4", "r5"))}]}""", request)
+        val distinct = tools.call(
+            "propose_changes",
+            """{"part":"1","actions":[${topic("ownership", "Ownership", listOf("r4", "r5"))}]}""",
+            request
+        )
         assertTrue(distinct.content.startsWith("{\"ok\":true"), distinct.content)
     }
 
@@ -247,7 +269,8 @@ class ProposalGuardsTest {
         tools.readHistory(request)
         val refused = tools.call(
             "propose_changes",
-            tune("""{"id":"top","match":{"channels":["Kotlin Daily"]},"amount":"more"}""") + ""","summary":"More from your top channels."}""",
+            tune("""{"id":"top","match":{"channels":["Kotlin Daily"]},"amount":"more"}""") +
+                ""","summary":"More from your top channels."}""",
             request,
         )
         assertNull(refused.proposal, refused.content)

@@ -223,7 +223,8 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         requiredParams = listOf("videoId"),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
         maxLimit = 50,
-        description = "Videos related to one video; videoId \"user.lastFinishedVideo\" follows the last video the user finished. Usually one provider page; up to 50 rows; no sort.",
+        description = "Videos related to one video; videoId \"user.lastFinishedVideo\" follows the last video the " +
+            "user finished. Usually one provider page; up to 50 rows; no sort.",
     ),
     SourceCapability(
         name = Sources.TRENDING,

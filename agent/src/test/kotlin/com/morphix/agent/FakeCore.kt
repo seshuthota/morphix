@@ -29,7 +29,10 @@ class FakeCore(
     override fun observe(query: Query): Flow<QueryState> {
         observed += query
         val kept = rows[query.source].orEmpty().filter { matches(it, query) }
-        return flowOf(QueryState.Loading, QueryState.Data(kept.take(query.limit), null, rules = if (query.rules.isEmpty()) emptyList() else rules))
+        return flowOf(
+            QueryState.Loading,
+            QueryState.Data(kept.take(query.limit), null, rules = if (query.rules.isEmpty()) emptyList() else rules)
+        )
     }
 
     /**

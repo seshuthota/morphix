@@ -112,7 +112,8 @@ internal object ProposalGuards {
         if (frozen.isEmpty()) return emptyList()
         val hint = "A query keeps the values written into it; it does not follow the user. Use what follows them by " +
             "itself: filters.channelSet mostWatched, neverWatched or subscribed; related with videoId " +
-            "\"user.lastFinishedVideo\"; recommended for their taste. If none fits, mark this part unsupported with a one-line reason, for example \"The app cannot follow " +
+            "\"user.lastFinishedVideo\"; recommended for their taste. If none fits, mark this part unsupported with a " +
+            "one-line reason, for example \"The app cannot follow " +
             "your latest search.\" A fixed list may stay on the card only if that reason says it will not update."
         fun message(what: String, refs: List<Int>) =
             "'$what' speaks of something that changes, but ${refs.joinToString { "op:$it" }} fixes " +

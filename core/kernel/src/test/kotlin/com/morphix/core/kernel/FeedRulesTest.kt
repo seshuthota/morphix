@@ -22,7 +22,8 @@ class FeedRulesTest {
     private val now = System.currentTimeMillis()
 
     private val history = FakeHistoryRepository().apply {
-        historyFlow.value = listOf(HistoryEntry("seed", "Seed", durationMs = 1000, positionMs = 1000, lastWatchedAt = now, completedAt = now))
+        historyFlow.value =
+            listOf(HistoryEntry("seed", "Seed", durationMs = 1000, positionMs = 1000, lastWatchedAt = now, completedAt = now))
     }
 
     private fun video(id: String, title: String, durationSec: Long? = 600): VideoItem =
@@ -42,7 +43,11 @@ class FeedRulesTest {
 
     @Test
     fun `less keeps a subject to one in ten without hiding it`() = runTest {
-        val source = FakeVideoSource().offer((1..20).map { video("n$it", "Seed news $it") } + (1..30).map { video("o$it", "Seed cooking $it") })
+        val source = FakeVideoSource().offer(
+            (1..20).map {
+                video("n$it", "Seed news $it")
+            } + (1..30).map { video("o$it", "Seed cooking $it") }
+        )
         val rule = FeedRule("less_news", RuleMatch(about = listOf("news", "politics")), amount = RuleAmount.Less)
         val state = list(source, rule)
         assertTrue("still there: ${state.titles()}", state.titles().any { "news" in it })
@@ -75,7 +80,9 @@ class FeedRulesTest {
     @Test
     fun `more from a named channel fetches its uploads and keeps the channel gap`() = runTest {
         val uploads = (1..10).map {
-            com.morphix.core.model.SearchResultItem.Video(video("v$it", "Physics $it").copy(channelId = "UCver", channelName = "Veritasium"))
+            com.morphix.core.model.SearchResultItem.Video(
+                video("v$it", "Physics $it").copy(channelId = "UCver", channelName = "Veritasium")
+            )
         }
         val channel = com.morphix.core.model.SearchResultItem.Channel(
             com.morphix.core.model.ChannelSummary("UCver", "https://youtube.com/@veritasium", "Veritasium")

@@ -101,3 +101,26 @@ exist (blocks 1 and 6).
 Live eval after the guards (full run, 2026-12-22, DeepSeek V4.1 Flash): 96/98, false completion 0/86.
 The two failures are "unfinished tutorials dashboard" and "course autoplay". Set `MORPHIX_EVAL_TPM=200000`
 for this provider: the default of 6,000 tokens a minute is Groq's limit and makes the run take hours.
+
+## Feed rules (2026-12-22)
+
+Block 1 is built (`docs/p11-feed-rules.md`). Re-run of its seven requests on DeepSeek V4.1 Flash, ops read by
+hand. All seven build what they say:
+
+| Request | Built |
+|---|---|
+| Less news | rule: `about` news, politics, `less` (was a hard filter) |
+| More long-form | rule: at least 20 minutes, `more` (was a hard filter) |
+| More from two channels | rule: `channels` Veritasium, Kurzgesagt, `more` |
+| One music video per five | rule: `every` 6 from Trending music |
+| Discover | For you with `channelSet` neverWatched (was today's channels, copied) |
+| Deep dives | For you with `channelSet` mostWatched, 20 minutes or more (was only the length) |
+| Similar to last finished | `related` to `user.lastFinishedVideo` (was one fixed video) |
+
+This checks what the Assistant writes, against canned rows. What the rules do to a real feed is covered by unit
+tests (`FeedRulesTest`, `LiveValuesTest`) and still has to be seen on the phone.
+
+The Rust-course and "liked music" gaps are unchanged: they need blocks 4 and 5.
+
+The survey and the eval run faster with several workers: `MORPHIX_SURVEY_WORKERS=5`, and for the eval the same key
+listed four times in `OPENAI_COMPAT_API_KEY` (one worker per key).

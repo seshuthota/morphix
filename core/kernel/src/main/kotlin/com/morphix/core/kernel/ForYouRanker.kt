@@ -250,7 +250,8 @@ internal object ForYouRanker {
         justShown: Set<String> = emptySet()
     ): List<Scored> = arrange(
         score(
-            seeds, related, uploads, affinity, subscribed, excluded, now, topics, hiddenChannels, dislikedChannels, fatigue, jitter, channelNames
+            seeds, related, uploads, affinity, subscribed, excluded, now,
+            topics, hiddenChannels, dislikedChannels, fatigue, jitter, channelNames
         ),
         now,
         size,
