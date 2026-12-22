@@ -62,6 +62,10 @@ enum class CardStyle { Standard, Compact, Large, Grid, Feed }
 
 internal val LocalCardProgress = compositionLocalOf<Float?> { null }
 
+internal data class PartCard(val caption: String?, val badge: String?, val done: Boolean)
+
+internal val LocalPartCard = compositionLocalOf<PartCard?> { null }
+
 private val CompactThumbnailWidth = 140.dp
 private val LargeAvatarSize = 40.dp
 private val StandardAvatarSize = 36.dp
@@ -82,7 +86,13 @@ fun VideoCard(
     modifier: Modifier = Modifier,
     /** Watched share in `[0, 1]`; drawn as a bar on the thumbnail when non-null and positive. */
     progress: Float? = null,
-    menu: (@Composable () -> Unit)? = null
+    menu: (@Composable () -> Unit)? = null,
+    /** The video's title under a part title. Null on a whole video. */
+    partCaption: String? = null,
+    /** Time range drawn instead of the duration. Null on a whole video. */
+    partBadge: String? = null,
+    /** A tick on a part that is done. */
+    partDone: Boolean = false,
 ) {
     val sized = props.maxWidth?.let { modifier.widthIn(max = it) } ?: modifier
     val shape = RoundedCornerShape(props.cornerRadius + SurfacePadding)
@@ -104,7 +114,12 @@ fun VideoCard(
                 .clickable(onClick = onClick)
                 .padding(SurfacePadding)
     }
-    CompositionLocalProvider(LocalCardProgress provides progress) {
+    val part = if (partCaption != null || partBadge != null || partDone) {
+        PartCard(partCaption, partBadge, partDone)
+    } else {
+        null
+    }
+    CompositionLocalProvider(LocalCardProgress provides progress, LocalPartCard provides part) {
         when (props.style) {
             CardStyle.Standard -> StandardVideoCard(props, video, onChannelClick, surfaced, menu)
 
@@ -330,14 +345,25 @@ private fun ReasonText(reason: String?, modifier: Modifier = Modifier) {
 
 @Composable
 private fun VideoTitle(title: String, maxLines: Int, style: TextStyle, modifier: Modifier = Modifier) {
-    Text(
-        text = title,
-        style = style,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
-    )
+    Column(modifier) {
+        Text(
+            text = title,
+            style = style,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+        LocalPartCard.current?.caption?.takeIf { it.isNotBlank() }?.let { caption ->
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
 }
 
 @Composable

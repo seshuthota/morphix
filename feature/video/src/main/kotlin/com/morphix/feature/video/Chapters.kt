@@ -1,7 +1,19 @@
 package com.morphix.feature.video
 
 import com.morphix.core.model.Chapter
+import com.morphix.core.model.coveredMs
+import com.morphix.core.model.partIsDone
 import java.util.Locale
+
+/** One chapter the user asked to save, with the end the next chapter or the video supplies. */
+data class ChapterSave(val startMs: Long, val endMs: Long?, val title: String)
+
+/** The next chapter's start, or the video's length when this is the last chapter. */
+fun Chapter.toSave(chapters: List<Chapter>, durationSec: Long?): ChapterSave {
+    val index = chapters.indexOfFirst { it.startMs == startMs }
+    val end = chapters.getOrNull(index + 1)?.startMs ?: durationSec?.times(1_000L)
+    return ChapterSave(startMs, end, title)
+}
 
 /** How many description timestamps the chips under the description show. The full list is uncapped. */
 const val DESCRIPTION_CHAPTER_CHIPS = 12
@@ -17,6 +29,24 @@ fun formatTimestamp(seconds: Int): String {
     } else {
         String.format(Locale.US, "%d:%02d", minutes, rest)
     }
+}
+
+/**
+ * Chapters whose own stretch is 90% played, plus starts ticked by hand.
+ * A jump into a later chapter does not mark the ones it skipped. Fewer than two chapters mark nothing.
+ */
+fun doneChapterStarts(
+    chapters: List<Chapter>,
+    spans: List<Pair<Long, Long>>,
+    durationMs: Long?,
+    handDone: Set<Long> = emptySet(),
+): Set<Long> {
+    if (chapters.size < 2) return emptySet()
+    return chapters.mapIndexedNotNull { index, chapter ->
+        val end = chapters.getOrNull(index + 1)?.startMs ?: durationMs
+        val played = end != null && partIsDone(coveredMs(spans, chapter.startMs, end), chapter.startMs, end)
+        if (played || chapter.startMs in handDone) chapter.startMs else null
+    }.toSet()
 }
 
 /** The chapter a position falls in, or null before the first chapter starts. Chapters are in start order. */

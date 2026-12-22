@@ -145,6 +145,13 @@ internal fun VideoListSpec.cardProps(cornerRadius: androidx.compose.ui.unit.Dp):
     cornerRadius = cornerRadius
 )
 
+/** `12:34–18:00` for a part, or just the start when it is a moment. */
+internal fun partRange(part: com.morphix.core.api.Part): String {
+    val start = com.morphix.core.designsystem.text.Formatters.formatDurationMs(part.startMs) ?: "0:00"
+    val end = part.endMs?.let { com.morphix.core.designsystem.text.Formatters.formatDurationMs(it) }
+    return if (end == null) start else "$start–$end"
+}
+
 internal fun DataRow.Video.progress(): Float? {
     val duration = durationSec?.takeIf { it > 0 } ?: return null
     if (watchState != WatchState.InProgress || positionMs <= 0) return null
@@ -192,11 +199,15 @@ private fun RenderedVideoCard(
     val addToCollection = actions.onAddToCollection
     val queue = actions.onQueue
     val likes = com.morphix.core.designsystem.component.LocalVideoLikes.current
+    val part = row.part
     VideoCard(
         props = spec.cardProps(tokens.cornerRadius).copy(reason = row.reason).let { if (inset) it.copy(inset = true) else it },
         video = row.toVideoItem(),
         onClick = { actions.onItemClick(nodeId, row) },
         progress = if (spec.showProgress) row.progress() else null,
+        partCaption = part?.videoTitle,
+        partBadge = part?.let { partRange(it) },
+        partDone = part != null && row.watchState == WatchState.Completed,
         modifier = modifier.testTag("video:$nodeId:${row.id}"),
         menu = if (hasMenu) {
             {

@@ -860,9 +860,19 @@ class MorphixKernelTest {
         val collections = FakeCollectionRepository()
         val kernel = testKernel(playback = playback, collections = collections)
         val events = mutableListOf<AppEvent>()
-        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { kernel.events.collect { events += it } }
+        val commands = mutableListOf<UiCommand>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            launch { kernel.events.collect { events += it } }
+            launch { kernel.commands.collect { commands += it } }
+        }
 
         assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddPart()))
+        val saved = commands.filterIsInstance<UiCommand.ShowMessage>().single()
+        assertEquals("Saved this moment", saved.text)
+        assertEquals(
+            Action.CollectionRemoveItem(BuiltInCollections.MOMENTS, "v1", "v1@754000"),
+            saved.action,
+        )
         assertEquals(listOf("v1@754000"), collections.items[BuiltInCollections.MOMENTS]?.toList())
         assertEquals("Moments", collections.collections[BuiltInCollections.MOMENTS]?.name)
         assertEquals("Middle", collections.partTitles[BuiltInCollections.MOMENTS to "v1@754000"])

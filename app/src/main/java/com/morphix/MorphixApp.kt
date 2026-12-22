@@ -231,6 +231,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         var pendingSearch by remember { mutableStateOf<String?>(null) }
         var fullscreen by remember { mutableStateOf(false) }
         var addToCollectionVideo by remember { mutableStateOf<String?>(null) }
+        var saveChapters by remember { mutableStateOf<List<ChapterDraft>?>(null) }
         var managedCollection by remember { mutableStateOf<Pair<Row.Collection, CollectionChangeKind>?>(null) }
 
         val stack: NavBackStack<NavKey> = stacks.getValue(tab.id)
@@ -632,6 +633,12 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                     onFullscreenChange = { fullscreen = it },
                                     videoScreen = experience.videoScreen,
                                     onAddToCollection = { videoId -> addToCollectionVideo = videoId },
+                                    onSaveMoment = { viewModel.perform(Action.CollectionAddPart()) },
+                                    onSaveChapters = { saves ->
+                                        saveChapters = saves.map {
+                                            ChapterDraft(destination.videoId, it.startMs, it.endMs, it.title)
+                                        }
+                                    },
                                     onQueue = { videoId, next ->
                                         viewModel.perform(if (next) Action.QueuePlayNext(videoId) else Action.QueueAdd(videoId))
                                     }
@@ -689,6 +696,13 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
 
         addToCollectionVideo?.let { videoId ->
             AddToCollectionSheet(videoId = videoId, onDismiss = { addToCollectionVideo = null })
+        }
+        saveChapters?.let { parts ->
+            AddToCollectionSheet(
+                videoId = parts.first().videoId,
+                parts = parts,
+                onDismiss = { saveChapters = null },
+            )
         }
 
         managedCollection?.let { (collection, change) ->

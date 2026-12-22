@@ -51,6 +51,9 @@ interface HistoryDao {
     @Query("SELECT * FROM watched_spans WHERE videoId = :videoId ORDER BY startMs")
     suspend fun spans(videoId: String): List<WatchedSpanEntity>
 
+    @Query("SELECT * FROM watched_spans WHERE videoId = :videoId ORDER BY startMs")
+    fun observeSpans(videoId: String): Flow<List<WatchedSpanEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSpans(rows: List<WatchedSpanEntity>)
 

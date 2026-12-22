@@ -105,6 +105,12 @@ interface CollectionDao {
     suspend fun partsOf(videoId: String): List<PartRow>
 
     @Query(
+        "SELECT startMs FROM collection_items WHERE videoId = :videoId " +
+            "AND startMs IS NOT NULL AND doneAt IS NOT NULL",
+    )
+    fun observeDonePartStarts(videoId: String): Flow<List<Long>>
+
+    @Query(
         "UPDATE collection_items SET watchedMs = :watchedMs, doneAt = :doneAt " +
             "WHERE collectionId = :collectionId AND itemId = :itemId",
     )

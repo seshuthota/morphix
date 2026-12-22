@@ -116,6 +116,10 @@ fun VideoScreen(
     /** Order/visibility and player defaults from the Experience Definition. */
     videoScreen: com.morphix.runtime.definition.VideoScreenSpec = com.morphix.runtime.definition.VideoScreenSpec(),
     onAddToCollection: ((videoId: String) -> Unit)? = null,
+    /** Saves the playing moment into Moments and offers Undo. */
+    onSaveMoment: (() -> Unit)? = null,
+    /** Saves one chapter, or every chapter, into a collection the user picks. */
+    onSaveChapters: ((List<ChapterSave>) -> Unit)? = null,
     /** "Play next" ([Boolean] true) or "Add to queue" for a related video; null hides the menu. */
     onQueue: ((videoId: String, next: Boolean) -> Unit)? = null,
     viewModel: VideoViewModel = hiltViewModel()
@@ -406,6 +410,7 @@ fun VideoScreen(
                                         onChannelClick = onChannelClick,
                                         onToggleSubscription = viewModel::toggleSubscription,
                                         onAddToCollection = onAddToCollection?.let { add -> { add(details.video.id) } },
+                                        onSaveMoment = onSaveMoment,
                                         onMore = if (descriptionInSheet) {
                                             { descriptionOpen = true }
                                         } else {
@@ -420,6 +425,13 @@ fun VideoScreen(
                                             chapters = chapters,
                                             positionMs = state.playback.positionMs,
                                             onSeekTo = viewModel::seekTo,
+                                            doneStarts = state.doneChapterStarts,
+                                            onSaveChapter = onSaveChapters?.let { save ->
+                                                { chapter -> save(listOf(chapter.toSave(chapters, details.video.durationSec))) }
+                                            },
+                                            onSaveAll = onSaveChapters?.let { save ->
+                                                { save(chapters.map { it.toSave(chapters, details.video.durationSec) }) }
+                                            },
                                         )
                                     }
                                 }
@@ -728,6 +740,7 @@ internal fun VideoInfoSection(
     onChannelClick: (String) -> Unit,
     onToggleSubscription: () -> Unit,
     onAddToCollection: (() -> Unit)? = null,
+    onSaveMoment: (() -> Unit)? = null,
     /** Opens the description; null when the definition hides it, which also drops "more". */
     onMore: (() -> Unit)? = null
 ) {
@@ -790,7 +803,12 @@ internal fun VideoInfoSection(
             Spacer(Modifier.width(12.dp))
             SubscribePill(isSubscribed = isSubscribed, onClick = onToggleSubscription)
             Spacer(Modifier.weight(1f))
-            VideoActions(videoId = video.id, videoUrl = video.url, onAddToCollection = onAddToCollection)
+            VideoActions(
+                videoId = video.id,
+                videoUrl = video.url,
+                onAddToCollection = onAddToCollection,
+                onSaveMoment = onSaveMoment,
+            )
         }
     }
 }
@@ -823,7 +841,12 @@ private fun SubscribePill(isSubscribed: Boolean, onClick: () -> Unit) {
  * phone; YouTube's own like count is in the line under the title.
  */
 @Composable
-private fun VideoActions(videoId: String, videoUrl: String, onAddToCollection: (() -> Unit)?) {
+private fun VideoActions(
+    videoId: String,
+    videoUrl: String,
+    onAddToCollection: (() -> Unit)?,
+    onSaveMoment: (() -> Unit)?,
+) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
@@ -849,6 +872,15 @@ private fun VideoActions(videoId: String, videoUrl: String, onAddToCollection: (
             Icon(Icons.Filled.MoreHoriz, contentDescription = "More actions")
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (onSaveMoment != null) {
+                DropdownMenuItem(
+                    text = { Text("Save this moment") },
+                    onClick = {
+                        menuOpen = false
+                        onSaveMoment()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Copy link") },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },

@@ -224,6 +224,8 @@ class CollectionRepositoryImpl @Inject constructor(
         next.toSaved(collection.type)
     }
 
+    override fun observeDonePartStarts(videoId: String): Flow<List<Long>> = dao.observeDonePartStarts(videoId)
+
     override suspend fun partsOf(videoId: String): List<SavedPart> = withContext(Dispatchers.IO) {
         dao.partsOf(videoId).map { row ->
             SavedPart(row.collectionId, row.collectionType, row.itemId, row.videoId, row.startMs, row.endMs, row.doneAt)

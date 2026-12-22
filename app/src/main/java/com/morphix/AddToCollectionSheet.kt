@@ -2,7 +2,6 @@ package com.morphix
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
@@ -43,6 +43,7 @@ import com.morphix.core.api.ActionResult
 import com.morphix.core.api.MorphixCore
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
+import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
@@ -75,19 +76,44 @@ class AddToCollectionViewModel @Inject constructor(
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
 
-    fun add(videoId: String, collectionId: String, onDone: () -> Unit) {
+    fun add(videoId: String, collectionId: String, parts: List<ChapterDraft>?, onDone: () -> Unit) {
         viewModelScope.launch {
-            when (val result = core.perform(Action.CollectionAddItem(collectionId = collectionId, videoId = videoId))) {
-                is ActionResult.Ok -> {
-                    _message.value = "Added to collection"
-                    onDone()
+            if (parts.isNullOrEmpty()) {
+                when (val result = core.perform(Action.CollectionAddItem(collectionId = collectionId, videoId = videoId))) {
+                    is ActionResult.Ok -> {
+                        _message.value = "Added to collection"
+                        onDone()
+                    }
+
+                    is ActionResult.Rejected -> _message.value = "Could not add: ${result.message}"
                 }
-                is ActionResult.Rejected -> _message.value = "Could not add: ${result.message}"
+            } else {
+                addParts(collectionId, parts, onDone)
             }
         }
     }
 
-    fun createAndAdd(videoId: String, name: String, type: String?, onDone: () -> Unit) {
+    private suspend fun addParts(collectionId: String, parts: List<ChapterDraft>, onDone: () -> Unit) {
+        for (part in parts) {
+            val result = core.perform(
+                Action.CollectionAddPart(
+                    collectionId = collectionId,
+                    videoId = part.videoId,
+                    startMs = part.startMs,
+                    endMs = part.endMs,
+                    title = part.title,
+                ),
+            )
+            if (result is ActionResult.Rejected && result.code != RejectCodes.ALREADY_DONE) {
+                _message.value = "Could not add: ${result.message}"
+                return
+            }
+        }
+        _message.value = if (parts.size == 1) "Saved to collection" else "Saved ${parts.size} chapters"
+        onDone()
+    }
+
+    fun createAndAdd(videoId: String, name: String, type: String?, parts: List<ChapterDraft>?, onDone: () -> Unit) {
         val clean = name.trim()
         if (clean.isEmpty()) {
             _message.value = "Give the collection a name"
@@ -100,9 +126,10 @@ class AddToCollectionViewModel @Inject constructor(
                     if (id == null) {
                         _message.value = "Collection created, but no id came back"
                     } else {
-                        add(videoId, id, onDone)
+                        add(videoId, id, parts, onDone)
                     }
                 }
+
                 is ActionResult.Rejected -> _message.value = "Could not create: ${result.message}"
             }
         }
@@ -113,6 +140,9 @@ class AddToCollectionViewModel @Inject constructor(
     }
 }
 
+/** One chapter to save. [endMs] null is the last chapter when the video length is unknown. */
+data class ChapterDraft(val videoId: String, val startMs: Long, val endMs: Long?, val title: String)
+
 /**
  * Native "Add to collection" sheet (plan §4.4). Reachable from every video card's overflow menu
  * and from the video screen, so adding a video never depends on the definition.
@@ -122,6 +152,7 @@ class AddToCollectionViewModel @Inject constructor(
 fun AddToCollectionSheet(
     videoId: String,
     onDismiss: () -> Unit,
+    parts: List<ChapterDraft>? = null,
     viewModel: AddToCollectionViewModel = hiltViewModel(),
 ) {
     val collections by viewModel.collections.collectAsStateWithLifecycle()
@@ -133,7 +164,12 @@ fun AddToCollectionSheet(
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text("Add to collection", style = MaterialTheme.typography.titleLarge)
+            val heading = when {
+                parts == null -> "Add to collection"
+                parts.size > 1 -> "Save all chapters"
+                else -> "Save to collection"
+            }
+            Text(heading, style = MaterialTheme.typography.titleLarge)
             message?.let {
                 Text(
                     text = it,
@@ -146,7 +182,7 @@ fun AddToCollectionSheet(
                 items(collections, key = { it.id }) { collection ->
                     Row(
                         modifier = Modifier.fillMaxWidth()
-                            .clickable { viewModel.add(videoId, collection.id) { onDismiss() } }
+                            .clickable { viewModel.add(videoId, collection.id, parts) { onDismiss() } }
                             .padding(vertical = 12.dp)
                             .testTag("collection-pick:${collection.id}"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -192,7 +228,7 @@ fun AddToCollectionSheet(
                     modifier = Modifier.weight(1f).testTag("collection-new-name"),
                 )
                 Button(
-                    onClick = { viewModel.createAndAdd(videoId, name, selectedType) { onDismiss() } },
+                    onClick = { viewModel.createAndAdd(videoId, name, selectedType, parts) { onDismiss() } },
                     enabled = name.isNotBlank(),
                     modifier = Modifier.testTag("collection-create"),
                 ) {

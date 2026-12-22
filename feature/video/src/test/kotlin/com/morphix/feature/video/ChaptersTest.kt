@@ -41,6 +41,14 @@ class ChaptersTest {
     }
 
     @Test
+    fun `a chapter is done only from its own stretch`() {
+        val chapters = listOf(Chapter("Intro", 0), Chapter("Setup", 10_000), Chapter("Demo", 20_000))
+        assertEquals(setOf(0L), doneChapterStarts(chapters, listOf(0L to 9_000L), durationMs = 30_000))
+        assertEquals(emptySet<Long>(), doneChapterStarts(chapters, listOf(18_000L to 19_500L), durationMs = 30_000))
+        assertEquals(setOf(20_000L), doneChapterStarts(chapters, emptyList(), durationMs = 30_000, handDone = setOf(20_000L)))
+        assertEquals(emptySet<Long>(), doneChapterStarts(listOf(Chapter("Only", 0)), listOf(0L to 9_000L), 10_000))
+    }
+
     fun `the chapters block is the item under the player, and missing when there is only one`() {
         val sections = listOf(
             VideoSectionId.Player,

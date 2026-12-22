@@ -9,6 +9,8 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoPreviews
+import com.morphix.data.local.CollectionRepository
+import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.youtube.DeArrowBranding
@@ -24,6 +26,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -69,6 +73,8 @@ data class VideoUiState(
     val playback: PlaybackInfo = PlaybackInfo(),
     /** The card's title and thumbnail, shown while [details] load. */
     val preview: VideoPreviews.Preview? = null,
+    /** Chapter starts that are done, from played stretches or a hand tick. */
+    val doneChapterStarts: Set<Long> = emptySet(),
 )
 
 @HiltViewModel
@@ -82,6 +88,8 @@ class VideoViewModel @Inject constructor(
     private val downloads: VideoDownloads,
     private val deArrow: DeArrowClient,
     private val settingsRepository: SettingsRepository,
+    private val historyRepository: HistoryRepository,
+    private val collectionRepository: CollectionRepository,
 ) : ViewModel() {
 
     /** The recent playback failures, for the error card's Copy log. */
@@ -138,22 +146,42 @@ class VideoViewModel @Inject constructor(
     private val replies = MutableStateFlow<Map<String, RepliesUiState>>(emptyMap())
 
     private var videoId: String = ""
+    private val shownVideoId = MutableStateFlow("")
 
     /** The last explicit start acted on, so it is applied once. */
     private var handledStart: Pair<String, Long>? = null
     private var commentsPage: PagedResult<CommentItem>? = null
     private var subscriptionJob: Job? = null
 
+    private val doneChapterStarts = shownVideoId.flatMapLatest { id ->
+        if (id.isBlank()) {
+            flowOf(emptySet())
+        } else {
+            combine(
+                historyRepository.observeSpans(id),
+                collectionRepository.observeDonePartStarts(id),
+                detailsState,
+            ) { spans, hand, details ->
+                val current = details.details?.takeIf { it.video.id == id }
+                doneChapterStarts(
+                    chapters = current?.chapters.orEmpty(),
+                    spans = spans,
+                    durationMs = current?.video?.durationSec?.times(1_000L),
+                    handDone = hand.toSet(),
+                )
+            }
+        }
+    }
+
     val uiState: StateFlow<VideoUiState> = combine(
         detailsState,
         commentsState,
         playbackController.playback,
         subscribed,
-        combine(descriptionExpanded, expandedComments, replies) { expanded, comments, replies ->
-            Triple(expanded, comments, replies)
+        combine(descriptionExpanded, expandedComments, replies, doneChapterStarts) { expanded, comments, replies, done ->
+            Extra(expanded, comments, replies, done)
         },
     ) { details, comments, playback, isSubscribed, extra ->
-        val (expanded, expandedComments, replies) = extra
         VideoUiState(
             videoId = videoId,
             details = details.details?.withBranding(details.branding),
@@ -161,16 +189,24 @@ class VideoViewModel @Inject constructor(
             error = details.error,
             preview = details.preview,
             isSubscribed = isSubscribed,
-            descriptionExpanded = expanded,
+            descriptionExpanded = extra.expanded,
             comments = comments.items,
             commentsLoading = comments.isLoading,
             commentsHasMore = comments.hasMore,
             commentsError = comments.error,
-            expandedComments = expandedComments,
-            replies = replies,
+            expandedComments = extra.comments,
+            replies = extra.replies,
             playback = playback,
+            doneChapterStarts = extra.done,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VideoUiState())
+
+    private data class Extra(
+        val expanded: Boolean,
+        val comments: Set<String>,
+        val replies: Map<String, RepliesUiState>,
+        val done: Set<Long>,
+    )
 
     /** The service's player, for rendering the surface. Owned by the media module. */
     val player = playbackController.player
@@ -202,6 +238,7 @@ class VideoViewModel @Inject constructor(
             return
         }
         videoId = newVideoId
+        shownVideoId.value = newVideoId
         commentsState.value = CommentsState()
         commentsPage = null
         expandedComments.value = emptySet()

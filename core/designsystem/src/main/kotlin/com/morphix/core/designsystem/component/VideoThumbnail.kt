@@ -68,6 +68,15 @@ internal fun VideoThumbnail(
                 contentColor = MediaScrimContent,
             )
         }
+        val part = LocalPartCard.current
+        if (part?.done == true) {
+            MediaBadge(
+                text = "Done",
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).testTag("part-done"),
+                containerColor = MediaScrim,
+                contentColor = MediaScrimContent,
+            )
+        }
         if (video.isLive) {
             MediaBadge(
                 text = "LIVE",
@@ -76,9 +85,10 @@ internal fun VideoThumbnail(
                 contentColor = MaterialTheme.colorScheme.onError,
             )
         } else if (props.showDuration) {
-            VideoUiText.durationLabel(video)?.let { duration ->
+            val duration = part?.badge ?: VideoUiText.durationLabel(video)
+            duration?.let {
                 MediaBadge(
-                    text = duration,
+                    text = it,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
                     containerColor = MediaScrim,
                     contentColor = MediaScrimContent,

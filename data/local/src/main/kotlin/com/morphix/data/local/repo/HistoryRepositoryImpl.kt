@@ -109,6 +109,9 @@ class HistoryRepositoryImpl @Inject constructor(
         dao.spans(videoId).map { it.startMs to it.endMs }
     }
 
+    override fun observeSpans(videoId: String): Flow<List<Pair<Long, Long>>> =
+        dao.observeSpans(videoId).map { rows -> rows.map { it.startMs to it.endMs } }
+
     override suspend fun replaceSpans(videoId: String, spans: List<Pair<Long, Long>>) = withContext(Dispatchers.IO) {
         database.withTransaction {
             dao.clearSpans(videoId)

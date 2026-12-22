@@ -267,6 +267,9 @@ interface HistoryRepository {
     /** Stretches of [videoId] that were really played, as [start, end). */
     suspend fun spans(videoId: String): List<Pair<Long, Long>>
 
+    /** Live stretches of [videoId]. Empty until a repository stores them. */
+    fun observeSpans(videoId: String): Flow<List<Pair<Long, Long>>> = kotlinx.coroutines.flow.flowOf(emptyList())
+
     /** Replaces the stored stretches of [videoId]. Overlaps are already merged. */
     suspend fun replaceSpans(videoId: String, spans: List<Pair<Long, Long>>)
 }
@@ -359,6 +362,9 @@ interface CollectionRepository {
 
     /** Every part of [videoId], in every collection. Moments have a null end. */
     suspend fun partsOf(videoId: String): List<SavedPart>
+
+    /** Starts of parts the user or playback has marked done. Empty until a repository stores them. */
+    fun observeDonePartStarts(videoId: String): Flow<List<Long>> = kotlinx.coroutines.flow.flowOf(emptyList())
 
     /**
      * Stores how much of a part was played. [done] sets doneAt once and keeps the first time;

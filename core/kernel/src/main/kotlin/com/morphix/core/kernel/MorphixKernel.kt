@@ -810,6 +810,15 @@ class MorphixKernel @Inject constructor(
         emit(AppEvent.CollectionChanged(collectionId, CollectionChange.ItemAdded, videoId, itemId))
         if (endMs != null) {
             partProgress.catchUp(SavedPart(collectionId, null, itemId, videoId, startMs, endMs, null))
+        } else {
+            // Best effort: saving already succeeded, even when no screen is up to show Undo.
+            publish(
+                UiCommand.ShowMessage(
+                    "Saved this moment",
+                    actionLabel = "Undo",
+                    action = Action.CollectionRemoveItem(collectionId, videoId, itemId),
+                ),
+            )
         }
         return ActionResult.Ok()
     }
