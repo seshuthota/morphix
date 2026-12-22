@@ -98,5 +98,6 @@ Still not caught: an empty collection described as filled, and a wording claim (
 most", "liked") with no frozen value behind it. Both shrink once feed rules and watch statistics
 exist (blocks 1 and 6).
 
-Live eval after the guards: the run was stopped by the host for low memory after 24 of 98 cases;
-all 24 passed. A full run is still to do.
+Live eval after the guards (full run, 2026-12-22, DeepSeek V4.1 Flash): 96/98, false completion 0/86.
+The two failures are "unfinished tutorials dashboard" and "course autoplay". Set `MORPHIX_EVAL_TPM=200000`
+for this provider: the default of 6,000 tokens a minute is Groq's limit and makes the run take hours.

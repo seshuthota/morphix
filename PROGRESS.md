@@ -1,8 +1,15 @@
 # Morphix — progress
 
-Last updated: 2026-12-09 (P11 overclaim guards)
+Last updated: 2026-12-22 (P11 feed rules, step 1)
 Branch: `phase10` (from `phase9`; nothing pushed)
 
+
+## P11 step 2 — feed rules (in progress, on `phase10`)
+
+Plan: `docs/p11-feed-rules.md`. Built so far: For you gathers and scores its candidates once and
+arranges each list from them, so several lists on one screen no longer push each other's videos
+down or overwrite each other's saved list, and a list's filters choose among every candidate
+instead of the 200 left after the mix. Kernel and data tests pass; not yet checked on the phone.
 
 ## P11 step 1 — overclaim guards (2026-12-09, on `phase10`)
 
@@ -10,7 +17,7 @@ Branch: `phase10` (from `phase9`; nothing pushed)
 change no longer removes a list to give it a menu. `ProposalGuards` (2feec6a) refuses frozen
 snapshots, the same videos in several new collections, and screens, tabs or nodes removed when the
 request asks for no removal. Agent and definition tests pass. Survey re-run and live eval results
-are in `docs/p11-survey.md` (live eval stopped by low memory at 24/98, all passed). Next: feed rules.
+are in `docs/p11-survey.md` (full live eval on 2026-12-22: 96/98, false completion 0/86).
 
 ## Watch position and "done" (2026-11-25, on `phase10`)
 
