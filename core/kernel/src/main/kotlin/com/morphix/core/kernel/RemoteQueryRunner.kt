@@ -112,9 +112,10 @@ internal class RemoteQueryRunner(
                     FeedLog.d("observe: start, fresh=$fresh")
                     // The last list fills an empty screen at once; the new one is offered when it
                     // is ready. A screen already showing a list (pull-to-refresh) keeps it.
-                    val last = lastFeed()
-                    if (last.isNotEmpty()) {
-                        emit(pageOf(query, last).let { if (it is QueryState.Data) it.copy(saved = true) else it })
+                    val last = lastFeed(query)
+                    val saved = if (last.isEmpty()) null else pageOf(query, last) as? QueryState.Data
+                    if (saved != null && saved.rows.isNotEmpty()) {
+                        emit(saved.copy(saved = true))
                         FeedLog.d("observe: saved list ${last.size}, building")
                         emit(firstPage(query).held())
                         FeedLog.d("observe: new list emitted (held)")
@@ -195,11 +196,11 @@ internal class RemoteQueryRunner(
 
     private fun QueryState.held(): QueryState = if (this is QueryState.Data) copy(held = true) else this
 
-    private suspend fun lastFeed(): List<VideoItem> {
+    private suspend fun lastFeed(query: Query): List<VideoItem> {
         val feed = forYou ?: return emptyList()
         val history = historyRepository.history.first()
         val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
-        return feed.lastFeed(history, feedback)
+        return feed.lastFeed(history, feedback, listKey(query))
     }
 
     /** The first page of a list already in hand, paged like any remote result. */
@@ -299,7 +300,7 @@ internal class RemoteQueryRunner(
 
         Sources.TRENDING -> PagedRemotePager(videoSource.trending(query.params["category"])) { RemoteItem.Video(it) }
 
-        Sources.RECOMMENDED -> SingleRemotePager(recommended().map { RemoteItem.Video(it.item, it.reason) })
+        Sources.RECOMMENDED -> SingleRemotePager(recommended(query).map { RemoteItem.Video(it.item, it.reason) })
 
         else -> error("Source '${query.source}' is not remote")
     }
@@ -312,10 +313,10 @@ internal class RemoteQueryRunner(
      * feed caches its network inputs (related lists on the device, channels and trending for an
      * hour); rebuilds for unchanged inputs are already filtered out by [recommendedFlow].
      */
-    private suspend fun recommended(): List<RankedVideo> {
+    private suspend fun recommended(query: Query): List<RankedVideo> {
         val history = historyRepository.history.first()
         val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
-        return forYou?.build(history, feedback, fresh) ?: run {
+        return forYou?.build(history, feedback, fresh, forYouList(query)) ?: run {
             val watched = history.map { it.videoId }.toSet()
             val seen = mutableSetOf<String>()
             history.take(RECOMMENDED_SEEDS).map { it.videoId }
@@ -327,10 +328,28 @@ internal class RemoteQueryRunner(
         }
     }
 
+    /** Which For you list a query is. Shorts are never in For you, so hiding them changes nothing. */
+    private fun listKey(query: Query): String {
+        val filters = if (query.filters.isShort == false) query.filters.copy(isShort = null) else query.filters
+        return if (filters.isEmpty) ForYouList.MAIN else MorphixJson.encodeToString(filters)
+    }
+
+    /** The filters choose among every candidate, before the mix, not among what the mix left. */
+    private fun forYouList(query: Query): ForYouList {
+        val key = listKey(query)
+        if (key == ForYouList.MAIN) return ForYouList()
+        return ForYouList(key) { items -> rows(items.map { RemoteItem.Video(it) }, query).mapNotNull { (it as? Row.Video)?.id }.toSet() }
+    }
+
     private suspend fun process(items: List<RemoteItem>, query: Query): List<Row> {
+        synchronized(seen) { items.filterIsInstance<RemoteItem.Video>().forEach { seen[it.item.id] = it.item } }
+        return rows(items, query)
+    }
+
+    /** The items as rows, without those the filters drop. */
+    private suspend fun rows(items: List<RemoteItem>, query: Query): List<Row> {
         if (items.isEmpty()) return emptyList()
         val videos = items.filterIsInstance<RemoteItem.Video>().map { it.item }
-        synchronized(seen) { videos.forEach { seen[it.id] = it } }
         val snapshots = historyRepository.watchStates(videos.map { it.id })
         val contained = query.filters.inCollection?.let { collectionId ->
             collectionRepository.containedVideoIds(collectionId, videos.map { it.id })

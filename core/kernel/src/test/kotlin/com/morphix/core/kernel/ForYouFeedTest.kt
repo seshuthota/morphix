@@ -265,6 +265,38 @@ class ForYouFeedTest {
     }
 
     @Test
+    fun `two lists share one gathering and do not move each other's videos`() = runTest {
+        val source = FakeVideoSource().apply {
+            relatedVideos = (1..40).map { testVideo("r$it-rust1", uploadedAt = now - it * 60_000L).item }
+        }
+        val history = listOf(watched("rust1", 1))
+        fun feed(cache: FakeRelatedCacheRepository) =
+            ForYouFeed(source, cache, FakeFeedRepository(), FakeSubscriptionRepository(), clock = { now })
+        val alone = feed(FakeRelatedCacheRepository()).build(history).map { it.item.id }
+
+        var offered = 0
+        val even = ForYouList("even") { items ->
+            offered = items.size
+            items.map { it.id }.filter { id -> id.removePrefix("r").substringBefore('-').toInt() % 2 == 0 }.toSet()
+        }
+        val cache = FakeRelatedCacheRepository()
+        val feed = feed(cache)
+        val filtered = feed.build(history, list = even).map { it.item.id }
+        val calls = source.detailCalls
+        val main = feed.build(history).map { it.item.id }
+
+        assertEquals("the other list left For you as it is", alone, main)
+        assertEquals("nothing is fetched again for the second list", calls, source.detailCalls)
+        assertEquals("the filter sees every candidate", 40, offered)
+        assertEquals(20, filtered.size)
+        assertEquals("each list is saved apart", filtered, cache.lastFeed("even").map { it.id })
+        assertEquals(main, cache.lastFeed().map { it.id })
+
+        val again = feed.build(history, list = even).take(6).map { it.item.id }
+        assertTrue("its own refresh still brings new ones: $again", again.none { it in filtered.take(ForYouFeed.SHOWN_TOP) })
+    }
+
+    @Test
     fun `after a restart the top shown earlier today still goes down`() = runTest {
         val source = FakeVideoSource().apply {
             relatedVideos = (1..40).map { testVideo("r$it-rust1", uploadedAt = now - it * 60_000L).item }

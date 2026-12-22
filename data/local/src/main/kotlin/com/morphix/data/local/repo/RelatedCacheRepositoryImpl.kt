@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
@@ -22,6 +23,8 @@ class RelatedCacheRepositoryImpl @Inject constructor(
 
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(CachedVideo.serializer())
+
+    private val filteredSerializer = MapSerializer(String.serializer(), serializer)
 
     private val tagsSerializer = ListSerializer(String.serializer())
 
@@ -63,6 +66,7 @@ class RelatedCacheRepositoryImpl @Inject constructor(
     override suspend fun clear(): Unit = withContext(Dispatchers.IO) {
         dao.clear()
         settingsDao.put(com.morphix.data.local.db.SettingsEntity(LAST_FEED_KEY, "[]"))
+        settingsDao.put(com.morphix.data.local.db.SettingsEntity(FILTERED_FEEDS_KEY, "{}"))
         settingsDao.put(com.morphix.data.local.db.SettingsEntity(SHOWN_KEY, "{}"))
     }
 
@@ -75,12 +79,24 @@ class RelatedCacheRepositoryImpl @Inject constructor(
         settingsDao.put(com.morphix.data.local.db.SettingsEntity(SHOWN_KEY, json.encodeToString(shownSerializer, days)))
     }
 
-    override suspend fun saveLastFeed(items: List<VideoItem>): Unit = withContext(Dispatchers.IO) {
-        val json = json.encodeToString(serializer, items.take(LAST_FEED_SIZE).map(::CachedVideo))
-        settingsDao.put(com.morphix.data.local.db.SettingsEntity(LAST_FEED_KEY, json))
+    override suspend fun saveLastFeed(items: List<VideoItem>, list: String): Unit = withContext(Dispatchers.IO) {
+        val videos = items.take(LAST_FEED_SIZE).map(::CachedVideo)
+        if (list.isEmpty()) {
+            settingsDao.put(com.morphix.data.local.db.SettingsEntity(LAST_FEED_KEY, json.encodeToString(serializer, videos)))
+        } else {
+            // The newest last, so lists the user removed or changed drop out.
+            val kept = (filteredFeeds() - list + (list to videos)).entries.toList().takeLast(FILTERED_FEEDS).associate { it.toPair() }
+            settingsDao.put(com.morphix.data.local.db.SettingsEntity(FILTERED_FEEDS_KEY, json.encodeToString(filteredSerializer, kept)))
+        }
     }
 
-    override suspend fun lastFeed(): List<VideoItem> = withContext(Dispatchers.IO) {
+    private suspend fun filteredFeeds(): Map<String, List<CachedVideo>> {
+        val stored = settingsDao.get(FILTERED_FEEDS_KEY) ?: return emptyMap()
+        return runCatching { json.decodeFromString(filteredSerializer, stored) }.getOrDefault(emptyMap())
+    }
+
+    override suspend fun lastFeed(list: String): List<VideoItem> = withContext(Dispatchers.IO) {
+        if (list.isNotEmpty()) filteredFeeds()[list]?.let { videos -> return@withContext videos.map { it.toItem() } }
         val stored = settingsDao.get(LAST_FEED_KEY) ?: return@withContext emptyList()
         runCatching { json.decodeFromString(serializer, stored).map { it.toItem() } }.getOrDefault(emptyList())
     }
@@ -120,7 +136,11 @@ class RelatedCacheRepositoryImpl @Inject constructor(
         /** Rows nobody asked for in a month are dropped. */
         const val KEEP_MS = 30L * 24 * 60 * 60 * 1000
         const val LAST_FEED_KEY = "for_you_last_feed"
+        const val FILTERED_FEEDS_KEY = "for_you_last_filtered"
         const val LAST_FEED_SIZE = 200
+
+        /** Saved lists other than For you itself; the oldest goes first. */
+        const val FILTERED_FEEDS = 4
         const val SHOWN_KEY = "for_you_shown"
         val shownSerializer: kotlinx.serialization.KSerializer<Map<String, List<Long>>> =
             kotlinx.serialization.serializer<Map<String, List<Long>>>()

@@ -248,6 +248,45 @@ internal object ForYouRanker {
         channelNames: Map<String, String> = emptyMap(),
         /** The top of the list built a moment ago: a refresh moves these down. */
         justShown: Set<String> = emptySet()
+    ): List<Scored> = arrange(
+        score(
+            seeds, related, uploads, affinity, subscribed, excluded, now, topics, hiddenChannels, dislikedChannels, fatigue, jitter, channelNames
+        ),
+        now,
+        size,
+        justShown
+    )
+
+    /**
+     * One list out of the scored candidates: what it showed a moment ago goes down, then the mix.
+     * Several lists (For you, a Discover section) share one [score] and are arranged apart.
+     */
+    fun arrange(scored: List<Scored>, now: Long, size: Int = POOL_SIZE, justShown: Set<String> = emptySet()): List<Scored> = mix(
+        if (justShown.isEmpty()) {
+            scored
+        } else {
+            scored.map { if (it.item.id in justShown) it.copy(score = it.score - JUST_SHOWN_PENALTY) else it }
+                .sortedByDescending { it.score }
+        },
+        size,
+        now
+    )
+
+    /** Every candidate that may be shown, best first, before any list is made of them. */
+    internal fun score(
+        seeds: List<Seed>,
+        related: Map<String, List<VideoItem>>,
+        uploads: List<Candidate>,
+        affinity: List<ChannelAffinity>,
+        subscribed: Set<String>,
+        excluded: Set<String>,
+        now: Long,
+        topics: Map<String, SeedTopics> = emptyMap(),
+        hiddenChannels: Set<String> = emptySet(),
+        dislikedChannels: Set<String> = emptySet(),
+        fatigue: Map<String, Int> = emptyMap(),
+        jitter: Double = 0.0,
+        channelNames: Map<String, String> = emptyMap()
     ): List<Scored> {
         val day = Math.floorDiv(now, DAY_MS)
         val interests = interestTags(seeds, topics)
@@ -302,7 +341,7 @@ internal object ForYouRanker {
                     .groupingBy { it }.eachCount().filterValues { it >= limit }.keys
             }
 
-        val scored = items.values
+        return items.values
             .filter { it.id !in excluded && !it.isShort }
             .mapNotNull { item ->
                 val key = channelKey(item.channelName, item.channelUrl, item.channelId)
@@ -336,8 +375,7 @@ internal object ForYouRanker {
                     POPULARITY_WEIGHT * popularity(item.viewCount) +
                     TOPIC_WEIGHT * match -
                     (if (key != null && key in dislikedChannels) DISLIKED_CHANNEL_PENALTY else 0.0) -
-                    FATIGUE_PENALTY * min(fatigue[item.id] ?: 0, MAX_FATIGUE_DAYS) -
-                    (if (item.id in justShown) JUST_SHOWN_PENALTY else 0.0) +
+                    FATIGUE_PENALTY * min(fatigue[item.id] ?: 0, MAX_FATIGUE_DAYS) +
                     (if (jitter > 0.0) jitter * dailyNoise(item.id, day) else 0.0) +
                     TOPIC_SEARCH_WEIGHT * ((topicOf[item.id]?.share ?: 0.0) / topShare) -
                     (if (origin == Origin.Related && isStale(item.uploadedAt, now)) STALE_PENALTY else 0.0)
@@ -350,8 +388,6 @@ internal object ForYouRanker {
                 Scored(item, score, origin, group, topic, isTied)
             }
             .sortedByDescending { it.score }
-
-        return mix(scored, size, now)
     }
 
     /** Older than a year: a related list's evergreen pick, not something new. */

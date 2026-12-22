@@ -389,11 +389,13 @@ internal class FakeRelatedCacheRepository : com.morphix.data.local.RelatedCacheR
 
     var lastFeed: List<VideoItem> = emptyList()
 
-    override suspend fun saveLastFeed(items: List<VideoItem>) {
-        lastFeed = items
+    val filteredFeeds = mutableMapOf<String, List<VideoItem>>()
+
+    override suspend fun saveLastFeed(items: List<VideoItem>, list: String) {
+        if (list.isEmpty()) lastFeed = items else filteredFeeds[list] = items
     }
 
-    override suspend fun lastFeed(): List<VideoItem> = lastFeed
+    override suspend fun lastFeed(list: String): List<VideoItem> = filteredFeeds[list] ?: lastFeed
 
     var shown: Map<String, List<Long>> = emptyMap()
 
