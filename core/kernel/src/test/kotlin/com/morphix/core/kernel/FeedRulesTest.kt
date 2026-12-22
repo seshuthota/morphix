@@ -56,6 +56,54 @@ class FeedRulesTest {
         assertTrue("$report", report.after < report.before && report.after <= 2)
     }
 
+    /** The list first shown and after each of four pulls, by one running app. */
+    private suspend fun pulls(source: FakeVideoSource, rule: FeedRule): List<List<String>> {
+        val kernel = testKernel(videoSource = source, history = history)
+        return (0..4).map {
+            val states = kernel.observe(Query(Sources.RECOMMENDED, limit = 50, rules = listOf(rule)))
+            (states.first { it is QueryState.Data && !it.saved } as QueryState.Data).titles()
+        }
+    }
+
+    @Test
+    fun `less holds across what was just shown on every pull`() = runTest {
+        // Few videos, so what was just shown starts within the first ten.
+        val videos = (1..9).map { video("n$it", "Seed news $it") } + (1..14).map { video("o$it", "Seed cooking $it") }
+        val lists = pulls(FakeVideoSource().offer(videos), FeedRule("n", RuleMatch(about = listOf("news")), amount = RuleAmount.Less))
+        lists.forEachIndexed { pull, titles ->
+            assertTrue("pull $pull: $titles", titles.stretches(10).all { part -> part.count { "news" in it } <= 1 })
+            assertEquals("pull $pull loses nothing else", 14, titles.count { "cooking" in it })
+        }
+        assertTrue("a pull brings other videos up", lists[0].take(5) != lists[1].take(5))
+    }
+
+    @Test
+    fun `one in six keeps its places on every pull`() = runTest {
+        val source = FakeVideoSource().offer((1..20).map { video("o$it", "Seed talk $it") })
+        source.trendingVideos = (1..10).map { video("m$it", "Hit single $it") }
+        val rule = FeedRule("music", every = 6, from = RuleSource(Sources.TRENDING, mapOf("category" to "music")))
+        pulls(source, rule).forEachIndexed { pull, titles ->
+            val places = titles.indices.filter { "Hit" in titles[it] }
+            assertTrue("pull $pull: $places", places.isNotEmpty() && places.all { (it + 1) % 6 == 0 })
+        }
+    }
+
+    @Test
+    fun `with little watched yet the rules also hold in the trending videos that fill the list`() = runTest {
+        val source = FakeVideoSource().offer((1..5).map { video("o$it", "Seed talk $it") })
+        source.trendingVideos = (1..20).map { video("t$it", "Trending news $it") } + (1..40).map { video("g$it", "Trending game $it") }
+        val songs = (1..10).map { com.morphix.core.model.SearchResultItem.Video(video("m$it", "Hit single $it")) }
+        source.pagesForQuery = { if (it == "songs") listOf(songs) else null }
+        val less = FeedRule("news", RuleMatch(about = listOf("news")), amount = RuleAmount.Less)
+        val music = FeedRule("music", every = 6, from = RuleSource(Sources.SEARCH, mapOf("text" to "songs")))
+        val state = list(source, less, music)
+        val titles = state.titles()
+        assertEquals(40, titles.size)
+        assertEquals("$titles", listOf(5, 11, 17, 23, 29, 35), titles.indices.filter { "Hit" in titles[it] })
+        assertTrue("$titles", titles.any { "news" in it } && titles.stretches(10).all { part -> part.count { "news" in it } <= 1 })
+        assertEquals("news is counted before and after", 15 to 2, state.rules.first().let { it.before to it.after })
+    }
+
     @Test
     fun `more gives a length at least four in ten and an unknown length does not count`() = runTest {
         val source = FakeVideoSource().offer(

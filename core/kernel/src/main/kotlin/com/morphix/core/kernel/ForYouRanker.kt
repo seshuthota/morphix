@@ -270,10 +270,18 @@ internal object ForYouRanker {
         quotas: List<Quota> = emptyList()
     ): List<Scored> {
         if (quotas.isEmpty()) return arrangePlain(scored, now, size, justShown)
-        // The shares hold in what comes first; what was just shown follows with shares of its own.
+        // What was just shown follows the rest, in the same list: the shares and the channel gap
+        // count across the seam, and a video that had to wait for its share gets its turn there.
         val (seen, unseen) = scored.partition { it.item.id in justShown }
         val first = mix(unseen, size, now, quotas)
-        return first + mix(seen, size - first.size, now, quotas)
+        val placed = first.map { it.item.id }.toSet()
+        return mix(unseen.filter { it.item.id !in placed } + seen, size, now, quotas, start = first)
+    }
+
+    /** A trending video that tops up a short list: nothing ties it to the user, so it ranks last. */
+    fun filler(item: VideoItem): Scored {
+        val group = "channel:${channelKey(item.channelName, item.channelUrl, item.channelId) ?: item.id}"
+        return Scored(item, score = 0.0, Origin.Trending, group, topic = group, tied = false)
     }
 
     private fun arrangePlain(scored: List<Scored>, now: Long, size: Int, justShown: Set<String>): List<Scored> = mix(
@@ -440,11 +448,19 @@ internal object ForYouRanker {
      *
      * [quotas] (the list's rules) go before every preference here except the channel gap: a slot
      * that is due to a rule goes to its best video, and a video over its share waits or stays out.
+     *
+     * The result begins with [start], a list already mixed, and goes on from it.
      */
-    fun mix(scored: List<Scored>, size: Int, now: Long? = null, quotas: List<Quota> = emptyList()): List<Scored> {
+    fun mix(
+        scored: List<Scored>,
+        size: Int,
+        now: Long? = null,
+        quotas: List<Quota> = emptyList(),
+        start: List<Scored> = emptyList()
+    ): List<Scored> {
         val remaining = scored.toMutableList()
-        val out = mutableListOf<Scored>()
-        val placed = mutableListOf<String>()
+        val out = start.toMutableList()
+        val placed = start.mapTo(mutableListOf()) { it.item.id }
         val groupLimit = max(1, (GROUP_WINDOW * GROUP_SHARE).toInt())
         val topicLimit = max(1, (GROUP_WINDOW * TOPIC_SHARE).toInt())
         while (out.size < size && remaining.isNotEmpty()) {

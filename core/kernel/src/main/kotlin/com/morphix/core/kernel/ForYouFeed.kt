@@ -304,39 +304,46 @@ internal class ForYouFeed(
         val all = if (extra.isEmpty()) pool.scored else (pool.scored + pool.scoreExtra(extra)).sortedByDescending { it.score }
         val passing = list.accept?.invoke(all.map { it.item })
         val candidates = if (passing == null) all else all.filter { it.item.id in passing }
-        val matching = list.rules.associate { rule -> rule.id to matching(rule, candidates, found[rule.id].orEmpty(), now) }
-        val quotas = list.rules.map { FeedRules.quota(it, matching.getValue(it.id)) }
-        val ranked = ForYouRanker.arrange(candidates, now, justShown = justShown, quotas = quotas)
-        val reports = if (list.rules.isEmpty()) {
-            emptyList()
+        // The ranker keeps only trending that matches what you watch. With little or nothing
+        // watched yet (a new install, cleared data) that leaves an empty or near-empty feed, so
+        // the rest is filled with trending as it is, behind everything personal.
+        // A list that is short because of its own filters is not filled.
+        val fits = when {
+            passing != null && pool.scored.size >= STARTER_MIN -> emptyList()
+            else -> list.accept?.invoke(pool.trending)?.let { ids -> pool.trending.filter { it.id in ids } } ?: pool.trending
+        }
+        val hidden = feedback.hiddenChannels + feedback.notInterestedChannels
+        fun filler(have: List<ForYouRanker.Scored>, room: Int) =
+            starterFill(have.map { it.item.id }, room, fits, pool.excluded, hidden).map(ForYouRanker::filler)
+
+        val ranked: List<ForYouRanker.Scored>
+        val reports: List<RuleReport>
+        if (list.rules.isEmpty()) {
+            val (seen, unseen) = ForYouRanker.arrange(candidates, now, justShown = justShown).partition { it.item.id in justShown }
+            val personal = unseen + seen
+            ranked = personal + filler(personal, STARTER_MIN - personal.size)
+            reports = emptyList()
         } else {
-            val without = ForYouRanker.arrange(candidates.filter { it.item.id in known }, now, justShown = justShown)
-            list.rules.map { rule ->
+            // The rules hold for the whole list, so what fills it up goes through the same mix.
+            // All of it: a rule may hold many of them back.
+            val fill = filler(candidates, Int.MAX_VALUE)
+            val matching = list.rules.associate { rule -> rule.id to matching(rule, candidates + fill, found[rule.id].orEmpty(), now) }
+            val quotas = list.rules.map { FeedRules.quota(it, matching.getValue(it.id)) }
+            val personal = ForYouRanker.arrange(candidates, now, justShown = justShown, quotas = quotas)
+            val placed = personal.map { it.item.id }.toSet()
+            ranked = if (personal.size >= STARTER_MIN) {
+                personal
+            } else {
+                ForYouRanker.mix(candidates.filter { it.item.id !in placed } + fill, STARTER_MIN, now, quotas, start = personal)
+            }
+            val without = ForYouRanker.arrange(candidates.filter { it.item.id in known }, now, justShown = justShown) + fill
+            reports = list.rules.map { rule ->
                 val ids = matching.getValue(rule.id)
                 fun count(videos: List<ForYouRanker.Scored>) = videos.take(FeedRules.REPORTED).count { it.item.id in ids }
                 RuleReport(rule.id, count(without), count(ranked), minOf(FeedRules.REPORTED, ranked.size), ids.size)
             }
         }
-        val (unseen, seen) = ranked.partition { it.item.id !in justShown }
-        val personal = (unseen + seen).map { scored ->
-            RankedVideo(scored.item, reasonFor(scored, pool.titles, pool.importedSeeds))
-        }
-        // The ranker keeps only trending that matches what you watch. With little or nothing
-        // watched yet (a new install, cleared data) that leaves an empty or near-empty feed, so
-        // the rest is filled with trending as it is, behind everything personal.
-        // A list that is short because of its own filters is not filled.
-        val result = if (passing != null && pool.scored.size >= STARTER_MIN) {
-            personal
-        } else {
-            val fits = list.accept?.invoke(pool.trending)?.let { ids -> pool.trending.filter { it.id in ids } } ?: pool.trending
-            val fill = fits.filter { item -> list.rules.none { FeedRules.matches(it, item, null, false, channelsOf(it), now) } }
-            personal + starterFill(
-                personal,
-                fill,
-                excluded = pool.excluded,
-                hiddenChannels = feedback.hiddenChannels + feedback.notInterestedChannels
-            )
-        }
+        val result = ranked.map { scored -> RankedVideo(scored.item, reasonFor(scored, pool.titles, pool.importedSeeds)) }
         runCatching { relatedCache.saveLastFeed(result.map { it.item }, list.key) }
         val top = result.take(SHOWN_TOP).map { it.item.id }
         val kept = last?.takeIf { now - it.at < REFRESH_WINDOW_MS }?.recent.orEmpty()
@@ -373,19 +380,20 @@ internal class ForYouFeed(
      * dismissed, no hidden channel, and one video per channel so a single chart does not take over.
      */
     private fun starterFill(
-        personal: List<RankedVideo>,
+        have: List<String>,
+        room: Int,
         trending: List<VideoItem>,
         excluded: Set<String>,
         hiddenChannels: Set<String>
-    ): List<RankedVideo> {
-        if (personal.size >= STARTER_MIN) return emptyList()
-        val have = personal.map { it.item.id }.toMutableSet()
+    ): List<VideoItem> {
+        if (room <= 0) return emptyList()
+        val taken = have.toMutableSet()
         val channels = mutableSetOf<String>()
         return trending.filter { item ->
             val key = ForYouRanker.channelKey(item.channelName, item.channelUrl, item.channelId)
             !item.isShort && item.id !in excluded && (key == null || key !in hiddenChannels) &&
-                have.add(item.id) && (key == null || channels.add(key))
-        }.take(STARTER_MIN - personal.size).map { RankedVideo(it, "Trending") }
+                taken.add(item.id) && (key == null || channels.add(key))
+        }.take(room)
     }
 
     /**

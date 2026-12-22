@@ -4,7 +4,7 @@ Last updated: 2026-12-22 (P11 feed rules)
 Branch: `phase10` (from `phase9`; nothing pushed)
 
 
-## P11 step 2 — feed rules (2026-12-22, on `phase10`; phone check open)
+## P11 step 2 — feed rules (2026-12-22, on `phase10`; checked on the emulator, not on the phone)
 
 Plan: `docs/p11-feed-rules.md`; survey results: `docs/p11-survey.md`.
 
@@ -23,7 +23,22 @@ both, the other two pass every time on both, so no regression was seen. That ren
 spot: the model takes a compact Collection screen as "already compact". `spotlessCheck` still fails on
 `ProposalPartsTest.kt`, not touched here.
 
-Not yet seen on the phone: a rule applied to the real feed, pull to refresh, two For you lists on Home.
+**Emulator check** (the phone was not at hand; real YouTube feed, one watched video, rules applied through
+the Experience debug screen, not by the Assistant). Two faults found and fixed:
+
+- After a pull, "less" allowed 2 in the first ten: what was just shown was mixed as a second list with
+  shares of its own. The shares now count across the whole list.
+- With little watched, most of the list is trending filler, which ignored the rules ("one in 6" could give
+  one video in 40) or could break their spacing. The filler now goes through the same mix.
+
+After the fixes: "less Android" went from 9 of 40 (7 in one run of ten) to at most 1 in any ten, and "one in
+6 is music" (from a search) filled slots 6, 12 … 36, on the first build, three pulls and a reopen after 3
+minutes. A Discover section next to For you left out the watched channel. Core 103, agent 122 and app 32
+tests pass.
+
+Open: the same check on the phone with a full history, where little filler is used. Also, YouTube's music
+chart came back empty on the emulator (the Music tab said "Nothing here yet"), so a rule fed by
+`trending`/`music` had nothing to place; not looked into yet.
 
 ## P11 step 1 — overclaim guards (2026-12-09, on `phase10`)
 
