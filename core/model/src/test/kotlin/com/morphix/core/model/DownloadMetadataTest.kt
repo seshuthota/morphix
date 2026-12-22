@@ -2,6 +2,7 @@ package com.morphix.core.model
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.Json
 
 class DownloadMetadataTest {
 
@@ -35,5 +36,20 @@ class DownloadMetadataTest {
         assertEquals(360, stream.height)
         assertEquals("360p", stream.qualityLabel)
         assertEquals(false, stream.isVideoOnly, "a muxed stream needs no audio merge")
+    }
+
+    @Test
+    fun `chapters saved with a download are on the offline stream`() {
+        val chapters = listOf(Chapter("Intro", 0), Chapter("Setup", 60_000))
+        val details = metadata.copy(chapters = chapters).toStreamDetails()
+        assertEquals(chapters, details.chapters)
+    }
+
+    @Test
+    fun `a download saved before chapters still opens`() {
+        val json = """{"videoId":"v1","title":"A talk","url":"https://example.com/v"}"""
+        val decoded = Json.decodeFromString(DownloadMetadata.serializer(), json)
+        assertEquals(emptyList(), decoded.chapters)
+        assertEquals(emptyList(), decoded.toStreamDetails().chapters)
     }
 }

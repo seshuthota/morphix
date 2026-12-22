@@ -25,6 +25,8 @@ data class DownloadMetadata(
     val qualityLabel: String = "",
     /** `muxed`, `video` or `audio`; split streams are saved as two requests and played together. */
     val role: String = "muxed",
+    /** Chapters at save time, so a downloaded video still has them with no network. */
+    val chapters: List<Chapter> = emptyList(),
 ) {
     /** The player's cache and the downloader agree on this key even when the URL is signed anew. */
     val cacheKey: String get() = "$videoId:$itag"
@@ -51,6 +53,7 @@ data class DownloadMetadata(
             video = video.toVideoItem(),
             videoStreams = all.filter { it.role != "audio" }.map { it.toVideoStream() },
             audioStreams = all.filter { it.role == "audio" }.map { it.toAudioStream() },
+            chapters = video.chapters.ifEmpty { chapters },
         )
     }
 

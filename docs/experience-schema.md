@@ -239,8 +239,10 @@ stack.
  "player": {"defaultSpeed": 1.0, "doubleTapSeekSec": 10}}
 ```
 
-`sections` is an ordered, duplicate-free subset of player \| info \| description \| comments \|
-related; `player` is required. `player.defaultSpeed` is 0.25–3 and `player.doubleTapSeekSec` is
+`sections` is an ordered, duplicate-free subset of player \| info \| description \| chapters \|
+comments \| related; `player` is required. `chapters` is a list under the player (current chapter
+marked, tap to seek) and is not in the default order; the screen hides it when the video has fewer
+than two chapters. `player.defaultSpeed` is 0.25–3 and `player.doubleTapSeekSec` is
 5–60. Settings' default-speed row writes `set_video_screen`; a patch during playback changes the
 screen without interrupting playback. The 1→2 upgrade and first seed copy the old setting once.
 

@@ -2,11 +2,13 @@ package com.morphix.data.youtube
 
 import com.morphix.core.model.AudioStreamOption
 import com.morphix.core.model.CaptionTrack
+import com.morphix.core.model.Chapter
 import com.morphix.core.model.Delivery
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.StreamKind
 import com.morphix.core.model.VideoItem
 import com.morphix.core.model.VideoStreamOption
+import com.morphix.core.model.resolveChapters
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeOtfDashManifestCreator
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubePostLiveStreamDvrDashManifestCreator
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator
@@ -14,6 +16,7 @@ import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamSegment
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.SubtitlesStream
 import org.schabi.newpipe.extractor.stream.VideoStream
@@ -133,6 +136,17 @@ internal fun SubtitlesStream.toCaption(): CaptionTrack? {
     )
 }
 
+/** YouTube's chapter marks, or the description's timestamps when YouTube has fewer than two. */
+internal fun chaptersOf(segments: List<StreamSegment>?, description: String): List<Chapter> = resolveChapters(
+    segments.orEmpty().map { segment ->
+        Chapter(
+            title = segment.title.orEmpty().trim(),
+            startMs = segment.startTimeSeconds.toLong().coerceAtLeast(0) * 1_000L,
+        )
+    },
+    description,
+)
+
 internal fun StreamInfo.toStreamDetails(): StreamDetails {
     val kind = when (streamType) {
         StreamType.LIVE_STREAM, StreamType.AUDIO_LIVE_STREAM -> StreamKind.Live
@@ -155,9 +169,10 @@ internal fun StreamInfo.toStreamDetails(): StreamDetails {
         isShort = originalUrl.orEmpty().contains("/shorts/"),
         isLive = kind == StreamKind.Live,
     )
+    val descriptionText = description?.content.orEmpty().cleanDescription()
     return StreamDetails(
         video = video,
-        description = description?.content.orEmpty().cleanDescription(),
+        description = descriptionText,
         likeCount = likeCount.takeIf { it >= 0 },
         subscriberCount = uploaderSubscriberCount.takeIf { it >= 0 },
         uploaderAvatarUrl = uploaderAvatars.bestUrl(160),
@@ -170,6 +185,7 @@ internal fun StreamInfo.toStreamDetails(): StreamDetails {
         captions = subtitles.orEmpty().mapNotNull { it.toCaption() },
         related = relatedItems.orEmpty().filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>()
             .mapNotNull { it.toVideoItem() },
+        chapters = chaptersOf(streamSegments, descriptionText),
         startPositionMs = startPosition.coerceAtLeast(0) * 1000,
         category = category?.trim()?.takeIf { it.isNotEmpty() },
         tags = tags.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(MAX_TAGS),

@@ -33,6 +33,7 @@ enum class VideoSectionId(val id: String) {
     Player("player"),
     VideoInfo("video_info"),
     Description("description"),
+    Chapters("chapters"),
     Comments("comments"),
     Related("related"),
 }

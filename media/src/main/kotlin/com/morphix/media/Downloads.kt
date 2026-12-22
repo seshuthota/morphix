@@ -284,6 +284,7 @@ class MediaDownloadStore @Inject constructor(
         itag = stream.itag,
         qualityLabel = stream.qualityLabel,
         role = role,
+        chapters = details.chapters,
     )
 
     private fun audioMetadata(videoId: String, details: StreamDetails, stream: AudioStreamOption) = DownloadMetadata(
@@ -299,6 +300,7 @@ class MediaDownloadStore @Inject constructor(
         itag = stream.itag,
         qualityLabel = "",
         role = "audio",
+        chapters = details.chapters,
     )
 
     private fun metadataOf(download: Download): DownloadMetadata? {

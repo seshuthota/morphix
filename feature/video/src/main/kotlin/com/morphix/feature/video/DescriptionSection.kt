@@ -3,7 +3,6 @@ package com.morphix.feature.video
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import com.morphix.core.model.parseChapters
+import com.morphix.core.model.parseTimestamp
 
 private val linkPattern = Regex("(https?://[^\\s]+)|((?:\\d{1,2}:)?\\d{1,2}:\\d{2})")
 
@@ -42,7 +44,7 @@ fun DescriptionSection(
         linkify(description, linkColor, onTimestampClick)
     }
     val long = description.length > 220
-    val chapters = remember(description) { parseChapters(description) }
+    val chapters = remember(description) { parseChapters(description, max = DESCRIPTION_CHAPTER_CHIPS) }
 
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         if (chapters.size >= 2) {
@@ -56,10 +58,10 @@ fun DescriptionSection(
             ) {
                 chapters.forEach { chapter ->
                     AssistChip(
-                        onClick = { onTimestampClick(chapter.startSec) },
+                        onClick = { onTimestampClick((chapter.startMs / 1_000L).toInt()) },
                         label = {
                             Text(
-                                text = "${formatTimestamp(chapter.startSec)}  ${chapter.label}",
+                                text = "${formatTimestamp((chapter.startMs / 1_000L).toInt())}  ${chapter.title}",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

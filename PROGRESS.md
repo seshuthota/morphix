@@ -1,7 +1,21 @@
 # Morphix — progress
 
-Last updated: 2026-12-22 (P11 likes, finished videos, collections that react)
+Last updated: 2026-12-22 (P11 parts of a video, step 1)
 Branch: `phase10` (from `phase9`; nothing pushed)
+
+## P11 step 5 — parts of a video, real chapters (2026-12-22, on `phase10`; not on the phone yet)
+
+Plan: `docs/prompts/p11-parts-handover.md`. Step 1 of 7. Nothing visible changes until a layout includes the
+`chapters` section.
+
+- YouTube's own chapters (`StreamInfo.getStreamSegments`) are stored on the stream. With fewer than two,
+  timestamps written in the description are used instead, with no cap of 12. The description still shows 12 chips.
+- One `Chapter` type (`title`, `startMs`) lives in `core/model`. A download keeps that list, so chapters work offline.
+- `videoScreen.sections` may include `chapters` (not in the default order). It is a list under the player: the
+  current chapter is marked, and a tap seeks. It is hidden when the video has fewer than two chapters. Ticks for
+  "done" wait for progress.
+
+Not in this step: saving a part, progress, the Assistant, or a phone check.
 
 ## P11 step 4 — likes, "finished", and collections that react (2026-12-22, on `phase10`; checked on the phone)
 

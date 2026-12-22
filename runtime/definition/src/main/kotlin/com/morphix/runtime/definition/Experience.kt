@@ -306,6 +306,10 @@ enum class VideoSection {
     @SerialName("description")
     Description,
 
+    /** Chapter list. Hidden on screen when the video has fewer than two chapters. Not in the default order. */
+    @SerialName("chapters")
+    Chapters,
+
     @SerialName("comments")
     Comments,
 

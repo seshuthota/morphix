@@ -92,6 +92,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.morphix.core.designsystem.text.Formatters
+import com.morphix.core.model.Chapter
 import com.morphix.core.model.PlaybackInfo
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -589,7 +590,7 @@ private fun PlayerBottomBar(
     onChaptersClick: (() -> Unit)?
 ) {
     val duration = playback.durationMs
-    val current = chapters.lastOrNull { it.startSec * 1_000L <= playback.positionMs }
+    val current = chapters.lastOrNull { it.startMs <= playback.positionMs }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -622,7 +623,7 @@ private fun PlayerBottomBar(
                             .padding(vertical = 4.dp)
                     ) {
                         Text(
-                            text = current.label,
+                            text = current.title,
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
@@ -719,7 +720,7 @@ private fun PlayerSeekBar(
         if (scrub != null) {
             val chapter = chapterAt(chapters, shown)
             Text(
-                text = listOfNotNull(Formatters.formatDurationMs(shown) ?: "0:00", chapter?.label).joinToString(" · "),
+                text = listOfNotNull(Formatters.formatDurationMs(shown) ?: "0:00", chapter?.title).joinToString(" · "),
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
@@ -785,7 +786,7 @@ private fun PlayerSeekBar(
             if (duration > 0) {
                 val gap = 2.dp.toPx()
                 chapters.forEach { chapter ->
-                    val start = chapter.startSec * 1_000L
+                    val start = chapter.startMs
                     if (start in 1 until duration) {
                         val x = size.width * start / duration
                         drawRect(Color.Black, topLeft = Offset(x - gap / 2f, top), size = Size(gap, barHeight))

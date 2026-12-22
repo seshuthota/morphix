@@ -66,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -176,21 +177,15 @@ fun VideoScreen(
                 com.morphix.runtime.definition.VideoSection.Player -> VideoSectionId.Player
                 com.morphix.runtime.definition.VideoSection.Info -> VideoSectionId.VideoInfo
                 com.morphix.runtime.definition.VideoSection.Description -> VideoSectionId.Description
+                com.morphix.runtime.definition.VideoSection.Chapters -> VideoSectionId.Chapters
                 com.morphix.runtime.definition.VideoSection.Comments -> VideoSectionId.Comments
                 com.morphix.runtime.definition.VideoSection.Related -> VideoSectionId.Related
             }
         }
     }
 
-    // The extractor's chapters when it has them, otherwise the ones written in the description.
-    val chapters = remember(state.details) {
-        val details = state.details
-        when {
-            details == null -> emptyList()
-            details.chapters.size >= 2 -> details.chapters.map { Chapter((it.startMs / 1_000L).toInt(), it.title) }
-            else -> parseChapters(details.description).takeIf { it.size >= 2 }.orEmpty()
-        }.sortedBy { it.startSec }
-    }
+    // Filled when the stream is loaded: YouTube's chapters, or the description when it has none.
+    val chapters = state.details?.chapters.orEmpty()
 
     BackHandler(enabled = fullscreen) {
         fullscreen = false
@@ -334,6 +329,14 @@ fun VideoScreen(
                 // YouTube; without it, the description stays inline so it is not lost.
                 val descriptionInSheet = VideoSectionId.VideoInfo in sections &&
                     VideoSectionId.Description in sections && details.description.isNotBlank()
+                val chaptersIndex = chaptersListIndex(
+                    sections = sections,
+                    chapterCount = chapters.size,
+                    descriptionInline = VideoSectionId.Description in sections && !descriptionInSheet,
+                    queueSize = queue.size,
+                    relatedSize = details.related.size,
+                )
+                val pageScope = rememberCoroutineScope()
                 // The player stays pinned; everything else scrolls underneath it.
                 Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                     PlayerSection(
@@ -372,10 +375,16 @@ fun VideoScreen(
                         onCancelSleep = viewModel::cancelSleep,
                         onMinimizeDrag = onMinimizeDrag,
                         onMinimizeDragEnd = onMinimizeDragEnd,
-                        onChaptersClick = if (descriptionInSheet) {
-                            { descriptionOpen = true }
-                        } else {
-                            null
+                        onChaptersClick = when {
+                            chaptersIndex != null -> {
+                                { pageScope.launch { listState.animateScrollToItem(chaptersIndex) } }
+                            }
+
+                            descriptionInSheet -> {
+                                { descriptionOpen = true }
+                            }
+
+                            else -> null
                         }
                     )
                     LazyColumn(
@@ -400,6 +409,16 @@ fun VideoScreen(
                                             null
                                         }
                                     )
+                                }
+
+                                VideoSectionId.Chapters -> if (chapters.size >= 2) {
+                                    item(key = "chapters", contentType = "chapters") {
+                                        ChaptersSection(
+                                            chapters = chapters,
+                                            positionMs = state.playback.positionMs,
+                                            onSeekTo = viewModel::seekTo,
+                                        )
+                                    }
                                 }
 
                                 VideoSectionId.Description -> if (!descriptionInSheet) {
