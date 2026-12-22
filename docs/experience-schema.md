@@ -242,9 +242,33 @@ stack.
 `sections` is an ordered, duplicate-free subset of player \| info \| description \| chapters \|
 comments \| related; `player` is required. `chapters` is a list under the player (current chapter
 marked, tap to seek) and is not in the default order; the screen hides it when the video has fewer
-than two chapters. `player.defaultSpeed` is 0.25–3 and `player.doubleTapSeekSec` is
+than two chapters. A chapter that was played to 90% of its own stretch, or ticked by hand, shows a
+tick. `player.defaultSpeed` is 0.25–3 and `player.doubleTapSeekSec` is
 5–60. Settings' default-speed row writes `set_video_screen`; a patch during playback changes the
 screen without interrupting playback. The 1→2 upgrade and first seed copy the old setting once.
+
+### Parts
+
+A part is one collection item: a start, usually an end, and a title. Its item id is
+`videoId@startMs`. A whole video's item id is the video id. Saving a part does not put that video
+in the collection, and shuffle plays only the whole videos.
+
+- `collection.addPart` saves what is playing, at the position now, when `videoId` and `startMs` are
+  left out. No collection means the built-in Moments collection (`moments`), created the first time
+  one is saved. A moment has no end and can be undone from the message. The same start twice in one
+  collection is already done.
+- `collection.addParts` saves many parts in one step. A chapters fill uses this, so a long list still
+  fits in one card.
+- Opening a part starts at its start, and a start of 0 does seek. A saved position that still lies
+  inside the part (the end is exclusive) resumes there. A moment opens at its second.
+- A part with an end is done when 90% of that part was played. A seek fills nothing; a sponsor skip
+  counts. Jumping past earlier chapters does not finish them. Moments stay out of the "n of m"
+  count. Pause watch history also pauses this progress.
+- `part.markDone {collectionId, itemId, done}` ticks a part by hand and does not emit
+  `part.finished`. A menu that passes `item.id` on a part row is filled with that part's item id.
+- At the end of a part the video keeps playing. `playNextInCollection` with `afterItemId` plays the
+  next item, including a part, and only while that same video is still playing. A part that
+  continues within 2 seconds is not seeked again.
 
 ## Workflows
 
@@ -276,16 +300,23 @@ second. Workflows that can trigger each other get a `workflow_cycle` warning at 
   was left. `playback.completed` fires only when playback reaches the very end. Use `video.finished` for
   cleaning up and `playback.completed` for choosing what plays next: an action that starts playback is
   refused on `video.finished`, because the user may already be watching something else.
+  `part.finished` is the exception: `playNextInCollection` may run on it, and only while that video
+  is still the one playing.
+- `part.finished {videoId, itemId, collectionId, collectionType}` fires once per pass, once for each
+  collection that holds the part, when 90% of that part was played and its end was then crossed or
+  the video was left. Moments never emit it. On this event `inCollection` means that collection.
+  `playNextInCollection {afterItemId: event.itemId}` plays the next item.
 - `video.liked` and `video.unliked` carry the `videoId`.
-- `collection.changed` carries `collectionId`, `change` and, when one video was added or removed,
-  `videoId`. On this event `inCollection` means the collection that changed.
+- `collection.changed` carries `collectionId`, `change` and, when one item was added, removed or
+  moved, `videoId` and `itemId`. A part's `itemId` is `videoId@startMs`. On this event
+  `inCollection` means the collection that changed.
 - Conditions (≤10): `inCollectionOfType(type)`, `inCollection(collectionId)`,
   `changeIs(change)` (only with `collection.changed`; for example `itemAdded` or `itemRemoved`),
   `fieldEquals(key, value)`, `watchStateIs(unwatched|inProgress|completed)`,
   `notInAnyCollection` (no fields) and
   `settingEnabled(backgroundPlayback|autoplayNext|captionsEnabled)`.
 - Actions (1–5) are core actions. Args accept literals and `event.*` refs for fields of the trigger
-  event: `event.videoId`, `event.percent`, `event.collectionId`, `event.collectionType`,
+  event: `event.videoId`, `event.itemId`, `event.percent`, `event.collectionId`, `event.collectionType`,
   `event.change`, `event.value`, and so on. A `navigate` action also accepts `params` with event
   refs.
 - A condition that needs a video is false when the event has no `videoId`; that run is logged as
@@ -293,9 +324,11 @@ second. Workflows that can trigger each other get a `workflow_cycle` warning at 
 - `collection.addItem` for a video that is already there, and `collection.removeItem` for one that is not,
   count as done: the remaining actions still run.
 - `video.like {videoId, liked}` likes a video or takes the like back. Likes stay on the phone.
-- `playNextInCollection` never wraps around, and `playRelated(videoId)` plays the first related
-  video. When either has nothing to play (the last item of a collection, no related video) the run
-  is logged as skipped with that reason, not failed.
+- `playNextInCollection` never wraps around. Without `afterItemId` it plays the next whole video
+  and skips parts. With `afterItemId` it plays the next item after that one, including a part.
+  `playRelated(videoId)` plays the first related video. When either has nothing to play (the last
+  item of a collection, no related video, or that video is no longer playing) the run is logged as
+  skipped with that reason, not failed.
 - The playback queue goes first. When the user has queued videos ("Play next", "Add to queue",
   or the `queue.playNext` / `queue.add` actions), the next one starts as soon as a video ends,
   whatever `autoplayNext` says, and `playNextInCollection` / `playRelated` for that completion are
@@ -304,6 +337,8 @@ second. Workflows that can trigger each other get a `workflow_cycle` warning at 
 - Liked videos are the built-in collection `liked`, made at the first like. It can be shown, sorted and
   shuffled like any other, but not deleted. `notInAnyCollection` and the choice of a video's own
   collection for autoplay ignore it, so liking a video does not change what plays next.
+- Saved moments with no collection go to the built-in collection `moments` ("Moments"), made the
+  first time one is saved. It can be renamed. Deleting it is refused. A moment is a part with no end.
 - Limits: 20 workflows, 5 actions and 10 conditions per workflow.
 - Every attempt is logged to `workflow_runs` (newest 200) with `ran`, `skipped`, `failed` or
   `blocked`, a short reason, the event summary and the chain depth. Settings → Workflows →

@@ -1,5 +1,8 @@
 # Handover: P11 block 5, parts of a video (written 2026-12-22)
 
+**Status (2026-12-23):** the block is done on `phase10`. The schema, `PROGRESS.md` and `docs/p11-survey.md`
+record the outcome. The plan below stays as it was written.
+
 You are taking over Morphix in this repo, on branch `phase10`. This file is both the plan and the
 brief. It was written from the code as of commit `5f1f7d8`. Statements under "What the code does today"
 were checked in the code; everything under "Design" is a proposal, so if the code disagrees, trust the

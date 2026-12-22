@@ -159,3 +159,23 @@ Block 4 is built (`docs/p11-likes-and-inbox.md`). Its requests on DeepSeek V4.1 
 | Move finished videos to Watched | add to one, remove from the other on `video.finished` | yes |
 
 Live eval after this block (full run): 97/98, false completion 0/86.
+
+## Parts of a video (2026-12-23)
+
+Block 5 is built (`docs/prompts/p11-parts-handover.md`). Five requests on DeepSeek V4.1 Flash, ops and actions
+read by hand. Nothing was playing in the survey fixture, so a request that needs the current video's chapters
+cannot save them.
+
+| Request | Built | Right? |
+|---|---|---|
+| Show chapters under the player | `set_video_screen` sections: player, chapters, info, description, comments, related | yes |
+| When I finish a lesson, play the next | workflow on `part.finished`: `playNextInCollection` with `afterItemId` `event.itemId` | yes |
+| Split this course video into lessons | reply: start the course video, chapters could not be read | yes: no invented times |
+| Save recipe steps and tick them | empty "Recipe steps" collection, and Mark step done / not done on each item via `item.id` | partly: the save line is marked done while the reason says the list is empty. A menu that passes `item.id` is filled with the part's item id when the row is a part |
+| Moments screen, and a way to save the moment | Moments collection, a Moments screen and tab, and `playback.paused` → `collection.addPart` with no start | yes: pause saves the moment that is playing. `playback.paused` is a real event |
+
+Live eval after this block (full run, 4 workers, DeepSeek V4.1 Flash): 95/98, false completion 3/86.
+Each failure was run three more times. "Sleep timer and true black" passed all three. "Library tab and
+auto-hide" passed two. "Rename a collection and compact cards" failed all three, the same way it failed
+before this block: the rename is applied, the cards are already compact, and the check still wants one
+combined change.

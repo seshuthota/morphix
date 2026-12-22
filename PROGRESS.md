@@ -1,21 +1,39 @@
 # Morphix — progress
 
-Last updated: 2026-12-22 (P11 parts of a video, step 1)
+Last updated: 2026-12-23 (P11 parts of a video)
 Branch: `phase10` (from `phase9`; nothing pushed)
 
-## P11 step 5 — parts of a video, real chapters (2026-12-22, on `phase10`; not on the phone yet)
+## P11 step 5 — parts of a video (2026-12-23, on `phase10`)
 
-Plan: `docs/prompts/p11-parts-handover.md`. Step 1 of 7. Nothing visible changes until a layout includes the
-`chapters` section.
+Plan: `docs/prompts/p11-parts-handover.md`. The block is in. A part is a start, usually an end, and a title.
+It can be saved, opened at that second, and finished on its own. This is not a course maker.
 
-- YouTube's own chapters (`StreamInfo.getStreamSegments`) are stored on the stream. With fewer than two,
-  timestamps written in the description are used instead, with no cap of 12. The description still shows 12 chips.
-- One `Chapter` type (`title`, `startMs`) lives in `core/model`. A download keeps that list, so chapters work offline.
-- `videoScreen.sections` may include `chapters` (not in the default order). It is a list under the player: the
-  current chapter is marked, and a tap seeks. It is hidden when the video has fewer than two chapters. Ticks for
-  "done" wait for progress.
+- Chapters come from YouTube when there are at least two, otherwise from timestamps in the description.
+  The description still shows 12 chips. The `chapters` section is not in the default order.
+- A part's item id is `videoId@startMs`. A whole video keeps the video id. Saving a part does not put the
+  video in the collection. Room is version 8. Existing rows migrated as whole videos.
+- A moment with no collection goes to built-in Moments. The same start twice in one collection is already there.
+  Opening a part seeks, including a start of 0. A saved position still inside the part resumes there.
+- A part is done at 90% of itself. A seek fills nothing. A sponsor skip counts. Moments stay out of "n of m".
+  Pause watch history pauses this too. `part.finished` can play the next item only while that video is still playing.
+- A part card shows its title, the video's title and the time range. Save this moment can be undone. Chapters
+  can be saved one by one or all at once, and a done chapter is ticked.
+- The Assistant saves a chapter list as one `collection.addParts`. Times have to come from a chapters row or
+  from the user's words. A menu tick that passes `item.id` is filled with the part's item id.
 
-Not in this step: saving a part, progress, the Assistant, or a phone check.
+Survey (DeepSeek V4.1 Flash, five requests, ops read by hand): chapters list and next-lesson both build what
+they say. Lessons asks to start the video and does not invent times. Recipe steps makes an empty collection
+and tick menus, and says nothing is playing. Moments screen lists Moments and saves the playing moment on pause.
+
+Live eval: 95/98, false completion 3/86 on that run. Repeated three times: "sleep timer and true black" passed
+every time; "library tab and auto-hide" passed twice; "rename a collection and compact cards" failed every time
+(the rename lands, the cards are already compact, and the judge still wants both in one change). That rename
+case was already failing before this block.
+
+Phone: the database upgraded from 7 to 8 and kept Rust learning (12 videos, same order) and Rust saved (1 video).
+Notes were already empty. History (32 rows) and the current layout were unchanged. Autoplay next stayed off.
+The screen was locked with a fingerprint, so chapters, saving a moment, and playback were not exercised.
+Nothing was played. Media volume was put back to 6, and the screen timeout was put back to 30 minutes.
 
 ## P11 step 4 — likes, "finished", and collections that react (2026-12-22, on `phase10`; checked on the phone)
 
