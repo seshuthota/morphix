@@ -123,6 +123,8 @@ class JsonRoundTripTest {
             AppEvent.SubscriptionChanged("c1", true, at = 7),
             AppEvent.FeedRefreshed(12, at = 8),
             AppEvent.ScreenOpened("home", at = 9),
+            AppEvent.ScreenOff("v1", at = 10),
+            AppEvent.ScreenOn("v1", at = 11),
         )
         events.forEach { event ->
             val json = MorphixJson.encodeToString(event)

@@ -10,6 +10,7 @@ import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
+import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
 import com.morphix.core.api.UiCommand
@@ -663,6 +664,41 @@ class MorphixKernelTest {
         assertTrue(events.any { it is AppEvent.CollectionChanged })
         assertTrue(events.any { it is AppEvent.ItemFieldChanged })
         assertTrue(events.any { it is AppEvent.FeedRefreshed })
+    }
+
+    @Test
+    fun `a video is matched by what is stored or known about it`() = runTest {
+        val videos = FakeVideoRepository()
+        val cache = FakeRelatedCacheRepository()
+        videos.upsert(testVideo("v1", durationSec = 3_000).item.copy(title = "The Big Podcast #4"))
+        videos.upsert(testVideo("v2").item.copy(title = "Something"))
+        cache.put("v2", com.morphix.data.local.VideoSignals(emptyList(), category = "Music"))
+        val kernel = testKernel(videos = videos, relatedCache = cache)
+
+        assertTrue(kernel.videoMatches("v1", RuleMatch(about = listOf("podcast"), durationMinSec = 1_200)))
+        assertFalse(kernel.videoMatches("v1", RuleMatch(about = listOf("podcast"), durationMaxSec = 60)))
+        assertTrue(kernel.videoMatches("v2", RuleMatch(about = listOf("music"))))
+        assertFalse(kernel.videoMatches("unknown", RuleMatch(about = listOf("music"))))
+    }
+
+    @Test
+    fun `screen power is an event only while something plays`() = runTest {
+        val playback = FakePlaybackController()
+        val kernel = testKernel(playback = playback)
+        val events = mutableListOf<AppEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { kernel.events.collect { events += it } }
+
+        kernel.onScreenPower(on = false)
+        playback.emit(PlaybackInfo(videoId = "v1"))
+        kernel.onScreenPower(on = false)
+        assertTrue(events.isEmpty())
+
+        playback.emit(PlaybackInfo(videoId = "v1", isPlaying = true))
+        kernel.onScreenPower(on = false)
+        kernel.onScreenPower(on = true)
+        assertEquals("v1", (events[0] as AppEvent.ScreenOff).videoId)
+        assertEquals("v1", (events[1] as AppEvent.ScreenOn).videoId)
+        assertEquals(2, events.size)
     }
 
     @Test

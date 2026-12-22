@@ -1,6 +1,7 @@
 package com.morphix.runtime.definition
 
 import com.morphix.core.api.Query
+import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
@@ -821,5 +822,43 @@ class ValidatorTest {
         )
         val navigate = complete.copy(actions = listOf(ownEventRef))
         base.copy(workflows = listOf(navigate)).assertValid()
+    }
+
+    @Test
+    fun `moment and video match conditions are checked`() {
+        fun on(event: String, condition: WorkflowCondition) = base.copy(
+            workflows = listOf(
+                Workflow(
+                    "w",
+                    "W",
+                    trigger = WorkflowTrigger(event),
+                    conditions = listOf(condition),
+                    actions = listOf(ActionSpec("feed.refresh"))
+                )
+            )
+        )
+        val podcasts = WorkflowCondition.VideoMatches(RuleMatch(about = listOf("podcast")))
+        on("playback.started", podcasts).assertValid()
+        on("feed.refreshed", podcasts).assertError(Codes.INVALID_WORKFLOW)
+        on("playback.started", WorkflowCondition.VideoMatches(RuleMatch())).assertError(Codes.INVALID_WORKFLOW)
+        on(
+            "playback.started",
+            WorkflowCondition.VideoMatches(RuleMatch(durationMinSec = 9, durationMaxSec = 3))
+        ).assertError(Codes.INVALID_WORKFLOW)
+        on("device.screenOff", WorkflowCondition.During(Moment(network = NetworkKind.Mobile))).assertValid()
+        on("playback.started", WorkflowCondition.During(Moment())).assertError(Codes.INVALID_WORKFLOW)
+        on("playback.started", WorkflowCondition.During(Moment(from = "25:00", to = "06:00"))).assertError(Codes.INVALID_WORKFLOW)
+    }
+
+    @Test
+    fun `the new conditions read as the reference writes them`() {
+        val json = """[{"condition":"moment","when":{"network":"mobile"}},{"condition":"videoMatches","match":{"about":["podcast"]}}]"""
+        assertEquals(
+            listOf(
+                WorkflowCondition.During(Moment(network = NetworkKind.Mobile)),
+                WorkflowCondition.VideoMatches(RuleMatch(about = listOf("podcast")))
+            ),
+            DefinitionJson.decodeFromString<List<WorkflowCondition>>(json)
+        )
     }
 }

@@ -12,6 +12,7 @@ import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.QueryValidator
 import com.morphix.core.api.RejectCodes
+import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.SourceKind
 import com.morphix.core.api.UiCommand
 import com.morphix.core.api.UiCommandBus
@@ -682,6 +683,27 @@ class MorphixKernel @Inject constructor(
     /** The shell reports which screen became visible; used by workflows in P5. */
     fun onScreenOpened(screenId: String) {
         if (screenId.isNotBlank()) emit(AppEvent.ScreenOpened(screenId))
+    }
+
+    /** The app reports the phone's screen going off or on; it matters only to what is playing. */
+    fun onScreenPower(on: Boolean) {
+        val info = playbackController.playback.value
+        val videoId = info.videoId?.takeIf { it.isNotBlank() && (info.isPlaying || info.isBuffering) } ?: return
+        emit(if (on) AppEvent.ScreenOn(videoId) else AppEvent.ScreenOff(videoId))
+    }
+
+    override suspend fun videoMatches(videoId: String, match: RuleMatch): Boolean {
+        val details = playbackController.currentDetails?.takeIf { it.video.id == videoId }
+        val item = details?.video ?: remote.seenVideo(videoId) ?: videoRepository.find(videoId) ?: return false
+        val known = relatedCache.get(listOf(videoId), Long.MAX_VALUE)[videoId]
+        return FeedRules.matches(
+            match = match,
+            item = item,
+            topic = known?.topic ?: known?.category ?: details?.category,
+            found = false,
+            channels = match.channelSet?.let { live.channels(it).first() },
+            now = System.currentTimeMillis(),
+        )
     }
 
     private fun validationProblem(query: Query): String? = QueryValidator.validate(query, catalog).firstOrNull()

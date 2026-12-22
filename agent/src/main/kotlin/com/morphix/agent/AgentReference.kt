@@ -116,7 +116,11 @@ internal object AgentReference {
         }
         append(
             "Conditions: inCollectionOfType(type), inCollection(collectionId), fieldEquals(key,value), " +
-                "watchStateIs(state), notInAnyCollection, settingEnabled(key).",
+                "watchStateIs(state), notInAnyCollection, settingEnabled(key), moment(when), videoMatches(match).\n" +
+                "moment: {\"condition\":\"moment\",\"when\":{\"network\":\"mobile\"}}; when has from and to (HH:mm), days, " +
+                "network wifi|mobile, screen on|off.\n" +
+                "videoMatches: {\"condition\":\"videoMatches\",\"match\":{\"about\":[\"podcast\"]}}; match has about (words in the " +
+                "title, channel or topic), channels, channelSet, durationMinSec, durationMaxSec, uploadedWithinDays.",
         )
     }
 

@@ -1,5 +1,6 @@
 package com.morphix.runtime.definition
 
+import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.WatchState
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -55,6 +56,16 @@ sealed interface WorkflowCondition {
     @Serializable
     @SerialName("notInAnyCollection")
     data object NotInAnyCollection : WorkflowCondition
+
+    /** True while [moment] holds: hours, days, network, screen. */
+    @Serializable
+    @SerialName("moment")
+    data class During(@SerialName("when") val moment: Moment) : WorkflowCondition
+
+    /** True when the event's video fits [match], read as in a feed rule. */
+    @Serializable
+    @SerialName("videoMatches")
+    data class VideoMatches(val match: RuleMatch) : WorkflowCondition
 }
 
 /**

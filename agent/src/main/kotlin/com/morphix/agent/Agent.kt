@@ -411,7 +411,7 @@ class Agent(
               screen sections, speed and double-tap seek.
             - For you: more, less or one in N of something; lists following the user (scope feed).
             - Modes: theme, sections, autoplay by hour, day, network (scope modes).
-            - Workflows: an event runs actions.
+            - Workflows: an event runs actions, if the video, hour or network fits (scope events).
             - A topic space with one add_space op: a tab to learn or follow a topic, and its
               collection. A list of videos the user already has (unfinished, short, from history) is
               a data source with filters instead, not a space.

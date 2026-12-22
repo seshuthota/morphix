@@ -519,6 +519,16 @@ private fun defaultEvents(): List<EventCapability> = listOf(
         "A subscription was added or removed.",
     ),
     EventCapability("feed.refreshed", listOf(ParamCapability("itemCount", "int")), "The feed refresh finished."),
+    EventCapability(
+        "device.screenOff",
+        listOf(ParamCapability("videoId", "string")),
+        "The phone's screen went off while a video was playing.",
+    ),
+    EventCapability(
+        "device.screenOn",
+        listOf(ParamCapability("videoId", "string")),
+        "The phone's screen came on while a video was playing.",
+    ),
     EventCapability("screen.opened", listOf(ParamCapability("screenId", "string")), "A screen became visible."),
 )
 

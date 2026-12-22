@@ -102,6 +102,16 @@ sealed interface AppEvent {
         override val at: Long = System.currentTimeMillis(),
     ) : AppEvent
 
+    /** The phone's screen went off while [videoId] was playing. */
+    @Serializable
+    @SerialName("device.screenOff")
+    data class ScreenOff(val videoId: String, override val at: Long = System.currentTimeMillis()) : AppEvent
+
+    /** The phone's screen came on while [videoId] was playing. */
+    @Serializable
+    @SerialName("device.screenOn")
+    data class ScreenOn(val videoId: String, override val at: Long = System.currentTimeMillis()) : AppEvent
+
     @Serializable
     @SerialName("screen.opened")
     data class ScreenOpened(

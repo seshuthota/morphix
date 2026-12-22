@@ -302,17 +302,7 @@ object QueryValidator {
             if (match.isEmpty && rule.from == null) {
                 wrong(rule.id, "The rule matches nothing in particular.", "Give match.about, channels, channelSet, a length or an age.")
             }
-            if (match.about.size > FeedRule.MAX_TERMS || match.channels.size > FeedRule.MAX_CHANNELS) {
-                wrong(rule.id, "At most ${FeedRule.MAX_TERMS} words and ${FeedRule.MAX_CHANNELS} channels.", "Keep the most telling ones.")
-            }
-            if ((match.about + match.channels).any { it.isBlank() }) {
-                wrong(rule.id, "Words and channels must not be blank.", "Remove the blank ones.")
-            }
-            val min = match.durationMinSec
-            val max = match.durationMaxSec
-            if ((min ?: 0) < 0 || (max ?: 0) < 0 || (min != null && max != null && min > max) || (match.uploadedWithinDays ?: 1) <= 0) {
-                wrong(rule.id, "The length or age of the rule is not possible.", "Lengths are seconds, min below max; age is days from 1.")
-            }
+            match.problems().forEach { (message, hint) -> wrong(rule.id, message, hint) }
             rule.from?.let { from ->
                 if (rule.amount == RuleAmount.Less) {
                     wrong(rule.id, "A rule for less does not need from.", "Remove from.")

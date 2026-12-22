@@ -1,7 +1,12 @@
 package com.morphix
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.util.Log
+import androidx.core.content.ContextCompat
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import com.morphix.core.kernel.MorphixKernel
@@ -63,6 +68,7 @@ class MorphixApplication : Application() {
         // History recording, progress events and workflows are application-scoped.
         kernel.start()
         workflowRuntime.start()
+        reportScreenPower()
         // Keep the subscriptions feed warm while the process lives. The repository's global and
         // per-channel TTLs decide what actually gets fetched; an explicit pull-to-refresh forces
         // everything. The first pass waits for one interval, so opening the app does not start a
@@ -107,6 +113,15 @@ class MorphixApplication : Application() {
             }
             Log.i("Morphix", "Experience definition loaded: $report")
         }
+    }
+
+    /** Screen on and off reach only receivers registered while the process lives, as during playback. */
+    private fun reportScreenPower() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = kernel.onScreenPower(on = intent.action == Intent.ACTION_SCREEN_ON)
+        }
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     private companion object {

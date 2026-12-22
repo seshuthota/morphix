@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.transformLatest
  * Says which modes hold right now. Nothing is scheduled: the answer is worked out when asked, and
  * once a minute by whoever collects [active], so a closed app never misses a start or an end.
  */
-class ModeRuntime(private val experience: Flow<Experience?>, private val now: () -> MomentContext) {
+class ModeRuntime(private val experience: Flow<Experience?>, val now: () -> MomentContext) {
     fun activeNow(experience: Experience?): List<Mode> =
         if (experience == null || experience.modes.isEmpty()) emptyList() else experience.activeModes(now())
 

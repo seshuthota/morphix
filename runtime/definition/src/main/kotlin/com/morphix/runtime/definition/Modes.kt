@@ -67,6 +67,18 @@ data class Moment(
 ) {
     val isEmpty: Boolean get() = this == Moment()
 
+    /** What is wrong with it, each with a hint. */
+    fun problems(): List<Pair<String, String>> = buildList {
+        if (isEmpty) add("\"when\" is empty." to "Say when it holds: from and to, days, network or screen.")
+        if ((from == null) != (to == null)) add("from and to come together." to "Give both, such as 23:00 and 06:00.")
+        listOfNotNull(from, to).filter { parseTime(it) == null }.forEach {
+            add("'$it' is not a time." to "Use 24-hour HH:mm, such as 06:30 or 23:00.")
+        }
+        if (from != null && from == to) {
+            add("from and to are the same time." to "Leave both out for the whole day and use days.")
+        }
+    }
+
     fun holds(context: MomentContext): Boolean = holdsAt(context.time) &&
         (network == null || network == context.network) &&
         (screen == null || screen == context.screen)

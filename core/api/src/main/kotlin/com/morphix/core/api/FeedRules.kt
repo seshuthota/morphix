@@ -31,6 +31,19 @@ data class RuleMatch(
     val uploadedWithinDays: Int? = null
 ) {
     val isEmpty: Boolean get() = this == RuleMatch()
+
+    /** What is wrong with the values, each with a hint; an empty match is up to the caller. */
+    fun problems(): List<Pair<String, String>> = buildList {
+        if (about.size > FeedRule.MAX_TERMS || channels.size > FeedRule.MAX_CHANNELS) {
+            add("At most ${FeedRule.MAX_TERMS} words and ${FeedRule.MAX_CHANNELS} channels." to "Keep the most telling ones.")
+        }
+        if ((about + channels).any { it.isBlank() }) add("Words and channels must not be blank." to "Remove the blank ones.")
+        val min = durationMinSec ?: 0
+        val max = durationMaxSec ?: Long.MAX_VALUE
+        if (min < 0 || max < 0 || min > max || (uploadedWithinDays ?: 1) <= 0) {
+            add("The length or age is not possible." to "Lengths are seconds, min below max; age is days from 1.")
+        }
+    }
 }
 
 /** Where a rule's videos also come from, next to what the feed finds by itself. */

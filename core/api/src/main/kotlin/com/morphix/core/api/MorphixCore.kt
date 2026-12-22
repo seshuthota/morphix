@@ -26,6 +26,12 @@ interface MorphixCore {
     /** Runs a data or navigation action. Rejections are returned, not thrown. */
     suspend fun perform(action: Action): ActionResult
 
+    /**
+     * Whether what is known about the video fits [match], read the same way as in a feed rule. False
+     * for a video nothing is known about.
+     */
+    suspend fun videoMatches(videoId: String, match: RuleMatch): Boolean = false
+
     /** Facts emitted at application scope, including during background playback. */
     val events: SharedFlow<AppEvent>
 }

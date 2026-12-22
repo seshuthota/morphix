@@ -51,6 +51,9 @@ fun video(id: String, isShort: Boolean = false) = Row.Video(
  * limit); remote sources answer from [remotePages] (a list of pages, cursor = page index).
  */
 class FakeCore : MorphixCore {
+    var matching: (String, com.morphix.core.api.RuleMatch) -> Boolean = { _, _ -> false }
+    override suspend fun videoMatches(videoId: String, match: com.morphix.core.api.RuleMatch) = matching(videoId, match)
+
     override val catalog = CapabilityCatalog.Default
     val local = mutableMapOf<String, MutableStateFlow<List<Row>>>()
     val remotePages = mutableMapOf<String, List<List<Row>>>()
@@ -60,6 +63,7 @@ class FakeCore : MorphixCore {
     var expireNextCursor = false
     var performResult: ActionResult = ActionResult.Ok()
     var performHandler: ((Action) -> ActionResult)? = null
+
     /** A remote source's whole observation, when a test drives it by hand. */
     val remoteFlows = mutableMapOf<String, Flow<QueryState>>()
 

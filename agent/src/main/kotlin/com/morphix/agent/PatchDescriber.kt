@@ -3,6 +3,7 @@ package com.morphix.agent
 import com.morphix.core.api.ChannelSet
 import com.morphix.core.api.FeedRule
 import com.morphix.core.api.RuleAmount
+import com.morphix.core.api.RuleMatch
 import com.morphix.runtime.definition.ModeText
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Patch
@@ -70,22 +71,24 @@ object PatchDescriber {
         is PatchOp.RemoveWorkflow -> "Remove the automation ${op.id}"
     }
 
+    /** What a match asks for, one piece per field given. */
+    private fun match(match: RuleMatch): List<String> = listOfNotNull(
+        match.about.takeIf { it.isNotEmpty() }?.joinToString(),
+        match.channels.takeIf { it.isNotEmpty() }?.joinToString(prefix = "from "),
+        when (match.channelSet) {
+            ChannelSet.MostWatched -> "from the channels you watch most"
+            ChannelSet.NeverWatched -> "from channels you never watched"
+            ChannelSet.Subscribed -> "from your subscriptions"
+            null -> null
+        },
+        match.durationMinSec?.let { "at least ${it / 60} min" },
+        match.durationMaxSec?.let { "at most ${it / 60} min" },
+        match.uploadedWithinDays?.let { "from the last $it days" }
+    )
+
     /** "less of news, politics (at most 1 in 10)" */
     private fun rule(rule: FeedRule): String {
-        val match = rule.match
-        val what = listOfNotNull(
-            match.about.takeIf { it.isNotEmpty() }?.joinToString(),
-            match.channels.takeIf { it.isNotEmpty() }?.joinToString(prefix = "from "),
-            when (match.channelSet) {
-                ChannelSet.MostWatched -> "from the channels you watch most"
-                ChannelSet.NeverWatched -> "from channels you never watched"
-                ChannelSet.Subscribed -> "from your subscriptions"
-                null -> null
-            },
-            match.durationMinSec?.let { "at least ${it / 60} min" },
-            match.durationMaxSec?.let { "at most ${it / 60} min" },
-            match.uploadedWithinDays?.let { "from the last $it days" }
-        ).joinToString(" ").ifEmpty { rule.id }
+        val what = match(rule.match).joinToString(" ").ifEmpty { rule.id }
         val from = rule.from?.let { " (also from ${(listOf(it.source) + it.params.values).joinToString(" ")})" }.orEmpty()
         return when {
             rule.every != null -> "one in ${rule.every} videos: $what$from"
@@ -104,6 +107,8 @@ object PatchDescriber {
                 is WorkflowCondition.WatchStateIs -> "the video is ${condition.state.name.lowercase()}"
                 is WorkflowCondition.SettingEnabled -> "the ${condition.key} setting is on"
                 WorkflowCondition.NotInAnyCollection -> "the video is in no collection"
+                is WorkflowCondition.During -> "it is ${ModeText.moment(condition.moment)}"
+                is WorkflowCondition.VideoMatches -> "the video fits: ${match(condition.match).joinToString()}"
             }
         }
         val actions = workflow.actions.joinToString(", then ") { it.action }

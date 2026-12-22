@@ -2,6 +2,7 @@ package com.morphix.core.kernel
 
 import com.morphix.core.api.FeedRule
 import com.morphix.core.api.RuleAmount
+import com.morphix.core.api.RuleMatch
 import com.morphix.core.model.VideoItem
 
 /**
@@ -44,9 +45,10 @@ internal object FeedRules {
      * [topic] is what For you knows the video is about. [found] is true for a video fetched for
      * this rule: it is about the subject and from the channel it was fetched for.
      */
-    fun matches(rule: FeedRule, item: VideoItem, topic: String?, found: Boolean, channels: ChannelMatcher?, now: Long): Boolean {
-        val match = rule.match
-        if (match.isEmpty) return found
+    fun matches(rule: FeedRule, item: VideoItem, topic: String?, found: Boolean, channels: ChannelMatcher?, now: Long): Boolean =
+        if (rule.match.isEmpty) found else matches(rule.match, item, topic, found, channels, now)
+
+    fun matches(match: RuleMatch, item: VideoItem, topic: String?, found: Boolean, channels: ChannelMatcher?, now: Long): Boolean {
         match.durationMinSec?.let { if ((item.durationSec ?: return false) < it) return false }
         match.durationMaxSec?.let { if ((item.durationSec ?: return false) > it) return false }
         match.uploadedWithinDays?.let { if (now - (item.uploadedAt ?: return false) > it * DAY_MS) return false }

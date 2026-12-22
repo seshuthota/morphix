@@ -5,12 +5,14 @@ import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CollectionChange
 import com.morphix.core.api.MorphixCore
 import com.morphix.core.api.Query
-import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.QueryState
+import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
 import com.morphix.core.api.WatchState
 import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.ModeText
+import com.morphix.runtime.definition.MomentContext
 import com.morphix.runtime.definition.Refs
 import com.morphix.runtime.definition.Workflow
 import com.morphix.runtime.definition.WorkflowActionEvents
@@ -20,6 +22,7 @@ import com.morphix.runtime.definition.WorkflowRunRecord
 import com.morphix.runtime.definition.WorkflowRunStore
 import com.morphix.runtime.definition.WorkflowSettingsKeys
 import com.morphix.runtime.definition.refPath
+import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +55,7 @@ class WorkflowRuntime(
     private val currentExperience: () -> Experience?,
     private val runs: WorkflowRunStore,
     private val settings: WorkflowSettings,
+    private val now: () -> MomentContext = { MomentContext(LocalDateTime.now()) },
     private val clock: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -192,12 +196,14 @@ class WorkflowRuntime(
             when (resolution) {
                 is Resolution.Unresolved ->
                     return ActionRun(emitted, failure = "${spec.action}: ${resolution.reason}")
+
                 is Resolution.Resolved -> when (val result = core.perform(resolution.action)) {
                     is ActionResult.Rejected -> return if (result.code == RejectCodes.NO_NEXT) {
                         ActionRun(emitted, nothingNext = "${spec.action}: ${result.message}")
                     } else {
                         ActionRun(emitted, failure = "${spec.action}: ${result.message}")
                     }
+
                     is ActionResult.Ok -> emitted += WorkflowActionEvents.byAction[spec.action].orEmpty()
                 }
             }
@@ -264,6 +270,10 @@ class WorkflowRuntime(
                     .none { collectionContains(it.id, videoId) }
             }
         }
+
+        is WorkflowCondition.During -> condition.moment.holds(now())
+
+        is WorkflowCondition.VideoMatches -> videoId(event)?.let { core.videoMatches(it, condition.match) } == true
     }
 
     private suspend fun collectionContains(collectionId: String, videoId: String): Boolean =
@@ -289,6 +299,8 @@ class WorkflowRuntime(
         is WorkflowCondition.WatchStateIs -> "watchStateIs(${condition.state.name.lowercase()})"
         is WorkflowCondition.SettingEnabled -> "settingEnabled(${condition.key})"
         WorkflowCondition.NotInAnyCollection -> "notInAnyCollection"
+        is WorkflowCondition.During -> "moment(${ModeText.moment(condition.moment)})"
+        is WorkflowCondition.VideoMatches -> "videoMatches"
     }
 
     // -----------------------------------------------------------------------------------------
@@ -327,21 +339,35 @@ class WorkflowRuntime(
         is AppEvent.SubscriptionChanged -> "subscription.changed"
         is AppEvent.FeedRefreshed -> "feed.refreshed"
         is AppEvent.ScreenOpened -> "screen.opened"
+        is AppEvent.ScreenOff -> "device.screenOff"
+        is AppEvent.ScreenOn -> "device.screenOn"
     }
 
     private fun eventDetail(event: AppEvent): String = when (event) {
         is AppEvent.PlaybackStarted -> "videoId=${event.videoId}"
+
         is AppEvent.PlaybackPaused -> "videoId=${event.videoId}"
+
         is AppEvent.PlaybackProgress -> "videoId=${event.videoId}, percent=${event.percent}"
+
         is AppEvent.PlaybackCompleted -> buildString {
             append("videoId=${event.videoId}")
             event.collectionId?.let { append(", collectionId=$it") }
         }
+
         is AppEvent.CollectionChanged -> "collectionId=${event.collectionId}, change=${event.change.wire()}"
+
         is AppEvent.ItemFieldChanged -> "videoId=${event.videoId}, collectionId=${event.collectionId}"
+
         is AppEvent.SubscriptionChanged -> "channelId=${event.channelId}, subscribed=${event.subscribed}"
+
         is AppEvent.FeedRefreshed -> "itemCount=${event.itemCount}"
+
         is AppEvent.ScreenOpened -> "screenId=${event.screenId}"
+
+        is AppEvent.ScreenOff -> "videoId=${event.videoId}"
+
+        is AppEvent.ScreenOn -> "videoId=${event.videoId}"
     }
 
     private fun eventRefs(event: AppEvent): Map<String, String> = buildMap {
@@ -350,32 +376,44 @@ class WorkflowRuntime(
                 put("event.videoId", event.videoId)
                 event.title?.let { put("event.title", it) }
             }
+
             is AppEvent.PlaybackPaused -> put("event.videoId", event.videoId)
+
             is AppEvent.PlaybackProgress -> {
                 put("event.videoId", event.videoId)
                 put("event.percent", event.percent.toString())
             }
+
             is AppEvent.PlaybackCompleted -> {
                 put("event.videoId", event.videoId)
                 event.collectionId?.let { put("event.collectionId", it) }
                 event.collectionType?.let { put("event.collectionType", it) }
             }
+
             is AppEvent.CollectionChanged -> {
                 put("event.collectionId", event.collectionId)
                 put("event.change", event.change.wire())
             }
+
             is AppEvent.ItemFieldChanged -> {
                 put("event.collectionId", event.collectionId)
                 put("event.videoId", event.videoId)
                 put("event.key", event.key)
                 put("event.value", event.value)
             }
+
             is AppEvent.SubscriptionChanged -> {
                 put("event.channelId", event.channelId)
                 put("event.subscribed", event.subscribed.toString())
             }
+
             is AppEvent.FeedRefreshed -> put("event.itemCount", event.itemCount.toString())
+
             is AppEvent.ScreenOpened -> put("event.screenId", event.screenId)
+
+            is AppEvent.ScreenOff -> put("event.videoId", event.videoId)
+
+            is AppEvent.ScreenOn -> put("event.videoId", event.videoId)
         }
     }
 

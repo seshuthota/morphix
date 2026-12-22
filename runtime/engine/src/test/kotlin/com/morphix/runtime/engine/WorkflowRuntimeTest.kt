@@ -6,12 +6,16 @@ import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CollectionChange
 import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
+import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.Sources
 import com.morphix.core.api.WatchState
 import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.DefinitionPipeline
 import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.Moment
+import com.morphix.runtime.definition.MomentContext
+import com.morphix.runtime.definition.NetworkKind
 import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.RustWorkspace
 import com.morphix.runtime.definition.Workflow
@@ -22,6 +26,7 @@ import com.morphix.runtime.definition.WorkflowRunStore
 import com.morphix.runtime.definition.WorkflowSettingsKeys
 import com.morphix.runtime.definition.WorkflowTrigger
 import com.morphix.runtime.definition.defaultExperience
+import java.time.LocalDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -517,6 +522,62 @@ class WorkflowRuntimeTest {
         val next = runs.all.single { it.workflowId == DefaultIds.WORKFLOW_AUTOPLAY }
         assertEquals(WorkflowOutcome.Skipped, next.outcome)
         assertTrue(next.detail.contains("event.collectionId"))
+        runtime.stop()
+    }
+
+    @Test
+    fun `a workflow can wait for a network and a kind of video`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore().apply { matching = { id, match -> id == "pod" && match.about == listOf("podcast") } }
+        val runs = FakeRuns()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        var network = NetworkKind.Wifi
+        var time = 1_000L
+        val wf = workflow(
+            "pod",
+            "playback.started",
+            listOf(
+                WorkflowCondition.During(Moment(network = NetworkKind.Mobile)),
+                WorkflowCondition.VideoMatches(RuleMatch(about = listOf("podcast"))),
+            ),
+            action("player.sleepEndOfItem"),
+        )
+        val runtime = WorkflowRuntime(
+            core = core,
+            currentExperience = { defaultExperience().copy(workflows = listOf(wf)) },
+            runs = runs,
+            settings = WorkflowSettings { false },
+            now = { MomentContext(LocalDateTime.of(2026, 1, 5, 12, 0), network) },
+            clock = { time },
+            scope = scope,
+        )
+        runtime.start()
+        core.emit(AppEvent.PlaybackStarted("pod"))
+        advanceUntilIdle()
+        assertEquals("videoId=pod; moment(on mobile data) is false", runs.all.last().detail)
+
+        network = NetworkKind.Mobile
+        core.emit(AppEvent.PlaybackStarted("other"))
+        advanceUntilIdle()
+        assertEquals("videoId=other; videoMatches is false", runs.all.last().detail)
+        assertTrue(core.performed.isEmpty())
+
+        core.emit(AppEvent.PlaybackStarted("pod"))
+        advanceUntilIdle()
+        assertEquals(Action.PlayerSleepEndOfItem, core.performed.single())
+        runtime.stop()
+    }
+
+    @Test
+    fun `the screen going off is a trigger`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow("audio", "device.screenOff", actions = arrayOf(action("player.audioOnly", "enabled" to true)))
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.ScreenOn("v1"))
+        core.emit(AppEvent.ScreenOff("v1"))
+        advanceUntilIdle()
+        assertEquals(Action.PlayerAudioOnly(true), core.performed.single())
         runtime.stop()
     }
 }

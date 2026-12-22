@@ -128,6 +128,7 @@ object JsonSchemaGenerator {
         )
         put("Query", querySchema(catalog))
         put("FeedRule", feedRuleSchema())
+        put("RuleMatch", ruleMatchSchema())
         put(
             "Screen",
             obj(
@@ -277,6 +278,8 @@ object JsonSchemaGenerator {
                         )
                     )
                     add(condition("notInAnyCollection", description = "The video is in none of the user's collections."))
+                    add(condition("moment", "when" to ref("Moment"), description = "The moment holds when the event happens."))
+                    add(condition("videoMatches", "match" to ref("RuleMatch"), description = "The video fits, as in a feed rule."))
                     add(
                         condition(
                             "settingEnabled",
@@ -567,51 +570,53 @@ object JsonSchemaGenerator {
         )
     }
 
-    private fun feedRuleSchema(): JsonObject {
+    private fun ruleMatchSchema(): JsonObject {
         val seconds = buildJsonObject {
             put("type", "integer")
             put("minimum", 0)
         }
         return obj(
-            required = listOf("id"),
-            description = "recommended only: less (at most 1 in 10), more (at least 4 in 10) or one in every N of what matches. " +
-                "Exactly one of amount and every.",
+            description = "Every field given must hold. about: whole words in the title, channel or topic.",
             properties = mapOf(
-                "id" to ref("Id"),
-                "match" to obj(
-                    description = "Every field given must hold. about: whole words in the title, channel or topic.",
-                    properties = mapOf(
-                        "about" to array(text(60, min = 1), max = FeedRule.MAX_TERMS),
-                        "channels" to array(text(200, min = 1), max = FeedRule.MAX_CHANNELS),
-                        "channelSet" to enumOf(listOf("mostWatched", "neverWatched", "subscribed")),
-                        "durationMinSec" to seconds,
-                        "durationMaxSec" to seconds,
-                        "uploadedWithinDays" to buildJsonObject {
-                            put("type", "integer")
-                            put("minimum", 1)
-                        }
-                    )
-                ),
-                "amount" to enumOf(listOf("less", "more")),
-                "every" to buildJsonObject {
+                "about" to array(text(60, min = 1), max = FeedRule.MAX_TERMS),
+                "channels" to array(text(200, min = 1), max = FeedRule.MAX_CHANNELS),
+                "channelSet" to enumOf(listOf("mostWatched", "neverWatched", "subscribed")),
+                "durationMinSec" to seconds,
+                "durationMaxSec" to seconds,
+                "uploadedWithinDays" to buildJsonObject {
                     put("type", "integer")
-                    put("minimum", FeedRule.EVERY.first)
-                    put("maximum", FeedRule.EVERY.last)
-                },
-                "from" to obj(
-                    required = listOf("source"),
-                    description = "Where matching videos also come from.",
-                    properties = mapOf(
-                        "source" to enumOf(FeedRule.SOURCES.toList()),
-                        "params" to buildJsonObject {
-                            put("type", "object")
-                            put("additionalProperties", type("string"))
-                        }
-                    )
-                )
+                    put("minimum", 1)
+                }
             )
         )
     }
+
+    private fun feedRuleSchema(): JsonObject = obj(
+        required = listOf("id"),
+        description = "recommended only: less (at most 1 in 10), more (at least 4 in 10) or one in every N of what matches. " +
+            "Exactly one of amount and every.",
+        properties = mapOf(
+            "id" to ref("Id"),
+            "match" to ref("RuleMatch"),
+            "amount" to enumOf(listOf("less", "more")),
+            "every" to buildJsonObject {
+                put("type", "integer")
+                put("minimum", FeedRule.EVERY.first)
+                put("maximum", FeedRule.EVERY.last)
+            },
+            "from" to obj(
+                required = listOf("source"),
+                description = "Where matching videos also come from.",
+                properties = mapOf(
+                    "source" to enumOf(FeedRule.SOURCES.toList()),
+                    "params" to buildJsonObject {
+                        put("type", "object")
+                        put("additionalProperties", type("string"))
+                    }
+                )
+            )
+        )
+    )
 
     private const val TIME_LENGTH = 5
 

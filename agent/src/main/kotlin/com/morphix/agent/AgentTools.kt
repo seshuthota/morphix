@@ -194,8 +194,7 @@ class AgentTools(
         ),
         ToolSpec(
             PROPOSE_CHANGES,
-            "Add to the proposal the user will see. Each call is checked at once: on errors nothing from " +
-                "that call is kept, so fix it and send it again; earlier calls stay kept. A call with " +
+            "Add to the proposal the user will see. On errors nothing from that call is kept; earlier calls stay. A call with " +
                 "summary shows everything kept so far as one card and ends your turn. " +
                 "ops: patch ops (get_capabilities(patch)). actions: changes to the user's data or player, " +
                 "each {\"type\":...}: collection.create {id,name,collectionType?}, collection.rename " +
@@ -207,10 +206,9 @@ class AgentTools(
                 "player.cancelSleep, player.audioOnly {enabled}, download.save {videoId?: leave out for the " +
                 "video playing now}, download.remove {videoId}, settings.set {key: " +
                 "${SETTING_LABELS.keys.joinToString("|")}, enabled}. " +
-                "part: the id of the part of the user's request this call builds. summary: only in the " +
-                "last call, one plain sentence for the user; it shows the card. requirements (with " +
-                "summary, for a request with several parts): one {id,text,status: done|already|" +
-                "unsupported|needs_user,reason?} per request part.",
+                "part: the id of the request's part this call builds. summary: only in the last call, one plain " +
+                "sentence for the user; it shows the card. requirements (with summary, for several parts): " +
+                "one {id,text,status: done|already|unsupported|needs_user,reason?} per part.",
             buildJsonObject {
                 put("type", "object")
                 put(

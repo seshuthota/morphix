@@ -107,6 +107,7 @@ object RuntimeModule {
                 else -> false
             }
         },
+        now = modes.now,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     )
 

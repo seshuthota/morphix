@@ -61,7 +61,10 @@ over the definition and never written into it; nothing is scheduled, so a closed
   show me only short videos, and long ones in the evening" both gave a correct card. The second first
   failed because a request's part counter took ", and" for two separators; fixed.
 - The first card listed the same `set_mode` line twice (sent in two parts). Harmless, not fixed.
-- Still to build: moments and video matches in workflows, player actions, daily lists. Still to check: the full
+- Order 3: workflows take two more conditions, `moment` and `videoMatches` (the match of feed rules, read by the
+  same code), and two more events, `device.screenOff` and `device.screenOn`, sent only while something plays.
+  "Podcast" is looked for in the title, channel and topic; a podcast that says so nowhere is missed.
+- Still to build: player actions, daily lists. Still to check: the full
   live eval, and everything here on the phone.
 
 **Videos stopping after a minute, "YouTube refused this stream"** (2026-12-22). For some extractions YouTube

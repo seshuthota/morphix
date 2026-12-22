@@ -380,15 +380,7 @@ object ExperienceValidator {
             if (mode.name.isBlank() || mode.name.length > Limits.MAX_WORKFLOW_NAME) {
                 bad("A mode name must be 1–${Limits.MAX_WORKFLOW_NAME} characters.", "Give the mode a short name.")
             }
-            val moment = mode.moment
-            if (moment.isEmpty) bad("\"when\" is empty.", "Say when it holds: from and to, days, network or screen.")
-            if ((moment.from == null) != (moment.to == null)) bad("from and to come together.", "Give both, such as 23:00 and 06:00.")
-            listOfNotNull(moment.from, moment.to).filter { Moment.parseTime(it) == null }.forEach {
-                bad("'$it' is not a time.", "Use 24-hour HH:mm, such as 06:30 or 23:00.")
-            }
-            if (moment.from != null && moment.from == moment.to) {
-                bad("from and to are the same time.", "Leave both out for the whole day and use days.")
-            }
+            mode.moment.problems().forEach { (message, hint) -> bad(message, hint) }
             if (mode.changesNothing) bad("The mode changes nothing.", "Give it theme, show, hide or settings.")
             val themed = e.theme.withFields(mode.theme)
             if (themed == null || themed.seedColor?.let { !SEED_COLOR.matches(it) } == true) {
@@ -473,6 +465,24 @@ object ExperienceValidator {
             is WorkflowCondition.WatchStateIs -> Unit
 
             WorkflowCondition.NotInAnyCollection -> Unit
+
+            is WorkflowCondition.During -> condition.moment.problems().forEach { (message, hint) ->
+                add(Codes.INVALID_WORKFLOW, workflowId, "moment: $message", hint)
+            }
+
+            is WorkflowCondition.VideoMatches -> {
+                if (condition.match.isEmpty) {
+                    add(
+                        Codes.INVALID_WORKFLOW,
+                        workflowId,
+                        "videoMatches fits every video.",
+                        "Give match.about, channels, channelSet, a length or an age."
+                    )
+                }
+                condition.match.problems().forEach { (message, hint) ->
+                    add(Codes.INVALID_WORKFLOW, workflowId, "videoMatches: $message", hint)
+                }
+            }
         }
     }
 
@@ -758,6 +768,14 @@ object ExperienceValidator {
                     workflow.id,
                     "Collection type '${condition.type}' is not declared.",
                     "Declare it in collectionTypes or use one of: ${e.collectionTypes.joinToString { it.id }}."
+                )
+            }
+            if (condition is WorkflowCondition.VideoMatches && event.payload.none { it.name == "videoId" }) {
+                add(
+                    Codes.INVALID_WORKFLOW,
+                    workflow.id,
+                    "'${event.name}' has no video for videoMatches to look at.",
+                    "Use an event with a videoId, such as playback.started."
                 )
             }
             if (condition is WorkflowCondition.FieldEquals) {
