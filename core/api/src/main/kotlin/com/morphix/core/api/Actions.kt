@@ -5,6 +5,18 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
 
 /**
+ * One stretch to save. [startMs] of zero is the first moment. No [endMs] is a moment.
+ * The item id is `<videoId>@<startMs>`.
+ */
+@Serializable
+data class PartSpec(
+    val videoId: String,
+    val startMs: Long,
+    val endMs: Long? = null,
+    val title: String? = null,
+)
+
+/**
  * Every side effect the runtime may request. The catalog in [CapabilityCatalog] is the authority on
  * their names and parameters; this hierarchy is their typed form.
  *
@@ -227,6 +239,11 @@ sealed interface Action {
         val endMs: Long? = null,
         val title: String? = null,
     ) : Action
+
+    /** Saves many parts in one step, so a long chapter list still fits in one proposal. */
+    @Serializable
+    @SerialName("collection.addParts")
+    data class CollectionAddParts(val collectionId: String, val parts: List<PartSpec>) : Action
 
     @Serializable
     @SerialName("history.markCompleted")

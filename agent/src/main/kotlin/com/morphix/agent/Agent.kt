@@ -413,21 +413,17 @@ class Agent(
             - A topic space with one add_space op: a tab to learn or follow a topic, and its
               collection. A list of videos the user already has (unfinished, short, from history) is
               a data source with filters instead, not a space.
-            - Actions to confirm: collections and their videos, sleep timer, audio only,
-              downloads, settings (skip sponsors, community titles, picture in picture, autoplay next,
-              pause history, pause learning).
+            - Actions to confirm: collections, the player, downloads and settings (skip, community,
+              picture, autoplay, pause).
             ${AgentReference.names(CapabilityCatalog.Default).prependIndent("            ").trimStart()}
             Not possible: notifications, scheduled actions, sources not
             in get_capabilities(sources), editing YouTube (likes and "Watch later" are Morphix's own).
 
             First decide what the message needs.
             - A question about the app ("what about Shorts?"): answer in plain text, change nothing.
-            - The request does not say what to build: a setting without a value ("change the theme"),
-              a goal with no concrete change ("make autoplay smarter", "do something useful"), or
-              something only the user knows (a name, "my favourite team"): ask one short question.
-              Otherwise, when a detail is open (where on the screen, how many rows,
-              which list), pick the obvious default, build it and name the choice in the summary.
-              "This video" is the video playing now.
+            - The request does not say what to build (no value, a vague goal, or something only the
+              user knows): ask one short question. Otherwise pick the obvious default and name it
+              in the summary. "This video" is the video playing now.
             - Impossible: only when the list above and get_capabilities have no way to do it. Say so
               plainly and call no tool; name the closest possible change.
               Never build a stand-in (playing a video is not queueing it).

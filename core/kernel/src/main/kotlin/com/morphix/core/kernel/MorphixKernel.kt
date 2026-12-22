@@ -517,6 +517,8 @@ class MorphixKernel @Inject constructor(
 
             is Action.CollectionAddPart -> addPart(action)
 
+            is Action.CollectionAddParts -> addParts(action)
+
             is Action.CollectionRemoveItem -> {
                 val itemId = action.itemId ?: action.videoId
                 when {
@@ -821,6 +823,30 @@ class MorphixKernel @Inject constructor(
             )
         }
         return ActionResult.Ok()
+    }
+
+    /** Saves each part. One already saved is skipped. The first other failure is returned. */
+    private suspend fun addParts(action: Action.CollectionAddParts): ActionResult {
+        if (action.collectionId.isBlank() || action.parts.isEmpty()) {
+            return reject(RejectCodes.INVALID_ARGUMENT, "collectionId and parts are required")
+        }
+        var added = 0
+        for (part in action.parts) {
+            if (part.videoId.isBlank()) return reject(RejectCodes.INVALID_ARGUMENT, "videoId is required")
+            val result = addPart(
+                Action.CollectionAddPart(action.collectionId, part.videoId, part.startMs, part.endMs, part.title),
+            )
+            when {
+                result is ActionResult.Ok -> added++
+                result is ActionResult.Rejected && result.code == RejectCodes.ALREADY_DONE -> Unit
+                else -> return result
+            }
+        }
+        return if (added == 0) {
+            reject(RejectCodes.ALREADY_DONE, "These parts are already in this collection")
+        } else {
+            ActionResult.Ok()
+        }
     }
 
     /** The next whole video, or the item after [Action.PlayNextInCollection.afterItemId]. */

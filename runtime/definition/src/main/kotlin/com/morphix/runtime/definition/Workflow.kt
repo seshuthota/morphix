@@ -94,6 +94,7 @@ object WorkflowActionEvents {
         "collection.delete" to setOf(COLLECTION_CHANGED),
         "collection.addItem" to setOf(COLLECTION_CHANGED),
         "collection.addPart" to setOf(COLLECTION_CHANGED),
+        "collection.addParts" to setOf(COLLECTION_CHANGED),
         "collection.removeItem" to setOf(COLLECTION_CHANGED),
         "collection.moveItem" to setOf(COLLECTION_CHANGED),
         "video.like" to setOf("video.liked", "video.unliked", COLLECTION_CHANGED),

@@ -459,6 +459,14 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "Save a part of a video. Without a video or start, it is what is playing now.",
     ),
     ActionCapability(
+        "collection.addParts",
+        listOf(
+            ParamCapability("collectionId", "string"),
+            ParamCapability("parts", "array"),
+        ),
+        "Save many parts in one step. Times come from a chapters read.",
+    ),
+    ActionCapability(
         "collection.removeItem",
         listOf(
             ParamCapability("collectionId", "string"),

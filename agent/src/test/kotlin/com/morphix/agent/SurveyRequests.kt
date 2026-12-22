@@ -64,12 +64,22 @@ object SurveyRequests {
         feature("feat-notes", "Let me take notes on videos and see them all on a Notes screen."),
         feature("feat-fitness", "A fitness space with workout videos and a streak counter."),
         feature("feat-moments", "Let me save a moment in a video and see all my saved moments in one place."),
+        feature(
+            "feat-moments-screen",
+            "Give me a Moments screen that lists the moments I save, and a way to save the moment I'm watching.",
+        ),
         feature("feat-sub-shorts", "A tab with only Shorts from my subscriptions."),
         feature("feat-folders", "Group my subscriptions into folders, Tech, Cooking and Gaming, each with its own tab."),
         feature("feat-course", "Make me a Rust course split into topics, with progress for each topic."),
+        feature("feat-lessons", "Split this course video into lessons from its chapters, with progress for each lesson."),
+        feature(
+            "feat-recipe-steps",
+            "Save the steps of a recipe video as parts I can tick off, like chapters of a recipe.",
+        ),
 
         // Behaviour: what happens when.
         behave("act-later-cleanup", "When I finish a video from Watch later, remove it from there."),
+        behave("act-next-lesson", "When I finish a lesson, play the next lesson in that collection."),
         behave("act-night", "After 11pm switch to dark mode and stop autoplay."),
         behave("act-commute", "Make a Commute collection and download every video I add to it."),
         behave("act-move-watched", "When I've watched a video from Watch later, move it to a Watched collection."),

@@ -52,7 +52,8 @@ internal object AgentReference {
                 "Liked videos: {\"source\":\"collection\",\"params\":{\"collectionId\":\"liked\"},\"sort\":{\"field\":\"addedAt\"}}; " +
                 "built in, and every kind of video: for one kind (liked music) read get_capabilities(events).\n" +
                 "\"hold\":\"day\" keeps the first result until 4 in the morning, so three picks a day is " +
-                "{\"source\":\"recommended\",\"limit\":3,\"hold\":\"day\"}.",
+                "{\"source\":\"recommended\",\"limit\":3,\"hold\":\"day\"}. " +
+                "Chapters: {\"source\":\"chapters\",\"params\":{\"videoId\":\"user.nowPlaying\"}}.",
         )
     }
 
@@ -132,7 +133,9 @@ internal object AgentReference {
                 "\"Watch later\" is a Morphix collection, created if missing; say once it is not YouTube's list.\n" +
                 "What a workflow does to one kind of video must end with it: player.speed does, player.audioOnly only with " +
                 "\"scope\":\"video\". Skip sponsors already skips every marked kind in every video, unless the user turned " +
-                "automatic skipping off; say so when you turn it on for player.skipSegments.",
+                "automatic skipping off; say so when you turn it on for player.skipSegments.\n" +
+                "part.finished is one lesson done; playNextInCollection {afterItemId: event.itemId} plays the next " +
+                "while that video still plays.",
         )
     }
 

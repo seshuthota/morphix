@@ -1,5 +1,7 @@
 package com.morphix.agent
 
+import com.morphix.core.api.Action
+import com.morphix.core.api.Part
 import com.morphix.core.api.Row
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
@@ -263,6 +265,134 @@ class ProposalGuardsTest {
             "Remove the For you list from Home",
         )
         assertNotNull(shown.proposal, shown.content)
+    }
+
+    // Parts: times, chapters, and item identity -----------------------------------------------
+
+    private fun partAction(video: String, start: Long, end: Long?) =
+        Json.parseToJsonElement(
+            """{"type":"collection.addPart","collectionId":"c","videoId":"$video","startMs":$start""" +
+                (end?.let { ""","endMs":$it""" } ?: "") + "}",
+        ).jsonObject
+
+    @Test
+    fun `part times must come from a chapters row or the user's words`() {
+        val seen = listOf(ProposalGuards.SeenSpan("v1", 0, 60_000))
+        assertEquals("invented_times", ProposalGuards.inventedTimes(listOf(partAction("v1", 15_000, 30_000)), "Save a lesson", seen)?.code)
+        assertNull(ProposalGuards.inventedTimes(listOf(partAction("v1", 0, 60_000)), "Save a lesson", seen))
+        assertEquals(
+            "invented_times",
+            ProposalGuards.inventedTimes(listOf(partAction("v1", 0, 99_000)), "Save a lesson", seen)?.code,
+        )
+        assertNull(ProposalGuards.inventedTimes(listOf(partAction("v1", 90_000, 120_000)), "Save 1:30 to 2:00", emptyList()))
+        assertEquals("invented_times", ProposalGuards.inventedTimes(listOf(partAction("v1", 0, null)), "Save a moment", emptyList())?.code)
+        assertNull(ProposalGuards.inventedTimes(listOf(partAction("v1", 0, null)), "Save from the start", emptyList()))
+    }
+
+    @Test
+    fun `different chapters of one video may be different topics`() {
+        fun parts(id: String, name: String, starts: List<Long>) = listOf(
+            Json.parseToJsonElement("""{"type":"collection.create","id":"$id","name":"$name"}""").jsonObject,
+            Json.parseToJsonElement(
+                """{"type":"collection.addParts","collectionId":"$id","parts":[${
+                    starts.joinToString { """{"videoId":"v1","startMs":$it,"endMs":${it + 60_000}}""" }
+                }]}""",
+            ).jsonObject,
+        )
+        val same = ProposalGuards.reusedItems(
+            parts("a", "Basics", listOf(0, 60_000)) + parts("b", "Next", listOf(0, 60_000)),
+            emptyMap(),
+            "Split the course",
+        )
+        assertEquals("reused_items", same?.code)
+        val different = ProposalGuards.reusedItems(
+            parts("a", "Basics", listOf(0, 60_000)) + parts("b", "Next", listOf(120_000, 180_000)),
+            emptyMap(),
+            "Split the course",
+        )
+        assertNull(different)
+        val picks = ProposalGuards.inventedPicks(
+            listOf(
+                Json.parseToJsonElement("""{"type":"collection.create","id":"mine","name":"Mine"}""").jsonObject,
+                Json.parseToJsonElement(
+                    """{"type":"collection.addParts","collectionId":"mine","parts":[{"videoId":"v1","startMs":0}]}""",
+                ).jsonObject,
+            ),
+            "A Music tab with my liked music",
+        )
+        assertEquals("invented_picks", picks?.code)
+    }
+
+    @Test
+    fun `a chapters fill is one addParts action and invented times are refused`() = runTest {
+        val chapters = listOf(
+            Row.Video(id = "v1", url = "u", title = "Intro", itemId = "v1@0", part = Part(0, 60_000, "Course")),
+            Row.Video(id = "v1", url = "u", title = "Next", itemId = "v1@60000", part = Part(60_000, 120_000, "Course")),
+        )
+        val core = FakeCore(
+            mapOf(Sources.CHAPTERS to chapters, Sources.SEARCH to search, Sources.COLLECTIONS to emptyList()),
+        )
+        val request = "Split this course video into lessons from its chapters."
+        val tools = AgentTools(core, { defaultExperience() }).also { it.beginRequest() }
+        tools.call("preview_query", """{"query":{"source":"search","params":{"text":"rust"}}}""", request)
+        val invented = tools.call(
+            "propose_changes",
+            """{"actions":[{"type":"collection.create","id":"lessons","name":"Lessons"},
+                {"type":"collection.addPart","collectionId":"lessons","videoId":"r1","startMs":15000,"endMs":30000,"title":"Made up"}]}""",
+            request,
+        )
+        assertTrue("invented_times" in invented.content, invented.content)
+
+        tools.call("preview_query", """{"query":{"source":"chapters","params":{"videoId":"v1"}}}""", request)
+        val copied = tools.call(
+            "propose_changes",
+            """{"actions":[{"type":"collection.create","id":"lessons","name":"Lessons"},
+                {"type":"collection.addPart","collectionId":"lessons","videoId":"v1","startMs":0,"endMs":60000,"title":"Intro"}],
+                "summary":"Saved the intro lesson."}""",
+            request,
+        )
+        assertNotNull(copied.actions, copied.content)
+
+        val fresh = AgentTools(core, { defaultExperience() }).also { it.beginRequest() }
+        val filled = fresh.call(
+            "propose_changes",
+            """{"actions":[{"type":"collection.create","id":"lessons","name":"Lessons"},
+                {"type":"collection.addFromQuery","collectionId":"lessons","count":10,
+                  "query":{"source":"chapters","params":{"videoId":"v1"}},
+                  "fields":{"status":"todo"}}],
+                "summary":"Saved the lessons."}""",
+            request,
+        )
+        val actions = assertNotNull(filled.actions, filled.content).actions
+        val bulk = actions.filterIsInstance<Action.CollectionAddParts>().single()
+        assertEquals(listOf(0L, 60_000L), bulk.parts.map { it.startMs })
+        assertTrue(actions.none { it is Action.CollectionAddItem })
+        assertEquals(listOf("v1@0", "v1@60000"), actions.filterIsInstance<Action.ItemSetField>().map { it.itemId })
+    }
+
+    @Test
+    fun `a chapters fill at the query cap says further chapters were left out`() = runTest {
+        val chapters = (0 until 50).map { index ->
+            val start = index * 10_000L
+            Row.Video(
+                id = "v1",
+                url = "u",
+                title = "Chapter $index",
+                itemId = "v1@$start",
+                part = Part(start, start + 10_000, "Course"),
+            )
+        }
+        val core = FakeCore(mapOf(Sources.CHAPTERS to chapters, Sources.COLLECTIONS to emptyList()))
+        val kept = AgentTools(core, { defaultExperience() }).also { it.beginRequest() }.call(
+            "propose_changes",
+            """{"actions":[{"type":"collection.create","id":"lessons","name":"Lessons"},
+                {"type":"collection.addFromQuery","collectionId":"lessons",
+                  "query":{"source":"chapters","params":{"videoId":"v1"}}}]}""",
+            "Save every chapter",
+        )
+        assertTrue(kept.content.startsWith("{\"ok\":true"), kept.content)
+        assertTrue("Further chapters were left out" in kept.content, kept.content)
+        assertTrue("collection.addParts" in kept.content, kept.content)
     }
 
     // Feed rules ---------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import com.morphix.core.api.LiveParams
 import com.morphix.core.api.PageFailureCodes
 import com.morphix.core.api.PageResult
 import com.morphix.core.api.Part
+import com.morphix.core.api.PartSpec
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.RejectCodes
@@ -897,6 +898,38 @@ class MorphixKernelTest {
         assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddPart(collectionId = "c1", videoId = "v9", startMs = 754_000)))
         assertEquals("At 12:34", collections.partTitles["c1" to "v9@754000"])
         assertTrue(kernel.perform(Action.CollectionDelete(BuiltInCollections.MOMENTS)) is ActionResult.Rejected)
+        collector.cancel()
+    }
+
+    @Test
+    fun `addParts saves every new chapter and skips ones already there`() = runTest {
+        val collections = FakeCollectionRepository()
+        collections.create("Lessons", null, null, "c1", null)
+        val kernel = testKernel(collections = collections)
+        val commands = mutableListOf<UiCommand>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            kernel.commands.collect { commands += it }
+        }
+        val parts = listOf(PartSpec("v1", 0, 60_000, "Intro"), PartSpec("v1", 60_000, 120_000, "Next"))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddParts("c1", parts)))
+        assertEquals(listOf("v1@0", "v1@60000"), collections.items.getValue("c1").toList())
+        assertTrue(commands.none { it is UiCommand.ShowMessage })
+
+        val again = kernel.perform(Action.CollectionAddParts("c1", parts)) as ActionResult.Rejected
+        assertEquals(RejectCodes.ALREADY_DONE, again.code)
+        assertTrue(again.message.contains("already"))
+
+        assertEquals(
+            ActionResult.Ok(),
+            kernel.perform(Action.CollectionAddParts("c1", parts + PartSpec("v1", 120_000, null, "Moment"))),
+        )
+        assertEquals(listOf("v1@0", "v1@60000", "v1@120000"), collections.items.getValue("c1").toList())
+        assertEquals(1, commands.filterIsInstance<UiCommand.ShowMessage>().size)
+
+        val missing = kernel.perform(Action.CollectionAddParts("missing", parts)) as ActionResult.Rejected
+        assertEquals(RejectCodes.NOT_FOUND, missing.code)
+        val empty = kernel.perform(Action.CollectionAddParts("c1", emptyList())) as ActionResult.Rejected
+        assertEquals(RejectCodes.INVALID_ARGUMENT, empty.code)
         collector.cancel()
     }
 

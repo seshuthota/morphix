@@ -100,6 +100,9 @@ class AgentTools(
     /** Video ids the model has been shown, with their titles. Actions accept only these. */
     private val seenVideos = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** Chapter times the model was shown, or that a chapters fill copied. A proposal may not invent others. */
+    private val seenSpans = java.util.concurrent.ConcurrentHashMap.newKeySet<ProposalGuards.SeenSpan>()
+
     /** One kept call of the proposal being built: its ops and its (expanded) actions. */
     private class Piece(
         val parts: List<String>,
@@ -208,15 +211,15 @@ class AgentTools(
                 "ops: patch ops (get_capabilities(patch)). actions: changes to the user's data or player, " +
                 "each {\"type\":...}: collection.create {id,name,collectionType?}, collection.rename " +
                 "{collectionId,name}, collection.delete {collectionId}, collection.addItem {collectionId," +
-                "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (fields are set on " +
-                "each video), collection.removeItem {collectionId," +
-                "videoId}, item.setField {collectionId,videoId,key,value}, player.sleep {minutes,mode?: " +
-                "pause|closeApp}, player.sleepEndOfItem (stop when the video playing now ends), " +
-                "player.cancelSleep, player.audioOnly {enabled}, download.save {videoId?: leave out for the " +
-                "video playing now}, download.remove {videoId}, settings.set {key: " +
+                "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (a chapters query saves " +
+                "parts), collection.addPart {collectionId?,videoId,startMs,endMs?,title?}, collection.addParts " +
+                "{collectionId,parts}, part.markDone {collectionId,itemId,done}, collection.removeItem " +
+                "{collectionId,videoId}, item.setField {collectionId,videoId,key,value}, player.sleep " +
+                "{minutes,mode?: pause|closeApp}, player.sleepEndOfItem, player.cancelSleep, player.audioOnly " +
+                "{enabled}, download.save {videoId?}, download.remove {videoId}, settings.set {key: " +
                 "${SETTING_LABELS.keys.joinToString("|")}, enabled}. " +
                 "part: the id of the request's part this call builds. summary: only in the last call, one plain " +
-                "sentence for the user; it shows the card. requirements (with summary, for several parts): " +
+                "sentence; it shows the card. requirements (with summary): " +
                 "one {id,text,status: done|already|unsupported|needs_user,reason?} per part.",
             buildJsonObject {
                 put("type", "object")
@@ -242,6 +245,7 @@ class AgentTools(
         draft.clear()
         toldUnmatched.clear()
         draftExperience = null
+        seenSpans.clear()
     }
 
     suspend fun execute(call: ToolCall, request: String = ""): ToolOutcome = try {
@@ -465,12 +469,24 @@ class AgentTools(
                     "sample",
                     buildJsonArray {
                         state.rows.take(sampleRows).forEach { row ->
-                            if (row is Row.Video) seenVideos[row.id] = row.title
+                            val video = row as? Row.Video
+                            if (video != null) {
+                                seenVideos[video.id] = video.title
+                                video.part?.let { part ->
+                                    seenSpans.add(ProposalGuards.SeenSpan(video.id, part.startMs, part.endMs))
+                                }
+                            }
                             add(
                                 buildJsonObject {
                                     put("id", row.rowId())
                                     put("title", row.label())
-                                    (row as? Row.Video)?.channelName?.let { put("channel", it) }
+                                    video?.channelName?.let { put("channel", it) }
+                                    val part = video?.part
+                                    if (part != null) {
+                                        put("startMs", part.startMs)
+                                        part.endMs?.let { put("endMs", it) }
+                                        put("itemId", video.itemIdentity)
+                                    }
                                 }
                             )
                         }
@@ -634,8 +650,12 @@ class AgentTools(
 
         // 2. Its actions, after the kept ones, against that definition.
         val earlier = draft.flatMap { it.actions }
-        val (actions, origin, fillProblems, fills) = expandActions(JsonArray(space.actions + rawActions))
-        if (fillProblems.isNotEmpty()) return rejected(errors(fillProblems))
+        val expanded = expandActions(JsonArray(space.actions + rawActions))
+        if (expanded.problems.isNotEmpty()) return rejected(errors(expanded.problems))
+        pieceWarnings = pieceWarnings + expanded.warnings
+        val actions = expanded.actions
+        val origin = expanded.origin
+        val fills = expanded.fills
         if (earlier.size + actions.size > MAX_ACTIONS) {
             return rejected(
                 error(
@@ -679,6 +699,7 @@ class AgentTools(
             val allFills = draft.fold(emptyMap<String, Query>()) { acc, piece -> acc + piece.fills } + fills
             ProposalGuards.inventedPicks(earlier + actions, request)?.let { return rejected(errors(listOf(it))) }
             ProposalGuards.reusedItems(earlier + actions, allFills, request)?.let { return rejected(errors(listOf(it))) }
+            ProposalGuards.inventedTimes(earlier + actions, request, seenSpans)?.let { return rejected(errors(listOf(it))) }
         }
         // A space answers several request parts at once; its sections say which.
         val spaceParts = if (space.sections.isEmpty()) {
@@ -705,7 +726,7 @@ class AgentTools(
                 }.toString(),
             )
         }
-        return finish(current, piece, preview, summary, arguments["requirements"], request)
+        return finish(current, piece, preview, summary, arguments["requirements"], request, pieceWarnings)
     }
 
     private fun buttonActions(experience: Experience): List<ActionSpec> = experience.screens
@@ -1015,6 +1036,7 @@ class AgentTools(
         summary: String,
         rawRequirements: JsonElement?,
         request: String,
+        callWarnings: List<DefinitionError>,
     ): ToolOutcome {
         val pieces = draft + piece
         val allOps = pieces.flatMap { it.ops }
@@ -1103,7 +1125,7 @@ class AgentTools(
                         else -> "Shown to the user. It runs only if they confirm."
                     },
                 )
-                put("warnings", encode(applied.warnings))
+                put("warnings", encode(applied.warnings + callWarnings))
                 put("requirementWarnings", encodeStrings(requirements.warnings))
                 checked?.let { put("newCollections", encodeStrings(it.newCollections)) }
             }.toString(),
@@ -1279,17 +1301,19 @@ class AgentTools(
         val origin: List<Int>,
         val problems: List<DefinitionError>,
         val fills: Map<String, Query>,
+        val warnings: List<DefinitionError> = emptyList(),
     )
 
     /**
-     * Expands `collection.addFromQuery` into the `collection.addItem` (and `item.setField`) actions it
-     * stands for. The query runs now, so the card lists every video by title before the user
-     * confirms; the model never has to copy video ids from one tool result into another.
+     * Expands `collection.addFromQuery`. Whole videos become `collection.addItem`. Rows that are
+     * parts become one `collection.addParts`, so a long chapter list still fits in one proposal.
+     * The query runs now, so the card lists what will be saved before the user confirms.
      */
     private suspend fun expandActions(raw: JsonArray): Expanded {
         val out = mutableListOf<JsonObject>()
         val origin = mutableListOf<Int>()
         val problems = mutableListOf<DefinitionError>()
+        val warnings = mutableListOf<DefinitionError>()
         val fills = mutableMapOf<String, Query>()
         fun problem(index: Int, code: String, message: String, hint: String) {
             problems += DefinitionError(code, "actions[$index]", message, hint)
@@ -1324,9 +1348,16 @@ class AgentTools(
                 return@forEachIndexed
             }
             val maxLimit = catalog.source(query.source)?.maxLimit ?: count
-            val sized = query.copy(limit = maxOf(query.limit, count).coerceAtMost(maxLimit))
-            val videos = rows(sized).filterIsInstance<Row.Video>().take(count)
-            if (videos.isEmpty()) {
+            var sized = query.copy(limit = maxOf(query.limit, count).coerceAtMost(maxLimit))
+            if (query.source == Sources.CHAPTERS) sized = query.copy(limit = maxLimit)
+            var videos = rows(sized).filterIsInstance<Row.Video>()
+            if (videos.any { it.part != null } && sized.limit < maxLimit) {
+                sized = query.copy(limit = maxLimit)
+                videos = rows(sized).filterIsInstance<Row.Video>()
+            }
+            val partRows = videos.filter { it.part != null }
+            val wholeRows = videos.filter { it.part == null }.take(count)
+            if (partRows.isEmpty() && wholeRows.isEmpty()) {
                 problem(
                     index,
                     "empty_query",
@@ -1337,7 +1368,43 @@ class AgentTools(
             }
             fills[collectionId] = query
             val fields = json["fields"].asObject().orEmpty()
-            videos.forEach { video ->
+            if (partRows.isNotEmpty()) {
+                partRows.forEach { video ->
+                    seenVideos[video.id] = video.title
+                    val part = video.part ?: return@forEach
+                    seenSpans.add(ProposalGuards.SeenSpan(video.id, part.startMs, part.endMs))
+                }
+                out += buildJsonObject {
+                    put("type", "collection.addParts")
+                    put("collectionId", collectionId)
+                    put(
+                        "parts",
+                        buildJsonArray {
+                            partRows.forEach { video ->
+                                val part = video.part ?: return@forEach
+                                add(
+                                    buildJsonObject {
+                                        put("videoId", video.id)
+                                        put("startMs", part.startMs)
+                                        part.endMs?.let { put("endMs", it) }
+                                        put("title", video.title)
+                                    }
+                                )
+                            }
+                        }
+                    )
+                }
+                origin += index
+                if (partRows.size >= maxLimit) {
+                    warnings += DefinitionError(
+                        "chapters_capped",
+                        "actions[$index]",
+                        "Saved ${partRows.size} chapters, the most one query returns. Further chapters were left out.",
+                        "The chapters source returns at most $maxLimit rows.",
+                    )
+                }
+            }
+            wholeRows.forEach { video ->
                 seenVideos[video.id] = video.title
                 out += buildJsonObject {
                     put("type", "collection.addItem")
@@ -1346,20 +1413,36 @@ class AgentTools(
                 }
                 origin += index
             }
-            videos.forEach { video ->
+            fun fieldValue(value: JsonElement) = (value as? JsonPrimitive)?.contentOrNull ?: value.toString()
+            wholeRows.forEach { video ->
                 fields.forEach { (key, value) ->
                     out += buildJsonObject {
                         put("type", "item.setField")
                         put("collectionId", collectionId)
                         put("videoId", video.id)
                         put("key", key)
-                        put("value", (value as? JsonPrimitive)?.contentOrNull ?: value.toString())
+                        put("value", fieldValue(value))
+                    }
+                    origin += index
+                }
+            }
+            partRows.forEach { video ->
+                val start = video.part?.startMs ?: return@forEach
+                val itemId = video.itemId.ifEmpty { "${video.id}@$start" }
+                fields.forEach { (key, value) ->
+                    out += buildJsonObject {
+                        put("type", "item.setField")
+                        put("collectionId", collectionId)
+                        put("videoId", video.id)
+                        put("itemId", itemId)
+                        put("key", key)
+                        put("value", fieldValue(value))
                     }
                     origin += index
                 }
             }
         }
-        return Expanded(out, origin, problems, fills)
+        return Expanded(out, origin, problems, fills, warnings)
     }
 
     /**
@@ -1637,6 +1720,107 @@ class AgentTools(
                     }
                 }
 
+                is Action.CollectionAddPart -> {
+                    val videoId = action.videoId?.takeIf { it.isNotBlank() }
+                    val start = action.startMs
+                    val end = action.endMs
+                    val target = action.collectionId?.takeIf { it.isNotBlank() } ?: BuiltInCollections.MOMENTS
+                    val name = if (target == BuiltInCollections.MOMENTS) {
+                        collections[target] ?: BuiltInCollections.MOMENTS_NAME
+                    } else {
+                        collection(index, target)
+                    }
+                    val title = videoId?.let { video(index, it) }
+                    when {
+                        videoId == null -> problem(
+                            index,
+                            "invalid_action",
+                            "videoId is required.",
+                            "Pass a video id from preview_query.",
+                        )
+
+                        start == null -> problem(
+                            index,
+                            "invalid_action",
+                            "startMs is required.",
+                            "Pass startMs from the chapters read or the user's words.",
+                        )
+
+                        end != null && end <= start -> problem(
+                            index,
+                            "invalid_action",
+                            "endMs must be after startMs.",
+                            "Use the end from the chapters row, or leave it out for a moment.",
+                        )
+
+                        name != null && title != null -> {
+                            actions += action
+                            lines += "Save a part of \"$title\" to \"$name\""
+                        }
+                    }
+                }
+
+                is Action.CollectionAddParts -> {
+                    if (action.collectionId.isBlank() || action.parts.isEmpty()) {
+                        problem(
+                            index,
+                            "invalid_action",
+                            "collectionId and parts are required.",
+                            "Create the collection, then pass each chapter as a part.",
+                        )
+                    } else {
+                        val name = collection(index, action.collectionId)
+                        val unseen = action.parts.firstOrNull { it.videoId.isBlank() || seenVideos[it.videoId] == null }
+                        val badEnd = action.parts.firstOrNull { spec ->
+                            val end = spec.endMs
+                            end != null && end <= spec.startMs
+                        }
+                        when {
+                            name == null -> Unit
+
+                            unseen?.videoId?.isBlank() == true -> problem(
+                                index,
+                                "invalid_action",
+                                "videoId is required.",
+                                "Each part needs the video id from the chapters row.",
+                            )
+
+                            unseen != null -> video(index, unseen.videoId)
+
+                            badEnd != null -> problem(
+                                index,
+                                "invalid_action",
+                                "endMs must be after startMs.",
+                                "Use the end from the chapters row.",
+                            )
+
+                            else -> {
+                                actions += action
+                                lines += "Save ${action.parts.size} parts to \"$name\""
+                            }
+                        }
+                    }
+                }
+
+                is Action.PartMarkDone -> {
+                    val name = collection(index, action.collectionId)
+                    if (name == null) {
+                        Unit
+                    } else if (!action.itemId.contains('@')) {
+                        problem(
+                            index,
+                            "invalid_action",
+                            "that item is a whole video.",
+                            "Pass the part item id, videoId@startMs.",
+                        )
+                    } else {
+                        video(index, action.itemId.substringBefore('@'))?.let { title ->
+                            actions += action
+                            lines += if (action.done) "Tick \"$title\" done in \"$name\"" else "Clear the tick on \"$title\" in \"$name\""
+                        }
+                    }
+                }
+
                 else -> problem(
                     index,
                     "action_not_allowed",
@@ -1767,8 +1951,11 @@ class AgentTools(
             "collection.rename",
             "collection.delete",
             "collection.addItem",
+            "collection.addPart",
+            "collection.addParts",
             "collection.removeItem",
             "item.setField",
+            "part.markDone",
         )
 
         /** Ephemeral player controls; they still wait for the user's confirmation. */
@@ -1823,6 +2010,8 @@ class AgentTools(
 internal fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
 internal fun JsonObject.text(key: String): String? = this[key].text()
+
+internal fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.content?.toLongOrNull()
 
 /** An object, or a JSON string holding one (lenient argument parsing). */
 internal fun JsonElement?.asObject(): JsonObject? = when (this) {

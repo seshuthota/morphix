@@ -135,6 +135,9 @@ internal object ProposalGuards {
         }
     }
 
+    /** A chapter stretch the model was shown, or that a chapters fill copied from a row. */
+    data class SeenSpan(val videoId: String, val startMs: Long, val endMs: Long?)
+
     /** The request wants the same videos in several lists. */
     private val SAME_ITEMS = Regex("""\b(both|same|each of (them|these)|all of them)\b""", RegexOption.IGNORE_CASE)
 
@@ -149,9 +152,11 @@ internal object ProposalGuards {
             .mapNotNull { action -> action.text("id")?.let { it to (action.text("name") ?: it) } }
             .toMap()
         if (created.size < 2) return null
-        val byHand = actions.filter { it.text("type") == "collection.addItem" }
-            .mapNotNull { action -> action.text("collectionId")?.let { id -> action.text("videoId")?.let { id to it } } }
-            .filter { (collection, _) -> collection in created && collection !in fills }
+        val byHand = actions.flatMap { action ->
+            val collection = action.text("collectionId") ?: return@flatMap emptyList()
+            if (collection !in created || collection in fills) return@flatMap emptyList()
+            itemIdentities(action).map { collection to it }
+        }
             .groupBy({ it.first }, { it.second })
             .mapValues { it.value.toSet() }
             .filterValues { it.size >= 2 }
@@ -166,7 +171,7 @@ internal object ProposalGuards {
                 val shared = if (left != null && right != null) left intersect right else emptySet()
                 val overlaps = left != null && right != null && shared.size >= 2 && shared.size * 2 >= minOf(left.size, right.size)
                 if (!sameQuery && !overlaps) continue
-                val what = if (sameQuery) "are filled from the same query" else "share ${shared.size} videos"
+                val what = if (sameQuery) "are filled from the same query" else "share ${shared.size} items"
                 return DefinitionError(
                     "reused_items",
                     "actions",
@@ -201,8 +206,9 @@ internal object ProposalGuards {
      */
     fun inventedPicks(actions: List<JsonObject>, request: String): DefinitionError? {
         val created = actions.filter { it.text("type") == "collection.create" }.mapNotNull { it.text("id") }.toSet()
-        val filled = actions.filter { it.text("type") in setOf("collection.addItem", "collection.addFromQuery") }
-            .mapNotNull { it.text("collectionId") }.toSet()
+        val filled = actions.filter {
+            it.text("type") in setOf("collection.addItem", "collection.addFromQuery", "collection.addPart", "collection.addParts")
+        }.mapNotNull { it.text("collectionId") }.toSet()
         val wrong = when {
             BuiltInCollections.LIKED in filled -> BuiltInCollections.LIKED
             !OWN_PICKS.containsMatchIn(request) || ASKS_TO_FILL.containsMatchIn(request) -> null
@@ -214,6 +220,83 @@ internal object ProposalGuards {
             "'$wrong' is for videos the user chooses, and the request names none to put in it.",
             "Leave it empty, give its list an emptyMessage, and say in the summary how videos get there."
         )
+    }
+
+    /** A clock time in the request, `m:ss` or `h:mm:ss`, as milliseconds. */
+    private val CLOCK = Regex("""\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b""")
+
+    /** Words that name the start of a video, so a start of 0 is the user's and not an invented time. */
+    private val ZERO_START = Regex("""\b(start|beginning|first)\b|0:00""", RegexOption.IGNORE_CASE)
+
+    /**
+     * startMs and endMs must be a chapter the model was shown, or a time the user wrote.
+     * A seen start with a different end is still invented.
+     */
+    fun inventedTimes(actions: List<JsonObject>, request: String, seen: Collection<SeenSpan>): DefinitionError? {
+        val spans = actions.flatMap { action ->
+            when (action.text("type")) {
+                "collection.addPart" -> listOfNotNull(spanOf(action))
+                "collection.addParts" -> (action["parts"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::spanOf) }
+                else -> emptyList()
+            }
+        }
+        val bad = spans.firstOrNull { !timesAllowed(it, request, seen) } ?: return null
+        val end = bad.endMs?.toString() ?: "…"
+        return DefinitionError(
+            "invented_times",
+            "actions",
+            "The times ${bad.startMs}–$end on ${bad.videoId} were not in a chapters read or in the request.",
+            "Use startMs and endMs from preview_query on chapters, or from times the user wrote. " +
+                "collection.addFromQuery on chapters copies them.",
+        )
+    }
+
+    private fun spanOf(obj: JsonObject): SeenSpan? {
+        val videoId = obj.text("videoId") ?: return null
+        val startMs = obj.long("startMs") ?: return null
+        return SeenSpan(videoId, startMs, obj.long("endMs"))
+    }
+
+    private fun timesAllowed(span: SeenSpan, request: String, seen: Collection<SeenSpan>): Boolean {
+        val sameStart = seen.filter { it.videoId == span.videoId && it.startMs == span.startMs }
+        val end = span.endMs
+        if (end == null && sameStart.isNotEmpty()) return true
+        if (end != null && sameStart.any { it.endMs == end }) return true
+        if (!mentioned(span.startMs, request)) return false
+        return end == null || mentioned(end, request)
+    }
+
+    /** True when [ms] is written as a number of at least three digits, or as a clock time. Zero needs a start word. */
+    private fun mentioned(ms: Long, request: String): Boolean {
+        if (ms == 0L) return ZERO_START.containsMatchIn(request)
+        if (Regex("""\b$ms\b""").containsMatchIn(request)) return true
+        return CLOCK.findAll(request).any { match ->
+            val a = match.groupValues[1].toLong()
+            val b = match.groupValues[2].toLong()
+            val c = match.groupValues[3]
+            val seconds = if (c.isNotEmpty()) (a * 60 + b) * 60 + c.toLong() else a * 60 + b
+            seconds * 1000 == ms
+        }
+    }
+
+    /** Item ids a hand-written add puts into a collection. A part's id is `videoId@startMs`. */
+    private fun itemIdentities(action: JsonObject): List<String> = when (action.text("type")) {
+        "collection.addItem" -> listOfNotNull(action.text("videoId"))
+
+        "collection.addPart" -> {
+            val video = action.text("videoId") ?: return emptyList()
+            val start = action.long("startMs") ?: return emptyList()
+            listOf("$video@$start")
+        }
+
+        "collection.addParts" -> (action["parts"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val part = element as? JsonObject ?: return@mapNotNull null
+            val video = part.text("videoId") ?: return@mapNotNull null
+            val start = part.long("startMs") ?: return@mapNotNull null
+            "$video@$start"
+        }
+
+        else -> emptyList()
     }
 
     /** The request asks to take something away or replace it. */
