@@ -96,7 +96,7 @@ class DownloadStreamResolverTest {
     @Test
     fun `a track resolves to the current url for its itag`() = runTest {
         val source = FakeVideoSource(details("https://example.com/fresh"))
-        val resolver = DownloadStreamResolver(source)
+        val resolver = DownloadStreamResolver(source, StreamLinks({ null }, { false }, { 0L }))
 
         val track = resolver.track(metadata())
         assertEquals("https://example.com/fresh", track?.url)
@@ -107,12 +107,12 @@ class DownloadStreamResolverTest {
     @Test
     fun `a second attempt starts from a new extraction`() = runTest {
         val source = FakeVideoSource(details("https://example.com/old"))
-        val first = DownloadStreamResolver(source)
+        val first = DownloadStreamResolver(source, StreamLinks({ null }, { false }, { 0L }))
         assertEquals("https://example.com/old", first.track(metadata())?.url)
         assertEquals(1, source.detailCalls)
 
         source.details = details("https://example.com/new")
-        val second = DownloadStreamResolver(source)
+        val second = DownloadStreamResolver(source, StreamLinks({ null }, { false }, { 0L }))
         assertEquals("https://example.com/new", second.track(metadata())?.url)
         assertEquals(2, source.detailCalls)
     }
@@ -120,7 +120,7 @@ class DownloadStreamResolverTest {
     @Test
     fun `the two halves of a split download share one extraction`() = runTest {
         val source = FakeVideoSource(details("https://example.com/fresh"))
-        val resolver = DownloadStreamResolver(source)
+        val resolver = DownloadStreamResolver(source, StreamLinks({ null }, { false }, { 0L }))
 
         resolver.track(metadata())
         resolver.track(metadata(role = "audio", itag = 140))
@@ -130,7 +130,7 @@ class DownloadStreamResolverTest {
     @Test
     fun `a muxed track is found in the progressive video list`() = runTest {
         val source = FakeVideoSource(details("https://example.com/muxed", videoOnly = false))
-        val resolver = DownloadStreamResolver(source)
+        val resolver = DownloadStreamResolver(source, StreamLinks({ null }, { false }, { 0L }))
         assertEquals("https://example.com/muxed", resolver.track(metadata(itag = 137))?.url)
     }
 }

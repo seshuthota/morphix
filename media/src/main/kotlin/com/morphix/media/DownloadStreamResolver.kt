@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.withLock
  * the video and audio requests share one call without keeping a stale URL for long.
  */
 @Singleton
-class DownloadStreamResolver @Inject constructor(private val videoSource: VideoSource) {
+class DownloadStreamResolver @Inject constructor(private val videoSource: VideoSource, private val links: StreamLinks) {
     private val mutex = Mutex()
     private val cache = HashMap<String, CachedDetails>()
 
@@ -28,6 +28,7 @@ class DownloadStreamResolver @Inject constructor(private val videoSource: VideoS
         val details = runCatching { videoSource.streamDetails(videoId) }.getOrNull() ?: return null
         if (cache.size >= MAX_ENTRIES) cache.clear()
         cache[videoId] = CachedDetails(details, now)
+        links.remember(details)
         details
     }
 

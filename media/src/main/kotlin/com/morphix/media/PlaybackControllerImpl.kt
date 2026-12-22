@@ -46,6 +46,7 @@ import kotlinx.coroutines.withContext
 class PlaybackControllerImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val videoSource: VideoSource,
+    private val links: StreamLinks,
     private val settingsRepository: SettingsRepository,
     private val videoRepository: com.morphix.data.local.VideoRepository,
     private val networkMonitor: NetworkMonitor,
@@ -84,6 +85,7 @@ class PlaybackControllerImpl @Inject constructor(
     /** Caps and debounces automatic retries for the current video. */
     private val recovery = PlaybackRecoveryPolicy()
     private var recoveryJob: Job? = null
+    private var linkCheckJob: Job? = null
 
     /** Community segments for the current video and the ones already skipped in this run. */
     private var sponsorSegments: List<SponsorSegment> = emptyList()
@@ -163,6 +165,7 @@ class PlaybackControllerImpl @Inject constructor(
     }
 
     private suspend fun start(videoId: String, positionMs: Long, preloadedDetails: com.morphix.core.model.StreamDetails? = null) {
+        linkCheckJob?.cancel()
         lastError = null
         lastFailure = null
         _playback.update { it.copy(isBuffering = true, errorMessage = null, failure = null) }
@@ -184,6 +187,7 @@ class PlaybackControllerImpl @Inject constructor(
             fail(failure)
             return
         }
+        if (offline == null) links.remember(details)
         // Stream details carry the authoritative duration; feed rows read it from `videos`.
         runCatching { videoRepository.recordDuration(details.video) }
 
@@ -234,6 +238,9 @@ class PlaybackControllerImpl @Inject constructor(
             c.setPlaybackSpeed(settings.defaultSpeed.coerceIn(0.25f, 3f))
             c.play()
         }
+        // While the first minute plays, make sure the rest will too.
+        val link = if (offline == null) selection.video?.url ?: selection.audio?.url else null
+        if (link != null) linkCheckJob = scope.launch { links.verify(link) }
     }
 
     /**
@@ -426,6 +433,7 @@ class PlaybackControllerImpl @Inject constructor(
             it.clearMediaItems()
         }
         recoveryJob?.cancel()
+        linkCheckJob?.cancel()
         sponsorJob?.cancel()
         sponsorSegments = emptyList()
         skippedSponsors.clear()
@@ -513,7 +521,13 @@ class PlaybackControllerImpl @Inject constructor(
                         recoveryJob?.cancel()
                         recoveryJob = scope.launch {
                             delay(decision.waitMs)
-                            playMutex.withLock { start(id, _playback.value.positionMs) }
+                            // Never from the remembered details: those hold the refused link.
+                            val details = if (failure.kind == PlaybackFailure.Kind.RefusedStream) {
+                                runCatching { videoSource.freshStreamDetails(id) }.getOrNull()
+                            } else {
+                                null
+                            }
+                            playMutex.withLock { start(id, _playback.value.positionMs, details) }
                         }
                     }
                 }

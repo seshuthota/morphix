@@ -167,6 +167,10 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
         )
     }
 
+    override suspend fun freshStreamDetails(videoId: String): StreamDetails = loadStreamDetails(videoId).also {
+        synchronized(recentDetails) { recentDetails[videoId] = System.currentTimeMillis() to it }
+    }
+
     private suspend fun loadStreamDetails(videoId: String): StreamDetails = guarded {
         val extractor = service.getStreamExtractor(YoutubeUrls.watchUrl(videoId))
         val info = StreamInfo.getInfo(extractor)

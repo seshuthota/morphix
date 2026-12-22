@@ -24,6 +24,12 @@ interface VideoSource {
 
     suspend fun streamDetails(videoId: String, startPositionMs: Long = 0L): StreamDetails
 
+    /**
+     * [streamDetails] with links YouTube has just handed out, never remembered ones. For when it
+     * refuses a link: the same link would be refused again.
+     */
+    suspend fun freshStreamDetails(videoId: String): StreamDetails = streamDetails(videoId)
+
     /** Full channel header. [url] may be a /channel/, /@handle or /c/ URL. */
     suspend fun channel(url: String): ChannelSummary
 

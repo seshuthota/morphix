@@ -532,6 +532,8 @@ real SQLite databases.
   any client supporting poTokens until SABR support is added"). Verifying live: video-only and audio
   URLs answer HTTP 206 range requests without any token. This must be revisited when the extractor
   adopts SABR/poToken clients; the `VideoSource` boundary is where the provider will be wired.
+  **Update 2026-12-22:** some extractions now give links that stop with 403 after 60 seconds. Handled by
+  replacing the link (`StreamLinks`), which works because most extractions still give good ones.
 - **YouTube removed the public RSS endpoint.** `https://www.youtube.com/feeds/videos.xml?...`
   returns 404 for every channel tested (Nov 2026), not just for one. `channelFeed()` still attempts
   RSS (in case it returns), but after three consecutive 404s it short-circuits for the process, and

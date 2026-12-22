@@ -28,7 +28,11 @@ import okhttp3.OkHttpClient
  */
 @UnstableApi
 @Singleton
-class StreamCache @Inject constructor(@ApplicationContext private val context: Context, private val okHttpClient: OkHttpClient) {
+class StreamCache @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val okHttpClient: OkHttpClient,
+    private val links: StreamLinks,
+) {
     private val database by lazy { StandaloneDatabaseProvider(context) }
 
     /** Whether downloads can be stored; both caches share the provider but not their folders. */
@@ -58,11 +62,7 @@ class StreamCache @Inject constructor(@ApplicationContext private val context: C
         CacheDataSource.Factory()
             .setCache(cache)
             .setCacheKeyFactory(VideoCacheKeyFactory())
-            .setUpstreamDataSourceFactory(
-                OkHttpDataSource.Factory(okHttpClient)
-                    .setUserAgent(USER_AGENT)
-                    .setDefaultRequestProperties(mapOf("Accept-Language" to "en-US,en;q=0.9")),
-            )
+            .setUpstreamDataSourceFactory(network())
     }
 
     /**
@@ -70,9 +70,7 @@ class StreamCache @Inject constructor(@ApplicationContext private val context: C
      * the network. A saved video therefore plays from disk while ordinary replays still cache.
      */
     val dataSourceFactory: DataSource.Factory by lazy {
-        val upstream: DataSource.Factory = OkHttpDataSource.Factory(okHttpClient)
-            .setUserAgent(USER_AGENT)
-            .setDefaultRequestProperties(mapOf("Accept-Language" to "en-US,en;q=0.9"))
+        val upstream = network()
         val playback = cache?.let { simple ->
             CacheDataSource.Factory()
                 .setCache(simple)
@@ -89,7 +87,15 @@ class StreamCache @Inject constructor(@ApplicationContext private val context: C
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
-    private companion object {
+    /** Under both caches, so a replaced link keeps filling the same entry. */
+    private fun network(): DataSource.Factory = RefreshingDataSource.Factory(
+        OkHttpDataSource.Factory(okHttpClient)
+            .setUserAgent(USER_AGENT)
+            .setDefaultRequestProperties(mapOf("Accept-Language" to "en-US,en;q=0.9")),
+        links,
+    )
+
+    internal companion object {
         const val DIRECTORY = "stream_cache"
         const val DOWNLOAD_DIRECTORY = "downloads"
         const val MAX_BYTES = 256L * 1024 * 1024

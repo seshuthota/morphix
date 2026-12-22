@@ -48,6 +48,22 @@ live 15. Run on the PC against YouTube, not on a device yet.
 
 Next: `docs/p11-moments.md` (modes, moments and player actions), approved.
 
+**Videos stopping after a minute, "YouTube refused this stream"** (2026-12-22). For some extractions YouTube
+hands out links that serve exactly the first 60 seconds and answer 403 after that. It differs between
+extractions of one video (3 of 5 bad, then 0 of 5 for another), and the video and audio links share it. Such
+a link never recovers. Our retry took the same link from the 30-minute details cache, so all three
+retries failed. NewPipe and PipePipe users report the same; NewPipe has no fix released.
+- `StreamLinks` + `RefreshingDataSource` (media): a refused link is replaced by the same track of a new
+  extraction, under the player and the caches, from the same byte. At most 8 per video in ten minutes.
+- When a video starts, one two-byte request past the first minute finds a bad link early.
+- The player's own retry now asks for new links. Downloads use the same path.
+- Live check on the PC, reading past the first minute: 4 of 14 videos refused before, 0 of 14 after, about
+  2 s each. Not checked on a device yet.
+- Longer term: YouTube is moving to its SABR protocol with proof-of-origin tokens. NewPipe's SABR work (PR
+  1568) is not merged. If new extractions stop giving good links, that is what is needed.
+- Not measured: one extraction is 5 requests, and For you may extract up to 33 seeds a day. Whether that
+  makes YouTube stricter is unknown.
+
 ## P11 step 1 — overclaim guards (2026-12-09, on `phase10`)
 
 `set_props` now edits a list's `data`, `onItemClick` and `itemActions` in place (d2e843e), so a
