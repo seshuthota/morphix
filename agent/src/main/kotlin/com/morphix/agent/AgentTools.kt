@@ -9,6 +9,7 @@ import com.morphix.core.api.QueryState
 import com.morphix.core.api.QueryValidator
 import com.morphix.core.api.Row
 import com.morphix.core.api.RuleAmount
+import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.ActionSpec
@@ -112,6 +113,9 @@ class AgentTools(
 
     /** The parts of the proposal kept so far in this request; shown to the user only on summary. */
     private val draft = mutableListOf<Piece>()
+
+    /** Video matches already reported to fit nothing in this request. */
+    private val toldUnmatched = mutableSetOf<RuleMatch>()
 
     /** The current definition with every kept part applied, or null while nothing is kept. */
     private var draftExperience: Experience? = null
@@ -235,6 +239,7 @@ class AgentTools(
      */
     fun beginRequest() {
         draft.clear()
+        toldUnmatched.clear()
         draftExperience = null
     }
 
@@ -620,6 +625,10 @@ class AgentTools(
             ruleReports = tunedFeeds(base, preview)
             val empty = ruleReports.flatMap { (name, reports) -> emptyRules(name, preview, reports) }
             if (empty.isNotEmpty()) return rejected(errors(empty))
+            val unmatched = unmatchedVideos(base, preview)
+            // A card ends the turn, so the model hears of it before the card, once.
+            if (unmatched.isNotEmpty() && summary != null) return rejected(errors(unmatched))
+            pieceWarnings = pieceWarnings + unmatched
         }
 
         // 2. Its actions, after the kept ones, against that definition.
@@ -701,6 +710,29 @@ class AgentTools(
         .flatMap { it.root.components() }
         .filter { it.component == ComponentNames.BUTTON }
         .mapNotNull { ButtonSpec.of(it).action }
+
+    /**
+     * New workflows for a kind of video that nothing in the user's history is. It may be right (they
+     * never watched one yet), so each is reported once and passes when sent again.
+     */
+    private suspend fun unmatchedVideos(before: Experience, after: Experience): List<DefinitionError> {
+        val asked = after.workflows.filter { it !in before.workflows }.flatMap { workflow ->
+            workflow.conditions.filterIsInstance<WorkflowCondition.VideoMatches>().map { workflow.id to it.match }
+        }.filter { it.second !in toldUnmatched }
+        if (asked.isEmpty()) return emptyList()
+        val watched = rows(Query(Sources.HISTORY, limit = 100)).filterIsInstance<Row.Video>()
+        if (watched.isEmpty()) return emptyList()
+        return asked.filter { (_, match) -> watched.none { core.videoMatches(it.id, match) } }.map { (id, match) ->
+            toldUnmatched += match
+            DefinitionError(
+                "matches_nothing_watched",
+                id,
+                "videoMatches fits none of the last ${watched.size} videos the user watched.",
+                "Use words that stand in such titles or channel names, or send it again and say in the summary that no " +
+                    "video watched so far fits.",
+            )
+        }
+    }
 
     /**
      * A new list, workflow or button that names a collection which neither exists nor is created by this

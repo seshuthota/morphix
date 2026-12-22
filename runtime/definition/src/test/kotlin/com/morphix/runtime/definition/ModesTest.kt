@@ -84,4 +84,15 @@ class ModesTest {
             """"when":{"days":["mon"]},"show":[${sections.joinToString { "\"$it\"" }}]"""
         ).forEach { assertIs<PatchResult.Rejected>(apply(mode(it)), it) }
     }
+
+    @Test
+    fun `the next start is worked out from the hours and days`() {
+        // A Monday.
+        val noon = java.time.LocalDateTime.of(2026, 1, 5, 12, 0)
+        assertEquals("next from Mon 23:00", ModeText.next(Moment(from = "23:00", to = "06:00"), noon))
+        assertEquals("in its hours now", ModeText.next(Moment(from = "11:00", to = "13:00"), noon))
+        assertEquals("next from Sat 00:00", ModeText.next(Moment(days = listOf(Weekday.Sat, Weekday.Sun)), noon))
+        assertEquals("next from Mon 08:00", ModeText.next(Moment(from = "08:00", to = "09:00", days = listOf(Weekday.Mon)), noon))
+        assertEquals(null, ModeText.next(Moment(network = NetworkKind.Mobile), noon))
+    }
 }

@@ -5,12 +5,14 @@ import com.morphix.core.api.FeedRule
 import com.morphix.core.api.Hold
 import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.RuleMatch
+import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.ModeText
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.Workflow
 import com.morphix.runtime.definition.WorkflowCondition
+import java.time.LocalDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -22,9 +24,9 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object PatchDescriber {
 
-    fun describe(patch: Patch): List<String> = patch.ops.map(::describe)
+    fun describe(patch: Patch, now: LocalDateTime = LocalDateTime.now()): List<String> = patch.ops.map { describe(it, now) }.distinct()
 
-    fun describe(op: PatchOp): String = when (op) {
+    fun describe(op: PatchOp, now: LocalDateTime = LocalDateTime.now()): String = when (op) {
         is PatchOp.SetProps -> "Change ${op.id}: ${pairs(op.props)}"
 
         is PatchOp.Insert -> "Add ${nodeName(op.node)} to ${op.parentId}"
@@ -40,8 +42,9 @@ object PatchDescriber {
         is PatchOp.SetScreenParams ->
             "Screen ${op.screen} params: " + op.params.joinToString { it.name + if (it.default != null) " (default)" else "" }
 
-        is PatchOp.SetDataSource -> "Set the data source ${op.name} (from ${op.query.source}" +
-            (if (op.query.hold == Hold.Day) ", the same ${op.query.limit} until 4 in the morning)" else ")")
+        is PatchOp.SetDataSource ->
+            "Set the data source ${op.name} (from ${op.query.source}" +
+                (if (op.query.hold == Hold.Day) ", the same ${op.query.limit} until 4 in the morning)" else ")")
 
         is PatchOp.TuneFeed ->
             "Feed ${op.name}: " +
@@ -65,7 +68,8 @@ object PatchDescriber {
 
         is PatchOp.SetMode -> {
             val state = if (op.mode.enabled) "" else " (off)"
-            "Mode \"${op.mode.name}\"$state, ${ModeText.moment(op.mode.moment)}: ${ModeText.changes(op.mode)}"
+            "Mode \"${op.mode.name}\"$state, ${ModeText.moment(op.mode.moment)}" +
+                (ModeText.next(op.mode.moment, now)?.let { " ($it)" } ?: "") + ": ${ModeText.changes(op.mode)}"
         }
 
         is PatchOp.RemoveMode -> "Remove the mode ${op.id}"
@@ -113,10 +117,21 @@ object PatchDescriber {
                 is WorkflowCondition.VideoMatches -> "the video fits: ${match(condition.match).joinToString()}"
             }
         }
-        val actions = workflow.actions.joinToString(", then ") { it.action }
+        val actions = workflow.actions.joinToString(", then ", transform = ::action)
         val state = if (workflow.enabled) "" else " (switched off)"
         return "Automation \"${workflow.name}\"$state: on ${workflow.trigger.event}" +
             (if (conditions.isEmpty()) "" else ", if $conditions") + ", do $actions"
+    }
+
+    /** The action's name with its literal arguments, and what it depends on where that is easy to miss. */
+    private fun action(spec: ActionSpec): String {
+        val values = spec.args.mapNotNull { (key, value) -> (value as? JsonPrimitive)?.let { "$key ${it.content}" } }
+        val note = if (spec.action == "player.skipSegments") {
+            "only where the SponsorBlock community marked it, and with Skip sponsors on in Settings"
+        } else {
+            null
+        }
+        return spec.action + (values + listOfNotNull(note)).takeIf { it.isNotEmpty() }?.joinToString(prefix = " (", postfix = ")").orEmpty()
     }
 
     private fun navigation(navigation: JsonObject): String {

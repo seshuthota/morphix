@@ -101,7 +101,10 @@ class AgentTest {
         val feed = tools().execute(call("get_capabilities", "scope" to "feed")).content
         assertTrue("tune_feed" in feed && "user.lastFinishedVideo" in feed && feed.length < 2_200, "feed scope is ${feed.length} chars")
         val modes = tools().execute(call("get_capabilities", "scope" to "modes")).content
-        assertTrue("get_capabilities(modes)" in patch && "set_mode" in modes && modes.length < 2_000, "modes scope is ${modes.length} chars")
+        assertTrue(
+            "get_capabilities(modes)" in patch && "set_mode" in modes && modes.length < 2_000,
+            "modes scope is ${modes.length} chars"
+        )
         val components = tools().execute(call("get_capabilities", "scope" to "components")).content
         assertTrue(components.contains("- Stat") && components.contains("cardStyle standard|compact|large|tile|feed"), components)
         // A component name alone is accepted as its schema.
@@ -917,6 +920,46 @@ class AgentTest {
 
         val workflow = PatchDescriber.describe(com.morphix.runtime.definition.DemoPatches.continueLearningTrack)
         assertTrue(workflow.last().contains("on playback.completed, if the video is in a course collection"), workflow.last())
+    }
+
+    @Test
+    fun `an automation for videos the user never watched is said to fit nothing, once`() = runTest {
+        val history = listOf(Row.Video(id = "h1", url = "u", title = "Rust in an hour", channelName = "Rust"))
+        val tools = AgentTools(FakeCore(mapOf(Sources.HISTORY to history)), { start })
+        suspend fun propose(word: String) = tools.execute(
+            ToolCall(
+                "1",
+                "propose_changes",
+                Json.parseToJsonElement(
+                    """{"summary":"Plays them faster.","ops":[{"op":"upsert_workflow","workflow":{"id":"fast","name":"Fast",
+                "trigger":{"event":"playback.started"},"conditions":[{"condition":"videoMatches","match":{"about":["$word"]}}],
+                "actions":[{"action":"player.speed","args":{"speed":1.5}}]}}]}"""
+                ).jsonObject,
+            ),
+            "Play $word videos at 1.5x"
+        )
+        tools.beginRequest()
+        assertTrue("matches_nothing_watched" in propose("podcast").content)
+        val card = PatchDescriber.describe(propose("podcast").proposal!!.patch).single()
+        assertTrue(card.endsWith("if the video fits: podcast, do player.speed (speed 1.5)"), card)
+        tools.beginRequest()
+        assertTrue(propose("rust").proposal != null)
+    }
+
+    @Test
+    fun `the card says when a mode next starts and what skipping depends on`() {
+        val noon = java.time.LocalDateTime.of(2026, 1, 5, 12, 0)
+        val night = com.morphix.runtime.definition.PatchOp.SetMode(
+            com.morphix.runtime.definition.Mode(
+                "night",
+                "Night",
+                moment = com.morphix.runtime.definition.Moment(from = "23:00", to = "06:00"),
+                settings = com.morphix.runtime.definition.ModeSettings(autoplayNext = false),
+            ),
+        )
+        assertEquals("Mode \"Night\", 23:00 to 06:00 (next from Mon 23:00): autoplay off", PatchDescriber.describe(night, noon))
+        val twice = com.morphix.runtime.definition.Patch(listOf(night, night))
+        assertEquals(1, PatchDescriber.describe(twice, noon).size)
     }
 
     @Test

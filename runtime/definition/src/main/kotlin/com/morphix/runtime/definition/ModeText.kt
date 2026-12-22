@@ -1,5 +1,9 @@
 package com.morphix.runtime.definition
 
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 /** Plain words for a mode, shared by Settings and the change card. */
 object ModeText {
     /** "23:00 to 06:00, Mon Tue, on mobile data" */
@@ -17,6 +21,13 @@ object ModeText {
             null -> null
         }
     ).joinToString()
+
+    /** "in its hours now" or "next from Mon 23:00"; null when no hours or days are given. */
+    fun next(moment: Moment, time: LocalDateTime): String? = moment.nextStart(time)?.let { start ->
+        if (moment.holdsAt(time)) "in its hours now" else "next from ${start.format(START)}"
+    }
+
+    private val START = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)
 
     fun changes(mode: Mode): String = listOfNotNull(
         mode.theme.takeIf { it.isNotEmpty() }?.entries?.joinToString(prefix = "theme ") { "${it.key} ${it.value.toString().trim('"')}" },

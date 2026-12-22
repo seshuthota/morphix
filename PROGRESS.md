@@ -60,7 +60,6 @@ over the definition and never written into it; nothing is scheduled, so a closed
 - Live model (DeepSeek V4.1 Flash): "After 11pm switch to dark mode and stop autoplay" and "On weekday mornings
   show me only short videos, and long ones in the evening" both gave a correct card. The second first
   failed because a request's part counter took ", and" for two separators; fixed.
-- The first card listed the same `set_mode` line twice (sent in two parts). Harmless, not fixed.
 - Order 3: workflows take two more conditions, `moment` and `videoMatches` (the match of feed rules, read by the
   same code), and two more events, `device.screenOff` and `device.screenOn`, sent only while something plays.
   "Podcast" is looked for in the title, channel and topic; a podcast that says so nowhere is missed.
@@ -74,8 +73,13 @@ over the definition and never written into it; nothing is scheduled, so a closed
 - Order 5: `"hold":"day"` on a data source keeps its first result until 04:00, across restarts and pull-to-refresh.
   Watch progress still shows on it, a video marked "Not interested" leaves it, and an empty or failed result is
   not kept.
-- Still to build: the Assistant's checks. Still to check: the full
-  live eval, and everything here on the phone.
+- Order 6: the card says when a mode next starts, what an action's values are, and what skipping segments depends
+  on; the same line is not listed twice. An automation for a kind of video that nothing in the history fits is
+  reported to the model once, before the card.
+- The nine requests: seven right, two partly (podcast channels, likes); see `docs/p11-survey.md`. Live eval 95/98,
+  false completion 0/86; the three failures passed when repeated.
+- Still to build: nothing of this plan. Still to check: everything here on
+  the phone.
 
 **Videos stopping after a minute, "YouTube refused this stream"** (2026-12-22). For some extractions YouTube
 hands out links that serve exactly the first 60 seconds and answer 403 after that. It differs between

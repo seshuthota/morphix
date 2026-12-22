@@ -83,7 +83,15 @@ data class Moment(
         (network == null || network == context.network) &&
         (screen == null || screen == context.screen)
 
-    private fun holdsAt(time: LocalDateTime): Boolean {
+    /** When its hours or days next begin after [time]; null when only the phone's state counts. */
+    fun nextStart(time: LocalDateTime): LocalDateTime? {
+        if (from == null && days.isEmpty()) return null
+        val start = from?.let(::parseTime) ?: LocalTime.MIDNIGHT
+        return (0L..DAYS_IN_WEEK).map { time.toLocalDate().plusDays(it).atTime(start) }
+            .firstOrNull { it > time && onDay(it.dayOfWeek) }
+    }
+
+    fun holdsAt(time: LocalDateTime): Boolean {
         val start = from?.let(::parseTime)
         val end = to?.let(::parseTime)
         if (start == null || end == null) return from == null && to == null && onDay(time.dayOfWeek)
@@ -98,6 +106,7 @@ data class Moment(
     private fun onDay(day: DayOfWeek) = days.isEmpty() || days.any { it.day == day }
 
     companion object {
+        private const val DAYS_IN_WEEK = 7L
         private val TIME = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
 
         fun parseTime(text: String): LocalTime? = text.takeIf(TIME::matches)?.let(LocalTime::parse)

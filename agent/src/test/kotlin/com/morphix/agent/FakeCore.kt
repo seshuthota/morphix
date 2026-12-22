@@ -35,6 +35,13 @@ class FakeCore(
         )
     }
 
+    /** Words in the title or channel, enough to tell a match that fits something from one that does not. */
+    override suspend fun videoMatches(videoId: String, match: com.morphix.core.api.RuleMatch): Boolean {
+        val row = rows.values.flatten().filterIsInstance<Row.Video>().firstOrNull { it.id == videoId } ?: return false
+        val text = "${row.title} ${row.channelName}"
+        return match.about.isEmpty() || match.about.any { text.contains(it, ignoreCase = true) }
+    }
+
     /**
      * The common filters and the history search, so a model that narrows a preview sees fewer
      * rows, as in the app. Without this a title filter looks like it does nothing.

@@ -124,3 +124,23 @@ The Rust-course and "liked music" gaps are unchanged: they need blocks 4 and 5.
 
 The survey and the eval run faster with several workers: `MORPHIX_SURVEY_WORKERS=5`, and for the eval the same key
 listed four times in `OPENAI_COMPAT_API_KEY` (one worker per key).
+
+## Modes, moments and player actions (2026-12-22)
+
+Blocks 2 and 3 are built (`docs/p11-moments.md`). Run of their nine requests on DeepSeek V4.1 Flash, ops read by hand:
+
+| Request | Built | Right? |
+|---|---|---|
+| Night mode | mode 23:00–06:00: dark, autoplay off | yes |
+| Weekday mornings | two lists, two modes; the rest of the Home tab hidden meanwhile | yes |
+| Daily 3 | For you, 3 rows, `hold: day` | yes |
+| Pause on mobile data | mode on mobile data: autoplay off | yes, except that videos queued by hand still follow |
+| Audio when the screen is off | two workflows, off and on | yes |
+| Podcasts at 1.5x | `videoMatches` podcast, `player.speed`; says that no watched video fits yet | yes |
+| Skip intros on tutorials | `player.skipSegments` intro; says it needs SponsorBlock marks and Skip sponsors on | yes |
+| Podcasts tab, audio-only | long videos of every followed channel, not only podcast channels; marked done | partly |
+| Liked music with shuffle | shuffle button works on a new, empty "Liked music" collection; marked done | partly: there are no likes (block 4) |
+
+Live eval after this block (full run, 2026-12-22): 95/98, false completion 0/86. The three failures ("unwatched in a
+collection", "message on subscribe", "finish a course video, remove it and continue") each passed three times out of
+three when repeated.

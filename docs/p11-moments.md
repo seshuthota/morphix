@@ -1,6 +1,6 @@
 # P11 step 3 — modes, moments and player actions (plan for review, 2026-12-22)
 
-Status: **approved 2026-12-22, with both recommended decisions; steps 1 to 5 of the order of work are built.** Blocks 2 and 3 of `docs/p11-survey.md`.
+Status: **approved 2026-12-22, with both recommended decisions; all six steps are built; the phone check is open.** Blocks 2 and 3 of `docs/p11-survey.md`.
 
 ## What it is
 

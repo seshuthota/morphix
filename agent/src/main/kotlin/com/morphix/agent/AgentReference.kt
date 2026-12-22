@@ -122,7 +122,10 @@ internal object AgentReference {
                 "moment: {\"condition\":\"moment\",\"when\":{\"network\":\"mobile\"}}; when has from and to (HH:mm), days, " +
                 "network wifi|mobile, screen on|off.\n" +
                 "videoMatches: {\"condition\":\"videoMatches\",\"match\":{\"about\":[\"podcast\"]}}; match has about (words in the " +
-                "title, channel or topic), channels, channelSet, durationMinSec, durationMaxSec, uploadedWithinDays.",
+                "title, channel or topic), channels, channelSet, durationMinSec, durationMaxSec, uploadedWithinDays.\n" +
+                "What a workflow does to one kind of video must end with it: player.speed does, player.audioOnly only with " +
+                "\"scope\":\"video\". Skip sponsors already skips every marked kind in every video, unless the user turned " +
+                "automatic skipping off; say so when you turn it on for player.skipSegments.",
         )
     }
 
