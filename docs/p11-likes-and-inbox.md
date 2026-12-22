@@ -1,6 +1,6 @@
 # P11 step 4 — likes, "finished", and collections that react (plan for review, 2026-12-22)
 
-Status: **approved 2026-12-22, with both recommended decisions.** Block 4 of `docs/p11-survey.md`.
+Status: **built 2026-12-22, with both recommended decisions** (results in `PROGRESS.md`). Block 4 of `docs/p11-survey.md`.
 
 ## What is really missing
 
@@ -29,7 +29,8 @@ events that do not say which video was added, and two Assistant mistakes.
 
 **Trap to avoid:** autoplay treats a video in a collection as part of a playlist. Without care, liking a
 video would make the next *liked* video play instead of a related one. Liked is therefore left out of
-"which collection is this video in" and of `notInAnyCollection`, unless it is being played as a list.
+"which collection is this video in" and of `notInAnyCollection`. (As built: always. The core does not know that
+a video was started from a list, so the planned exception for playing Liked as a list was dropped.)
 
 ## 2. `video.finished`
 
@@ -62,8 +63,8 @@ This is what makes the block general. Beyond the survey's requests it allows, fo
 ## 4. The Assistant
 
 - "Watch later" means a collection in Morphix, created if missing. It says once that it is not YouTube's list.
-- New check: a new collection may be filled only when the request asks for contents ("with three
-  beginner videos"). Otherwise it stays empty and the summary says how it fills.
+- New check: a list of the user's own picks (liked, favourites, watch later) may be filled only when the request asks
+  for contents ("with three beginner videos"). Otherwise it stays empty and the summary says how it fills.
 - Reference text for the new pieces, inside the 9,500 character limit.
 
 ## Order of work (one commit each, tests with each)

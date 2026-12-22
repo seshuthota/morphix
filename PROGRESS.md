@@ -1,7 +1,37 @@
 # Morphix — progress
 
-Last updated: 2026-12-22 (P11 feed rules)
+Last updated: 2026-12-22 (P11 likes, finished videos, collections that react)
 Branch: `phase10` (from `phase9`; nothing pushed)
+
+## P11 step 4 — likes, "finished", and collections that react (2026-12-22, on `phase10`; checked on the phone)
+
+Plan: `docs/p11-likes-and-inbox.md`.
+
+- **Like:** a thumbs-up on the video screen and in every video menu. Likes stay on the phone in the built-in
+  collection Liked, which can be renamed but not deleted. A like shapes For you from the next refresh, a little
+  more than a finished watch.
+- **`video.finished`:** once per play, when at least 90% was reached and the video ended or was left.
+  `playback.completed` still means the very end. Starting playback from `video.finished` is refused.
+- **Collections as triggers:** `collection.changed` names the video; `changeIs` tells adding from removing; adding
+  what is already there, or removing what is not, no longer stops a workflow.
+- **Assistant:** knows the above and may not invent videos for a list of the user's own picks.
+- **Fixed on the way:** For you never read "Pause learning"; it does now. If it was already on before this version,
+  it has no start date and takes effect only after switching it off and on.
+
+Live eval (full, DeepSeek V4.1 Flash): 97/98, false completion 0/86. The one failure, "cooking workspace", passed
+three times out of three when repeated.
+
+**Phone check** (vivo, real videos, workflows applied through the Experience debug screen): like and take back from a
+card and from the video screen; inbox emptied when the video ended and when it was closed at 92%, once each; moving to
+a list that already had the video still emptied the inbox; liked music went to its own list, a liked cat video did
+not; a video that is only liked counts as in no collection; adding to a list downloaded the video completely. Found and
+fixed: the menu offered Delete for Liked, which the core then refused. The app's data was restored afterwards.
+
+Not checked on the phone: autoplay itself with a liked video ("Autoplay next" is off there; unit tests cover it), the
+effect of a like on For you, and modes on mobile data.
+
+Known limits: if the app is swiped away after 90%, `video.finished` may not fire. Liked never counts as a video's
+playlist, also when a liked video is started from the Liked list.
 
 
 ## P11 step 2 — feed rules (2026-12-22, on `phase10`; checked on the emulator, not on the phone)

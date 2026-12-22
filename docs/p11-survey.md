@@ -144,3 +144,18 @@ Blocks 2 and 3 are built (`docs/p11-moments.md`). Run of their nine requests on 
 Live eval after this block (full run, 2026-12-22): 95/98, false completion 0/86. The three failures ("unwatched in a
 collection", "message on subscribe", "finish a course video, remove it and continue") each passed three times out of
 three when repeated.
+
+## Likes, finished videos and collections that react (2026-12-22)
+
+Block 4 is built (`docs/p11-likes-and-inbox.md`). Its requests on DeepSeek V4.1 Flash, ops read by hand:
+
+| Request | Built | Right? |
+|---|---|---|
+| Watch later inbox | a collection in Morphix, oldest first, emptied on `video.finished` | yes |
+| Remove from Watch later when finished | the same cleanup; says it is not YouTube's list | yes |
+| Like → Favourites | workflow on `video.liked` | yes |
+| Music tab with liked music and shuffle | own collection, filled on `video.liked` when the video is music, emptied on unlike | yes, after sharpening the reference; before that it listed every like |
+| Make a Commute collection, download what is added | `collection.changed` with `changeIs` itemAdded | yes; "my Commute collection", when there is none, gets a question first |
+| Move finished videos to Watched | add to one, remove from the other on `video.finished` | yes |
+
+Live eval after this block (full run): 97/98, false completion 0/86.

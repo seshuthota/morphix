@@ -270,7 +270,15 @@ second. Workflows that can trigger each other get a `workflow_cycle` warning at 
 
 - `trigger.event` is one event name from the core catalog (`playback.completed`, `screen.opened`,
   `collection.changed`, …).
+- `video.finished {videoId}` fires once per play when at least 90% was reached and the video then ended or
+  was left. `playback.completed` fires only when playback reaches the very end. Use `video.finished` for
+  cleaning up and `playback.completed` for choosing what plays next: an action that starts playback is
+  refused on `video.finished`, because the user may already be watching something else.
+- `video.liked` and `video.unliked` carry the `videoId`.
+- `collection.changed` carries `collectionId`, `change` and, when one video was added or removed,
+  `videoId`. On this event `inCollection` means the collection that changed.
 - Conditions (≤10): `inCollectionOfType(type)`, `inCollection(collectionId)`,
+  `changeIs(change)` (only with `collection.changed`; for example `itemAdded` or `itemRemoved`),
   `fieldEquals(key, value)`, `watchStateIs(unwatched|inProgress|completed)`,
   `notInAnyCollection` (no fields) and
   `settingEnabled(backgroundPlayback|autoplayNext|captionsEnabled)`.
@@ -280,6 +288,9 @@ second. Workflows that can trigger each other get a `workflow_cycle` warning at 
   refs.
 - A condition that needs a video is false when the event has no `videoId`; that run is logged as
   skipped.
+- `collection.addItem` for a video that is already there, and `collection.removeItem` for one that is not,
+  count as done: the remaining actions still run.
+- `video.like {videoId, liked}` likes a video or takes the like back. Likes stay on the phone.
 - `playNextInCollection` never wraps around, and `playRelated(videoId)` plays the first related
   video. When either has nothing to play (the last item of a collection, no related video) the run
   is logged as skipped with that reason, not failed.
@@ -288,6 +299,9 @@ second. Workflows that can trigger each other get a `workflow_cycle` warning at 
   whatever `autoplayNext` says, and `playNextInCollection` / `playRelated` for that completion are
   skipped with the reason "the queue plays next". The other queue actions are `queue.remove`,
   `queue.clear` and `queue.skip` (play the first queued video now).
+- Liked videos are the built-in collection `liked`, made at the first like. It can be shown, sorted and
+  shuffled like any other, but not deleted. `notInAnyCollection` and the choice of a video's own
+  collection for autoplay ignore it, so liking a video does not change what plays next.
 - Limits: 20 workflows, 5 actions and 10 conditions per workflow.
 - Every attempt is logged to `workflow_runs` (newest 200) with `ran`, `skipped`, `failed` or
   `blocked`, a short reason, the event summary and the chain depth. Settings → Workflows →
