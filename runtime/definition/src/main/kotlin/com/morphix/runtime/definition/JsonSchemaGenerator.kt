@@ -1,6 +1,7 @@
 package com.morphix.runtime.definition
 
 import com.morphix.core.api.CapabilityCatalog
+import com.morphix.core.api.CollectionChange
 import com.morphix.core.api.FeedRule
 import com.morphix.core.api.WatchState
 import kotlinx.serialization.json.JsonArray
@@ -260,6 +261,13 @@ object JsonSchemaGenerator {
                             "inCollection",
                             "collectionId" to text(200, min = 1),
                             description = "The video is in this collection."
+                        )
+                    )
+                    add(
+                        condition(
+                            "changeIs",
+                            "change" to enumOf(CollectionChange.entries.map { it.name.replaceFirstChar(Char::lowercase) }),
+                            description = "Only with collection.changed: what happened. With it, inCollection means the changed collection."
                         )
                     )
                     add(

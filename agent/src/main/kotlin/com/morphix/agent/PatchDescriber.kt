@@ -1,6 +1,7 @@
 package com.morphix.agent
 
 import com.morphix.core.api.ChannelSet
+import com.morphix.core.api.CollectionChange
 import com.morphix.core.api.FeedRule
 import com.morphix.core.api.Hold
 import com.morphix.core.api.RuleAmount
@@ -109,6 +110,12 @@ object PatchDescriber {
             when (condition) {
                 is WorkflowCondition.InCollectionOfType -> "the video is in a ${condition.type} collection"
                 is WorkflowCondition.InCollection -> "the video is in collection ${condition.collectionId}"
+                is WorkflowCondition.ChangeIs -> when (condition.change) {
+                    CollectionChange.ItemAdded -> "a video was added"
+                    CollectionChange.ItemRemoved -> "a video was removed"
+                    CollectionChange.ItemMoved -> "a video was moved"
+                    else -> "the collection was ${condition.change.name.lowercase()}"
+                }
                 is WorkflowCondition.FieldEquals -> "${condition.key} is ${condition.value}"
                 is WorkflowCondition.WatchStateIs -> "the video is ${condition.state.name.lowercase()}"
                 is WorkflowCondition.SettingEnabled -> "the ${condition.key} setting is on"

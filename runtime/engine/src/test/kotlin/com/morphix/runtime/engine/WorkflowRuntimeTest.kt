@@ -123,6 +123,57 @@ class WorkflowRuntimeTest {
     }
 
     @Test
+    fun `adding to one collection runs a workflow for that collection only`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val wf = workflow(
+            "commute",
+            "collection.changed",
+            conditions = listOf(WorkflowCondition.InCollection("commute"), WorkflowCondition.ChangeIs(CollectionChange.ItemAdded)),
+            actions = arrayOf(action("download.save", "videoId" to ref("event.videoId"))),
+        )
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, scope = scope)
+        runtime.start()
+
+        core.emit(AppEvent.CollectionChanged("other", CollectionChange.ItemAdded, "v1"))
+        core.emit(AppEvent.CollectionChanged("commute", CollectionChange.ItemRemoved, "v1"))
+        advanceUntilIdle()
+        assertTrue(core.performed.isEmpty())
+
+        core.emit(AppEvent.CollectionChanged("commute", CollectionChange.ItemAdded, "v1"))
+        advanceUntilIdle()
+        assertEquals(listOf<Action>(Action.DownloadSave("v1")), core.performed)
+        runtime.stop()
+    }
+
+    @Test
+    fun `an action that is already done does not stop the ones after it`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        val runs = FakeRuns()
+        core.performHandler = { action ->
+            if (action is Action.CollectionAddItem) ActionResult.Rejected(RejectCodes.ALREADY_DONE, "in there") else ActionResult.Ok()
+        }
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val video = "videoId" to ref("event.videoId")
+        val wf = workflow(
+            "move",
+            "video.finished",
+            actions = arrayOf(
+                action("collection.addItem", "collectionId" to "watched", video),
+                action("collection.removeItem", "collectionId" to "later", video),
+            ),
+        )
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(wf)), core, runs, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.VideoFinished("v1", collectionId = "later"))
+        advanceUntilIdle()
+
+        assertEquals(Action.CollectionRemoveItem("later", "v1"), core.performed.last())
+        assertEquals(WorkflowOutcome.Ran, runs.all.single().outcome)
+        runtime.stop()
+    }
+
+    @Test
     fun `matching event runs actions with event refs and logs ran`() = runTest(UnconfinedTestDispatcher()) {
         val core = FakeCore()
         val runs = FakeRuns()

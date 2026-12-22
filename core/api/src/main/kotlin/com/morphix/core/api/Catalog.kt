@@ -508,7 +508,16 @@ private fun defaultEvents(): List<EventCapability> = listOf(
             ParamCapability("collectionId", "string", required = false, description = "First collection containing the video."),
             ParamCapability("collectionType", "string", required = false),
         ),
-        "Playback ended.",
+        "Playback reached the very end. For \"when I finish or have watched a video\" use video.finished.",
+    ),
+    EventCapability(
+        "video.finished",
+        listOf(
+            ParamCapability("videoId", "string"),
+            ParamCapability("collectionId", "string", required = false, description = "First collection containing the video."),
+            ParamCapability("collectionType", "string", required = false),
+        ),
+        "The user watched a video: 90% or more, then it ended or they left it.",
     ),
     EventCapability(
         "collection.changed",
@@ -519,6 +528,7 @@ private fun defaultEvents(): List<EventCapability> = listOf(
                 "enum",
                 values = listOf("created", "renamed", "deleted", "itemAdded", "itemRemoved", "itemMoved"),
             ),
+            ParamCapability("videoId", "string", required = false, description = "The video added, removed or moved."),
         ),
         "A collection or its items changed.",
     ),

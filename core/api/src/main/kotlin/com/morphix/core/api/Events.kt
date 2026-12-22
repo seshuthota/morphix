@@ -69,11 +69,27 @@ sealed interface AppEvent {
         override val at: Long = System.currentTimeMillis(),
     ) : AppEvent
 
+    /**
+     * The user has watched [videoId]: at least 90 % was reached, and then it ended or they left it.
+     * Once per play. Comes after [PlaybackCompleted], so what plays next is settled by then.
+     */
+    @Serializable
+    @SerialName("video.finished")
+    data class VideoFinished(
+        val videoId: String,
+        /** The first collection (by position) containing the video, when it is in one. */
+        val collectionId: String? = null,
+        val collectionType: String? = null,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
     @Serializable
     @SerialName("collection.changed")
     data class CollectionChanged(
         val collectionId: String,
         val change: CollectionChange,
+        /** The video that was added, removed or moved; null when the collection itself changed. */
+        val videoId: String? = null,
         override val at: Long = System.currentTimeMillis(),
     ) : AppEvent
 

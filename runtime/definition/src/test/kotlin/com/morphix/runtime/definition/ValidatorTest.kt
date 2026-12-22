@@ -851,6 +851,36 @@ class ValidatorTest {
     }
 
     @Test
+    fun `changeIs belongs to collection changes, and copying to another collection is no loop`() {
+        fun add(to: String, event: String = "collection.changed", vararg conditions: WorkflowCondition) = base.copy(
+            workflows = listOf(
+                Workflow(
+                    id = "copy",
+                    name = "Copy",
+                    trigger = WorkflowTrigger(event),
+                    conditions = conditions.toList(),
+                    actions = listOf(
+                        ActionSpec(
+                            "collection.addItem",
+                            buildJsonObject {
+                                put("collectionId", to)
+                                put("videoId", buildJsonObject { put("ref", "event.videoId") })
+                            }
+                        )
+                    )
+                )
+            )
+        )
+        val added = WorkflowCondition.ChangeIs(com.morphix.core.api.CollectionChange.ItemAdded)
+        val inA = WorkflowCondition.InCollection("a")
+        add("b", conditions = arrayOf(inA, added)).assertValid()
+        add("a", conditions = arrayOf(inA, added)).assertError(Codes.WORKFLOW_SELF_TRIGGER)
+        add("b", conditions = arrayOf(added)).assertError(Codes.WORKFLOW_SELF_TRIGGER)
+        add("b", event = "video.finished", conditions = arrayOf(added)).assertError(Codes.INVALID_WORKFLOW)
+        add("b", event = "video.finished", conditions = arrayOf(inA)).assertValid()
+    }
+
+    @Test
     fun `the new conditions read as the reference writes them`() {
         val json = """[{"condition":"moment","when":{"network":"mobile"}},{"condition":"videoMatches","match":{"about":["podcast"]}}]"""
         assertEquals(

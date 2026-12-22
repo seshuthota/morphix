@@ -94,6 +94,9 @@ sealed interface ActionResult {
 /** Rejection codes used by the kernel. Kept here so callers and later agent prompts agree. */
 object RejectCodes {
     const val NOT_FOUND = "not_found"
+
+    /** Nothing to do: the video is already in the collection, or already out of it. A workflow goes on. */
+    const val ALREADY_DONE = "already_done"
     const val INVALID_ARGUMENT = "invalid_argument"
     const val NOT_FOREGROUND = "not_foreground"
 

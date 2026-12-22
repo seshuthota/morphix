@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -572,6 +573,76 @@ class MorphixKernelTest {
         kernelScope.cancel()
     }
 
+    /** Plays through [infos] and returns the events the kernel sent. */
+    private fun TestScope.eventsOf(
+        playback: FakePlaybackController,
+        collections: FakeCollectionRepository = FakeCollectionRepository(),
+        vararg infos: PlaybackInfo,
+    ): List<AppEvent> {
+        val kernel = testKernel(playback = playback, collections = collections)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        val events = mutableListOf<AppEvent>()
+        kernelScope.launch { kernel.events.collect { events += it } }
+        kernel.start(kernelScope)
+        infos.forEach { playback.emit(it) }
+        testScheduler.advanceUntilIdle()
+        kernelScope.cancel()
+        return events
+    }
+
+    private fun at(videoId: String?, percent: Int, ended: Boolean = false) =
+        PlaybackInfo(videoId = videoId, durationMs = 100_000, positionMs = percent * 1_000L, isPlaying = !ended, isEnded = ended)
+
+    @Test
+    fun `leaving a video after 90 percent finishes it and leaving earlier does not`() = runTest {
+        val collections = FakeCollectionRepository()
+        val inbox = collections.create("Watch later", null, null, null, null)
+        collections.addItem(inbox, "v1")
+        val events = eventsOf(FakePlaybackController(), collections, at("v1", 50), at("v1", 93), at("v2", 0), at("v2", 80), at(null, 0))
+
+        assertEquals(listOf("v1" to inbox), events.filterIsInstance<AppEvent.VideoFinished>().map { it.videoId to it.collectionId })
+        val order = events.filter { it is AppEvent.VideoFinished || it is AppEvent.PlaybackStarted }
+        assertEquals(listOf("v1", "v1", "v2"), order.map { (it as? AppEvent.VideoFinished)?.videoId ?: (it as AppEvent.PlaybackStarted).videoId })
+        assertTrue(events.none { it is AppEvent.PlaybackCompleted })
+    }
+
+    @Test
+    fun `a video still playing past 90 percent is not finished yet and one that ends is finished once`() = runTest {
+        assertTrue(eventsOf(FakePlaybackController(), infos = arrayOf(at("v1", 95))).none { it is AppEvent.VideoFinished })
+
+        val events = eventsOf(FakePlaybackController(), infos = arrayOf(at("v1", 95), at("v1", 100, ended = true), at("v2", 0), at(null, 0)))
+        assertEquals("v1", events.filterIsInstance<AppEvent.VideoFinished>().single().videoId)
+        val completed = events.indexOfFirst { it is AppEvent.PlaybackCompleted }
+        assertTrue(completed in 0 until events.indexOfFirst { it is AppEvent.VideoFinished })
+    }
+
+    @Test
+    fun `watching a video again finishes it again`() = runTest {
+        val events = eventsOf(
+            FakePlaybackController(),
+            infos = arrayOf(at("v1", 100, ended = true), at("v1", 0), at("v1", 95), at(null, 0)),
+        )
+        assertEquals(2, events.count { it is AppEvent.VideoFinished })
+    }
+
+    @Test
+    fun `the next video of a collection is kept when the ended one is taken out first`() = runTest {
+        val playback = FakePlaybackController()
+        val collections = FakeCollectionRepository()
+        val inbox = collections.create("Watch later", null, null, null, null)
+        listOf("v1", "v2", "v3").forEach { collections.addItem(inbox, it) }
+        val kernel = testKernel(playback = playback, collections = collections)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+        playback.emit(at("v2", 100, ended = true))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionRemoveItem(inbox, "v2")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayNextInCollection(inbox)))
+        assertEquals("v3", playback.played.last())
+        kernelScope.cancel()
+    }
+
     @Test
     fun `navigation commands require a foreground collector`() = runTest {
         val kernel = testKernel()
@@ -634,7 +705,7 @@ class MorphixKernelTest {
         assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddItem("c1", "v2")))
         val duplicate = kernel.perform(Action.CollectionAddItem("c1", "v1"))
         assertTrue(duplicate is ActionResult.Rejected)
-        assertEquals(RejectCodes.INVALID_ARGUMENT, (duplicate as ActionResult.Rejected).code)
+        assertEquals(RejectCodes.ALREADY_DONE, (duplicate as ActionResult.Rejected).code)
 
         assertEquals(ActionResult.Ok(), kernel.perform(Action.ItemSetField("c1", "v1", "finished", "true")))
         assertEquals("true", collections.fields[Triple("c1", "v1", "finished")])

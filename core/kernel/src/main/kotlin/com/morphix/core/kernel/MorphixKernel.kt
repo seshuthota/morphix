@@ -359,7 +359,7 @@ class MorphixKernel @Inject constructor(
 
             is Action.PlayNextInCollection -> {
                 val current = playbackController.playback.value.videoId
-                val next = if (queueOwnsNext(current)) null else collectionRepository.nextVideoId(action.collectionId, current)
+                val next = if (queueOwnsNext(current)) null else nextInCollection(action.collectionId, current)
                 if (queueOwnsNext(current)) {
                     reject(RejectCodes.NO_NEXT, QUEUE_PLAYS_NEXT)
                 } else if (next == null) {
@@ -462,14 +462,14 @@ class MorphixKernel @Inject constructor(
                         reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
 
                     collectionRepository.containsItem(action.collectionId, action.videoId) ->
-                        reject(RejectCodes.INVALID_ARGUMENT, "The video is already in this collection")
+                        reject(RejectCodes.ALREADY_DONE, "The video is already in this collection")
 
                     collectionRepository.addItem(action.collectionId, action.videoId, action.position) -> {
                         // Remote rows are not stored, so without this the row would show the bare id.
                         if (storedVideo(action.videoId) == null) {
                             remote.seenVideo(action.videoId)?.let { videoRepository.upsert(it) } ?: lookUp(action.videoId)
                         }
-                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemAdded))
+                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemAdded, action.videoId))
                         ActionResult.Ok()
                     }
 
@@ -483,11 +483,11 @@ class MorphixKernel @Inject constructor(
                         reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
 
                     !collectionRepository.containsItem(action.collectionId, action.videoId) ->
-                        reject(RejectCodes.NOT_FOUND, "The video is not in this collection")
+                        reject(RejectCodes.ALREADY_DONE, "The video is not in this collection")
 
                     else -> {
                         collectionRepository.removeItem(action.collectionId, action.videoId)
-                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemRemoved))
+                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemRemoved, action.videoId))
                         ActionResult.Ok()
                     }
                 }
@@ -510,7 +510,7 @@ class MorphixKernel @Inject constructor(
                             action.videoId,
                             action.position,
                         )
-                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemMoved))
+                        emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemMoved, action.videoId))
                         ActionResult.Ok()
                     }
                 }
@@ -764,6 +764,8 @@ class MorphixKernel @Inject constructor(
         var lastVideoId: String? = null
         var lastWasPlaying = false
         var completedFor: String? = null
+        // The video being played, once it is watched far enough to count as finished when it is left.
+        var watched: String? = null
         val thresholdsFired = mutableSetOf<Int>()
 
         var lastSavedVideoId: String? = null
@@ -772,6 +774,10 @@ class MorphixKernel @Inject constructor(
 
         playbackController.playback.collect { info ->
             val videoId = info.videoId?.takeIf { it.isNotBlank() }
+            watched?.takeIf { it != videoId }?.let { left ->
+                watched = null
+                emitFinished(left)
+            }
             if (videoId == null) {
                 lastVideoId = null
                 lastWasPlaying = false
@@ -793,6 +799,7 @@ class MorphixKernel @Inject constructor(
             // Replaying the same video (or seeking back to the start) starts a new pass.
             if (!info.isEnded && info.positionMs < 1_000) {
                 completedFor = null
+                watched = null
                 thresholdsFired.clear()
             }
 
@@ -803,6 +810,7 @@ class MorphixKernel @Inject constructor(
 
             if (info.durationMs > 0) {
                 val percent = (info.positionMs * 100 / info.durationMs).toInt()
+                if (percent >= FINISHED_PERCENT && completedFor != videoId) watched = videoId
                 PROGRESS_THRESHOLDS.forEach { threshold ->
                     if (percent >= threshold && thresholdsFired.add(threshold)) {
                         emit(AppEvent.PlaybackProgress(videoId, threshold))
@@ -822,10 +830,12 @@ class MorphixKernel @Inject constructor(
             // Emit after the history write so a completion workflow can act on a stored row.
             if (info.isEnded && completedFor != videoId) {
                 completedFor = videoId
+                watched = null
                 // "Sleep at the end of this video": no queue, no autoplay, no completion workflow.
                 if (sleepTimer.shouldStopAtEnd()) {
                     sleepTimer.endOfItemReached()
                     playbackController.pause()
+                    emitFinished(videoId)
                     return@collect
                 }
                 // The queue goes first, whatever the autoplay setting: the user picked these.
@@ -841,9 +851,29 @@ class MorphixKernel @Inject constructor(
                     }
                 }
                 val collection = runCatching { collectionRepository.firstForVideo(videoId) }.getOrNull()
+                nextAfterEnd = collection?.let { NextAfterEnd(it.id, videoId, collectionRepository.nextVideoId(it.id, videoId)) }
                 emit(AppEvent.PlaybackCompleted(videoId, collection?.id, collection?.type))
+                emit(AppEvent.VideoFinished(videoId, collection?.id, collection?.type))
             }
         }
+    }
+
+    private suspend fun emitFinished(videoId: String) {
+        val collection = runCatching { collectionRepository.firstForVideo(videoId) }.getOrNull()
+        emit(AppEvent.VideoFinished(videoId, collection?.id, collection?.type))
+    }
+
+    /** What followed [videoId] in the collection when it ended: a workflow may take the video out before autoplay asks. */
+    private class NextAfterEnd(val collectionId: String, val videoId: String, val next: String?)
+
+    @Volatile private var nextAfterEnd: NextAfterEnd? = null
+
+    private suspend fun nextInCollection(collectionId: String, current: String?): String? {
+        val ended = nextAfterEnd?.takeIf { it.collectionId == collectionId && it.videoId == current }
+        if (ended != null && !collectionRepository.containsItem(collectionId, ended.videoId)) {
+            return ended.next?.takeIf { collectionRepository.containsItem(collectionId, it) }
+        }
+        return collectionRepository.nextVideoId(collectionId, current)
     }
 
     private suspend fun recordHistory(
@@ -889,6 +919,9 @@ class MorphixKernel @Inject constructor(
 
     private companion object {
         val PROGRESS_THRESHOLDS = listOf(25, 50, 75, 90)
+
+        /** As far as history needs to mark a video watched. */
+        const val FINISHED_PERCENT = 90
         const val QUEUE_PLAYS_NEXT = "the queue plays next"
         const val SHUFFLE_LIMIT = 500
 

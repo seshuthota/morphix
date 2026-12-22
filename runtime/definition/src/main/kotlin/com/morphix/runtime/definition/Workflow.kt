@@ -1,5 +1,6 @@
 package com.morphix.runtime.definition
 
+import com.morphix.core.api.CollectionChange
 import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.WatchState
 import kotlinx.serialization.SerialName
@@ -40,6 +41,11 @@ sealed interface WorkflowCondition {
     @SerialName("inCollection")
     data class InCollection(val collectionId: String) : WorkflowCondition
 
+    /** Only for `collection.changed`: what happened to the collection. */
+    @Serializable
+    @SerialName("changeIs")
+    data class ChangeIs(val change: CollectionChange) : WorkflowCondition
+
     @Serializable
     @SerialName("fieldEquals")
     data class FieldEquals(val key: String, val value: String) : WorkflowCondition
@@ -74,6 +80,8 @@ sealed interface WorkflowCondition {
  * `playback.completed` that follows minutes later is the user's watching, not the workflow's doing.
  */
 object WorkflowActionEvents {
+    const val COLLECTION_CHANGED = "collection.changed"
+
     val byAction: Map<String, Set<String>> = mapOf(
         "play" to setOf("playback.started"),
         "playNextInCollection" to setOf("playback.started"),
@@ -81,12 +89,12 @@ object WorkflowActionEvents {
         "collection.shuffle" to setOf("playback.started"),
         "subscribe" to setOf("subscription.changed"),
         "unsubscribe" to setOf("subscription.changed"),
-        "collection.create" to setOf("collection.changed"),
-        "collection.rename" to setOf("collection.changed"),
-        "collection.delete" to setOf("collection.changed"),
-        "collection.addItem" to setOf("collection.changed"),
-        "collection.removeItem" to setOf("collection.changed"),
-        "collection.moveItem" to setOf("collection.changed"),
+        "collection.create" to setOf(COLLECTION_CHANGED),
+        "collection.rename" to setOf(COLLECTION_CHANGED),
+        "collection.delete" to setOf(COLLECTION_CHANGED),
+        "collection.addItem" to setOf(COLLECTION_CHANGED),
+        "collection.removeItem" to setOf(COLLECTION_CHANGED),
+        "collection.moveItem" to setOf(COLLECTION_CHANGED),
         "item.setField" to setOf("item.fieldChanged"),
         "feed.refresh" to setOf("feed.refreshed"),
     )

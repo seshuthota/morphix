@@ -198,10 +198,11 @@ class WorkflowRuntime(
                     return ActionRun(emitted, failure = "${spec.action}: ${resolution.reason}")
 
                 is Resolution.Resolved -> when (val result = core.perform(resolution.action)) {
-                    is ActionResult.Rejected -> return if (result.code == RejectCodes.NO_NEXT) {
-                        ActionRun(emitted, nothingNext = "${spec.action}: ${result.message}")
-                    } else {
-                        ActionRun(emitted, failure = "${spec.action}: ${result.message}")
+                    is ActionResult.Rejected -> when (result.code) {
+                        // Already as asked: the rest of the workflow still runs.
+                        RejectCodes.ALREADY_DONE -> Unit
+                        RejectCodes.NO_NEXT -> return ActionRun(emitted, nothingNext = "${spec.action}: ${result.message}")
+                        else -> return ActionRun(emitted, failure = "${spec.action}: ${result.message}")
                     }
 
                     is ActionResult.Ok -> emitted += WorkflowActionEvents.byAction[spec.action].orEmpty()
@@ -225,24 +226,28 @@ class WorkflowRuntime(
             val collections = queryRows(
                 Query(Sources.COLLECTIONS, params = mapOf("type" to condition.type), limit = LIMIT),
             ).filterIsInstance<Row.Collection>()
-            val eventCollection = (event as? AppEvent.PlaybackCompleted)?.collectionId
+            val eventCollection = namedCollection(event)
             collections.any { collection ->
                 collection.id == eventCollection || collectionContains(collection.id, videoId)
             }
         }
 
         is WorkflowCondition.InCollection -> {
+            // A change is about its own collection, whatever else the video is in.
+            if (event is AppEvent.CollectionChanged) return event.collectionId == condition.collectionId
             val videoId = videoId(event) ?: return false
-            (event as? AppEvent.PlaybackCompleted)?.collectionId == condition.collectionId ||
+            namedCollection(event) == condition.collectionId ||
                 collectionContains(condition.collectionId, videoId)
         }
+
+        is WorkflowCondition.ChangeIs -> (event as? AppEvent.CollectionChanged)?.change == condition.change
 
         is WorkflowCondition.FieldEquals -> {
             val videoId = videoId(event) ?: return false
             val collectionIds = queryRows(Query(Sources.COLLECTIONS, limit = LIMIT))
                 .filterIsInstance<Row.Collection>()
                 .map { it.id }
-            val candidates = (listOfNotNull((event as? AppEvent.PlaybackCompleted)?.collectionId) + collectionIds).distinct()
+            val candidates = (listOfNotNull(namedCollection(event)) + collectionIds).distinct()
             candidates.any { id ->
                 queryRows(collectionQuery(id)).filterIsInstance<Row.Video>()
                     .any { it.id == videoId && it.fields[condition.key] == condition.value }
@@ -261,9 +266,9 @@ class WorkflowRuntime(
 
         WorkflowCondition.NotInAnyCollection -> {
             val videoId = videoId(event) ?: return false
-            // The kernel names the first collection of a completed video; none named means none.
-            if (event is AppEvent.PlaybackCompleted) {
-                event.collectionId == null
+            // The kernel names the first collection of a finished video; none named means none.
+            if (event is AppEvent.PlaybackCompleted || event is AppEvent.VideoFinished) {
+                namedCollection(event) == null
             } else {
                 queryRows(Query(Sources.COLLECTIONS, limit = LIMIT))
                     .filterIsInstance<Row.Collection>()
@@ -274,6 +279,13 @@ class WorkflowRuntime(
         is WorkflowCondition.During -> condition.moment.holds(now())
 
         is WorkflowCondition.VideoMatches -> videoId(event)?.let { core.videoMatches(it, condition.match) } == true
+    }
+
+    /** The collection the kernel named for a video that ended. */
+    private fun namedCollection(event: AppEvent): String? = when (event) {
+        is AppEvent.PlaybackCompleted -> event.collectionId
+        is AppEvent.VideoFinished -> event.collectionId
+        else -> null
     }
 
     private suspend fun collectionContains(collectionId: String, videoId: String): Boolean =
@@ -295,6 +307,7 @@ class WorkflowRuntime(
     private fun label(condition: WorkflowCondition): String = when (condition) {
         is WorkflowCondition.InCollectionOfType -> "inCollectionOfType(${condition.type})"
         is WorkflowCondition.InCollection -> "inCollection(${condition.collectionId})"
+        is WorkflowCondition.ChangeIs -> "changeIs(${condition.change.wire()})"
         is WorkflowCondition.FieldEquals -> "fieldEquals(${condition.key})"
         is WorkflowCondition.WatchStateIs -> "watchStateIs(${condition.state.name.lowercase()})"
         is WorkflowCondition.SettingEnabled -> "settingEnabled(${condition.key})"
@@ -334,6 +347,7 @@ class WorkflowRuntime(
         is AppEvent.PlaybackPaused -> "playback.paused"
         is AppEvent.PlaybackProgress -> "playback.progress"
         is AppEvent.PlaybackCompleted -> "playback.completed"
+        is AppEvent.VideoFinished -> "video.finished"
         is AppEvent.CollectionChanged -> "collection.changed"
         is AppEvent.ItemFieldChanged -> "item.fieldChanged"
         is AppEvent.SubscriptionChanged -> "subscription.changed"
@@ -355,7 +369,15 @@ class WorkflowRuntime(
             event.collectionId?.let { append(", collectionId=$it") }
         }
 
-        is AppEvent.CollectionChanged -> "collectionId=${event.collectionId}, change=${event.change.wire()}"
+        is AppEvent.VideoFinished -> buildString {
+            append("videoId=${event.videoId}")
+            event.collectionId?.let { append(", collectionId=$it") }
+        }
+
+        is AppEvent.CollectionChanged -> buildString {
+            append("collectionId=${event.collectionId}, change=${event.change.wire()}")
+            event.videoId?.let { append(", videoId=$it") }
+        }
 
         is AppEvent.ItemFieldChanged -> "videoId=${event.videoId}, collectionId=${event.collectionId}"
 
@@ -390,9 +412,16 @@ class WorkflowRuntime(
                 event.collectionType?.let { put("event.collectionType", it) }
             }
 
+            is AppEvent.VideoFinished -> {
+                put("event.videoId", event.videoId)
+                event.collectionId?.let { put("event.collectionId", it) }
+                event.collectionType?.let { put("event.collectionType", it) }
+            }
+
             is AppEvent.CollectionChanged -> {
                 put("event.collectionId", event.collectionId)
                 put("event.change", event.change.wire())
+                event.videoId?.let { put("event.videoId", it) }
             }
 
             is AppEvent.ItemFieldChanged -> {

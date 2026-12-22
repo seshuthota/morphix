@@ -463,7 +463,7 @@ object ExperienceValidator {
                 )
             }
 
-            is WorkflowCondition.WatchStateIs -> Unit
+            is WorkflowCondition.WatchStateIs, is WorkflowCondition.ChangeIs -> Unit
 
             WorkflowCondition.NotInAnyCollection -> Unit
 
@@ -779,6 +779,14 @@ object ExperienceValidator {
                     "Use an event with a videoId, such as playback.started."
                 )
             }
+            if (condition is WorkflowCondition.ChangeIs && event.name != WorkflowActionEvents.COLLECTION_CHANGED) {
+                add(
+                    Codes.INVALID_WORKFLOW,
+                    workflow.id,
+                    "changeIs only works with $WorkflowActionEvents.COLLECTION_CHANGED, not '${event.name}'.",
+                    "Use trigger $WorkflowActionEvents.COLLECTION_CHANGED or remove the condition."
+                )
+            }
             if (condition is WorkflowCondition.FieldEquals) {
                 e.collectionTypes.singleOrNull()?.let { type -> checkKnownField(type, condition.key, condition.value, workflow.id, add) }
             }
@@ -786,13 +794,22 @@ object ExperienceValidator {
         val refs = event.payload.map { "event.${it.name}" }.toSet()
         workflow.actions.forEach { action -> checkAction(action, workflow.id, refs, e, catalog, add) }
         val emitted = workflow.actions.flatMap { WorkflowActionEvents.byAction[it.action].orEmpty() }.toSet()
-        if (emitted == setOf(workflow.trigger.event)) {
+        if (emitted == setOf(workflow.trigger.event) && !changesOtherCollections(workflow)) {
             add(
                 Codes.WORKFLOW_SELF_TRIGGER,
                 workflow.id,
                 "These actions only re-emit '${workflow.trigger.event}', so the workflow would loop.",
                 "Trigger on a different event or add an action that changes state."
             )
+        }
+    }
+
+    /** "Added to A, so add it to B" re-emits its own trigger, but for a collection it does not listen to. */
+    private fun changesOtherCollections(workflow: Workflow): Boolean {
+        val watched = workflow.conditions.filterIsInstance<WorkflowCondition.InCollection>().map { it.collectionId }
+        return workflow.trigger.event == WorkflowActionEvents.COLLECTION_CHANGED && watched.isNotEmpty() && workflow.actions.all { action ->
+            val target = (action.args["collectionId"] as? JsonPrimitive)?.contentOrNull
+            WorkflowActionEvents.COLLECTION_CHANGED !in WorkflowActionEvents.byAction[action.action].orEmpty() || (target != null && target !in watched)
         }
     }
 
