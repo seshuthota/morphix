@@ -350,6 +350,23 @@ class LocalQueryExecutorTest {
 
         val byProgress = data(Query(Sources.COLLECTIONS, sort = SortSpec("progress")))
         assertEquals(listOf("c1", "c2", "c3"), byProgress.rows.ids())
+
+        database.collectionDao().insert(CollectionEntity("c9", "Lessons", "track", null, 3, 9))
+        database.collectionDao().insertItem(CollectionItemEntity("c9", "v2", "v2", 0, 1))
+        database.collectionDao().insertItem(CollectionItemEntity("c9", "v1", "v1", 1, 2))
+        database.collectionDao().insertItem(
+            CollectionItemEntity("c9", "v1@0", "v1", 2, 3, startMs = 0, endMs = 60_000, title = "Intro", doneAt = now),
+        )
+        database.collectionDao().insertItem(
+            CollectionItemEntity("c9", "v1@60000", "v1", 3, 4, startMs = 60_000, endMs = 120_000, title = "Next"),
+        )
+        database.collectionDao().insertItem(
+            CollectionItemEntity("c9", "v1@900000", "v1", 4, 5, startMs = 900_000, endMs = null, title = "At 15:00"),
+        )
+        val lessons = data(Query(Sources.COLLECTIONS, limit = 50)).rows.filterIsInstance<Row.Collection>()
+            .single { it.id == "c9" }.progress
+        // v2 is watched, the intro is done, the next part is not, and the moment is left out: 2 of 4.
+        assertEquals(0.5, lessons!!, 0.0001)
     }
 
     @Test

@@ -933,6 +933,48 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `play next after a part seeks only when it does not follow on`() = runTest {
+        val playback = FakePlaybackController()
+        playback.emit(PlaybackInfo(videoId = "v1", positionMs = 10_000, isPlaying = true))
+        val collections = FakeCollectionRepository()
+        val kernel = testKernel(playback = playback, collections = collections)
+        collections.create("Lessons", "course", null, "c1", null)
+        collections.addPart("c1", "v1", 0, 10_000, "Intro")
+        collections.addPart("c1", "v1", 10_200, 20_000, "Next")
+        collections.addPart("c1", "v9", 0, 5_000, "Other")
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayNextInCollection("c1", afterItemId = "v1@0")))
+        assertTrue(playback.played.isEmpty())
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayNextInCollection("c1", afterItemId = "v1@10200")))
+        assertEquals(listOf("v9"), playback.played)
+        assertEquals(listOf(0L), playback.starts)
+
+        playback.emit(PlaybackInfo(videoId = "other", positionMs = 0, isPlaying = true))
+        val left = kernel.perform(Action.PlayNextInCollection("c1", afterItemId = "v1@0")) as ActionResult.Rejected
+        assertEquals(RejectCodes.NO_NEXT, left.code)
+    }
+
+    @Test
+    fun `a part watched earlier is done when it is saved, and a tick can be taken back`() = runTest {
+        val history = FakeHistoryRepository()
+        history.spans["v1"] = listOf(0L to 10_000L)
+        val collections = FakeCollectionRepository()
+        val kernel = testKernel(playback = FakePlaybackController(), history = history, collections = collections)
+        collections.create("Lessons", null, null, "c1", null)
+        assertEquals(
+            ActionResult.Ok(),
+            kernel.perform(Action.CollectionAddPart(collectionId = "c1", videoId = "v1", startMs = 0, endMs = 10_000)),
+        )
+        assertEquals(1L, collections.partDone["c1" to "v1@0"])
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PartMarkDone("c1", "v1@0", done = false)))
+        assertNull(collections.partDone["c1" to "v1@0"])
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PartMarkDone("c1", "v1@0", done = true)))
+        assertEquals(1L, collections.partDone["c1" to "v1@0"])
+    }
+
+    @Test
     fun `a video is matched by what is stored or known about it`() = runTest {
         val videos = FakeVideoRepository()
         val cache = FakeRelatedCacheRepository()

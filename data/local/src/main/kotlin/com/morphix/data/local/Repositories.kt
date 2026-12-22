@@ -263,7 +263,24 @@ interface HistoryRepository {
     suspend fun delete(videoId: String)
 
     suspend fun clear()
+
+    /** Stretches of [videoId] that were really played, as [start, end). */
+    suspend fun spans(videoId: String): List<Pair<Long, Long>>
+
+    /** Replaces the stored stretches of [videoId]. Overlaps are already merged. */
+    suspend fun replaceSpans(videoId: String, spans: List<Pair<Long, Long>>)
 }
+
+/** One collection item, whole video or part, with the collection's type. */
+data class SavedPart(
+    val collectionId: String,
+    val collectionType: String?,
+    val itemId: String,
+    val videoId: String,
+    val startMs: Long?,
+    val endMs: Long?,
+    val doneAt: Long?,
+)
 
 /** One metadata row per video referenced by history or a collection. */
 interface VideoRepository {
@@ -333,6 +350,24 @@ interface CollectionRepository {
      * collection. Parts are skipped. Null after the last whole video: a collection never wraps.
      */
     suspend fun nextVideoId(collectionId: String, afterVideoId: String?): String?
+
+    /** The item, or null when this collection does not hold it. */
+    suspend fun findEntry(collectionId: String, itemId: String): SavedPart?
+
+    /** The item after [afterItemId] in collection order, including parts. Null at the end or when it is missing. */
+    suspend fun itemAfter(collectionId: String, afterItemId: String): SavedPart?
+
+    /** Every part of [videoId], in every collection. Moments have a null end. */
+    suspend fun partsOf(videoId: String): List<SavedPart>
+
+    /**
+     * Stores how much of a part was played. [done] sets doneAt once and keeps the first time;
+     * false clears it. A missing item is ignored.
+     */
+    suspend fun setPartProgress(collectionId: String, itemId: String, watchedMs: Long, done: Boolean)
+
+    /** Ticks a part done or not, without changing how much of it was played. */
+    suspend fun setPartDone(collectionId: String, itemId: String, done: Boolean)
 
     /** Ids of the liked videos, live. */
     val likedIds: Flow<Set<String>>

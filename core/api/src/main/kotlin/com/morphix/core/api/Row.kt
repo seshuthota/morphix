@@ -62,6 +62,9 @@ sealed interface Row {
     ) : Row {
         /** The collection item this row is. A blank [itemId] is the whole video. */
         val itemIdentity: String get() = itemId.ifEmpty { id }
+
+        /** A moment has no end, so it stays out of "n of m watched". */
+        fun countsInProgress(): Boolean = part == null || part.endMs != null
     }
 
     @Serializable

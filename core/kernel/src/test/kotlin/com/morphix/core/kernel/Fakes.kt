@@ -127,6 +127,8 @@ internal class FakePlaybackController : PlaybackController {
     }
 
     val starts = mutableListOf<Long?>()
+    val pendingSkips = mutableListOf<Pair<Long, Long>>()
+    override fun takeCountedSkips(): List<Pair<Long, Long>> = pendingSkips.toList().also { pendingSkips.clear() }
 
     override fun togglePlayPause() = Unit
     override fun play() = Unit
@@ -203,6 +205,12 @@ internal class FakeHistoryRepository : HistoryRepository {
 
     override suspend fun delete(videoId: String) = Unit
     override suspend fun clear() = Unit
+
+    val spans = mutableMapOf<String, List<Pair<Long, Long>>>()
+    override suspend fun spans(videoId: String): List<Pair<Long, Long>> = spans[videoId].orEmpty()
+    override suspend fun replaceSpans(videoId: String, ranges: List<Pair<Long, Long>>) {
+        spans[videoId] = ranges
+    }
 }
 
 internal class FakeCollectionRepository : CollectionRepository {
@@ -211,6 +219,9 @@ internal class FakeCollectionRepository : CollectionRepository {
     val collections = linkedMapOf<String, Collection>()
     val items = mutableMapOf<String, MutableList<String>>()
     val partTitles = mutableMapOf<Pair<String, String>, String?>()
+    val partBounds = mutableMapOf<Pair<String, String>, Pair<Long, Long?>>()
+    val partDone = mutableMapOf<Pair<String, String>, Long?>()
+    val partWatched = mutableMapOf<Pair<String, String>, Long>()
     val fields = mutableMapOf<Triple<String, String, String>, String>()
     private var nextId = 1
 
@@ -267,6 +278,7 @@ internal class FakeCollectionRepository : CollectionRepository {
         if (itemId in list) return false
         if (position == null || position >= list.size) list += itemId else list.add(position, itemId)
         partTitles[collectionId to itemId] = title
+        partBounds[collectionId to itemId] = startMs to endMs
         return true
     }
 
@@ -302,6 +314,52 @@ internal class FakeCollectionRepository : CollectionRepository {
         val list = items[collectionId]?.filter { '@' !in it } ?: return null
         val index = list.indexOf(afterVideoId)
         return list.getOrNull(index + 1)
+    }
+
+    private fun saved(collectionId: String, itemId: String): com.morphix.data.local.SavedPart? {
+        val collection = collections[collectionId] ?: return null
+        if (items[collectionId]?.contains(itemId) != true) return null
+        val bounds = partBounds[collectionId to itemId]
+        val videoId = bounds?.let { itemId.substringBefore('@') } ?: itemId
+        return com.morphix.data.local.SavedPart(
+            collectionId,
+            collection.type,
+            itemId,
+            videoId,
+            bounds?.first,
+            bounds?.second,
+            partDone[collectionId to itemId],
+        )
+    }
+
+    override suspend fun findEntry(collectionId: String, itemId: String) = saved(collectionId, itemId)
+
+    override suspend fun itemAfter(collectionId: String, afterItemId: String): com.morphix.data.local.SavedPart? {
+        val list = items[collectionId] ?: return null
+        val index = list.indexOf(afterItemId)
+        if (index < 0) return null
+        val next = list.getOrNull(index + 1) ?: return null
+        return saved(collectionId, next)
+    }
+
+    override suspend fun partsOf(videoId: String): List<com.morphix.data.local.SavedPart> =
+        collections.keys.flatMap { id ->
+            items[id].orEmpty().filter { it.startsWith("$videoId@") }.mapNotNull { saved(id, it) }
+        }
+
+    override suspend fun setPartProgress(collectionId: String, itemId: String, watchedMs: Long, done: Boolean) {
+        if (saved(collectionId, itemId) == null) return
+        partWatched[collectionId to itemId] = watchedMs
+        partDone[collectionId to itemId] = if (!done) {
+            null
+        } else {
+            partDone[collectionId to itemId] ?: 1L
+        }
+    }
+
+    override suspend fun setPartDone(collectionId: String, itemId: String, done: Boolean) {
+        if (saved(collectionId, itemId) == null) return
+        partDone[collectionId to itemId] = if (!done) null else partDone[collectionId to itemId] ?: 1L
     }
 }
 

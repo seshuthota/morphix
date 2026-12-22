@@ -442,10 +442,14 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                        c.position AS position,
                        c.createdAt AS createdAt,
                        (SELECT COUNT(*) FROM collection_items ci
-                         WHERE ci.collectionId = c.id) AS itemCount,
+                         WHERE ci.collectionId = c.id
+                           AND (ci.startMs IS NULL OR ci.endMs IS NOT NULL)) AS itemCount,
                        (SELECT COUNT(*) FROM collection_items ci
-                         JOIN watch_history h ON h.videoId = ci.videoId
-                         WHERE ci.collectionId = c.id AND h.completedAt IS NOT NULL) AS completedCount
+                         LEFT JOIN watch_history h ON h.videoId = ci.videoId AND ci.startMs IS NULL
+                         WHERE ci.collectionId = c.id
+                           AND (ci.startMs IS NULL OR ci.endMs IS NOT NULL)
+                           AND ((ci.startMs IS NULL AND h.completedAt IS NOT NULL)
+                             OR (ci.endMs IS NOT NULL AND ci.doneAt IS NOT NULL))) AS completedCount
                 FROM collections c
                 """.trimIndent()
             )
@@ -525,10 +529,16 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         return Sql(sql, listOf(limit))
     }
 
+    /**
+     * Done items over items that can be done. A whole video is done from watch history. A part is
+     * done from its own doneAt. A moment has no end, so it is in neither count.
+     */
     private fun progressExpression(): String = "(CAST((SELECT COUNT(*) FROM collection_items ci " +
-        "JOIN watch_history h ON h.videoId = ci.videoId " +
-        "WHERE ci.collectionId = c.id AND h.completedAt IS NOT NULL) AS REAL) / " +
-        "NULLIF((SELECT COUNT(*) FROM collection_items ci WHERE ci.collectionId = c.id), 0))"
+        "LEFT JOIN watch_history h ON h.videoId = ci.videoId AND ci.startMs IS NULL " +
+        "WHERE ci.collectionId = c.id AND (ci.startMs IS NULL OR ci.endMs IS NOT NULL) AND " +
+        "((ci.startMs IS NULL AND h.completedAt IS NOT NULL) OR (ci.endMs IS NOT NULL AND ci.doneAt IS NOT NULL))" +
+        ") AS REAL) / NULLIF((SELECT COUNT(*) FROM collection_items ci WHERE ci.collectionId = c.id " +
+        "AND (ci.startMs IS NULL OR ci.endMs IS NOT NULL)), 0))"
 
     private fun direction(sort: SortSpec?, defaultDescending: Boolean = false): String =
         if (sort?.descending ?: defaultDescending) "DESC" else "ASC"

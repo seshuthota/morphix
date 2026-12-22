@@ -801,6 +801,14 @@ object ExperienceValidator {
                 "Use playback.completed, which is the very end, for what plays next."
             )
         }
+        if (event.name == "part.finished" && plays != null && plays.action != "playNextInCollection") {
+            add(
+                Codes.INVALID_WORKFLOW,
+                workflow.id,
+                "'${plays.action}' on part.finished would interrupt the video. Only playNextInCollection may.",
+                "Use playNextInCollection, which runs only while that video is still playing."
+            )
+        }
         val refs = event.payload.map { "event.${it.name}" }.toSet()
         workflow.actions.forEach { action -> checkAction(action, workflow.id, refs, e, catalog, add) }
         val emitted = workflow.actions.flatMap { WorkflowActionEvents.byAction[it.action].orEmpty() }.toSet()

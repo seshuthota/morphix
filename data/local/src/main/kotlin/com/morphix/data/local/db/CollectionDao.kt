@@ -95,4 +95,29 @@ interface CollectionDao {
 
     @Query("DELETE FROM item_fields WHERE collectionId = :collectionId")
     suspend fun deleteCollectionFields(collectionId: String): Int
+
+    @Query(
+        "SELECT i.collectionId AS collectionId, c.type AS collectionType, i.itemId AS itemId, " +
+            "i.videoId AS videoId, i.startMs AS startMs, i.endMs AS endMs, i.doneAt AS doneAt " +
+            "FROM collection_items i INNER JOIN collections c ON c.id = i.collectionId " +
+            "WHERE i.videoId = :videoId AND i.startMs IS NOT NULL",
+    )
+    suspend fun partsOf(videoId: String): List<PartRow>
+
+    @Query(
+        "UPDATE collection_items SET watchedMs = :watchedMs, doneAt = :doneAt " +
+            "WHERE collectionId = :collectionId AND itemId = :itemId",
+    )
+    suspend fun updatePartProgress(collectionId: String, itemId: String, watchedMs: Long, doneAt: Long?)
 }
+
+/** A part row joined to its collection, for progress and part.finished. */
+data class PartRow(
+    val collectionId: String,
+    val collectionType: String?,
+    val itemId: String,
+    val videoId: String,
+    val startMs: Long,
+    val endMs: Long?,
+    val doneAt: Long?,
+)

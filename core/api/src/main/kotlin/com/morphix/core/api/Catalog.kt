@@ -351,9 +351,25 @@ private fun defaultActions(): List<ActionCapability> = listOf(
     ),
     ActionCapability(
         "playNextInCollection",
-        listOf(ParamCapability("collectionId", "string")),
-        "Play the item after the currently playing video, or the first item when that video is " +
-            "not in the collection. After the last item nothing plays (rejected with no_next).",
+        listOf(
+            ParamCapability("collectionId", "string"),
+            ParamCapability(
+                "afterItemId",
+                "string",
+                required = false,
+                description = "Play the item after this one. A part that continues within 2 seconds is not seeked.",
+            ),
+        ),
+        "Play the next whole video, or the item after afterItemId. After the last one nothing plays.",
+    ),
+    ActionCapability(
+        "part.markDone",
+        listOf(
+            ParamCapability("collectionId", "string"),
+            ParamCapability("itemId", "string"),
+            ParamCapability("done", "bool"),
+        ),
+        "Tick a part done or not done by hand.",
     ),
     ActionCapability(
         "playRelated",
@@ -554,6 +570,17 @@ private fun defaultEvents(): List<EventCapability> = listOf(
             ParamCapability("collectionType", "string", required = false),
         ),
         "The user watched a video: 90% or more, then it ended or they left it.",
+    ),
+    EventCapability(
+        "part.finished",
+        listOf(
+            ParamCapability("videoId", "string"),
+            ParamCapability("itemId", "string"),
+            ParamCapability("collectionId", "string"),
+            ParamCapability("collectionType", "string", required = false),
+        ),
+        "A part was watched: 90% of that part, then its end was crossed or the video was left. " +
+            "inCollection means this collection. playNextInCollection may run only while that video still plays.",
     ),
     EventCapability("video.liked", listOf(ParamCapability("videoId", "string")), "The user liked a video."),
     EventCapability("video.unliked", listOf(ParamCapability("videoId", "string")), "The user took a like back."),

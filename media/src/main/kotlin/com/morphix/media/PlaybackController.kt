@@ -85,6 +85,12 @@ interface PlaybackController {
     fun toggleDownload() {}
 
     fun stop()
+
+    /**
+     * Sponsor stretches the player just jumped on its own, as [start, end). Taking them clears
+     * the list. They count as watched so a chapter made of a sponsor can still be finished.
+     */
+    fun takeCountedSkips(): List<Pair<Long, Long>> = emptyList()
 }
 
 /**

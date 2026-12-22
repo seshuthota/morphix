@@ -305,8 +305,9 @@ object ScreenLayout {
 
             ComponentNames.COLLECTION_PROGRESS -> {
                 val rows = state.rows.filterIsInstance<Row.Video>()
-                val watched = rows.count { it.watchState == WatchState.Completed }
-                listOf(GridItem.Progress(node.id, watched, rows.size, CollectionProgressSpec.of(node)))
+                val counted = rows.filter { it.countsInProgress() }
+                val watched = counted.count { it.watchState == WatchState.Completed }
+                listOf(GridItem.Progress(node.id, watched, counted.size, CollectionProgressSpec.of(node)))
             }
 
             ComponentNames.STAT -> listOf(GridItem.StatItem(node.id, state.rows.size, StatSpec.of(node)))

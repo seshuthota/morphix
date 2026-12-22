@@ -83,6 +83,20 @@ sealed interface AppEvent {
         override val at: Long = System.currentTimeMillis(),
     ) : AppEvent
 
+    /**
+     * A part was watched: 90% of that part, then its end was crossed or the video was left.
+     * Once per pass, and once for each collection that holds the part.
+     */
+    @Serializable
+    @SerialName("part.finished")
+    data class PartFinished(
+        val videoId: String,
+        val itemId: String,
+        val collectionId: String,
+        val collectionType: String? = null,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
     @Serializable
     @SerialName("video.liked")
     data class VideoLiked(val videoId: String, override val at: Long = System.currentTimeMillis()) : AppEvent

@@ -734,7 +734,13 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
 
             ComponentNames.COLLECTION_PROGRESS -> {
                 val rows = (sources[node.id] ?: SourceState()).rows.filterIsInstance<DataRow.Video>()
-                RenderedProgress(node.id, rows.count { it.watchState == WatchState.Completed }, rows.size, CollectionProgressSpec.of(node))
+                val counted = rows.filter { it.countsInProgress() }
+                RenderedProgress(
+                    node.id,
+                    counted.count { it.watchState == WatchState.Completed },
+                    counted.size,
+                    CollectionProgressSpec.of(node),
+                )
             }
 
             ComponentNames.STAT ->

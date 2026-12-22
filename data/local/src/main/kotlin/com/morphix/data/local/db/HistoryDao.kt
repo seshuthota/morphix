@@ -1,6 +1,8 @@
 package com.morphix.data.local.db
 
 import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
@@ -45,6 +47,12 @@ interface HistoryDao {
 
     @Query("DELETE FROM watch_history")
     suspend fun clear()
+
+    @Query("SELECT * FROM watched_spans WHERE videoId = :videoId ORDER BY startMs")
+    suspend fun spans(videoId: String): List<WatchedSpanEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSpans(rows: List<WatchedSpanEntity>)
 
     @Query("DELETE FROM watched_spans WHERE videoId = :videoId")
     suspend fun clearSpans(videoId: String)

@@ -5,6 +5,7 @@ import com.morphix.core.model.BuiltInCollections
 import com.morphix.core.model.CollectionRef
 import com.morphix.core.model.LikedVideo
 import com.morphix.data.local.CollectionRepository
+import com.morphix.data.local.SavedPart
 import com.morphix.data.local.db.CollectionDao
 import com.morphix.data.local.db.CollectionEntity
 import com.morphix.data.local.db.CollectionItemEntity
@@ -207,6 +208,61 @@ class CollectionRepositoryImpl @Inject constructor(
         // Not in the collection starts at the first whole video; the last one has no next.
         items.getOrNull(index + 1)?.videoId
     }
+
+    override suspend fun findEntry(collectionId: String, itemId: String): SavedPart? = withContext(Dispatchers.IO) {
+        val item = dao.findItem(collectionId, itemId) ?: return@withContext null
+        val collection = dao.find(collectionId) ?: return@withContext null
+        item.toSaved(collection.type)
+    }
+
+    override suspend fun itemAfter(collectionId: String, afterItemId: String): SavedPart? = withContext(Dispatchers.IO) {
+        val items = dao.items(collectionId)
+        val index = items.indexOfFirst { it.itemId == afterItemId }
+        if (index < 0) return@withContext null
+        val next = items.getOrNull(index + 1) ?: return@withContext null
+        val collection = dao.find(collectionId) ?: return@withContext null
+        next.toSaved(collection.type)
+    }
+
+    override suspend fun partsOf(videoId: String): List<SavedPart> = withContext(Dispatchers.IO) {
+        dao.partsOf(videoId).map { row ->
+            SavedPart(row.collectionId, row.collectionType, row.itemId, row.videoId, row.startMs, row.endMs, row.doneAt)
+        }
+    }
+
+    override suspend fun setPartProgress(collectionId: String, itemId: String, watchedMs: Long, done: Boolean) {
+        withContext(Dispatchers.IO) {
+            val item = dao.findItem(collectionId, itemId) ?: return@withContext
+            val doneAt = when {
+                !done -> null
+                item.doneAt != null -> item.doneAt
+                else -> System.currentTimeMillis()
+            }
+            dao.updatePartProgress(collectionId, itemId, watchedMs, doneAt)
+        }
+    }
+
+    override suspend fun setPartDone(collectionId: String, itemId: String, done: Boolean) {
+        withContext(Dispatchers.IO) {
+            val item = dao.findItem(collectionId, itemId) ?: return@withContext
+            val doneAt = when {
+                !done -> null
+                item.doneAt != null -> item.doneAt
+                else -> System.currentTimeMillis()
+            }
+            dao.updatePartProgress(collectionId, itemId, item.watchedMs, doneAt)
+        }
+    }
+
+    private fun CollectionItemEntity.toSaved(type: String?) = SavedPart(
+        collectionId,
+        type,
+        itemId,
+        videoId,
+        startMs,
+        endMs,
+        doneAt,
+    )
 
     override val likedIds: Flow<Set<String>> =
         dao.itemIds(BuiltInCollections.LIKED).map { it.toSet() }.distinctUntilChanged()

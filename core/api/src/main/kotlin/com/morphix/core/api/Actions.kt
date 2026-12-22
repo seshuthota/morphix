@@ -89,7 +89,16 @@ sealed interface Action {
 
     @Serializable
     @SerialName("playNextInCollection")
-    data class PlayNextInCollection(val collectionId: String) : Action
+    data class PlayNextInCollection(
+        val collectionId: String,
+        /** The item to play after. Absent keeps the whole-video next. */
+        val afterItemId: String? = null,
+    ) : Action
+
+    /** Ticks a part done or not. The item id is the one the collection stores. */
+    @Serializable
+    @SerialName("part.markDone")
+    data class PartMarkDone(val collectionId: String, val itemId: String, val done: Boolean) : Action
 
     @Serializable
     @SerialName("playRelated")

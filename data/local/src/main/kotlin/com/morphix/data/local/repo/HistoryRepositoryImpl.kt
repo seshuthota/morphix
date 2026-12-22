@@ -9,6 +9,7 @@ import com.morphix.data.local.db.HistoryDao
 import com.morphix.data.local.db.MorphixDatabase
 import com.morphix.data.local.db.VideoDao
 import com.morphix.data.local.db.WatchHistoryEntity
+import com.morphix.data.local.db.WatchedSpanEntity
 import com.morphix.data.local.db.toEntity
 import com.morphix.data.local.db.toModel
 import javax.inject.Inject
@@ -101,6 +102,19 @@ class HistoryRepositoryImpl @Inject constructor(
             dao.clear()
             dao.clearAllSpans()
             dao.clearAllPartProgress()
+        }
+    }
+
+    override suspend fun spans(videoId: String): List<Pair<Long, Long>> = withContext(Dispatchers.IO) {
+        dao.spans(videoId).map { it.startMs to it.endMs }
+    }
+
+    override suspend fun replaceSpans(videoId: String, spans: List<Pair<Long, Long>>) = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            dao.clearSpans(videoId)
+            if (spans.isNotEmpty()) {
+                dao.insertSpans(spans.map { (start, end) -> WatchedSpanEntity(videoId, start, end) })
+            }
         }
     }
 

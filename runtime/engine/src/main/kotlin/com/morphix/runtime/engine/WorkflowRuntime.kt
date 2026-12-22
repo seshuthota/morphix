@@ -225,6 +225,7 @@ class WorkflowRuntime(
 
     private suspend fun matches(condition: WorkflowCondition, event: AppEvent): Boolean = when (condition) {
         is WorkflowCondition.InCollectionOfType -> {
+            if (event is AppEvent.PartFinished) return event.collectionType == condition.type
             val videoId = videoId(event) ?: return false
             val collections = queryRows(
                 Query(Sources.COLLECTIONS, params = mapOf("type" to condition.type), limit = LIMIT),
@@ -238,6 +239,7 @@ class WorkflowRuntime(
         is WorkflowCondition.InCollection -> {
             // A change is about its own collection, whatever else the video is in.
             if (event is AppEvent.CollectionChanged) return event.collectionId == condition.collectionId
+            if (event is AppEvent.PartFinished) return event.collectionId == condition.collectionId
             val videoId = videoId(event) ?: return false
             namedCollection(event) == condition.collectionId ||
                 collectionContains(condition.collectionId, videoId)
@@ -289,6 +291,7 @@ class WorkflowRuntime(
     private fun namedCollection(event: AppEvent): String? = when (event) {
         is AppEvent.PlaybackCompleted -> event.collectionId
         is AppEvent.VideoFinished -> event.collectionId
+        is AppEvent.PartFinished -> event.collectionId
         else -> null
     }
 
@@ -352,6 +355,7 @@ class WorkflowRuntime(
         is AppEvent.PlaybackProgress -> "playback.progress"
         is AppEvent.PlaybackCompleted -> "playback.completed"
         is AppEvent.VideoFinished -> "video.finished"
+        is AppEvent.PartFinished -> "part.finished"
         is AppEvent.VideoLiked -> "video.liked"
         is AppEvent.VideoUnliked -> "video.unliked"
         is AppEvent.CollectionChanged -> "collection.changed"
@@ -378,6 +382,10 @@ class WorkflowRuntime(
         is AppEvent.VideoFinished -> buildString {
             append("videoId=${event.videoId}")
             event.collectionId?.let { append(", collectionId=$it") }
+        }
+
+        is AppEvent.PartFinished -> buildString {
+            append("videoId=${event.videoId}, itemId=${event.itemId}, collectionId=${event.collectionId}")
         }
 
         is AppEvent.VideoLiked -> "videoId=${event.videoId}"
@@ -426,6 +434,13 @@ class WorkflowRuntime(
             is AppEvent.VideoFinished -> {
                 put("event.videoId", event.videoId)
                 event.collectionId?.let { put("event.collectionId", it) }
+                event.collectionType?.let { put("event.collectionType", it) }
+            }
+
+            is AppEvent.PartFinished -> {
+                put("event.videoId", event.videoId)
+                put("event.itemId", event.itemId)
+                put("event.collectionId", event.collectionId)
                 event.collectionType?.let { put("event.collectionType", it) }
             }
 

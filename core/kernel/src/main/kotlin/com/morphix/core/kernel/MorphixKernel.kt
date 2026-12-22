@@ -22,6 +22,7 @@ import com.morphix.core.api.UiCommandBus
 import com.morphix.core.api.toVideoItem
 import com.morphix.core.model.BuiltInCollections
 import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.PART_FOLLOW_MS
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceError
 import com.morphix.core.model.SponsorSegments
@@ -33,6 +34,7 @@ import com.morphix.data.local.ImportedHistoryRepository
 import com.morphix.data.local.InterestProfileStore
 import com.morphix.data.local.RecommendationFeedbackRepository
 import com.morphix.data.local.RelatedCacheRepository
+import com.morphix.data.local.SavedPart
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.local.VideoRepository
@@ -124,6 +126,13 @@ class MorphixKernel @Inject constructor(
     )
 
     private val heldLists = HeldLists(relatedCache, historyRepository, feedbackRepository)
+
+    private val partProgress = PartProgress(
+        history = historyRepository,
+        collections = collectionRepository,
+        pauseHistory = { settingsRepository.settings.first().pauseHistory },
+        emit = { event -> emit(event) },
+    )
 
     private val _events = MutableSharedFlow<AppEvent>(
         extraBufferCapacity = 64,
@@ -380,18 +389,9 @@ class MorphixKernel @Inject constructor(
                 }
             }
 
-            is Action.PlayNextInCollection -> {
-                val current = playbackController.playback.value.videoId
-                val next = if (queueOwnsNext(current)) null else nextInCollection(action.collectionId, current)
-                if (queueOwnsNext(current)) {
-                    reject(RejectCodes.NO_NEXT, QUEUE_PLAYS_NEXT)
-                } else if (next == null) {
-                    reject(RejectCodes.NO_NEXT, "end of collection")
-                } else {
-                    playbackController.play(next)
-                    ActionResult.Ok()
-                }
-            }
+            is Action.PlayNextInCollection -> playNext(action)
+
+            is Action.PartMarkDone -> markDone(action)
 
             is Action.PlayRelated -> {
                 if (action.videoId.isBlank()) {
@@ -808,6 +808,44 @@ class MorphixKernel @Inject constructor(
             remote.seenVideo(videoId)?.let { videoRepository.upsert(it) } ?: lookUp(videoId)
         }
         emit(AppEvent.CollectionChanged(collectionId, CollectionChange.ItemAdded, videoId, itemId))
+        if (endMs != null) {
+            partProgress.catchUp(SavedPart(collectionId, null, itemId, videoId, startMs, endMs, null))
+        }
+        return ActionResult.Ok()
+    }
+
+    /** The next whole video, or the item after [Action.PlayNextInCollection.afterItemId]. */
+    private suspend fun playNext(action: Action.PlayNextInCollection): ActionResult {
+        val current = playbackController.playback.value.videoId
+        if (queueOwnsNext(current)) return reject(RejectCodes.NO_NEXT, QUEUE_PLAYS_NEXT)
+        val after = action.afterItemId
+        if (after == null) {
+            val next = nextInCollection(action.collectionId, current) ?: return reject(RejectCodes.NO_NEXT, "end of collection")
+            playbackController.play(next)
+            return ActionResult.Ok()
+        }
+        val currentItem = collectionRepository.findEntry(action.collectionId, after)
+            ?: return reject(RejectCodes.NOT_FOUND, "The video is not in this collection")
+        if (currentItem.videoId != current) return reject(RejectCodes.NO_NEXT, "that video is no longer playing")
+        val next = collectionRepository.itemAfter(action.collectionId, after)
+            ?: return reject(RejectCodes.NO_NEXT, "end of collection")
+        val start = next.startMs
+        val position = playbackController.playback.value.positionMs
+        if (next.videoId == current && start != null && abs(start - position) <= PART_FOLLOW_MS) {
+            return ActionResult.Ok()
+        }
+        playbackController.play(next.videoId, startPositionMs = start, endMs = next.endMs)
+        return ActionResult.Ok()
+    }
+
+    private suspend fun markDone(action: Action.PartMarkDone): ActionResult {
+        if (action.collectionId.isBlank() || action.itemId.isBlank()) {
+            return reject(RejectCodes.INVALID_ARGUMENT, "collectionId and itemId are required")
+        }
+        val item = collectionRepository.findEntry(action.collectionId, action.itemId)
+            ?: return reject(RejectCodes.NOT_FOUND, "The video is not in this collection")
+        if (item.startMs == null) return reject(RejectCodes.INVALID_ARGUMENT, "that item is a whole video")
+        collectionRepository.setPartDone(action.collectionId, action.itemId, action.done)
         return ActionResult.Ok()
     }
 
@@ -919,6 +957,11 @@ class MorphixKernel @Inject constructor(
 
         playbackController.playback.collect { info ->
             val videoId = info.videoId?.takeIf { it.isNotBlank() }
+            if (videoId == null) {
+                lastVideoId?.let { partProgress.onLeft(it) }
+            } else {
+                partProgress.onSample(info, playbackController.takeCountedSkips())
+            }
             watched?.takeIf { it != videoId }?.let { left ->
                 watched = null
                 emitFinished(left)

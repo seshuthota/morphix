@@ -98,6 +98,7 @@ class PlaybackControllerImpl @Inject constructor(
     /** Community segments for the current video and the ones already skipped in this run. */
     private var sponsorSegments: List<SponsorSegment> = emptyList()
     private val skippedSponsors = mutableSetOf<String>()
+    private val countedSkips = java.util.concurrent.ConcurrentLinkedQueue<Pair<Long, Long>>()
     private var sponsorJob: Job? = null
     private val sponsorCache = mutableMapOf<String, List<SponsorSegment>>()
 
@@ -344,7 +345,15 @@ class PlaybackControllerImpl @Inject constructor(
         val segments = sponsorSegments.filter { skips(it) }
         val segment = SponsorSegments.skipAt(segments, player.currentPosition, skippedSponsors) ?: return
         skippedSponsors += segment.uuid
-        player.seekTo(SponsorSegments.targetFor(segment))
+        val target = SponsorSegments.targetFor(segment)
+        countedSkips.add(segment.startMs to target)
+        player.seekTo(target)
+    }
+
+    override fun takeCountedSkips(): List<Pair<Long, Long>> {
+        if (countedSkips.isEmpty()) return emptyList()
+        val taken = mutableListOf<Pair<Long, Long>>()
+        while (true) taken += countedSkips.poll() ?: return taken
     }
 
     private fun fail(failure: PlaybackFailure) {

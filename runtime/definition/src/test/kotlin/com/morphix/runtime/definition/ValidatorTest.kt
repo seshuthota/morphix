@@ -896,6 +896,30 @@ class ValidatorTest {
         )
         next("video.finished").assertError(Codes.INVALID_WORKFLOW)
         next("playback.completed").assertValid()
+        next("part.finished").assertError(Codes.INVALID_WORKFLOW)
+    }
+
+    @Test
+    fun `part finished may play the next item in the collection`() {
+        val experience = base.copy(
+            workflows = listOf(
+                Workflow(
+                    id = "next",
+                    name = "Next",
+                    trigger = WorkflowTrigger("part.finished"),
+                    actions = listOf(
+                        ActionSpec(
+                            "playNextInCollection",
+                            buildJsonObject {
+                                put("collectionId", buildJsonObject { put("ref", "event.collectionId") })
+                                put("afterItemId", buildJsonObject { put("ref", "event.itemId") })
+                            },
+                        ),
+                    ),
+                ),
+            ),
+        )
+        experience.assertValid()
     }
 
     @Test
