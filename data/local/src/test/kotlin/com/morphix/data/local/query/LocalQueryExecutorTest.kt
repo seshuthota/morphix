@@ -93,6 +93,20 @@ class LocalQueryExecutorTest {
     }
 
     @Test
+    fun `a video with an unknown channel is not hidden by a blocked channel`() = runTest {
+        database.videoDao().upsert(video("v9", "UC1", "No channel").copy(channelId = null))
+        database.historyDao().upsert(WatchHistoryEntity("v9", "No channel", null, null, null, 100_000, 50_000, now + 1))
+        val rows = data(Query(Sources.HISTORY, filters = VideoFilters(channelNotIn = listOf("UC1")))).rows.ids()
+        assertEquals(listOf("v9"), rows)
+    }
+
+    @Test
+    fun `the limit counts the rows a live channel set keeps`() = runTest {
+        val state = executor.observe(Query(Sources.FEED, limit = 1)) { it.channelName == "Two" }.first { it is QueryState.Data }
+        assertEquals(listOf("v3"), (state as QueryState.Data).rows.ids())
+    }
+
+    @Test
     fun `feed filters channels and shorts and live`() = runTest {
         val channelIn = data(Query(Sources.FEED, filters = VideoFilters(channelIn = listOf("UC1"))))
         assertEquals(setOf("v1", "v2"), channelIn.rows.ids().toSet())

@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -78,6 +80,10 @@ class MorphixKernel @Inject constructor(
 
     override val catalog: CapabilityCatalog = CapabilityCatalog.Default
 
+    private val starting = StartingProfile(importedHistory)
+
+    private val live = LiveValues(historyRepository, subscriptionRepository, starting, importedHistory.batches)
+
     private val remote = RemoteQueryRunner(
         videoSource,
         historyRepository,
@@ -89,7 +95,7 @@ class MorphixKernel @Inject constructor(
             subscriptionRepository,
             labeler = interestLabeler,
             interestProfile = interestProfile,
-            importedHistory = importedHistory,
+            starting = starting,
             labelsEnabled = {
                 val settings = settingsRepository.settings.first()
                 settings.aiInterestLabels && !settings.pauseLearning
@@ -100,6 +106,7 @@ class MorphixKernel @Inject constructor(
         feedbackRepository = feedbackRepository,
         subscriptions = subscriptionRepository,
         importedHistory = importedHistory,
+        live = live,
     )
 
     private val _events = MutableSharedFlow<AppEvent>(
@@ -139,6 +146,7 @@ class MorphixKernel @Inject constructor(
         }
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(query: Query): Flow<QueryState> {
         val problem = validationProblem(query)
         if (problem != null) {
@@ -148,8 +156,21 @@ class MorphixKernel @Inject constructor(
             QueryState.Failed(SourceError.Unknown("Unknown source '${query.source}'")),
         )
         return when (source.kind) {
-            SourceKind.Local -> localQuery.observe(query)
-            SourceKind.Remote -> remote.first(query)
+            SourceKind.Local -> {
+                val set = query.filters.channelSet
+                if (set == null) {
+                    localQuery.observe(query)
+                } else {
+                    live.channels(set).flatMapLatest { channels ->
+                        localQuery.observe(query) { row -> channels.accepts(row.channelId, row.channelName) }
+                    }
+                }
+            }
+
+            SourceKind.Remote -> live.resolve(query).flatMapLatest { resolved ->
+                // Nothing finished yet: an empty list, not an error.
+                if (resolved == null) flowOf(QueryState.Data(emptyList())) else remote.first(resolved)
+            }
         }
     }
 
@@ -168,7 +189,8 @@ class MorphixKernel @Inject constructor(
                 "Local sources are live; observe again with a larger limit",
             )
 
-            SourceKind.Remote -> remote.loadMore(query, cursor)
+            SourceKind.Remote -> live.resolveNow(query)?.let { remote.loadMore(it, cursor) }
+                ?: PageResult.Failed(PageFailureCodes.EXPIRED, "This list has no value to follow any more")
         }
     }
 

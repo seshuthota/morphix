@@ -483,6 +483,8 @@ object JsonSchemaGenerator {
 
                 "watchState" -> enumOf(listOf("unwatched", "inProgress", "completed"))
 
+                "channelSet" -> enumOf(listOf("mostWatched", "neverWatched", "subscribed"))
+
                 "inCollection" -> type("string")
 
                 "fieldEquals" -> buildJsonObject {

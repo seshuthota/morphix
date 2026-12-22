@@ -315,9 +315,9 @@ internal class FakeLocalQueryExecutor : LocalQueryExecutor {
     val queries = mutableListOf<Query>()
     var data: QueryState.Data = QueryState.Data(emptyList())
 
-    override fun observe(query: Query): Flow<QueryState> {
+    override fun observe(query: Query, keep: ((Row.Video) -> Boolean)?): Flow<QueryState> {
         queries += query
-        return flowOf(data)
+        return flowOf(if (keep == null) data else data.copy(rows = data.rows.filter { it is Row.Video && keep(it) }))
     }
 }
 

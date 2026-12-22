@@ -31,8 +31,10 @@ interface LocalQueryExecutor {
     /**
      * Live rows for this query. Local sources are live across the whole requested window; asking
      * for more means re-observing with a larger [Query.limit], never loading a cursor.
+     *
+     * [keep] drops video rows SQL cannot judge (a live channel set); the limit counts what is kept.
      */
-    fun observe(query: Query): Flow<QueryState>
+    fun observe(query: Query, keep: ((Row.Video) -> Boolean)? = null): Flow<QueryState>
 }
 
 /**
@@ -44,7 +46,7 @@ interface LocalQueryExecutor {
 class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDatabase, private val collectionDao: CollectionDao) :
     LocalQueryExecutor {
 
-    override fun observe(query: Query): Flow<QueryState> {
+    override fun observe(query: Query, keep: ((Row.Video) -> Boolean)?): Flow<QueryState> {
         val problem = validate(query)
         if (problem != null) {
             return flow { emit(QueryState.Failed(SourceError.Unknown(problem))) }
@@ -54,7 +56,7 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             emit(QueryState.Loading)
             emitAll(
                 database.invalidationTracker.createFlow(*tables)
-                    .map { execute(query) }
+                    .map { execute(query, keep) }
             )
         }
             .flowOn(Dispatchers.IO)
@@ -95,8 +97,8 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         else -> arrayOf("settings")
     }
 
-    private suspend fun execute(query: Query): QueryState {
-        val limit = query.limit
+    private suspend fun execute(query: Query, keep: ((Row.Video) -> Boolean)?): QueryState {
+        val limit = if (keep == null) query.limit else Int.MAX_VALUE
         val sql = when (query.source) {
             Sources.FEED -> feedSql(query, limit)
             Sources.HISTORY -> historySql(query, limit)
@@ -110,7 +112,7 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         return try {
             val rows = database.query(SimpleSQLiteQuery(sql.text, sql.args.toTypedArray())).use { cursor ->
                 cursor.readRows(query.source)
-            }
+            }.let { all -> if (keep == null) all else all.filter { it !is Row.Video || keep(it) }.take(query.limit) }
             QueryState.Data(withFields(query, rows), cursor = null)
         } catch (error: Exception) {
             QueryState.Failed(SourceError.Unknown(error.message ?: "Local query failed"))
@@ -540,8 +542,9 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             args.addAll(filters.channelIn)
         }
         if (filters.channelNotIn.isNotEmpty()) {
-            where += "${columns.channelId} IS NOT NULL AND " +
-                "${columns.channelId} NOT IN (${placeholders(filters.channelNotIn.size)})"
+            // An unknown channel is not a blocked one.
+            where += "(${columns.channelId} IS NULL OR " +
+                "${columns.channelId} NOT IN (${placeholders(filters.channelNotIn.size)}))"
             args.addAll(filters.channelNotIn)
         }
         filters.uploadedWithinDays?.let { days ->

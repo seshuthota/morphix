@@ -55,6 +55,7 @@ internal class RemoteQueryRunner(
     private val subscriptions: SubscriptionRepository? = null,
     /** A new, changed or forgotten Takeout import rebuilds the feed. */
     private val importedHistory: ImportedHistoryRepository? = null,
+    private val live: LiveValues? = null,
     capacity: Int = CURSOR_CAPACITY
 ) {
     private val cursors = CursorCache(capacity)
@@ -350,6 +351,7 @@ internal class RemoteQueryRunner(
     private suspend fun rows(items: List<RemoteItem>, query: Query): List<Row> {
         if (items.isEmpty()) return emptyList()
         val videos = items.filterIsInstance<RemoteItem.Video>().map { it.item }
+        val channels = query.filters.channelSet?.let { live?.channels(it)?.first() }
         val snapshots = historyRepository.watchStates(videos.map { it.id })
         val contained = query.filters.inCollection?.let { collectionId ->
             collectionRepository.containedVideoIds(collectionId, videos.map { it.id })
@@ -361,7 +363,9 @@ internal class RemoteQueryRunner(
 
                 is RemoteItem.Video -> {
                     val row = item.item.toRow(snapshots[item.item.id], item.reason)
-                    if (row.passes(query.filters, contained)) row else null
+                    row.takeIf {
+                        it.passes(query.filters, contained) && channels?.accepts(it.channelId, it.channelName) != false
+                    }
                 }
             }
         }
@@ -412,11 +416,8 @@ internal class RemoteQueryRunner(
         if (filters.channelIn.isNotEmpty() && (channel == null || channel !in filters.channelIn)) {
             return false
         }
-        if (filters.channelNotIn.isNotEmpty() &&
-            (channel == null || channel in filters.channelNotIn)
-        ) {
-            return false
-        }
+        // An unknown channel is not a blocked one.
+        if (channel != null && channel in filters.channelNotIn) return false
         filters.uploadedWithinDays?.let { days ->
             val cutoff = System.currentTimeMillis() - days.toLong() * DAY_MS
             val uploaded = uploadedAt

@@ -1,5 +1,6 @@
 package com.morphix.runtime.definition
 
+import com.morphix.core.api.LiveParams
 import com.morphix.core.api.Query
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.VideoFilters
@@ -23,7 +24,7 @@ data class QuerySpec(
     val limit: Int = 20,
 ) {
     /** Param name → ref path, for params written as references. */
-    fun refs(): Map<String, String> = params.mapNotNull { (name, value) -> refPath(value)?.let { name to it } }.toMap()
+    fun refs(): Map<String, String> = params.mapNotNull { (name, value) -> refPath(value)?.takeIf { it !in LiveParams.all }?.let { name to it } }.toMap()
 
     /** True when the value is neither a string literal nor a `{"ref": ...}` object. */
     fun firstMalformedParam(): Map.Entry<String, JsonElement>? =
@@ -52,8 +53,9 @@ data class QuerySpec(
         return Query(source = source, params = out, filters = filters, sort = sort, limit = limit)
     }
 
-    private fun literal(value: JsonElement): String? =
-        (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+    /** A live value (`user.lastFinishedVideo`) is the core's to fill in, written plainly or as a ref. */
+    private fun literal(value: JsonElement): String? = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        ?: refPath(value)?.takeIf { it in LiveParams.all }
 
     private fun placeholder(ref: String): String = if (ref.endsWith(".kind")) "all" else "value"
 

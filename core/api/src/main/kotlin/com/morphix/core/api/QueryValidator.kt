@@ -92,6 +92,17 @@ object QueryValidator {
             )
         }
 
+        query.params.filterValues { it.startsWith(LiveParams.PREFIX) }.forEach { (name, value) ->
+            if (value !in LiveParams.all || name != "videoId") {
+                errors += error(
+                    QueryErrorCodes.INVALID_PARAM,
+                    "params.$name",
+                    "'$value' cannot be used for '$name'.",
+                    "The only live value is ${LiveParams.LAST_FINISHED_VIDEO}, for the videoId of the related source."
+                )
+            }
+        }
+
         if (source.name == Sources.HISTORY) {
             val q = query.params["q"]
             if (q != null && q.length > 100) {

@@ -74,6 +74,10 @@ private val videoFilters = listOf(
     FilterCapability("titleContainsNone", "Drop rows whose title contains any term."),
     FilterCapability("channelIn", "Keep rows from these channel ids; unknown channel fails."),
     FilterCapability("channelNotIn", "Drop rows from these channel ids; unknown channel passes."),
+    FilterCapability(
+        "channelSet",
+        "mostWatched, neverWatched or subscribed: channels by what the user does; follows them as they watch.",
+    ),
     FilterCapability("uploadedWithinDays", "Keep rows uploaded in the last N days; unknown dates fail."),
     FilterCapability("watchState", "unwatched, inProgress or completed."),
     FilterCapability("inCollection", "Keep rows that belong to this collection id."),
@@ -219,7 +223,7 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         requiredParams = listOf("videoId"),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
         maxLimit = 50,
-        description = "Videos related to one video. Usually one provider page; up to 50 rows; no sort.",
+        description = "Videos related to one video; videoId \"user.lastFinishedVideo\" follows the last video the user finished. Usually one provider page; up to 50 rows; no sort.",
     ),
     SourceCapability(
         name = Sources.TRENDING,

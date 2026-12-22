@@ -60,7 +60,8 @@ internal class ForYouFeed(
     private val labeler: InterestLabeler = InterestLabeler.None,
     private val interestProfile: InterestProfileStore? = null,
     /** The Takeout import, when there is one: a starting profile, never history. */
-    private val importedHistory: ImportedHistoryRepository? = null,
+    importedHistory: ImportedHistoryRepository? = null,
+    private val starting: StartingProfile = StartingProfile(importedHistory),
     private val labelsEnabled: suspend () -> Boolean = { true },
     private val learningEnabled: suspend () -> Boolean = { true },
     private val clock: () -> Long = System::currentTimeMillis,
@@ -113,10 +114,6 @@ internal class ForYouFeed(
     /** One build at a time: lists on one screen share the first one's pool. */
     private val building = Mutex()
 
-    /** The derived starting profile, rebuilt only when the import changes. */
-    private var importedKey: String? = null
-    private var importedProfile: ImportedProfile.Profile? = null
-
     suspend fun build(
         history: List<HistoryEntry>,
         feedback: RecommendationFeedback = RecommendationFeedback(),
@@ -124,7 +121,7 @@ internal class ForYouFeed(
         fresh: Boolean = false,
         list: ForYouList = ForYouList()
     ): List<RankedVideo> = building.withLock {
-        val imported = runCatching { importedHistory?.history() }.getOrNull()
+        val imported = starting.history()
         val inputs = PoolInputs(
             history,
             feedback,
@@ -147,17 +144,14 @@ internal class ForYouFeed(
         val now = clock()
         // The Takeout import, if any, is a base layer: its seeds and channels fade as real
         // watching grows (P9c), and its videos never come back as recommendations.
-        val profile = startingProfile(imported)
+        val profile = starting.of(imported)
         val importedShare = imported?.importedAt?.let { ImportedProfile.share(it, history) } ?: 0.0
         val importedSeeds = profile?.seeds.orEmpty()
             .map { it.copy(weight = it.weight * importedShare) }
             .filter { it.weight >= ImportedProfile.MIN_SEED_WEIGHT }
         val importedTopics = profile?.topics.orEmpty()
         val candidates = ForYouRanker.seeds(history, now, count = ForYouRanker.SEED_COUNT * 2)
-        val affinity = mergedAffinity(
-            ForYouRanker.channelAffinity(history, now),
-            profile?.affinity.orEmpty().map { it.copy(score = it.score * ImportedProfile.affinityShare(importedShare)) }
-        )
+        val affinity = StartingProfile.affinity(history, imported, profile, now)
         FeedLog.d("build: profile ready at ${clock() - started} ms")
         val subscribed = inputs.subscribed
 
@@ -314,36 +308,6 @@ internal class ForYouFeed(
         }.take(STARTER_MIN - personal.size).map { RankedVideo(it, "Trending") }
     }
 
-    /** The derived import profile, kept until the import changes. */
-    private fun startingProfile(imported: ImportedHistory?): ImportedProfile.Profile? {
-        if (imported == null) {
-            importedKey = null
-            importedProfile = null
-            return null
-        }
-        val key = imported.batches.joinToString("|") { it.id + ":" + it.importedAt }
-        if (key != importedKey) {
-            importedKey = key
-            importedProfile = ImportedProfile.build(imported)
-        }
-        return importedProfile
-    }
-
-    /** Real watching and the import, per channel: the stronger of the two wins. */
-    private fun mergedAffinity(
-        watched: List<ForYouRanker.ChannelAffinity>,
-        imported: List<ForYouRanker.ChannelAffinity>
-    ): List<ForYouRanker.ChannelAffinity> {
-        if (imported.isEmpty()) return watched
-        return (watched + imported).groupBy { it.key }.map { (_, group) ->
-            val best = group.maxByOrNull { it.score }!!
-            best.copy(
-                channelId = group.firstNotNullOfOrNull { it.channelId },
-                channelName = group.firstNotNullOfOrNull { it.channelName }
-            )
-        }.sortedByDescending { it.score }
-    }
-
     /**
      * The imported interests that still have a seed in the feed. One the user never touches fades
      * out with its seeds; a muted one is already gone.
@@ -395,7 +359,7 @@ internal class ForYouFeed(
         feedback: RecommendationFeedback,
         list: String = ForYouList.MAIN
     ): List<VideoItem> {
-        val imported = runCatching { importedHistory?.history() }.getOrNull()
+        val imported = starting.history()
         val gone = history.map { it.videoId }.toSet() + feedback.notInterested + imported?.watchedIds.orEmpty()
         return runCatching { relatedCache.lastFeed(list) }.getOrDefault(emptyList())
             .filter { item ->

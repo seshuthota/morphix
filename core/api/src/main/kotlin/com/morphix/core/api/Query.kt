@@ -72,6 +72,31 @@ enum class WatchState {
     Completed
 }
 
+/** Channels described by what the user does, worked out when the query runs, so they stay current. */
+@Serializable
+enum class ChannelSet {
+    /** The channels with the most recent watching. */
+    @SerialName("mostWatched")
+    MostWatched,
+
+    /** Channels with no watched video, here or in an imported YouTube history. */
+    @SerialName("neverWatched")
+    NeverWatched,
+
+    @SerialName("subscribed")
+    Subscribed
+}
+
+/** Param values that stand for something about the user; the core fills them in and keeps them current. */
+object LiveParams {
+    /** The video finished most recently. A `videoId` of the `related` source. */
+    const val LAST_FINISHED_VIDEO = "user.lastFinishedVideo"
+
+    const val PREFIX = "user."
+
+    val all: Set<String> = setOf(LAST_FINISHED_VIDEO)
+}
+
 /** A sort field and an optional direction. `null` means "use the catalog default". */
 @Serializable
 data class SortSpec(val field: String, val descending: Boolean? = null)
@@ -96,6 +121,8 @@ data class VideoFilters(
     val titleContainsNone: List<String> = emptyList(),
     val channelIn: List<String> = emptyList(),
     val channelNotIn: List<String> = emptyList(),
+    /** Only rows whose channel is in this live set. */
+    val channelSet: ChannelSet? = null,
     val uploadedWithinDays: Int? = null,
     val watchState: WatchState? = null,
     /** Only rows that belong to this collection. */
@@ -113,6 +140,7 @@ data class VideoFilters(
             titleContainsNone.isEmpty() &&
             channelIn.isEmpty() &&
             channelNotIn.isEmpty() &&
+            channelSet == null &&
             uploadedWithinDays == null &&
             watchState == null &&
             inCollection == null &&
@@ -128,6 +156,7 @@ data class VideoFilters(
         if (titleContainsNone.isNotEmpty()) add("titleContainsNone")
         if (channelIn.isNotEmpty()) add("channelIn")
         if (channelNotIn.isNotEmpty()) add("channelNotIn")
+        if (channelSet != null) add("channelSet")
         if (uploadedWithinDays != null) add("uploadedWithinDays")
         if (watchState != null) add("watchState")
         if (inCollection != null) add("inCollection")
