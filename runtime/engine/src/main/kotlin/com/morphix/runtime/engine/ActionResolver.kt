@@ -102,6 +102,13 @@ object ActionResolver {
                 action
             }
 
+            // Menus pass item.id, which is the video id. A tick is about this part.
+            is Action.PartMarkDone -> if (action.itemId.isBlank() || action.itemId == video.id) {
+                action.copy(itemId = video.itemIdentity)
+            } else {
+                action
+            }
+
             else -> action
         }
     }

@@ -1803,10 +1803,8 @@ class AgentTools(
                 }
 
                 is Action.PartMarkDone -> {
-                    val name = collection(index, action.collectionId)
-                    if (name == null) {
-                        Unit
-                    } else if (!action.itemId.contains('@')) {
+                    val name = collection(index, action.collectionId) ?: return@forEachIndexed
+                    if (!action.itemId.contains('@')) {
                         problem(
                             index,
                             "invalid_action",

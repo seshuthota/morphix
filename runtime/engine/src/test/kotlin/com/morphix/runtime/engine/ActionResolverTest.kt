@@ -47,6 +47,38 @@ class ActionResolverTest {
             assertIs<Resolution.Resolved>(remove).action,
         )
         assertEquals("v1", (assertIs<Resolution.Resolved>(open).action as Action.OpenVideo).videoId)
+
+        val tick = ActionResolver.resolve(
+            ActionSpec(
+                "part.markDone",
+                buildJsonObject {
+                    put("collectionId", "c1")
+                    put("itemId", ref("item.id"))
+                    put("done", true)
+                },
+            ),
+            part,
+        )
+        assertEquals(
+            Action.PartMarkDone("c1", "v1@0", done = true),
+            assertIs<Resolution.Resolved>(tick).action,
+        )
+
+        val already = ActionResolver.resolve(
+            ActionSpec(
+                "part.markDone",
+                buildJsonObject {
+                    put("collectionId", "c1")
+                    put("itemId", "v1@60000")
+                    put("done", true)
+                },
+            ),
+            part,
+        )
+        assertEquals(
+            Action.PartMarkDone("c1", "v1@60000", done = true),
+            assertIs<Resolution.Resolved>(already).action,
+        )
     }
 
     @Test
@@ -72,5 +104,21 @@ class ActionResolverTest {
             row,
         )
         assertNull(assertIs<Action.CollectionRemoveItem>(assertIs<Resolution.Resolved>(remove).action).itemId)
+
+        val tick = ActionResolver.resolve(
+            ActionSpec(
+                "part.markDone",
+                buildJsonObject {
+                    put("collectionId", "c1")
+                    put("itemId", ref("item.id"))
+                    put("done", true)
+                },
+            ),
+            row,
+        )
+        assertEquals(
+            Action.PartMarkDone("c1", "v1", done = true),
+            assertIs<Resolution.Resolved>(tick).action,
+        )
     }
 }
