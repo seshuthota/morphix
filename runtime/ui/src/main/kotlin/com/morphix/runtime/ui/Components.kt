@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.morphix.core.api.Row as DataRow
 import com.morphix.core.api.WatchState
+import com.morphix.core.api.toVideoItem
 import com.morphix.core.designsystem.LocalThemeTokens
 import com.morphix.core.designsystem.component.CardStyle
 import com.morphix.core.designsystem.component.ChannelAvatar
@@ -66,7 +67,6 @@ import com.morphix.core.designsystem.component.SectionHeader
 import com.morphix.core.designsystem.component.VideoCard
 import com.morphix.core.designsystem.component.VideoCardProps
 import com.morphix.core.model.ChannelSummary
-import com.morphix.core.model.VideoItem
 import com.morphix.runtime.definition.ButtonSpec
 import com.morphix.runtime.definition.ButtonStyle
 import com.morphix.runtime.definition.CardStyleSpec
@@ -142,22 +142,6 @@ internal fun VideoListSpec.cardProps(cornerRadius: androidx.compose.ui.unit.Dp):
     showChannelAvatar = showChannelAvatar,
     titleMaxLines = titleMaxLines,
     cornerRadius = cornerRadius
-)
-
-internal fun DataRow.Video.toVideoItem() = VideoItem(
-    id = id,
-    url = url,
-    title = title,
-    channelId = channelId,
-    channelName = channelName,
-    channelUrl = channelUrl,
-    channelAvatarUrl = channelAvatarUrl,
-    thumbnailUrl = thumbnailUrl,
-    durationSec = durationSec,
-    uploadedAt = uploadedAt,
-    viewCount = viewCount,
-    isShort = isShort,
-    isLive = isLive
 )
 
 internal fun DataRow.Video.progress(): Float? {

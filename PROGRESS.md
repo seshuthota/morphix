@@ -48,6 +48,23 @@ live 15. Run on the PC against YouTube, not on a device yet.
 
 Next: `docs/p11-moments.md` (modes, moments and player actions), approved.
 
+## P11 — emulator check of steps 3 to 6 (2026-12-22, on `phase10`)
+
+API 35 emulator, with a test definition put straight into the app's database (restored afterwards).
+
+- Playback: a link YouTube refused (403) was replaced and the video played on past three minutes.
+- Mode: dark theme and a hidden section while it holds; the theme was back at the end minute, the
+  section on the next open. Settings lists the mode with its switch.
+- `"hold":"day"`: the same three videos after a pull and after restarts.
+- Workflows: speed 1.5 and audio only for one matching video, both gone on the next; screen off and
+  on ran (that the picture really stops while the screen is off was not observed); on mobile data
+  the sleep timer stopped at the end of the video.
+- Shuffle: starts a video and queues the other four.
+- **Found and fixed:** a video added to a collection from a `hold` list after a restart was saved
+  with its id as title. Held rows now count as seen, and any video added by id alone is looked up.
+
+Open: the same on the phone, and feed rules with a full history.
+
 ## P11 step 3 — modes (2026-12-22, on `phase10`; `docs/p11-moments.md`)
 
 Orders 1 and 2 of the plan are built: moments and modes. A mode changes the theme, shows or hides sections, or

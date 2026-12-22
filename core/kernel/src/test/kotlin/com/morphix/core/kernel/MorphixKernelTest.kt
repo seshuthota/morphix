@@ -797,9 +797,48 @@ class MorphixKernelTest {
         assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddItem("c1", "v1")))
         assertEquals("Channel v1", videos.videos["v1"]?.channelName)
 
-        // A video no query has shown is still added; it just has no metadata yet.
+        // A video no query has shown is added at once and looked up after.
         assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddItem("c1", "v2")))
-        assertEquals(null, videos.videos["v2"])
+        awaitTrue { videos.videos["v2"] != null }
+        assertEquals("only the unknown one is looked up", 1, source.detailCalls)
+    }
+
+    @Test
+    fun `a video of a list kept since before a restart is added with its details`() = runTest {
+        val source = FakeVideoSource(searchPages = listOf(listOf(testVideo("v1"))))
+        val cache = FakeRelatedCacheRepository()
+        val query = Query(Sources.SEARCH, params = mapOf("text" to "x"), hold = com.morphix.core.api.Hold.Day)
+        testKernel(videoSource = source, relatedCache = cache).observe(query).first { it is QueryState.Data }
+
+        val videos = FakeVideoRepository()
+        val restarted = testKernel(videoSource = source, videos = videos, relatedCache = cache)
+        restarted.perform(Action.CollectionCreate(id = "c1", name = "Track"))
+        restarted.observe(query).first { it is QueryState.Data }
+        restarted.perform(Action.CollectionAddItem("c1", "v1"))
+
+        assertEquals("Channel v1", videos.videos["v1"]?.channelName)
+        assertEquals("nothing is fetched for it", 0, source.detailCalls)
+    }
+
+    @Test
+    fun `adding a video keeps the details already stored`() = runTest {
+        val source = FakeVideoSource(searchPages = listOf(listOf(testVideo("v1"))))
+        val videos = FakeVideoRepository()
+        videos.upsert(com.morphix.core.model.VideoItem("v1", "https://youtube.com/watch?v=v1", "Stored title"))
+        val kernel = testKernel(videoSource = source, videos = videos)
+        kernel.perform(Action.CollectionCreate(id = "c1", name = "Track"))
+        kernel.observe(Query(Sources.SEARCH, params = mapOf("text" to "x"))).first { it !is QueryState.Loading }
+
+        kernel.perform(Action.CollectionAddItem("c1", "v1"))
+
+        assertEquals("Stored title", videos.videos["v1"]?.title)
+    }
+
+    /** The lookup runs on the kernel's own scope, in real time. */
+    private fun awaitTrue(condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!condition() && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertTrue(condition())
     }
 
     private fun data(state: QueryState): QueryState.Data = state as QueryState.Data

@@ -12,6 +12,7 @@ import com.morphix.core.api.Row
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
+import com.morphix.core.api.toVideoItem
 import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.PagedResult
 import com.morphix.core.model.SearchFilter
@@ -69,6 +70,11 @@ internal class RemoteQueryRunner(
      * this is the only place their title and thumbnail live until the video is watched.
      */
     fun seenVideo(videoId: String): VideoItem? = synchronized(seen) { seen[videoId] }
+
+    /** Rows of a list that was kept from an earlier run, which no query of this run has shown. */
+    fun remember(rows: List<Row>) = synchronized(seen) {
+        rows.filterIsInstance<Row.Video>().forEach { seen.getOrPut(it.id) { it.toVideoItem() } }
+    }
 
     fun first(query: Query): Flow<QueryState> {
         if (query.source == Sources.RECOMMENDED) return recommendedFlow(query)

@@ -18,6 +18,7 @@ import com.morphix.core.api.SourceKind
 import com.morphix.core.api.Sources
 import com.morphix.core.api.UiCommand
 import com.morphix.core.api.UiCommandBus
+import com.morphix.core.api.toVideoItem
 import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceError
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 /**
@@ -159,7 +161,9 @@ class MorphixKernel @Inject constructor(
         if (problem != null) {
             return kotlinx.coroutines.flow.flowOf(QueryState.Failed(SourceError.Unknown(problem)))
         }
-        if (query.hold != null) return heldLists.observe(query, ::observe)
+        if (query.hold != null) {
+            return heldLists.observe(query, ::observe).onEach { state -> if (state is QueryState.Data) remote.remember(state.rows) }
+        }
         val source = catalog.source(query.source) ?: return kotlinx.coroutines.flow.flowOf(
             QueryState.Failed(SourceError.Unknown("Unknown source '${query.source}'")),
         )
@@ -202,15 +206,18 @@ class MorphixKernel @Inject constructor(
         }
     }
 
-    /**
-     * Stores the title, channel and thumbnail of a video that only a remote query has shown, so a
-     * collection row does not fall back to the bare id. Always true: it is a best-effort step.
-     */
-    private suspend fun rememberMetadata(videoId: String): Boolean {
-        val video = remote.seenVideo(videoId) ?: return true
-        val stored = videoRepository.find(videoId)
-        if (stored == null || stored.title == videoId) videoRepository.upsert(video)
-        return true
+    /** The stored video, or null when only its id is known. */
+    private suspend fun storedVideo(videoId: String): VideoItem? =
+        runCatching { videoRepository.find(videoId) }.getOrNull()?.takeIf { it.title.isNotBlank() && it.title != videoId }
+
+    /** Fills in a video that was added by its id alone, wherever it was put. */
+    private fun lookUp(videoId: String) {
+        appScope.launch {
+            runCatching { videoSource.streamDetails(videoId).video }.onSuccess { video ->
+                videoRepository.upsert(video)
+                if (queue.contains(videoId)) queue.update(video)
+            }
+        }
     }
 
     override suspend fun perform(action: Action): ActionResult = try {
@@ -457,11 +464,11 @@ class MorphixKernel @Inject constructor(
                     collectionRepository.containsItem(action.collectionId, action.videoId) ->
                         reject(RejectCodes.INVALID_ARGUMENT, "The video is already in this collection")
 
-                    rememberMetadata(action.videoId) && collectionRepository.addItem(
-                        action.collectionId,
-                        action.videoId,
-                        action.position,
-                    ) -> {
+                    collectionRepository.addItem(action.collectionId, action.videoId, action.position) -> {
+                        // Remote rows are not stored, so without this the row would show the bare id.
+                        if (storedVideo(action.videoId) == null) {
+                            remote.seenVideo(action.videoId)?.let { videoRepository.upsert(it) } ?: lookUp(action.videoId)
+                        }
                         emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemAdded))
                         ActionResult.Ok()
                     }
@@ -666,7 +673,7 @@ class MorphixKernel @Inject constructor(
         if (current == null) return publish(UiCommand.OpenVideo(videoId))
         if (videoId == current) return reject(RejectCodes.INVALID_ARGUMENT, "this video is playing now")
 
-        val known = remote.seenVideo(videoId) ?: runCatching { videoRepository.find(videoId) }.getOrNull()
+        val known = remote.seenVideo(videoId) ?: storedVideo(videoId)
         val item = known ?: VideoItem(id = videoId, url = "https://www.youtube.com/watch?v=$videoId", title = "")
         val message = if (next) {
             queue.playNext(item)
@@ -676,12 +683,7 @@ class MorphixKernel @Inject constructor(
         } else {
             return publishQuietly(UiCommand.ShowMessage("Already in the queue"))
         }
-        if (known == null || known.title.isBlank() || known.title == videoId) {
-            appScope.launch {
-                runCatching { videoSource.streamDetails(videoId).video }
-                    .onSuccess { video -> if (queue.contains(videoId)) queue.update(video) }
-            }
-        }
+        if (known == null) lookUp(videoId)
         return publishQuietly(UiCommand.ShowMessage(message, actionLabel = "Undo", action = Action.QueueRemove(videoId)))
     }
 
@@ -696,17 +698,7 @@ class MorphixKernel @Inject constructor(
         // Shuffling again gives a new order; videos of other origins stay, in front.
         queue.remove(first.id)
         queue.putLast(
-            rows.drop(1).map { row ->
-                VideoItem(
-                    id = row.id,
-                    url = row.url,
-                    title = row.title,
-                    channelId = row.channelId,
-                    channelName = row.channelName,
-                    thumbnailUrl = row.thumbnailUrl,
-                    durationSec = row.durationSec,
-                )
-            },
+            rows.drop(1).map { it.toVideoItem() },
         )
         playbackController.play(first.id)
         return ActionResult.Ok()

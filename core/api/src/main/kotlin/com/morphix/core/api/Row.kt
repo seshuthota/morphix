@@ -1,5 +1,6 @@
 package com.morphix.core.api
 
+import com.morphix.core.model.VideoItem
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
@@ -75,3 +76,20 @@ sealed interface Row {
             get() = if (itemCount <= 0) 0.0 else completedCount.toDouble() / itemCount
     }
 }
+
+/** The video itself, without what the history and collections say about it. */
+fun Row.Video.toVideoItem() = VideoItem(
+    id = id,
+    url = url,
+    title = title,
+    channelId = channelId,
+    channelName = channelName,
+    channelUrl = channelUrl,
+    channelAvatarUrl = channelAvatarUrl,
+    thumbnailUrl = thumbnailUrl,
+    durationSec = durationSec,
+    uploadedAt = uploadedAt,
+    viewCount = viewCount,
+    isShort = isShort,
+    isLive = isLive
+)
