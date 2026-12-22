@@ -190,6 +190,7 @@ private fun RenderedVideoCard(
     val tokens = LocalThemeTokens.current
     val addToCollection = actions.onAddToCollection
     val queue = actions.onQueue
+    val likes = com.morphix.core.designsystem.component.LocalVideoLikes.current
     VideoCard(
         props = spec.cardProps(tokens.cornerRadius).copy(reason = row.reason).let { if (inset) it.copy(inset = true) else it },
         video = row.toVideoItem(),
@@ -202,6 +203,7 @@ private fun RenderedVideoCard(
                     actions = itemActions,
                     onAction = { index -> actions.onItemAction(nodeId, index, row) },
                     onAddToCollection = addToCollection?.let { add -> { add(row) } },
+                    extra = listOfNotNull(likes?.entry(row.id)),
                     leading = queue?.let { enqueue ->
                         listOf("Play next" to { enqueue(row, true) }, "Add to queue" to { enqueue(row, false) })
                     }.orEmpty()

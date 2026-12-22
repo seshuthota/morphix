@@ -9,11 +9,17 @@ import com.morphix.data.local.db.ItemFieldEntity
 import com.morphix.data.local.db.MorphixDatabase
 import com.morphix.data.local.db.VideoEntity
 import com.morphix.data.local.db.VideoDao
+import com.morphix.data.local.db.toVideo
+import com.morphix.core.model.BuiltInCollections
 import com.morphix.core.model.CollectionRef
+import com.morphix.core.model.LikedVideo
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 @Singleton
@@ -159,6 +165,14 @@ class CollectionRepositoryImpl @Inject constructor(
         val index = items.indexOfFirst { it.videoId == afterVideoId }
         // Not in the collection starts at the first item; the last item has no next (no wrap).
         items.getOrNull(index + 1)?.videoId
+    }
+
+    override val likedIds: Flow<Set<String>> =
+        dao.itemIds(BuiltInCollections.LIKED).map { it.toSet() }.distinctUntilChanged()
+
+    override suspend fun liked(limit: Int): List<LikedVideo> = withContext(Dispatchers.IO) {
+        dao.newestItems(BuiltInCollections.LIKED, limit)
+            .mapNotNull { item -> videoDao.find(item.videoId)?.let { LikedVideo(it.toVideo(), item.addedAt) } }
     }
 
     private fun placeholderVideo(videoId: String, now: Long) = VideoEntity(

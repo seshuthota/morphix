@@ -171,6 +171,11 @@ sealed interface Action {
     @SerialName("collection.removeItem")
     data class CollectionRemoveItem(val collectionId: String, val videoId: String) : Action
 
+    /** Likes a video, or takes the like back. It stays on the phone, in the built-in Liked collection. */
+    @Serializable
+    @SerialName("video.like")
+    data class VideoLike(val videoId: String, val liked: Boolean = true) : Action
+
     @Serializable
     @SerialName("collection.moveItem")
     data class CollectionMoveItem(val collectionId: String, val videoId: String, val position: Int) : Action

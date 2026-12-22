@@ -4,6 +4,7 @@ import com.morphix.core.api.ChannelSet
 import com.morphix.core.api.FeedRule
 import com.morphix.core.api.RuleReport
 import com.morphix.core.model.HistoryEntry
+import com.morphix.core.model.LikedVideo
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.VideoItem
@@ -76,7 +77,9 @@ internal class ForYouFeed(
     importedHistory: ImportedHistoryRepository? = null,
     private val starting: StartingProfile = StartingProfile(importedHistory),
     private val labelsEnabled: suspend () -> Boolean = { true },
-    private val learningEnabled: suspend () -> Boolean = { true },
+    /** Set while learning is paused: what was watched or liked after this moment shapes nothing. */
+    private val learnUntil: suspend () -> Long? = { null },
+    private val likes: suspend () -> List<LikedVideo> = { emptyList() },
     /** The live channel sets a rule may name. */
     private val channelSets: suspend (ChannelSet) -> ChannelMatcher? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
@@ -105,6 +108,8 @@ internal class ForYouFeed(
     /** What a [Pool] was gathered from; the same inputs a moment later give the same pool. */
     private data class PoolInputs(
         val history: List<HistoryEntry>,
+        /** What says something about taste: watches and likes, up to where learning was paused. */
+        val taste: List<HistoryEntry>,
         val feedback: RecommendationFeedback,
         val feed: List<VideoItem>,
         val subscribed: Set<String>,
@@ -152,6 +157,7 @@ internal class ForYouFeed(
         val imported = starting.history()
         val inputs = PoolInputs(
             history,
+            taste(history, likes(), learnUntil()),
             feedback,
             feedRepository.feed.first().take(SUBSCRIPTION_UPLOADS),
             subscriptionRepository.subscriptions.first().map { it.channelId }.toSet(),
@@ -162,9 +168,31 @@ internal class ForYouFeed(
         arrange(ready, list)
     }
 
+    /** Watches, with the liked ones marked, and videos liked without a watch. */
+    private fun taste(history: List<HistoryEntry>, likes: List<LikedVideo>, until: Long?): List<HistoryEntry> {
+        val known = likes.filter { until == null || it.likedAt <= until }.associateBy { it.video.id }
+        val watched = history.filter { until == null || it.lastWatchedAt <= until }.map { entry ->
+            val like = known[entry.videoId] ?: return@map entry
+            entry.copy(liked = true, lastWatchedAt = maxOf(entry.lastWatchedAt, like.likedAt))
+        }
+        val seen = watched.map { it.videoId }.toSet()
+        return watched + known.values.filter { it.video.id !in seen }.map { (video, likedAt) ->
+            HistoryEntry(
+                videoId = video.id,
+                title = video.title,
+                channelName = video.channelName,
+                channelUrl = video.channelUrl ?: video.channelId?.let { "https://www.youtube.com/channel/$it" },
+                durationMs = (video.durationSec ?: 0L) * 1000,
+                lastWatchedAt = likedAt,
+                liked = true
+            )
+        }
+    }
+
     /** Gathers and scores everything that may be shown, for every list. */
     private suspend fun gather(inputs: PoolInputs, imported: ImportedHistory?, fresh: Boolean): Pool {
         val history = inputs.history
+        val taste = inputs.taste
         val feedback = inputs.feedback
         val started = clock()
         ttl = if (fresh) FRESH_TTL_MS else Long.MAX_VALUE
@@ -178,8 +206,8 @@ internal class ForYouFeed(
             .map { it.copy(weight = it.weight * importedShare) }
             .filter { it.weight >= ImportedProfile.MIN_SEED_WEIGHT }
         val importedTopics = profile?.topics.orEmpty()
-        val candidates = ForYouRanker.seeds(history, now, count = ForYouRanker.SEED_COUNT * 2)
-        val affinity = StartingProfile.affinity(history, imported, profile, now)
+        val candidates = ForYouRanker.seeds(taste, now, count = ForYouRanker.SEED_COUNT * 2)
+        val affinity = StartingProfile.affinity(taste, imported, profile, now)
         FeedLog.d("build: profile ready at ${clock() - started} ms")
         val subscribed = inputs.subscribed
 
@@ -193,15 +221,15 @@ internal class ForYouFeed(
             importedTopics[id]?.label ?: signals[id]?.let(::topicOf)
         fun muted(signals: Map<String, VideoSignals>, seed: ForYouRanker.Seed) =
             topicKnown(signals, seed.videoId)?.let { it in feedback.mutedTopics } == true
-        var signals = withLabels(seedSignals(slots.map { it.videoId }), history, importedTopics.keys)
+        var signals = withLabels(seedSignals(slots.map { it.videoId }), taste, importedTopics.keys)
         var seeds = slots.filterNot { muted(signals, it) }
         val unfetched = seeds.map { it.videoId }.filter { it !in signals }
         if (unfetched.isNotEmpty()) {
-            signals = signals + withLabels(seedSignals(unfetched), history, importedTopics.keys)
+            signals = signals + withLabels(seedSignals(unfetched), taste, importedTopics.keys)
             seeds = seeds.filterNot { muted(signals, it) }
         }
         FeedLog.d("build: ${seeds.size} seeds ready at ${clock() - started} ms")
-        val titles = history.associate { it.videoId to it.title } +
+        val titles = taste.associate { it.videoId to it.title } +
             imported?.watches.orEmpty().associate { it.videoId to it.title }
         val topics = signals.mapValues { (id, s) ->
             ForYouRanker.SeedTopics(s.category, s.tags, s.topic, titles[id].orEmpty())
@@ -223,7 +251,7 @@ internal class ForYouFeed(
         FeedLog.d("build: ${trending.size} trending at ${clock() - started} ms")
         trending.forEach { uploads += ForYouRanker.Candidate(it, ForYouRanker.Origin.Trending) }
         // What watching says you like decides the topics; what is new decides the videos.
-        val channelNames = history.associate { it.videoId to it.channelName.orEmpty() } +
+        val channelNames = taste.associate { it.videoId to it.channelName.orEmpty() } +
             imported?.watches.orEmpty().associate { it.videoId to it.channelName.orEmpty() }
         val topicWords = ForYouRanker.topicWords(seeds, topics, channelNames)
         val searches = interests.filter { it.first !in feedback.mutedTopics }.take(TOPIC_QUERIES)

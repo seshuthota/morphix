@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.morphix.data.local.db.MorphixDatabase
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,5 +48,18 @@ class CollectionNextVideoTest {
         assertEquals("a video outside the collection starts it", "v1", repository.nextVideoId(id, "other"))
         assertEquals("v1", repository.nextVideoId(id, null))
         assertNull(repository.nextVideoId("missing", "v1"))
+    }
+
+    @Test
+    fun `likes are read newest first and never count as the playlist a video is in`() = runTest {
+        repository.create(name = "Liked", id = "liked", position = 0)
+        repository.addItem("liked", "v1", null)
+        assertNull(repository.firstForVideo("v1"))
+        repository.create(name = "Track", id = "c1", position = 1)
+        repository.addItem("c1", "v1", null)
+        assertEquals("c1", repository.firstForVideo("v1")?.id)
+
+        assertEquals(setOf("v1"), repository.likedIds.first())
+        assertEquals(listOf("v1"), repository.liked(10).map { it.video.id })
     }
 }

@@ -644,6 +644,29 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `a like fills the built-in collection, once, and can be taken back`() = runTest {
+        val collections = FakeCollectionRepository()
+        val kernel = testKernel(collections = collections)
+        val events = mutableListOf<AppEvent>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { kernel.events.collect { events += it } }
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.VideoLike("v1", liked = false)))
+        assertTrue(collections.collections.isEmpty())
+        repeat(2) { assertEquals(ActionResult.Ok(), kernel.perform(Action.VideoLike("v1"))) }
+        assertEquals(listOf("v1"), collections.items["liked"]?.toList())
+        assertEquals(1, events.count { it is AppEvent.VideoLiked })
+        // "Add to collection" on Liked is the same like.
+        kernel.perform(Action.CollectionAddItem("liked", "v2"))
+        assertEquals(2, events.count { it is AppEvent.VideoLiked })
+
+        assertTrue(kernel.perform(Action.CollectionDelete("liked")) is ActionResult.Rejected)
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.VideoLike("v1", liked = false)))
+        assertEquals(listOf("v2"), collections.items["liked"]?.toList())
+        assertEquals("v1", events.filterIsInstance<AppEvent.VideoUnliked>().single().videoId)
+        collector.cancel()
+    }
+
+    @Test
     fun `navigation commands require a foreground collector`() = runTest {
         val kernel = testKernel()
         val rejected = kernel.perform(Action.Navigate("home"))

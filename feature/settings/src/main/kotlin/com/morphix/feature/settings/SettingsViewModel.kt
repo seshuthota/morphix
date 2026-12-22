@@ -573,7 +573,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setPauseHistory(enabled: Boolean) = update { it.copy(pauseHistory = enabled) }
 
-    fun setPauseLearning(enabled: Boolean) = update { it.copy(pauseLearning = enabled) }
+    fun setPauseLearning(enabled: Boolean) = update { it.pauseLearning(enabled, System.currentTimeMillis()) }
 
     fun setDefaultSpeed(speed: Float) {
         viewModelScope.launch {

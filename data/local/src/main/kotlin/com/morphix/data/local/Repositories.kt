@@ -287,7 +287,7 @@ interface CollectionRepository {
 
     suspend fun exists(collectionId: String): Boolean
 
-    /** The first collection (by position) that contains [videoId], or null. */
+    /** The first collection (by position) that contains [videoId], or null. Liked does not count: it is no playlist. */
     suspend fun firstForVideo(videoId: String): CollectionRef?
 
     suspend fun containsItem(collectionId: String, videoId: String): Boolean
@@ -314,6 +314,12 @@ interface CollectionRepository {
      * Null after the last item: a collection never wraps around.
      */
     suspend fun nextVideoId(collectionId: String, afterVideoId: String?): String?
+
+    /** Ids of the liked videos, live. */
+    val likedIds: Flow<Set<String>>
+
+    /** The liked videos, newest like first. */
+    suspend fun liked(limit: Int): List<com.morphix.core.model.LikedVideo>
 }
 
 interface SearchHistoryRepository {

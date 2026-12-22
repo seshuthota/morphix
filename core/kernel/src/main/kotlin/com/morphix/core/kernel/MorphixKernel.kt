@@ -19,6 +19,7 @@ import com.morphix.core.api.Sources
 import com.morphix.core.api.UiCommand
 import com.morphix.core.api.UiCommandBus
 import com.morphix.core.api.toVideoItem
+import com.morphix.core.model.BuiltInCollections
 import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceError
@@ -54,6 +55,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Contract 1 implementation over Room, youtube and media (plan §3).
@@ -107,7 +110,8 @@ class MorphixKernel @Inject constructor(
                 val settings = settingsRepository.settings.first()
                 settings.aiInterestLabels && !settings.pauseLearning
             },
-            learningEnabled = { !settingsRepository.settings.first().pauseLearning },
+            learnUntil = { settingsRepository.settings.first().let { if (it.pauseLearning) it.learningPausedAt else null } },
+            likes = { collectionRepository.liked(LIKES_FOR_TASTE) },
         ),
         feedRepository = feedRepository,
         feedbackRepository = feedbackRepository,
@@ -346,7 +350,7 @@ class MorphixKernel @Inject constructor(
                     "pictureInPicture" -> { settings -> settings.copy(pictureInPicture = action.enabled) }
                     "autoplayNext" -> { settings -> settings.copy(autoplayNext = action.enabled) }
                     "pauseHistory" -> { settings -> settings.copy(pauseHistory = action.enabled) }
-                    "pauseLearning" -> { settings -> settings.copy(pauseLearning = action.enabled) }
+                    "pauseLearning" -> { settings -> settings.pauseLearning(action.enabled, System.currentTimeMillis()) }
                     else -> null
                 }
                 if (update == null) {
@@ -446,6 +450,8 @@ class MorphixKernel @Inject constructor(
             is Action.CollectionDelete -> {
                 if (!collectionRepository.exists(action.collectionId)) {
                     reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
+                } else if (action.collectionId == BuiltInCollections.LIKED) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "Liked is built in. Take likes back instead.")
                 } else {
                     collectionRepository.delete(action.collectionId)
                     emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.Deleted))
@@ -453,7 +459,10 @@ class MorphixKernel @Inject constructor(
                 }
             }
 
+            is Action.VideoLike -> like(action.videoId, action.liked)
+
             is Action.CollectionAddItem -> {
+                if (action.collectionId == BuiltInCollections.LIKED) ensureLiked()
                 when {
                     !collectionRepository.exists(action.collectionId) ->
                         reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
@@ -470,6 +479,7 @@ class MorphixKernel @Inject constructor(
                             remote.seenVideo(action.videoId)?.let { videoRepository.upsert(it) } ?: lookUp(action.videoId)
                         }
                         emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemAdded, action.videoId))
+                        if (action.collectionId == BuiltInCollections.LIKED) emit(AppEvent.VideoLiked(action.videoId))
                         ActionResult.Ok()
                     }
 
@@ -488,6 +498,7 @@ class MorphixKernel @Inject constructor(
                     else -> {
                         collectionRepository.removeItem(action.collectionId, action.videoId)
                         emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemRemoved, action.videoId))
+                        if (action.collectionId == BuiltInCollections.LIKED) emit(AppEvent.VideoUnliked(action.videoId))
                         ActionResult.Ok()
                     }
                 }
@@ -685,6 +696,29 @@ class MorphixKernel @Inject constructor(
         }
         if (known == null) lookUp(videoId)
         return publishQuietly(UiCommand.ShowMessage(message, actionLabel = "Undo", action = Action.QueueRemove(videoId)))
+    }
+
+    /** Liked is an ordinary collection, so every list, sort and backup already knows it. */
+    private suspend fun like(videoId: String, liked: Boolean): ActionResult {
+        if (videoId.isBlank()) return reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
+        val first = liked && ensureLiked()
+        val result = when {
+            liked -> perform(Action.CollectionAddItem(BuiltInCollections.LIKED, videoId))
+            collectionRepository.exists(BuiltInCollections.LIKED) -> perform(Action.CollectionRemoveItem(BuiltInCollections.LIKED, videoId))
+            else -> ActionResult.Ok()
+        }
+        if (first && result is ActionResult.Ok) publish(UiCommand.ShowMessage("Liked. Your likes stay on this phone."))
+        return if (result is ActionResult.Rejected && result.code == RejectCodes.ALREADY_DONE) ActionResult.Ok() else result
+    }
+
+    private val likedLock = Mutex()
+
+    /** True when this made the Liked collection. */
+    private suspend fun ensureLiked(): Boolean = likedLock.withLock {
+        if (collectionRepository.exists(BuiltInCollections.LIKED)) return false
+        collectionRepository.create(name = BuiltInCollections.LIKED_NAME, id = BuiltInCollections.LIKED)
+        emit(AppEvent.CollectionChanged(BuiltInCollections.LIKED, CollectionChange.Created))
+        true
     }
 
     /** The queue is the only play order there is, so a shuffled collection goes through it. */
@@ -924,6 +958,9 @@ class MorphixKernel @Inject constructor(
         const val FINISHED_PERCENT = 90
         const val QUEUE_PLAYS_NEXT = "the queue plays next"
         const val SHUFFLE_LIMIT = 500
+
+        /** The newest likes For you looks at; older ones have faded anyway. */
+        const val LIKES_FOR_TASTE = 100
 
         /** While playing, progress is saved this often; pauses and switches save the exact spot. */
         const val SAVE_EVERY_MS = 2_000L

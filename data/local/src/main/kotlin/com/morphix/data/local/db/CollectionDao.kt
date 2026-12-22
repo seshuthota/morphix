@@ -5,6 +5,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
+import com.morphix.core.model.BuiltInCollections
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CollectionDao {
@@ -16,9 +18,15 @@ interface CollectionDao {
 
     @Query(
         "SELECT c.* FROM collections c INNER JOIN collection_items i ON i.collectionId = c.id " +
-            "WHERE i.videoId = :videoId ORDER BY c.position ASC, c.createdAt ASC LIMIT 1",
+            "WHERE i.videoId = :videoId AND c.id != '" + BuiltInCollections.LIKED + "' ORDER BY c.position ASC, c.createdAt ASC LIMIT 1",
     )
     suspend fun firstForVideo(videoId: String): CollectionEntity?
+
+    @Query("SELECT videoId FROM collection_items WHERE collectionId = :collectionId")
+    fun itemIds(collectionId: String): Flow<List<String>>
+
+    @Query("SELECT * FROM collection_items WHERE collectionId = :collectionId ORDER BY addedAt DESC LIMIT :limit")
+    suspend fun newestItems(collectionId: String, limit: Int): List<CollectionItemEntity>
 
     @Query("SELECT COUNT(*) FROM collections")
     suspend fun count(): Int

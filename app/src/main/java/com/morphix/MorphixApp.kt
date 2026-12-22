@@ -211,6 +211,10 @@ fun MorphixApp(viewModel: AppViewModel) {
 @Composable
 private fun Shell(viewModel: AppViewModel, experience: Experience, head: VersionInfo?, activity: Activity?) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val likedIds by viewModel.likedIds.collectAsStateWithLifecycle()
+    val likes = remember(likedIds) {
+        com.morphix.core.designsystem.component.VideoLikes(likedIds) { id, liked -> viewModel.perform(Action.VideoLike(id, liked)) }
+    }
     val player by viewModel.player.collectAsStateWithLifecycle()
     val inPip = rememberInPictureInPicture()
     val pendingLink by viewModel.pendingLink.collectAsStateWithLifecycle()
@@ -505,6 +509,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                     .nestedScroll(barOnScroll)
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
+                    com.morphix.core.designsystem.component.LocalVideoLikes provides likes,
                     com.morphix.runtime.ui.LocalSearchAssist provides viewModel.searchAssist,
                     com.morphix.runtime.ui.LocalHideBarsOnScroll provides hideBarsOnScroll
                 ) {
@@ -563,7 +568,8 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                             onQueue = { id, next ->
                                                 viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
                                             },
-                                            onAddToCollection = { id -> addToCollectionVideo = id }
+                                            onAddToCollection = { id -> addToCollectionVideo = id },
+                                            likes = likes
                                         )
                                     }
                                 )
@@ -641,7 +647,8 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                             onQueue = { id, next ->
                                                 viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
                                             },
-                                            onAddToCollection = { id -> addToCollectionVideo = id }
+                                            onAddToCollection = { id -> addToCollectionVideo = id },
+                                            likes = likes
                                         )
                                     }
                                 )

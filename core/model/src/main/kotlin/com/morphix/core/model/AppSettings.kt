@@ -28,6 +28,8 @@ data class AppSettings(
     val pauseHistory: Boolean = false,
     /** Stop learning new interests / AI interest names; For you keeps what it already has. */
     val pauseLearning: Boolean = false,
+    /** Since when [pauseLearning] is on: what the user did later does not shape For you. */
+    val learningPausedAt: Long? = null,
     val defaultSpeed: Float = 1f,
     /**
      * Audio language to pick when a video has several tracks (ISO 639-1, e.g. "en"); null plays
@@ -62,4 +64,8 @@ data class AppSettings(
      * changes. Off by default; nothing is recorded or kept while it is off.
      */
     val usageSuggestions: Boolean = false
-)
+) {
+    /** Pausing remembers when, so For you can leave out what came after; pausing again keeps the first time. */
+    fun pauseLearning(paused: Boolean, now: Long): AppSettings =
+        copy(pauseLearning = paused, learningPausedAt = if (paused) learningPausedAt ?: now else null)
+}

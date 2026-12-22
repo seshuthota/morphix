@@ -42,9 +42,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -90,6 +92,7 @@ import com.morphix.core.designsystem.component.CommentRow
 import com.morphix.core.designsystem.component.CommentRowProps
 import com.morphix.core.designsystem.component.ErrorState
 import com.morphix.core.designsystem.component.LoadingState
+import com.morphix.core.designsystem.component.LocalVideoLikes
 import com.morphix.core.designsystem.component.SectionHeader
 import com.morphix.core.designsystem.component.VideoCard
 import com.morphix.core.designsystem.component.VideoCardProps
@@ -457,7 +460,8 @@ fun VideoScreen(
                                             menu = com.morphix.core.designsystem.component.videoMenuEntries(
                                                 videoId = related.id,
                                                 onQueue = onQueue,
-                                                onAddToCollection = onAddToCollection
+                                                onAddToCollection = onAddToCollection,
+                                                likes = LocalVideoLikes.current
                                             ).takeIf { it.isNotEmpty() }?.let { entries ->
                                                 { com.morphix.core.designsystem.component.VideoItemMenu(entries) }
                                             }
@@ -764,7 +768,7 @@ internal fun VideoInfoSection(
             Spacer(Modifier.width(12.dp))
             SubscribePill(isSubscribed = isSubscribed, onClick = onToggleSubscription)
             Spacer(Modifier.weight(1f))
-            VideoActions(videoUrl = video.url, onAddToCollection = onAddToCollection)
+            VideoActions(videoId = video.id, videoUrl = video.url, onAddToCollection = onAddToCollection)
         }
     }
 }
@@ -793,14 +797,23 @@ private fun SubscribePill(isSubscribed: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * Icon-only actions, like the YouTube watch page. There is no account, so no like button: the
- * like count is in the line under the title instead.
+ * Icon-only actions, like the YouTube watch page. There is no account, so a like stays on the
+ * phone; YouTube's own like count is in the line under the title.
  */
 @Composable
-private fun VideoActions(videoUrl: String, onAddToCollection: (() -> Unit)?) {
+private fun VideoActions(videoId: String, videoUrl: String, onAddToCollection: (() -> Unit)?) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
+    LocalVideoLikes.current?.let { likes ->
+        val liked = videoId in likes.ids
+        IconButton(onClick = { likes.set(videoId, !liked) }, modifier = Modifier.testTag("like")) {
+            Icon(
+                if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                contentDescription = if (liked) "Remove like" else "Like"
+            )
+        }
+    }
     IconButton(onClick = { shareVideo(context, videoUrl) }) {
         Icon(Icons.Outlined.Share, contentDescription = "Share")
     }

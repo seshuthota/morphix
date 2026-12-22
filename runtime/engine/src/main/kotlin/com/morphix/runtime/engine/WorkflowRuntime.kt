@@ -10,6 +10,7 @@ import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
 import com.morphix.core.api.WatchState
+import com.morphix.core.model.BuiltInCollections
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.ModeText
 import com.morphix.runtime.definition.MomentContext
@@ -272,6 +273,7 @@ class WorkflowRuntime(
             } else {
                 queryRows(Query(Sources.COLLECTIONS, limit = LIMIT))
                     .filterIsInstance<Row.Collection>()
+                    .filter { it.id != BuiltInCollections.LIKED }
                     .none { collectionContains(it.id, videoId) }
             }
         }
@@ -348,6 +350,8 @@ class WorkflowRuntime(
         is AppEvent.PlaybackProgress -> "playback.progress"
         is AppEvent.PlaybackCompleted -> "playback.completed"
         is AppEvent.VideoFinished -> "video.finished"
+        is AppEvent.VideoLiked -> "video.liked"
+        is AppEvent.VideoUnliked -> "video.unliked"
         is AppEvent.CollectionChanged -> "collection.changed"
         is AppEvent.ItemFieldChanged -> "item.fieldChanged"
         is AppEvent.SubscriptionChanged -> "subscription.changed"
@@ -373,6 +377,10 @@ class WorkflowRuntime(
             append("videoId=${event.videoId}")
             event.collectionId?.let { append(", collectionId=$it") }
         }
+
+        is AppEvent.VideoLiked -> "videoId=${event.videoId}"
+
+        is AppEvent.VideoUnliked -> "videoId=${event.videoId}"
 
         is AppEvent.CollectionChanged -> buildString {
             append("collectionId=${event.collectionId}, change=${event.change.wire()}")
@@ -417,6 +425,10 @@ class WorkflowRuntime(
                 event.collectionId?.let { put("event.collectionId", it) }
                 event.collectionType?.let { put("event.collectionType", it) }
             }
+
+            is AppEvent.VideoLiked -> put("event.videoId", event.videoId)
+
+            is AppEvent.VideoUnliked -> put("event.videoId", event.videoId)
 
             is AppEvent.CollectionChanged -> {
                 put("event.collectionId", event.collectionId)

@@ -209,7 +209,7 @@ internal class FakeCollectionRepository : CollectionRepository {
     override suspend fun exists(collectionId: String): Boolean = collectionId in collections
 
     override suspend fun firstForVideo(videoId: String): com.morphix.core.model.CollectionRef? {
-        val id = collections.keys.firstOrNull { items[it]?.contains(videoId) == true } ?: return null
+        val id = collections.keys.firstOrNull { it != "liked" && items[it]?.contains(videoId) == true } ?: return null
         return com.morphix.core.model.CollectionRef(id, collections[id]?.type)
     }
 
@@ -254,6 +254,10 @@ internal class FakeCollectionRepository : CollectionRepository {
 
     override suspend fun containedVideoIds(collectionId: String, videoIds: List<String>): Set<String> =
         videoIds.filter { items[collectionId]?.contains(it) == true }.toSet()
+
+    val likes = MutableStateFlow<List<com.morphix.core.model.LikedVideo>>(emptyList())
+    override val likedIds: Flow<Set<String>> = MutableStateFlow(emptySet())
+    override suspend fun liked(limit: Int) = likes.value.take(limit)
 
     override suspend fun nextVideoId(collectionId: String, afterVideoId: String?): String? {
         val list = items[collectionId] ?: return null

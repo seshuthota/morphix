@@ -11,6 +11,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +20,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+
+/** What the user liked, and how to like a video or take it back. The shell provides it to every screen. */
+@Immutable
+class VideoLikes(val ids: Set<String>, val set: (videoId: String, liked: Boolean) -> Unit) {
+    /** The menu row for one video. */
+    fun entry(videoId: String): Pair<String, () -> Unit> {
+        val liked = videoId in ids
+        return (if (liked) "Remove like" else "Like") to { set(videoId, !liked) }
+    }
+}
+
+/** Null where there is nothing to like with, such as previews; the buttons are then left out. */
+val LocalVideoLikes = compositionLocalOf<VideoLikes?> { null }
 
 /**
  * The ⋮ menu beside a video card's title on native screens (video page, search, channel), as label
@@ -50,15 +65,17 @@ fun VideoItemMenu(entries: List<Pair<String, () -> Unit>>, testTag: String = "qu
     }
 }
 
-/** The usual entries for a video: the queue first, then "Add to collection". Null hides a row. */
+/** The usual entries for a video: the queue first, then "Add to collection" and "Like". Null hides a row. */
 fun videoMenuEntries(
     videoId: String,
     onQueue: ((videoId: String, next: Boolean) -> Unit)?,
     onAddToCollection: ((videoId: String) -> Unit)?,
+    likes: VideoLikes? = null,
 ): List<Pair<String, () -> Unit>> = buildList {
     onQueue?.let { enqueue ->
         add("Play next" to { enqueue(videoId, true) })
         add("Add to queue" to { enqueue(videoId, false) })
     }
     onAddToCollection?.let { save -> add("Add to collection" to { save(videoId) }) }
+    likes?.let { add(it.entry(videoId)) }
 }

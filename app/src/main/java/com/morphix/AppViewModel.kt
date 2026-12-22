@@ -59,7 +59,12 @@ class AppViewModel @Inject constructor(
     networkMonitor: com.morphix.media.NetworkMonitor,
     modes: com.morphix.runtime.engine.ModeRuntime,
     private val appBackup: com.morphix.data.local.backup.AppBackup,
+    collections: com.morphix.data.local.CollectionRepository,
 ) : ViewModel() {
+
+    /** What the user liked, for the thumbs on the video screen and the card menus. */
+    val likedIds: StateFlow<Set<String>> =
+        collections.likedIds.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptySet())
 
     init {
         // Wide thumbnails: the setting, and for Auto the connection, pick the size loaded.

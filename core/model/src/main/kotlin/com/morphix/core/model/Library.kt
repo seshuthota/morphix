@@ -6,6 +6,16 @@ data class CollectionRef(
     val type: String? = null,
 )
 
+/** The collections Morphix makes itself. */
+object BuiltInCollections {
+    /** The videos the user liked. It is about the video, not a playlist: autoplay does not follow it. */
+    const val LIKED = "liked"
+    const val LIKED_NAME = "Liked"
+}
+
+/** A video the user liked, with when. */
+data class LikedVideo(val video: VideoItem, val likedAt: Long)
+
 /** A channel the user follows. Persisted by data/local. */
 data class Subscription(
     val channelId: String,
@@ -27,6 +37,8 @@ data class HistoryEntry(
     val lastWatchedAt: Long = System.currentTimeMillis(),
     /** Set when playback reached 90 % or ended (plan §3.4). */
     val completedAt: Long? = null,
+    /** Liked by the user; set only where For you weighs what it says about taste. */
+    val liked: Boolean = false,
 ) {
     /** A video is resumable when it was started, not completed, and not effectively finished. */
     val isUnfinished: Boolean

@@ -426,6 +426,14 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "Remove a video from a collection.",
     ),
     ActionCapability(
+        "video.like",
+        listOf(
+            ParamCapability("videoId", "string"),
+            ParamCapability("liked", "bool", required = false, description = "false takes the like back."),
+        ),
+        "Like a video in Morphix; liked videos are the built-in collection \"liked\". YouTube is not told.",
+    ),
+    ActionCapability(
         "collection.moveItem",
         listOf(
             ParamCapability("collectionId", "string"),
@@ -519,6 +527,8 @@ private fun defaultEvents(): List<EventCapability> = listOf(
         ),
         "The user watched a video: 90% or more, then it ended or they left it.",
     ),
+    EventCapability("video.liked", listOf(ParamCapability("videoId", "string")), "The user liked a video."),
+    EventCapability("video.unliked", listOf(ParamCapability("videoId", "string")), "The user took a like back."),
     EventCapability(
         "collection.changed",
         listOf(

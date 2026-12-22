@@ -1,6 +1,7 @@
 package com.morphix.core.kernel
 
 import com.morphix.core.model.HistoryEntry
+import com.morphix.core.model.LikedVideo
 import com.morphix.data.local.ImportedBatch
 import com.morphix.data.local.ImportedHistory
 import com.morphix.data.local.InterestSource
@@ -115,22 +116,42 @@ class ForYouFeedTest {
         )
     }
 
+    private fun tasteFeed(source: FakeVideoSource, likes: List<LikedVideo> = emptyList(), until: Long? = null) = ForYouFeed(
+        source,
+        FakeRelatedCacheRepository(),
+        FakeFeedRepository(),
+        FakeSubscriptionRepository(),
+        learnUntil = { until },
+        likes = { likes },
+        clock = { now },
+        fetchContext = Dispatchers.Unconfined
+    )
+
     @Test
-    fun `paused learning builds the feed but publishes no new interests`() = runTest {
+    fun `while learning is paused a later watch does not shape the feed and is still not offered again`() = runTest {
+        val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item, testVideo("a").item) }
+        val watch = watched("a", 1)
+
+        val before = tasteFeed(source, until = watch.lastWatchedAt).build(listOf(watch))
+        assertTrue(before.any { it.item.id == "r1" })
+
+        val after = tasteFeed(source, until = watch.lastWatchedAt - 1).build(listOf(watch))
+        assertTrue(after.none { it.item.id == "r1" || it.item.id == "a" })
+    }
+
+    @Test
+    fun `a liked video shapes the feed without a watch and may still be offered`() = runTest {
         val source = FakeVideoSource().apply { relatedVideos = listOf(testVideo("r1").item) }
-        val profile = InterestProfileStoreImpl()
-        val feed = ForYouFeed(
-            source,
-            FakeRelatedCacheRepository(),
-            FakeFeedRepository(),
-            FakeSubscriptionRepository(),
-            interestProfile = profile,
-            learningEnabled = { false },
-            clock = { now }
-        )
-        val result = feed.build(listOf(watched("a", 1)))
-        assertTrue(result.any { it.item.id == "r1" })
-        assertTrue(profile.interests.value.isEmpty())
+        val like = LikedVideo(testVideo("liked1").item, likedAt = now - 1_000)
+        assertTrue(tasteFeed(source).build(emptyList()).none { it.item.id == "r1" })
+        assertTrue(tasteFeed(source, likes = listOf(like)).build(emptyList()).any { it.item.id == "r1" })
+        assertTrue(tasteFeed(source, likes = listOf(like), until = now - 2_000).build(emptyList()).none { it.item.id == "r1" })
+    }
+
+    @Test
+    fun `a like weighs more than a finished watch`() {
+        val finished = watched("a", 1).copy(completedAt = now)
+        assertTrue(ForYouRanker.engagement(finished.copy(liked = true)) > ForYouRanker.engagement(finished))
     }
 
     @Test

@@ -151,6 +151,7 @@ internal object ForYouRanker {
     }
 
     private fun watchEngagement(entry: HistoryEntry): Double {
+        if (entry.liked) return LIKED_ENGAGEMENT
         if (entry.completedAt != null) return 1.0
         val watched = entry.positionMs
         if (watched < QUICK_SKIP_MS) return 0.1
@@ -547,6 +548,8 @@ internal object ForYouRanker {
 
     /** Trending is what everyone watches: it needs a clear match with your interest words. */
     private const val TRENDING_STRONG_MATCH = 0.6
+    /** A like says a little more than a finished watch, which is 1. */
+    private const val LIKED_ENGAGEMENT = 1.5
     private const val DISLIKED_CHANNEL_PENALTY = 0.4
 
     /** A recent upload found by searching an interest, scaled by that interest's share. */

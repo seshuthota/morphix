@@ -84,6 +84,14 @@ sealed interface AppEvent {
     ) : AppEvent
 
     @Serializable
+    @SerialName("video.liked")
+    data class VideoLiked(val videoId: String, override val at: Long = System.currentTimeMillis()) : AppEvent
+
+    @Serializable
+    @SerialName("video.unliked")
+    data class VideoUnliked(val videoId: String, override val at: Long = System.currentTimeMillis()) : AppEvent
+
+    @Serializable
     @SerialName("collection.changed")
     data class CollectionChanged(
         val collectionId: String,
