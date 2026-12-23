@@ -15,6 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 
@@ -466,5 +467,33 @@ class ProposalGuardsTest {
             listOf("Feed ${DefaultIds.FOR_YOU_SOURCE}: more of chess (at least 4 in 10 when there are enough)"),
             PatchDescriber.describe(patch),
         )
+    }
+
+    private fun op(json: String) = Json.parseToJsonElement(json) as JsonObject
+
+    @Test
+    fun `an amount of watching is never typed into a text`() {
+        fun text(value: String) = listOf(
+            op(
+                """{"op":"insert","parentId":"home_root","node":{"type":"component","id":"t","component":"Text","props":{"text":"$value"}}}"""
+            ),
+        )
+        val request = "A dashboard showing how much I watched this week"
+        assertEquals("typed_number", ProposalGuards.typedNumbers(text("You watched 5 h 40 min this week"), request)?.code)
+        assertEquals("typed_number", ProposalGuards.typedNumbers(text("Streak: 6"), request)?.code)
+        assertEquals("typed_number", ProposalGuards.typedNumbers(text("6 days in a row"), request)?.code)
+        assertNull(ProposalGuards.typedNumbers(text("Watched in the last 7 days"), request))
+        assertNull(ProposalGuards.typedNumbers(text("Tutorials under 10 minutes"), request))
+        assertNull(ProposalGuards.typedNumbers(text("Goal: 30 minutes watched a day"), "Show my goal of 30 minutes a day"))
+    }
+
+    @Test
+    fun `history for a period says which period`() {
+        fun history(rest: String) = listOf(op("""{"op":"set_data_source","name":"w","query":{"source":"history"$rest}}"""))
+        val request = "A dashboard showing how much I watched this week and my top channels."
+        assertEquals("missing_period", ProposalGuards.missingPeriod(history(""), request)?.code)
+        assertNull(ProposalGuards.missingPeriod(history(""","params":{"period":"week"}"""), request))
+        assertNull(ProposalGuards.missingPeriod(history(""), "Show my history as a grid"))
+        assertNull(ProposalGuards.missingPeriod(history(""","filters":{"watchState":"inProgress"}"""), request))
     }
 }

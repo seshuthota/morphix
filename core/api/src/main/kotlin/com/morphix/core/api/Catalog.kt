@@ -99,6 +99,7 @@ private val localVideoSorts = listOf(
 
 private val historySorts = listOf(
     SortCapability("lastWatchedAt", defaultDescending = true, description = "Most recent watch first."),
+    SortCapability("playedMs", defaultDescending = true, description = "Longest watched in params.period first."),
 )
 
 private val collectionSorts = listOf(
@@ -139,13 +140,35 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         name = Sources.HISTORY,
         kind = SourceKind.Local,
         rowTypes = listOf(RowType.Video),
-        optionalParams = listOf("q"),
+        optionalParams = listOf("q", WatchPeriod.PARAM),
         filters = videoFilters,
         sorts = historySorts,
         maxLimit = 500,
         description = "Watch history with position and completion. Optional params.q searches the " +
-            "titles and channel names (case-insensitive, at most 100 characters). Live from Room; " +
-            "request up to 500 rows per observation, no cursor.",
+            "titles and channel names (case-insensitive, at most 100 characters). Optional " +
+            "params.period (today, week, month, year) keeps what was watched in it; each video then " +
+            "shows how long. Live from Room; request up to 500 rows per observation, no cursor.",
+    ),
+    SourceCapability(
+        name = Sources.WATCHED_CHANNELS,
+        kind = SourceKind.Local,
+        rowTypes = listOf(RowType.Channel),
+        optionalParams = listOf(WatchPeriod.PARAM),
+        filters = videoFilters,
+        maxLimit = 500,
+        description = "Channels by how long the user watched them, longest first, for ChannelList. " +
+            "params.period: today, week (default, the last 7 days), month or year. Filters choose which videos count. Live from Room; no cursor.",
+    ),
+    SourceCapability(
+        name = Sources.WATCH_DAYS,
+        kind = SourceKind.Local,
+        rowTypes = listOf(RowType.Day),
+        optionalParams = listOf(WatchPeriod.PARAM),
+        filters = videoFilters,
+        maxLimit = 500,
+        description = "How long the user watched per day, for DayBars and Stat (measure watchTime or streak). " +
+            "params.period: today, week (default, the last 7 days), month or year; it decides the rows, not " +
+            "limit. Filters choose which videos count, e.g. inCollection. Live from Room; no cursor.",
     ),
     SourceCapability(
         name = Sources.HIDDEN_VIDEOS,

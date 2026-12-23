@@ -212,6 +212,12 @@ internal class FakeHistoryRepository : HistoryRepository {
     override suspend fun delete(videoId: String) = Unit
     override suspend fun clear() = Unit
 
+    /** Time played per day and video. */
+    val watchTime = mutableMapOf<Pair<Long, String>, Long>()
+    override suspend fun addWatchTime(videoId: String, day: Long, playedMs: Long) {
+        watchTime.merge(day to videoId, playedMs, Long::plus)
+    }
+
     val spans = mutableMapOf<String, List<Pair<Long, Long>>>()
     override suspend fun spans(videoId: String): List<Pair<Long, Long>> = spans[videoId].orEmpty()
     override suspend fun replaceSpans(videoId: String, ranges: List<Pair<Long, Long>>) {

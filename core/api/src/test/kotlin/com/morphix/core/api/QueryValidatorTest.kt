@@ -201,6 +201,18 @@ class QueryValidatorTest {
     }
 
     @Test
+    fun `watch time sources take a known period and video filters`() {
+        fun codes(query: Query) = QueryValidator.validate(query).map { it.code }
+        val filters = VideoFilters(inCollection = "workouts")
+        assertEquals(emptyList(), codes(Query(Sources.WATCH_DAYS, mapOf("period" to "month"), filters)))
+        assertEquals(emptyList(), codes(Query(Sources.WATCHED_CHANNELS, filters = filters)))
+        assertEquals(listOf(QueryErrorCodes.INVALID_PARAM), codes(Query(Sources.WATCH_DAYS, mapOf("period" to "decade"))))
+        val byTime = Query(Sources.HISTORY, sort = SortSpec("playedMs"))
+        assertEquals(listOf(QueryErrorCodes.UNKNOWN_SORT), codes(byTime))
+        assertEquals(emptyList(), codes(byTime.copy(params = mapOf("period" to "week"))))
+    }
+
+    @Test
     fun `history accepts a search string with a length cap`() {
         assertTrue(
             QueryValidator.validate(Query(source = Sources.HISTORY, params = mapOf("q" to "kotlin"))).isEmpty()

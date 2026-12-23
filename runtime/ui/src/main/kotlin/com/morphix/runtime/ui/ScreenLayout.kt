@@ -10,6 +10,7 @@ import com.morphix.runtime.definition.CollectionListSpec
 import com.morphix.runtime.definition.CollectionProgressSpec
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
+import com.morphix.runtime.definition.DayBarsSpec
 import com.morphix.runtime.definition.EmptyHintSpec
 import com.morphix.runtime.definition.LabelledActionSpec
 import com.morphix.runtime.definition.ListLayout
@@ -118,10 +119,16 @@ sealed interface GridItem {
         override val contentType = "progress"
     }
 
-    data class StatItem(val nodeId: String, val count: Int, val spec: StatSpec) : GridItem {
+    data class StatItem(val nodeId: String, val value: String, val spec: StatSpec) : GridItem {
         override val key = "stat:$nodeId"
         override val span = GRID_TRACKS
         override val contentType = "stat"
+    }
+
+    data class DayBarsItem(val nodeId: String, val bars: List<DayBar>, val spec: DayBarsSpec) : GridItem {
+        override val key = "daybars:$nodeId"
+        override val span = GRID_TRACKS
+        override val contentType = "daybars"
     }
 
     data class ButtonItem(val nodeId: String, val spec: ButtonSpec) : GridItem {
@@ -312,7 +319,13 @@ object ScreenLayout {
                 listOf(GridItem.Progress(node.id, watched, counted.size, CollectionProgressSpec.of(node)))
             }
 
-            ComponentNames.STAT -> listOf(GridItem.StatItem(node.id, state.rows.size, StatSpec.of(node)))
+            ComponentNames.STAT -> StatSpec.of(node).let {
+                listOf(GridItem.StatItem(node.id, WatchTimeText.stat(state.rows, it.measure), it))
+            }
+
+            ComponentNames.DAY_BARS -> DayBars.of(state.rows).let { bars ->
+                if (bars.isEmpty()) emptyList() else listOf(GridItem.DayBarsItem(node.id, bars, DayBarsSpec.of(node)))
+            }
 
             ComponentNames.BUTTON -> listOf(GridItem.ButtonItem(node.id, ButtonSpec.of(node)))
 
@@ -463,6 +476,8 @@ object ScreenLayout {
                         sources[node.id]?.rows.orEmpty().none { it is Row.Collection }
                 }
 
+                ComponentNames.DAY_BARS -> sources[node.id]?.rows.orEmpty().none { it is Row.Day }
+
                 ComponentNames.TEXT -> TextSpec.of(node).text.isBlank()
 
                 ComponentNames.SPACER -> true
@@ -497,6 +512,7 @@ object ScreenLayout {
                 ComponentNames.VIDEO_LIST -> VideoListSpec.of(node).whenEmpty == WhenEmpty.Hide
                 ComponentNames.CHANNEL_LIST -> ChannelListSpec.of(node).whenEmpty == WhenEmpty.Hide
                 ComponentNames.COLLECTION_LIST -> CollectionListSpec.of(node).whenEmpty == WhenEmpty.Hide
+                ComponentNames.DAY_BARS -> true
                 else -> false
             }
             hides && state != null && state.isInitialLoading

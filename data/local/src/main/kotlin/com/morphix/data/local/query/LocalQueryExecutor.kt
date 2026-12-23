@@ -13,19 +13,26 @@ import com.morphix.core.api.SortSpec
 import com.morphix.core.api.SourceKind
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
+import com.morphix.core.api.WatchPeriod
 import com.morphix.core.api.WatchState
 import com.morphix.core.model.SourceError
+import com.morphix.core.model.WatchDay
 import com.morphix.data.local.db.CollectionDao
 import com.morphix.data.local.db.MorphixDatabase
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+
+/** How often an open list with a period looks whether the day is over. */
+private const val DAY_CHECK_MS = 60_000L
 
 /** Local half of Contract 1: SQL execution for the Room-backed sources (plan §3.2). */
 interface LocalQueryExecutor {
@@ -47,22 +54,35 @@ interface LocalQueryExecutor {
 class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDatabase, private val collectionDao: CollectionDao) :
     LocalQueryExecutor {
 
+    /** Replaced by tests. */
+    internal var today: () -> Long = { WatchDay.of(System.currentTimeMillis()) }
+
     override fun observe(query: Query, keep: ((Row.Video) -> Boolean)?): Flow<QueryState> {
         val problem = validate(query)
         if (problem != null) {
             return flow { emit(QueryState.Failed(SourceError.Unknown(problem))) }
         }
-        val tables = tablesFor(query.source)
+        val tables = tablesFor(query)
         return flow {
             emit(QueryState.Loading)
-            emitAll(
-                database.invalidationTracker.createFlow(*tables)
-                    .map { execute(query, keep) }
-            )
+            val changes = database.invalidationTracker.createFlow(*tables)
+            // A period moves with the day, also on a screen that stays open.
+            val due = if (query.period() == null) changes else combine(changes, days()) { _, _ -> }
+            emitAll(due.map { execute(query, keep) })
         }
             .flowOn(Dispatchers.IO)
             .distinctUntilChanged()
     }
+
+    private fun days(): Flow<Long> = flow {
+        while (true) {
+            emit(today())
+            delay(DAY_CHECK_MS)
+        }
+    }.distinctUntilChanged()
+
+    private fun Query.period(): WatchPeriod? = WatchPeriod.of(params[WatchPeriod.PARAM])
+        ?: WatchPeriod.Default.takeIf { source == Sources.WATCH_DAYS || source == Sources.WATCHED_CHANNELS }
 
     private fun validate(query: Query): String? {
         val source = com.morphix.core.api.CapabilityCatalog.Default.source(query.source)
@@ -73,10 +93,15 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         return errors.firstOrNull()?.let { "${it.code}: ${it.message}" }
     }
 
-    private fun tablesFor(source: String): Array<String> = when (source) {
+    private fun tablesFor(query: Query): Array<String> = when (query.source) {
         Sources.FEED -> arrayOf("feed_items", "videos", "watch_history", "collection_items")
 
-        Sources.HISTORY -> arrayOf("watch_history", "videos", "feed_items", "collection_items")
+        Sources.HISTORY -> arrayOf("watch_history", "videos", "feed_items", "collection_items") +
+            // Written while a video plays, so a list without a period does not follow it.
+            if (query.period() != null) arrayOf("watch_time") else emptyArray()
+
+        Sources.WATCHED_CHANNELS, Sources.WATCH_DAYS ->
+            arrayOf("watch_time", "watch_history", "videos", "feed_items", "collection_items", "subscriptions")
 
         Sources.COLLECTION -> arrayOf(
             "collection_items",
@@ -108,15 +133,35 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             Sources.SUBSCRIPTIONS -> subscriptionsSql(query, limit)
             Sources.HIDDEN_VIDEOS -> hiddenVideosSql(limit)
             Sources.HIDDEN_CHANNELS -> hiddenChannelsSql(limit)
+            Sources.WATCHED_CHANNELS, Sources.WATCH_DAYS -> watchTimeSql(query)
             else -> return QueryState.Failed(SourceError.Unknown("Unknown local source"))
         }
         return try {
+            if (query.source == Sources.WATCHED_CHANNELS || query.source == Sources.WATCH_DAYS) {
+                return QueryState.Data(watchTimeRows(query, sql, keep), cursor = null)
+            }
             val rows = database.query(SimpleSQLiteQuery(sql.text, sql.args.toTypedArray())).use { cursor ->
                 cursor.readRows(query.source)
             }.let { all -> if (keep == null) all else all.filter { it !is Row.Video || keep(it) }.take(query.limit) }
             QueryState.Data(withFields(query, rows), cursor = null)
         } catch (error: Exception) {
             QueryState.Failed(SourceError.Unknown(error.message ?: "Local query failed"))
+        }
+    }
+
+    private fun watchTimeRows(query: Query, sql: Sql, keep: ((Row.Video) -> Boolean)?): List<Row> {
+        val entries = database.query(SimpleSQLiteQuery(sql.text, sql.args.toTypedArray())).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val video = cursor.readVideo()
+                    if (keep == null || keep(video)) add(WatchedOnDay(cursor.long("day"), video.playedMs ?: 0L, video))
+                }
+            }
+        }
+        return if (query.source == Sources.WATCHED_CHANNELS) {
+            WatchTimeRows.channels(entries, query.limit)
+        } else {
+            WatchTimeRows.days(entries, query.period() ?: WatchPeriod.Default, today())
         }
     }
 
@@ -169,43 +214,46 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                     finishableCount = int("finishableCount")
                 )
 
-                else -> {
-                    val id = string("id")
-                    val startMs = longIfPresent("startMs")
-                    val part = startMs?.let {
-                        Part(
-                            startMs = it,
-                            endMs = longIfPresent("endMs"),
-                            videoTitle = stringIfPresent("videoTitle") ?: string("title"),
-                        )
-                    }
-                    Row.Video(
-                        id = id,
-                        url = string("url"),
-                        title = string("title"),
-                        channelId = stringOrNull("channelId"),
-                        channelName = stringOrNull("channelName"),
-                        channelUrl = stringOrNull("channelUrl"),
-                        channelAvatarUrl = stringOrNull("channelAvatarUrl"),
-                        thumbnailUrl = stringOrNull("thumbnailUrl"),
-                        durationSec = longOrNull("durationSec"),
-                        uploadedAt = longOrNull("uploadedAt"),
-                        viewCount = longOrNull("viewCount"),
-                        isShort = intOrNull("isShort") == 1,
-                        isLive = intOrNull("isLive") == 1,
-                        watchState = watchState(
-                            completedAt = longOrNull("completedAt"),
-                            positionMs = longOrNull("positionMs")
-                        ),
-                        positionMs = longOrNull("positionMs") ?: 0L,
-                        watchedAt = longIfPresent("watchedAt"),
-                        itemId = stringIfPresent("itemId").orEmpty(),
-                        part = part,
-                    )
-                }
+                else -> readVideo()
             }
         }
         return rows
+    }
+
+    private fun Cursor.readVideo(): Row.Video {
+        val id = string("id")
+        val startMs = longIfPresent("startMs")
+        val part = startMs?.let {
+            Part(
+                startMs = it,
+                endMs = longIfPresent("endMs"),
+                videoTitle = stringIfPresent("videoTitle") ?: string("title"),
+            )
+        }
+        return Row.Video(
+            id = id,
+            url = string("url"),
+            title = string("title"),
+            channelId = stringOrNull("channelId"),
+            channelName = stringOrNull("channelName"),
+            channelUrl = stringOrNull("channelUrl"),
+            channelAvatarUrl = stringOrNull("channelAvatarUrl"),
+            thumbnailUrl = stringOrNull("thumbnailUrl"),
+            durationSec = longOrNull("durationSec"),
+            uploadedAt = longOrNull("uploadedAt"),
+            viewCount = longOrNull("viewCount"),
+            isShort = intOrNull("isShort") == 1,
+            isLive = intOrNull("isLive") == 1,
+            watchState = watchState(
+                completedAt = longOrNull("completedAt"),
+                positionMs = longOrNull("positionMs")
+            ),
+            positionMs = longOrNull("positionMs") ?: 0L,
+            watchedAt = longIfPresent("watchedAt"),
+            playedMs = longIfPresent("playedMs"),
+            itemId = stringIfPresent("itemId").orEmpty(),
+            part = part,
+        )
     }
 
     private fun feedSql(query: Query, limit: Int): Sql {
@@ -279,6 +327,12 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             durationMs = "h.durationMs",
             completedAt = "h.completedAt"
         )
+        // Before every other argument: the join is written before WHERE.
+        val watched = query.period()?.let { period ->
+            args += today() - period.days + 1
+            "JOIN (SELECT videoId, SUM(playedMs) AS playedMs FROM watch_time WHERE day >= ? GROUP BY videoId) w " +
+                "ON w.videoId = h.videoId"
+        }
         val q = query.params["q"]?.trim().orEmpty()
         if (q.isNotEmpty()) {
             where += "(LOWER(COALESCE(v.title, f.title, h.title)) LIKE ? ESCAPE '\\' OR " +
@@ -290,9 +344,9 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         val sort = sortClause(
             query.sort,
             defaultClause = "h.lastWatchedAt DESC",
-            ascending = mapOf("lastWatchedAt" to "h.lastWatchedAt"),
+            ascending = mapOf("lastWatchedAt" to "h.lastWatchedAt", "playedMs" to "w.playedMs"),
             descending = emptyMap(),
-            defaultDescending = mapOf("lastWatchedAt" to true)
+            defaultDescending = mapOf("lastWatchedAt" to true, "playedMs" to true)
         )
         val sql = buildString {
             append(
@@ -314,17 +368,76 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                        h.positionMs AS positionMs,
                        h.durationMs AS durationMs,
                        h.completedAt AS completedAt,
-                       h.lastWatchedAt AS watchedAt
+                       h.lastWatchedAt AS watchedAt,
+                       ${if (watched == null) "NULL" else "w.playedMs"} AS playedMs
                 FROM watch_history h
                 LEFT JOIN videos v ON v.id = h.videoId
                 LEFT JOIN feed_items f ON f.videoId = h.videoId
                 """.trimIndent()
             )
+            if (watched != null) append("\n").append(watched)
             if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
             append("\nORDER BY ").append(sort)
             append("\nLIMIT ?")
         }
         args += limit
+        return Sql(sql, args)
+    }
+
+    /**
+     * Every day and video that count for a watch time source. Channels only need their period; days
+     * need all of it, because a streak can be longer than the period.
+     */
+    private fun watchTimeSql(query: Query): Sql {
+        val where = mutableListOf<String>()
+        val args = mutableListOf<Any?>()
+        if (query.source == Sources.WATCHED_CHANNELS) {
+            where += "w.day >= ?"
+            args += today() - (query.period() ?: WatchPeriod.Default).days + 1
+        }
+        val columns = VideoColumns(
+            duration = "COALESCE(v.durationSec, f.durationSec, h.durationMs / 1000)",
+            title = "COALESCE(v.title, f.title, h.title)",
+            channelId = "COALESCE(v.channelId, f.channelId, w.channelId)",
+            isShort = "COALESCE(v.isShort, f.isShort)",
+            isLive = "COALESCE(v.isLive, f.isLive)",
+            uploadedAt = "COALESCE(v.uploadedAt, f.uploadedAt)",
+            videoId = "w.videoId",
+            positionMs = "h.positionMs",
+            durationMs = "h.durationMs",
+            completedAt = "h.completedAt",
+        )
+        appendVideoFilters(where, args, query.filters, columns)
+        val sql = buildString {
+            append(
+                """
+                SELECT w.day AS day,
+                       w.playedMs AS playedMs,
+                       w.videoId AS id,
+                       'https://www.youtube.com/watch?v=' || w.videoId AS url,
+                       COALESCE(v.title, f.title, h.title, w.videoId) AS title,
+                       ${columns.channelId} AS channelId,
+                       COALESCE(v.channelName, f.channelName, w.channelName, h.channelName) AS channelName,
+                       COALESCE(v.channelUrl, f.channelUrl, w.channelUrl, h.channelUrl) AS channelUrl,
+                       COALESCE(v.channelAvatarUrl, f.channelAvatarUrl, s.avatarUrl) AS channelAvatarUrl,
+                       COALESCE(v.thumbnailUrl, f.thumbnailUrl, h.thumbnailUrl) AS thumbnailUrl,
+                       ${columns.duration} AS durationSec,
+                       ${columns.uploadedAt} AS uploadedAt,
+                       COALESCE(v.viewCount, f.viewCount) AS viewCount,
+                       ${columns.isShort} AS isShort,
+                       ${columns.isLive} AS isLive,
+                       h.positionMs AS positionMs,
+                       h.completedAt AS completedAt
+                FROM watch_time w
+                LEFT JOIN videos v ON v.id = w.videoId
+                LEFT JOIN feed_items f ON f.videoId = w.videoId
+                LEFT JOIN watch_history h ON h.videoId = w.videoId
+                LEFT JOIN subscriptions s ON s.channelId = ${columns.channelId}
+                """.trimIndent()
+            )
+            if (where.isNotEmpty()) append("\nWHERE ").append(where.joinToString(" AND "))
+            append("\nORDER BY w.day DESC, w.playedMs DESC")
+        }
         return Sql(sql, args)
     }
 

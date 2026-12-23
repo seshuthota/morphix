@@ -62,6 +62,20 @@ object Formatters {
         return formatDuration(millis.coerceAtLeast(0L) / SECOND_MS)
     }
 
+    /** Time spent watching: `3 h 20 min`, `45 min`, and `under 1 min` for a little. */
+    fun formatWatchTime(millis: Long): String {
+        val minutes = millis.coerceAtLeast(0L) / MINUTE_MS
+        val hours = minutes / 60
+        val rest = minutes % 60
+        return when {
+            millis <= 0L -> "0 min"
+            minutes == 0L -> "under 1 min"
+            hours == 0L -> "$minutes min"
+            rest == 0L -> "$hours h"
+            else -> "$hours h $rest min"
+        }
+    }
+
     /**
      * Relative age such as `just now`, `5 minutes ago`, `3 days ago`, `2 years ago`.
      *

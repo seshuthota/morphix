@@ -403,8 +403,9 @@ class Agent(
             - Theme: mode, seed colour, colour style, corners, font, pure black (also set mode dark), card surface, density, text size.
             - Layout: screens, sections and components. A list has a source, row count, filters, layout list|grid|carousel and cardStyle
               standard|compact|large|tile|feed. Components: VideoList, ChannelList, CollectionList,
-              CollectionProgress, Stat, Button, EmptyHint, SearchBar, FilterChips, ChannelHeader, Text,
-              Spacer.
+              CollectionProgress, Stat, DayBars, Button, EmptyHint, SearchBar, FilterChips, ChannelHeader,
+              Text, Spacer.
+            - Watch time per day, streaks, top channels (scope sources).
             - Tabs; content rules (hide Shorts, block keywords or channels, minimum length); video
               screen sections, speed and double-tap seek.
             - For you: more, less or one in N of something; lists following the user (scope feed).

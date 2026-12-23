@@ -12,6 +12,7 @@ import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
+import com.morphix.core.api.WatchPeriod
 import com.morphix.core.model.BuiltInCollections
 import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.ButtonSpec
@@ -195,7 +196,7 @@ class AgentTools(
         ),
         ToolSpec(
             LIST_USER_DATA,
-            "The user's collections (ids, names, types, counts), or the subscription or history count. " +
+            "The user's collections (ids, names, types, counts), subscription count, or history count and watch time. " +
                 "kind: collections, subscriptions or history.",
             params("kind" to "string"),
         ),
@@ -433,10 +434,21 @@ class AgentTools(
 
         "subscriptions" -> buildJsonObject { put("count", rows(Query(Sources.SUBSCRIPTIONS, limit = 500)).size) }.toString()
 
-        "history" -> buildJsonObject { put("count", rows(Query(Sources.HISTORY, limit = 500)).size) }.toString()
+        "history" -> buildJsonObject {
+            put("count", rows(Query(Sources.HISTORY, limit = 500)).size)
+            val days = rows(
+                Query(Sources.WATCH_DAYS, mapOf(WatchPeriod.PARAM to WatchPeriod.Month.id), limit = 500)
+            ).filterIsInstance<Row.Day>()
+            put("minutesToday", days.takeLast(WatchPeriod.Today.days).minutes())
+            put("minutesLast7Days", days.takeLast(WatchPeriod.Week.days).minutes())
+            put("minutesLast30Days", days.minutes())
+            put("daysInARow", days.lastOrNull()?.streak ?: 0)
+        }.toString()
 
         else -> error("unknown_kind", "Unknown kind '$kind'.", "Use collections, subscriptions or history.")
     }
+
+    private fun List<Row.Day>.minutes(): Long = sumOf { it.playedMs } / 60_000
 
     private suspend fun previewQuery(argument: JsonElement?, sample: JsonElement?, request: String = ""): String {
         val sampleRows = ((sample as? JsonPrimitive)?.content?.toIntOrNull() ?: SAMPLE_ROWS).coerceIn(1, MAX_SAMPLE_ROWS)
@@ -483,6 +495,7 @@ class AgentTools(
                                     put("id", row.rowId())
                                     put("title", row.label())
                                     video?.channelName?.let { put("channel", it) }
+                                    row.playedMs()?.let { put("minutesWatched", it / 60_000) }
                                     val part = video?.part
                                     if (part != null) {
                                         put("startMs", part.startMs)
@@ -641,6 +654,8 @@ class AgentTools(
             val gated = unaskedSettingGates(base, preview, request)
             if (gated.isNotEmpty()) return rejected(errors(gated))
             ProposalGuards.unaskedRemovals(current, preview, request)?.let { return rejected(errors(listOf(it))) }
+            ProposalGuards.typedNumbers(ops, request)?.let { return rejected(errors(listOf(it))) }
+            ProposalGuards.missingPeriod(ops, request)?.let { return rejected(errors(listOf(it))) }
             ruleReports = tunedFeeds(base, preview)
             val empty = ruleReports.flatMap { (name, reports) -> emptyRules(name, preview, reports) }
             if (empty.isNotEmpty()) return rejected(errors(empty))
@@ -1895,12 +1910,21 @@ class AgentTools(
         is Row.Video -> id
         is Row.Channel -> id
         is Row.Collection -> id
+        is Row.Day -> day.toString()
+    }
+
+    private fun Row.playedMs(): Long? = when (this) {
+        is Row.Video -> playedMs
+        is Row.Channel -> playedMs
+        is Row.Day -> playedMs
+        is Row.Collection -> null
     }
 
     private fun Row.label(): String = when (this) {
         is Row.Video -> title
         is Row.Channel -> name
         is Row.Collection -> name
+        is Row.Day -> java.time.LocalDate.ofEpochDay(day).toString()
     }
 
     private fun errors(list: List<DefinitionError>): String = buildJsonObject {

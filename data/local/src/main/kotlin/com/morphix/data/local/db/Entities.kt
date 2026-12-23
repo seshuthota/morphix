@@ -156,6 +156,24 @@ data class WatchedSpanEntity(
     val endMs: Long,
 )
 
+/**
+ * How long a video was played on one day (see `WatchDay`). The channel is kept here because rows in
+ * `videos` are cleaned up over time.
+ */
+@Entity(
+    tableName = "watch_time",
+    primaryKeys = ["day", "videoId"],
+    indices = [Index(value = ["videoId"])],
+)
+data class WatchTimeEntity(
+    val day: Long,
+    val videoId: String,
+    val channelId: String?,
+    val channelName: String?,
+    val channelUrl: String?,
+    val playedMs: Long,
+)
+
 /** A previously typed search query. */
 @Entity(tableName = "search_history")
 data class SearchHistoryEntity(

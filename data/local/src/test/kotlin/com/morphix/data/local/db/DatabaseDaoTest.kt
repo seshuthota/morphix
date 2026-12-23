@@ -268,6 +268,30 @@ class DatabaseDaoTest {
         assertSpanCount(0)
     }
 
+    @Test
+    fun `watch time adds up per day, keeps its channel and goes with the history`() = runTest {
+        val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
+        val dao = database.historyDao()
+        repository.addWatchTime("v1", 10, 1_000)
+        assertNull(dao.watchTime(10, "v1")?.channelName)
+        val video = com.morphix.core.model.VideoItem(id = "v1", url = "u", title = "Video", channelId = "UC1", channelName = "One")
+        repository.record(video, positionMs = 1_000, durationMs = 10_000)
+        repository.addWatchTime("v1", 10, 2_000)
+        repository.addWatchTime("v1", 11, 500)
+        repository.addWatchTime("v2", 11, 700)
+
+        assertEquals(3_000L, dao.watchTime(10, "v1")?.playedMs)
+        assertEquals("UC1" to "One", dao.watchTime(10, "v1")?.let { it.channelId to it.channelName })
+        assertEquals(500L, dao.watchTime(11, "v1")?.playedMs)
+
+        repository.delete("v1")
+        assertNull(dao.watchTime(10, "v1"))
+        assertNull(dao.watchTime(11, "v1"))
+        assertEquals(700L, dao.watchTime(11, "v2")?.playedMs)
+        repository.clear()
+        assertNull(dao.watchTime(11, "v2"))
+    }
+
     private fun assertSpanCount(expected: Int) {
         database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM watched_spans").use { cursor ->
             cursor.moveToFirst()

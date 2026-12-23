@@ -91,6 +91,28 @@ class AgentTest {
     }
 
     @Test
+    fun `names are grouped without losing one`() {
+        assertEquals(
+            "back, queue.{add,skip}, item.setField",
+            AgentReference.grouped(listOf("back", "queue.add", "queue.skip", "item.setField"))
+        )
+        assertTrue("playNextInCollection" in Agent.SYSTEM_PROMPT && "collection.{" in Agent.SYSTEM_PROMPT)
+    }
+
+    @Test
+    fun `the history count comes with the watch time`() = runTest {
+        val days = (1..30).map { Row.Day(day = it.toLong(), playedMs = 120_000, streak = it) }
+        val tools = AgentTools(FakeCore(mapOf(Sources.WATCH_DAYS to days)), { start })
+        val told = json(tools.execute(call("list_user_data", "kind" to "history")).content)
+        assertEquals(
+            listOf("2", "14", "60", "30"),
+            listOf("minutesToday", "minutesLast7Days", "minutesLast30Days", "daysInARow").map {
+                (told[it] as JsonPrimitive).content
+            }
+        )
+    }
+
+    @Test
     fun `get_capabilities lists sources, actions and the patch schema`() = runTest {
         assertTrue(tools().execute(call("get_capabilities", "scope" to "sources")).content.contains("- feed ("))
         assertTrue(tools().execute(call("get_capabilities", "scope" to "actions")).content.contains("playRelated"))
@@ -128,7 +150,7 @@ class AgentTest {
         assertEquals("1", (collections["count"] as JsonPrimitive).content)
         assertTrue(collections.toString().contains("Rust"))
         val history = json(tools().execute(call("list_user_data", "kind" to "history")).content)
-        assertEquals(setOf("count"), history.keys)
+        assertEquals(setOf("count", "minutesToday", "minutesLast7Days", "minutesLast30Days", "daysInARow"), history.keys)
     }
 
     private fun actions(vararg list: JsonObject) = buildJsonArray { list.forEach { add(it) } }

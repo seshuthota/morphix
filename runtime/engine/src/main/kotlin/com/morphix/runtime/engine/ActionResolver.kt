@@ -158,5 +158,7 @@ object ActionResolver {
             "item.collectionType" -> row.type
             else -> null
         }
+
+        is Row.Day -> null
     }
 }

@@ -1,6 +1,7 @@
 package com.morphix.core.api
 
 import com.morphix.core.model.VideoItem
+import com.morphix.core.model.WatchDay
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
@@ -52,6 +53,8 @@ sealed interface Row {
         val reason: String? = null,
         /** When the user last watched it, in epoch millis; set by the history source only. */
         val watchedAt: Long? = null,
+        /** How long the user watched it in the query's `period`; set by the history source only. */
+        val playedMs: Long? = null,
         /**
          * Collection-item identity. Blank means this row is the whole video, so [itemIdentity] is [id].
          * A part uses `<videoId>@<startMs>`. Like, queue, download and share keep using [id].
@@ -79,7 +82,9 @@ sealed interface Row {
         /** Epoch millis when the user subscribed, null when the channel is not followed. */
         val subscribedAt: Long? = null,
         /** The page banner; set by the `channel` source only. */
-        val bannerUrl: String? = null
+        val bannerUrl: String? = null,
+        /** How long the user watched it in the query's `period`; set by the `watchedChannels` source only. */
+        val playedMs: Long? = null
     ) : Row
 
     @Serializable
@@ -105,6 +110,24 @@ sealed interface Row {
         /** False for a collection of moments only: "0 watched" would say nothing about it. */
         val hasProgress: Boolean
             get() = itemCount == 0 || finishableCount > 0
+    }
+
+    /** One day of watching. Days end at 04:00 (`WatchDay`). */
+    @Serializable
+    @SerialName("day")
+    data class Day(
+        /** Days since 1970. */
+        val day: Long,
+        val playedMs: Long = 0L,
+        /** Different videos watched on it. */
+        val videoCount: Int = 0,
+        /**
+         * Days in a row up to this one with at least `WatchDay.COUNTS_FROM_MS` watched. Today does
+         * not break it while it can still be watched on.
+         */
+        val streak: Int = 0
+    ) : Row {
+        val counts: Boolean get() = playedMs >= WatchDay.COUNTS_FROM_MS
     }
 }
 

@@ -708,6 +708,16 @@ object ExperienceValidator {
                                 "Bind a collection source, or set noteField to \"\"."
                             )
                         }
+                        if (node.component == ComponentNames.STAT && StatSpec.of(node).measure != StatMeasure.Count &&
+                            spec.source != Sources.WATCH_DAYS
+                        ) {
+                            add(
+                                Codes.WRONG_DATA_SOURCE,
+                                node.id,
+                                "Stat measures watch time and streaks from days, but '$dataName' is '${spec.source}'.",
+                                "Bind a ${Sources.WATCH_DAYS} source with the same filters, or use measure count."
+                            )
+                        }
                         if (spec.source == Sources.COLLECTION) itemRefs += Refs.ITEM_COLLECTION_ID
                     }
                 }

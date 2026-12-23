@@ -6,6 +6,7 @@ import com.morphix.core.api.LiveParams
 import com.morphix.core.api.Query
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.VideoFilters
+import com.morphix.core.api.WatchPeriod
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -58,7 +59,7 @@ data class QuerySpec(
     fun forValidation(): Query? {
         val out = LinkedHashMap<String, String>(params.size)
         params.forEach { (name, value) ->
-            val resolved = literal(value) ?: refPath(value)?.let { placeholder(it) } ?: return null
+            val resolved = literal(value) ?: refPath(value)?.let { placeholder(name, it) } ?: return null
             out[name] = resolved
         }
         return Query(source = source, params = out, filters = filters, sort = sort, limit = limit, rules = rules, hold = hold)
@@ -68,7 +69,11 @@ data class QuerySpec(
     private fun literal(value: JsonElement): String? = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
         ?: refPath(value)?.takeIf { it in LiveParams.all }
 
-    private fun placeholder(ref: String): String = if (ref.endsWith(".kind")) "all" else "value"
+    private fun placeholder(param: String, ref: String): String = when {
+        param == WatchPeriod.PARAM -> WatchPeriod.Default.id
+        ref.endsWith(".kind") -> "all"
+        else -> "value"
+    }
 
     companion object {
         /** Builds a template; used by the default definition and tests. */

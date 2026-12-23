@@ -19,6 +19,8 @@ object Sources {
     const val HIDDEN_VIDEOS = "hiddenVideos"
     const val HIDDEN_CHANNELS = "hiddenChannels"
     const val CHAPTERS = "chapters"
+    const val WATCHED_CHANNELS = "watchedChannels"
+    const val WATCH_DAYS = "watchDays"
 
     val all: List<String> = listOf(
         FEED,
@@ -35,6 +37,8 @@ object Sources {
         HIDDEN_VIDEOS,
         HIDDEN_CHANNELS,
         CHAPTERS,
+        WATCHED_CHANNELS,
+        WATCH_DAYS,
     )
 }
 
@@ -48,7 +52,30 @@ enum class RowType {
     Channel,
 
     @SerialName("collection")
-    Collection
+    Collection,
+
+    /** One day with how long was watched on it. */
+    @SerialName("day")
+    Day
+}
+
+/** The last days up to and including today, as the `period` param of the watch time sources. */
+enum class WatchPeriod(val id: String, val days: Int) {
+    Today("today", 1),
+    Week("week", 7),
+    Month("month", 30),
+    Year("year", 365);
+
+    companion object {
+        const val PARAM = "period"
+
+        /** What the sources that are always about a period use when none is given. */
+        val Default = Week
+
+        val ids: List<String> = entries.map { it.id }
+
+        fun of(id: String?): WatchPeriod? = entries.firstOrNull { it.id == id }
+    }
 }
 
 /** Whether a source is served from Room (live) or YouTube (paged, best effort). */

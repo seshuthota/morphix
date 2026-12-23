@@ -92,6 +92,45 @@ class PartProgressTest {
     }
 
     @Test
+    fun `watch time is the user's own time, not video length`() = runTest {
+        val history = FakeHistoryRepository()
+        var clock = 1_800_000_000_000L
+        var paused = false
+        val progress = PartProgress(history, FakeCollectionRepository(), pauseHistory = { paused }, emit = {}, now = { clock })
+        fun total() = history.watchTime.values.sum()
+
+        suspend fun sample(
+            position: Long,
+            after: Long,
+            speed: Float = 1f,
+            playing: Boolean = true,
+            skips: List<Pair<Long, Long>> = emptyList(),
+        ) {
+            clock += after
+            progress.onSample(PlaybackInfo(videoId = "v1", positionMs = position, isPlaying = playing, speed = speed), skips)
+        }
+        sample(0, 0, 2f)
+        // 40 s of video at 2x take 20 s.
+        repeat(20) { sample((it + 1) * 2_000L, 1_000, 2f) }
+        assertEquals(20_000L, total())
+        // A seek adds nothing, a skipped sponsor only what was played around it.
+        sample(100_000, 500)
+        sample(131_000, 1_000, skips = listOf(100_500L to 130_500L))
+        sample(132_000, 1_000, playing = false)
+        assertEquals(22_000L, total())
+        // Standing still adds nothing, and what is left over is written when the video is left.
+        sample(132_000, 60_000)
+        sample(135_000, 3_000)
+        progress.onLeft("v1")
+        assertEquals(25_000L, total())
+        paused = true
+        sample(135_000, 0)
+        sample(150_000, 15_000)
+        progress.onLeft("v1")
+        assertEquals(25_000L, total())
+    }
+
+    @Test
     fun `paused history stores nothing`() = runTest {
         val history = FakeHistoryRepository()
         val collections = FakeCollectionRepository()

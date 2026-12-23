@@ -2,6 +2,7 @@ package com.morphix.core.kernel
 
 import com.morphix.core.api.AppEvent
 import com.morphix.core.model.PlaybackInfo
+import com.morphix.core.model.WatchDay
 import com.morphix.core.model.coveredMs
 import com.morphix.core.model.cutSpan
 import com.morphix.core.model.mergeSpan
@@ -16,8 +17,12 @@ import kotlinx.coroutines.sync.withLock
 /** How much continuous play is kept in memory before it is written. */
 private const val SPAN_FLUSH_MS = 2_000L
 
+/** How much watch time is kept in memory before it is written: every write refreshes open statistics. */
+private const val TIME_FLUSH_MS = 10_000L
+
 /**
- * Turns playback samples into watched stretches and, from those, into part progress.
+ * Turns playback samples into watched stretches and watch time and, from the stretches, into part
+ * progress. Watch time is the user's own time: an hour played at 2x is 30 minutes of it.
  *
  * Everything follows from what was played just now. A part changes only when playback went through
  * it, so opening lesson 5 says nothing about lessons 1 to 4, whatever was stored about them before.
@@ -37,6 +42,7 @@ internal class PartProgress(
     private val lock = Mutex()
     private var last: Sample? = null
     private var pending: Pair<Long, Long>? = null
+    private var pendingTimeMs = 0L
     private var spans = emptyList<Pair<Long, Long>>()
     private var parts = emptyList<SavedPart>()
 
@@ -68,7 +74,9 @@ internal class PartProgress(
             }
         } else {
             pending = (pending?.first ?: played.first) to played.second
+            pendingTimeMs += timeSpent(played, info.speed, skips)
         }
+        if (pendingTimeMs >= TIME_FLUSH_MS || !info.isPlaying) writeTime(id)
         val ended = info.isEnded && !previous.info.isEnded
         // The end can be reported after the last position was already written.
         if (ended && pending == null && previous.info.isPlaying) pending = info.positionMs - 1 to info.positionMs
@@ -119,6 +127,18 @@ internal class PartProgress(
         )
     }
 
+    /** How long [played] took to watch. What the player skipped by itself took no time. */
+    private fun timeSpent(played: Pair<Long, Long>, speed: Float, skips: List<Pair<Long, Long>>): Long {
+        val watched = played.second - played.first - skips.sumOf { it.second - it.first }
+        return (watched.coerceAtLeast(0L) / (if (speed.isFinite() && speed > 0f) speed else 1f)).toLong()
+    }
+
+    private suspend fun writeTime(id: String) {
+        val spent = pendingTimeMs
+        pendingTimeMs = 0L
+        if (spent > 0L) history.addWatchTime(id, WatchDay.of(now()), spent)
+    }
+
     /** Enough to write, an end was crossed, or a part just got done. */
     private fun isDue(): Boolean {
         val (from, to) = pending ?: return false
@@ -134,6 +154,7 @@ internal class PartProgress(
     private fun forget() {
         last = null
         pending = null
+        pendingTimeMs = 0L
         unfinished.clear()
         crossed.clear()
         spans = emptyList()
@@ -141,7 +162,10 @@ internal class PartProgress(
     }
 
     private suspend fun close() {
-        last?.let { write(it.videoId, emptyList()) }
+        last?.let {
+            write(it.videoId, emptyList())
+            writeTime(it.videoId)
+        }
         val left = unfinished.values.toList()
         forget()
         left.forEach { finish(it) }

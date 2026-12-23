@@ -61,6 +61,7 @@ val Row.key: String
         is Row.Video -> "v:$itemIdentity"
         is Row.Channel -> "c:$id"
         is Row.Collection -> "l:$id"
+        is Row.Day -> "d:$day"
     }
 
 /**

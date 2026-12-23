@@ -32,6 +32,8 @@ data class ChannelRowProps(
     val subscribedLabel: String = "Subscribed",
     val subscribeLabel: String = "Subscribe",
     val titleMaxLines: Int = 1,
+    /** A line under the name, for a list that is about something else than subscribers. */
+    val caption: String? = null,
 )
 
 /**
@@ -79,17 +81,15 @@ fun ChannelRow(
                     )
                 }
             }
-            if (props.showSubscriberCount) {
-                val subscribers = Formatters.formatSubscribers(channel.subscriberCount)
-                if (subscribers != null) {
-                    Text(
-                        text = subscribers,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            val subscribers = if (props.showSubscriberCount) Formatters.formatSubscribers(channel.subscriberCount) else null
+            listOfNotNull(props.caption, subscribers).forEach { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         if (props.showSubscribeButton && onSubscribeClick != null) {

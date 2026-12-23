@@ -63,6 +63,18 @@ interface HistoryDao {
     @Query("DELETE FROM watched_spans")
     suspend fun clearAllSpans()
 
+    @Query("SELECT * FROM watch_time WHERE day = :day AND videoId = :videoId")
+    suspend fun watchTime(day: Long, videoId: String): WatchTimeEntity?
+
+    @Upsert
+    suspend fun upsertWatchTime(row: WatchTimeEntity)
+
+    @Query("DELETE FROM watch_time WHERE videoId = :videoId")
+    suspend fun clearWatchTime(videoId: String)
+
+    @Query("DELETE FROM watch_time")
+    suspend fun clearAllWatchTime()
+
     @Query("UPDATE collection_items SET watchedMs = 0, doneAt = NULL WHERE videoId = :videoId")
     suspend fun clearPartProgress(videoId: String)
 

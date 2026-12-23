@@ -81,6 +81,7 @@ object ComponentNames {
     const val COLLECTION_LIST = "CollectionList"
     const val COLLECTION_PROGRESS = "CollectionProgress"
     const val STAT = "Stat"
+    const val DAY_BARS = "DayBars"
     const val BUTTON = "Button"
     const val EMPTY_HINT = "EmptyHint"
     const val SEARCH_BAR = "SearchBar"
@@ -271,12 +272,31 @@ object ComponentRegistry {
 
     val stat = ComponentDescriptor(
         name = ComponentNames.STAT,
-        description = "A count of a data source's rows (capped at its limit), with a label and icon.",
+        description = "One live number with a label and icon: a count of a data source's rows (capped at " +
+            "its limit), or the watch time or streak of a watchDays source.",
         props = listOf(
+            enum(
+                "measure",
+                listOf("count", "watchTime", "streak"),
+                "count",
+                "count: rows (days watched, for watchDays). watchTime: hours and minutes in the period. " +
+                    "streak: days in a row with at least a minute watched, however long the period. The last " +
+                    "two need a watchDays source."
+            ),
             PropDescriptor("label", PropType.Text(MAX_SECTION_TITLE), JsonPrimitive("Items"), "Caption under the number."),
             enum("icon", listOf("star", "play", "channel", "collection", "list"), "star", "Small icon next to the number.")
         ),
-        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection),
+        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection, RowType.Day),
+        requiresData = true
+    )
+
+    val dayBars = ComponentDescriptor(
+        name = ComponentNames.DAY_BARS,
+        description = "A small bar chart of a watchDays source: one bar per day (per month for a year). Hidden while nothing was watched.",
+        props = listOf(
+            PropDescriptor("label", PropType.Text(MAX_SECTION_TITLE), JsonPrimitive(""), "Optional caption above the bars.")
+        ),
+        rowTypes = setOf(RowType.Day),
         requiresData = true
     )
 
@@ -299,7 +319,7 @@ object ComponentRegistry {
             PropDescriptor("message", PropType.Text(MAX_EMPTY_MESSAGE), JsonPrimitive(""), "One or two lines of explanation."),
             PropDescriptor("action", PropType.LabelledAction(), null, "Optional button: {label, action}.")
         ),
-        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection)
+        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection, RowType.Day)
     )
 
     val searchBar = ComponentDescriptor(
@@ -392,6 +412,7 @@ object ComponentRegistry {
             collectionList,
             collectionProgress,
             stat,
+            dayBars,
             button,
             emptyHint,
             searchBar,

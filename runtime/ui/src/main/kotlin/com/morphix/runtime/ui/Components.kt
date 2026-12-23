@@ -66,6 +66,7 @@ import com.morphix.core.designsystem.component.LoadingState
 import com.morphix.core.designsystem.component.SectionHeader
 import com.morphix.core.designsystem.component.VideoCard
 import com.morphix.core.designsystem.component.VideoCardProps
+import com.morphix.core.designsystem.text.Formatters
 import com.morphix.core.model.BuiltInCollections
 import com.morphix.core.model.ChannelSummary
 import com.morphix.runtime.definition.ButtonSpec
@@ -77,6 +78,7 @@ import com.morphix.runtime.definition.CollectionListSpec
 import com.morphix.runtime.definition.CollectionProgressSpec
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
+import com.morphix.runtime.definition.DayBarsSpec
 import com.morphix.runtime.definition.EmptyHintSpec
 import com.morphix.runtime.definition.FilterChipsSpec
 import com.morphix.runtime.definition.LabelledActionSpec
@@ -86,6 +88,7 @@ import com.morphix.runtime.definition.ProgressStyle
 import com.morphix.runtime.definition.SearchBarSpec
 import com.morphix.runtime.definition.SpacerSize
 import com.morphix.runtime.definition.SpacerSpec
+import com.morphix.runtime.definition.StatMeasure
 import com.morphix.runtime.definition.StatSpec
 import com.morphix.runtime.definition.TextAlignSpec
 import com.morphix.runtime.definition.TextSpec
@@ -130,7 +133,7 @@ enum class CollectionChangeKind { Rename, Delete }
 /** "1 item" or "12 items". A collection can hold parts of videos, so these are not called videos. */
 fun DataRow.Collection.itemCountText(): String = if (itemCount == 1) "1 item" else "$itemCount items"
 
-private val Gutter = 16.dp
+internal val Gutter = 16.dp
 private val CarouselCardWidth = 320.dp
 private val CarouselTileWidth = 220.dp
 
@@ -171,8 +174,8 @@ private fun markPart(
 
 /** `12:34–18:00` for a part, or just the start when it is a moment. */
 internal fun partRange(part: com.morphix.core.api.Part): String {
-    val start = com.morphix.core.designsystem.text.Formatters.formatDurationMs(part.startMs) ?: "0:00"
-    val end = part.endMs?.let { com.morphix.core.designsystem.text.Formatters.formatDurationMs(it) }
+    val start = Formatters.formatDurationMs(part.startMs) ?: "0:00"
+    val end = part.endMs?.let { Formatters.formatDurationMs(it) }
     return if (end == null) start else "$start–$end"
 }
 
@@ -225,8 +228,9 @@ private fun RenderedVideoCard(
     val queue = actions.onQueue
     val likes = com.morphix.core.designsystem.component.LocalVideoLikes.current
     val part = row.part
+    val played = row.playedMs?.let { "Watched for ${Formatters.formatWatchTime(it)}" }
     VideoCard(
-        props = spec.cardProps(tokens.cornerRadius).copy(reason = row.reason).let { if (inset) it.copy(inset = true) else it },
+        props = spec.cardProps(tokens.cornerRadius).copy(reason = row.reason ?: played).let { if (inset) it.copy(inset = true) else it },
         video = row.toVideoItem(),
         onClick = { actions.onItemClick(nodeId, row) },
         progress = if (spec.showProgress) row.progress() else null,
@@ -358,7 +362,10 @@ internal fun RenderedChannel(
         verticalAlignment = Alignment.CenterVertically
     ) {
         ChannelRow(
-            props = ChannelRowProps(showSubscriberCount = spec.showSubscriberCount),
+            props = ChannelRowProps(
+                showSubscriberCount = spec.showSubscriberCount && row.playedMs == null,
+                caption = row.playedMs?.let { Formatters.formatWatchTime(it) }
+            ),
             channel = ChannelSummary(
                 id = row.id,
                 url = row.url,
@@ -544,24 +551,28 @@ internal fun RenderedProgress(nodeId: String, watched: Int, total: Int, spec: Co
 }
 
 @Composable
-internal fun RenderedStat(nodeId: String, count: Int, spec: StatSpec) {
+internal fun RenderedStat(nodeId: String, value: String, spec: StatSpec) {
+    val number = @Composable { modifier: Modifier ->
+        Text(value, modifier, MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall)
+    }
+    val label = @Composable { modifier: Modifier ->
+        Text(spec.label, modifier, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).testTag("stat:$nodeId"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(statIcon(spec.icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Text(
-            text = count.toString(),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 12.dp)
-        )
-        Text(
-            text = spec.label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp)
-        )
+        if (spec.measure == StatMeasure.Count) {
+            number(Modifier.padding(start = 12.dp))
+            label(Modifier.padding(start = 8.dp))
+        } else {
+            // "5 h 40 min" leaves no room for a label beside it when two stats share a row.
+            Column(Modifier.padding(start = 12.dp)) {
+                number(Modifier)
+                label(Modifier)
+            }
+        }
     }
 }
 
@@ -678,7 +689,9 @@ internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
 
         is GridItem.Progress -> RenderedProgress(item.nodeId, item.watched, item.total, item.spec)
 
-        is GridItem.StatItem -> RenderedStat(item.nodeId, item.count, item.spec)
+        is GridItem.StatItem -> RenderedStat(item.nodeId, item.value, item.spec)
+
+        is GridItem.DayBarsItem -> RenderedDayBars(item.nodeId, item.bars, item.spec)
 
         is GridItem.ButtonItem -> RenderedButton(item.nodeId, item.spec, actions)
 
@@ -783,7 +796,10 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
             }
 
             ComponentNames.STAT ->
-                RenderedStat(node.id, (sources[node.id] ?: SourceState()).rows.size, StatSpec.of(node))
+                StatSpec.of(node).let { RenderedStat(node.id, WatchTimeText.stat(sources[node.id]?.rows.orEmpty(), it.measure), it) }
+
+            ComponentNames.DAY_BARS ->
+                RenderedDayBars(node.id, DayBars.of(sources[node.id]?.rows.orEmpty()), DayBarsSpec.of(node))
 
             ComponentNames.BUTTON ->
                 RenderedButton(node.id, ButtonSpec.of(node), actions)

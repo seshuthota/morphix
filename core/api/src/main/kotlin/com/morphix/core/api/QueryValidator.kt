@@ -117,6 +117,16 @@ object QueryValidator {
             }
         }
 
+        val period = query.params[WatchPeriod.PARAM]
+        if (period != null && WatchPeriod.PARAM in known && WatchPeriod.of(period) == null) {
+            errors += error(
+                QueryErrorCodes.INVALID_PARAM,
+                "params.${WatchPeriod.PARAM}",
+                "Unknown period '$period'.",
+                "Use ${WatchPeriod.ids.joinToString()}."
+            )
+        }
+
         if (source.name == Sources.SEARCH) {
             val kind = query.params["kind"]
             if (!kind.isNullOrBlank() && kind !in searchKinds) {
@@ -186,13 +196,21 @@ object QueryValidator {
                 "Allowed sorts: ${allowedSorts(source).joinToString()}."
             )
         }
+        if (source.name == Sources.HISTORY && sort.field == "playedMs" && query.params[WatchPeriod.PARAM] == null) {
+            errors += error(
+                QueryErrorCodes.UNKNOWN_SORT,
+                "sort.field",
+                "history knows how long a video was watched only for a period.",
+                "Add params.period (${WatchPeriod.ids.joinToString()})."
+            )
+        }
     }
 
     private fun validateFilters(query: Query, source: SourceCapability, errors: MutableList<QueryError>) {
         val names = query.filters.activeNames()
         if (names.isEmpty()) return
 
-        if (RowType.Video !in source.rowTypes) {
+        if (source.filters.isEmpty()) {
             names.forEach { name ->
                 errors += error(
                     QueryErrorCodes.UNKNOWN_FILTER,

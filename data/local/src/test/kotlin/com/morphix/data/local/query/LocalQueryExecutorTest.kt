@@ -19,6 +19,7 @@ import com.morphix.data.local.db.RecommendationFeedbackEntity
 import com.morphix.data.local.db.SubscriptionEntity
 import com.morphix.data.local.db.VideoEntity
 import com.morphix.data.local.db.WatchHistoryEntity
+import com.morphix.data.local.db.WatchTimeEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -397,6 +398,81 @@ class LocalQueryExecutorTest {
         assertNull(large.cursor)
     }
 
+    private val today = 20_000L
+
+    private suspend fun watched(day: Long, videoId: String, minutes: Long, channelId: String? = null, channel: String? = null) {
+        database.historyDao().upsertWatchTime(
+            WatchTimeEntity(day, videoId, channelId, channel, channel?.let { "https://youtube.com/@$it" }, minutes * 60_000),
+        )
+    }
+
+    @Test
+    fun `history for a period shows what was watched in it and for how long`() = runTest {
+        executor.today = { today }
+        watched(today, "v1", 5)
+        watched(today - 6, "v1", 10)
+        watched(today - 6, "v2", 20)
+        watched(today - 7, "v1", 100)
+
+        val week = Query(Sources.HISTORY, params = mapOf("period" to "week"), sort = SortSpec("playedMs"))
+        assertEquals(
+            listOf("v2" to 20L, "v1" to 15L),
+            data(week).rows.map { (it as Row.Video).id to it.playedMs!! / 60_000 },
+        )
+        assertEquals(listOf("v1"), data(week.copy(params = mapOf("period" to "week", "q" to "kotlin"))).rows.ids())
+        assertEquals(listOf("v1"), data(Query(Sources.HISTORY, params = mapOf("period" to "today"))).rows.ids())
+        assertEquals(listOf(null, null), data(Query(Sources.HISTORY)).rows.map { (it as Row.Video).playedMs })
+    }
+
+    @Test
+    fun `watched channels add up their videos, longest first`() = runTest {
+        executor.today = { today }
+        watched(today, "v1", 5)
+        watched(today - 1, "v2", 10)
+        // Not in videos any more: the channel comes from the entry itself, once with an id and once without.
+        watched(today, "gone1", 30, "UC9", "Nine")
+        watched(today, "gone2", 2, null, "Nine")
+        watched(today, "gone3", 50)
+        watched(today - 7, "v3", 500)
+
+        val rows = data(Query(Sources.WATCHED_CHANNELS)).rows.map { it as Row.Channel }
+        assertEquals(listOf("UC9" to 32L, "UC1" to 15L), rows.map { it.id to it.playedMs!! / 60_000 })
+        assertEquals("https://youtube.com/@Nine", rows.first().url)
+        val long = Query(Sources.WATCHED_CHANNELS, filters = VideoFilters(durationMinSec = 500))
+        assertEquals(listOf("UC1" to 5L), data(long).rows.map { (it as Row.Channel).id to it.playedMs!! / 60_000 })
+        assertEquals(listOf("UC9"), data(Query(Sources.WATCHED_CHANNELS, limit = 1)).rows.ids())
+    }
+
+    @Test
+    fun `watch days fill the period and count days in a row`() = runTest {
+        executor.today = { today }
+        assertEquals(emptyList<Row>(), data(Query(Sources.WATCH_DAYS)).rows)
+        // Nothing yet today, and a streak that is longer than the period.
+        (1L..9L).forEach { watched(today - it, "v1", 2) }
+        watched(today - 11, "v1", 2)
+
+        val rows = data(Query(Sources.WATCH_DAYS)).rows.map { it as Row.Day }
+        assertEquals((today - 6..today).toList(), rows.map { it.day })
+        assertEquals(9 to 0L, rows.last().let { it.streak to it.playedMs })
+        assertEquals(8, rows[4].streak)
+        // Only today's row, which has no play: the streak is still there.
+        assertEquals(9, (data(Query(Sources.WATCH_DAYS, mapOf("period" to "today"))).rows.single() as Row.Day).streak)
+
+        watched(today, "v3", 3)
+        val saved = Query(Sources.WATCH_DAYS, filters = VideoFilters(inCollection = "c2"))
+        assertEquals(1, (data(saved).rows.last() as Row.Day).streak)
+        assertEquals(10, (data(Query(Sources.WATCH_DAYS)).rows.last() as Row.Day).streak)
+    }
+
+    @Test
+    fun `a few seconds do not make a streak day`() = runTest {
+        executor.today = { today }
+        watched(today - 1, "v1", 2)
+        database.historyDao().upsertWatchTime(WatchTimeEntity(today, "v1", null, null, null, 59_000))
+        val last = data(Query(Sources.WATCH_DAYS)).rows.last() as Row.Day
+        assertEquals(listOf(1, false), listOf(last.streak, last.counts))
+    }
+
     @Test
     fun `an unvalidated query fails instead of crashing`() = runTest {
         val state = executor.observe(Query(source = Sources.SEARCH, params = mapOf("text" to "x"))).first()
@@ -410,6 +486,7 @@ class LocalQueryExecutorTest {
             is Row.Video -> row.id
             is Row.Channel -> row.id
             is Row.Collection -> row.id
+            is Row.Day -> row.day.toString()
         }
     }
 

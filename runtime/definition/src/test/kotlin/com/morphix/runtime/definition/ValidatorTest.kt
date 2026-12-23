@@ -668,6 +668,17 @@ class ValidatorTest {
 
         withHomeRoot(column(Ids.HOME_ROOT, Node.Component("p", ComponentNames.COLLECTION_PROGRESS, data = "feed")), sources)
             .assertError(Codes.WRONG_DATA_SOURCE, "p")
+        // Watch time and streaks come from days.
+        fun stat(measure: String, data: String) = Node.Component("n", ComponentNames.STAT, props("measure" to measure), data = data)
+        val watchSources = sources + ("days" to QuerySpec.of("watchDays", params = mapOf("period" to "month")))
+        withHomeRoot(
+            column(Ids.HOME_ROOT, stat("streak", "days"), Node.Component("b", ComponentNames.DAY_BARS, data = "days")),
+            watchSources
+        )
+            .assertValid()
+        withHomeRoot(column(Ids.HOME_ROOT, stat("watchTime", "feed")), watchSources).assertError(Codes.WRONG_DATA_SOURCE, "n")
+        withHomeRoot(column(Ids.HOME_ROOT, Node.Component("b", ComponentNames.DAY_BARS, data = "feed")), watchSources)
+            .assertError(Codes.ROW_TYPE_MISMATCH, "b")
         // A note edits a collection item's field, so it needs a collection source.
         withHomeRoot(
             column(Ids.HOME_ROOT, Node.Component("l", ComponentNames.VIDEO_LIST, props("noteField" to "note"), data = "feed")),

@@ -3,6 +3,7 @@ package com.morphix.agent
 import com.morphix.core.api.Query
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
+import com.morphix.core.api.WatchPeriod
 import com.morphix.core.model.BuiltInCollections
 import com.morphix.runtime.definition.DefinitionError
 import com.morphix.runtime.definition.Experience
@@ -24,6 +25,7 @@ internal object ProposalGuards {
     /** Sources whose rows follow the user: copying a value out of one freezes it. */
     val LIVE_SOURCES = setOf(
         Sources.HISTORY,
+        Sources.WATCHED_CHANNELS,
         Sources.FEED,
         Sources.RECOMMENDED,
         Sources.SUBSCRIPTIONS,
@@ -331,6 +333,72 @@ internal object ProposalGuards {
             "Change things in place: set_props keeps a node and sets its props, data, onItemClick and itemActions; " +
                 "insert adds next to it; a new screen gets its own tab (add_tab) and the old one stays.",
         )
+    }
+
+    /** An amount of watching written out: "5 h 40 min", "12 hours", "6 days in a row", "streak: 4". */
+    private val WATCH_AMOUNT = Regex(
+        """\b(\d+)\s*(?:h|hrs?|hours?|m|mins?|minutes?)\b|\b(\d+)[\s-]*days?\s+(?:in a row|streak)|\bstreak\b\D{0,12}(\d+)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The text is about how much was watched, not about how long the videos are. */
+    private val WATCHING = Regex("""\b(watched|watching|watch time|streak|in a row|so far|spent)\b""", RegexOption.IGNORE_CASE)
+
+    private val TEXT_PROPS = listOf("label", "text", "title", "message", "emptyMessage")
+
+    /**
+     * A number about watching typed into a text. "You watched 5 hours this week" would say that for
+     * ever; a Stat reads it. Numbers the request names itself (a goal) are the user's.
+     */
+    fun typedNumbers(ops: List<JsonObject>, request: String): DefinitionError? {
+        val typed = ops.flatMap { it.texts() }.firstOrNull { text ->
+            WATCHING.containsMatchIn(text) && WATCH_AMOUNT.findAll(text).any { match ->
+                val number = match.groupValues.drop(1).first { it.isNotEmpty() }
+                !Regex("""\b$number\b""").containsMatchIn(request)
+            }
+        } ?: return null
+        return DefinitionError(
+            "typed_number",
+            "ops",
+            "'$typed' is a fixed text; the number in it would never change.",
+            "Show it with a Stat (measure watchTime or streak) or DayBars on a watchDays source, and keep numbers out of texts.",
+        )
+    }
+
+    /** "What I watched this week": the request puts watching into a period. */
+    private val WATCHED_IN_PERIOD = Regex(
+        """\b(watched|watching|watch|watch time|spent)\b.{0,40}\b(today|this (week|month|year)|(last|past) (\d+ )?(week|month|year|days?))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * A history list for a request about a period, without the period: the survey's dashboard showed
+     * the last 50 videos as "watched this week".
+     */
+    fun missingPeriod(ops: List<JsonObject>, request: String): DefinitionError? {
+        if (!WATCHED_IN_PERIOD.containsMatchIn(request)) return null
+        val index = ops.indexOfFirst { op ->
+            val query = op["query"] as? JsonObject
+            op.text("op") == "set_data_source" && query?.text("source") == Sources.HISTORY &&
+                (query["params"] as? JsonObject)?.get(WatchPeriod.PARAM) == null &&
+                (query["filters"] as? JsonObject)?.get("watchState") == null
+        }
+        if (index < 0) return null
+        return DefinitionError(
+            "missing_period",
+            "ops[$index]",
+            "This history list is not limited to the period the request names; it shows everything ever watched.",
+            "Add params.period: ${WatchPeriod.ids.joinToString()}. For how long was watched use watchDays or watchedChannels.",
+        )
+    }
+
+    /** Every text an op writes for the user to read. */
+    private fun JsonObject.texts(): List<String> = entries.flatMap { (key, value) ->
+        when (value) {
+            is JsonPrimitive -> if (key in TEXT_PROPS && value.isString) listOf(value.content) else emptyList()
+            is JsonObject -> value.texts()
+            is JsonArray -> value.filterIsInstance<JsonObject>().flatMap { it.texts() }
+        }
     }
 
     private fun Node.allIds(): List<String> = when (this) {

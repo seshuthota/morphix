@@ -56,6 +56,7 @@ class RoomSchemaV1Test {
                 "imported_watch",
                 "imported_search",
                 "watched_spans",
+                "watch_time",
             ),
             tables,
         )
@@ -537,6 +538,33 @@ class RoomSchemaV1Test {
     }
 
     @Test
+    fun `room opens a database migrated from version eight with no watch time`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "room-from-eight.db"
+        context.deleteDatabase(name)
+        val tables = schemaJson(8)["database"]!!.jsonObject["entities"]!!.jsonArray
+            .map { it.jsonObject["tableName"]!!.jsonPrimitive.content }
+        val helper = openHelper(context, name, 8, *tables.toTypedArray())
+        helper.writableDatabase.execSQL(
+            "INSERT INTO watch_history (videoId, title, durationMs, positionMs, lastWatchedAt) VALUES ('v1', 'One', 10, 5, 6)",
+        )
+        helper.close()
+
+        val database = Room.databaseBuilder(context, MorphixDatabase::class.java, name)
+            .allowMainThreadQueries()
+            .addMigrations(*MorphixDatabase.ALL_MIGRATIONS)
+            .build()
+        try {
+            assertEquals(CURRENT_VERSION, database.openHelper.readableDatabase.version)
+            assertEquals("One", database.historyDao().find("v1")?.title)
+            assertEquals(null, database.historyDao().watchTime(1, "v1"))
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun `generated database opens at the current version and serves queries`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.databaseBuilder(context, MorphixDatabase::class.java, TEST_DATABASE)
@@ -615,7 +643,7 @@ class RoomSchemaV1Test {
     }
 
     private companion object {
-        const val CURRENT_VERSION = 8
+        const val CURRENT_VERSION = 9
         const val TEST_DATABASE = "schema-test.db"
         const val MIGRATION_DATABASE = "migration-test.db"
     }

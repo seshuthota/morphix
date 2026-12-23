@@ -69,6 +69,7 @@ class LibraryEquivalenceTest {
                                 is Row.Video -> row.id
                                 is Row.Channel -> row.id
                                 is Row.Collection -> row.id
+                                is Row.Day -> row.day.toString()
                             }
                         },
                         onSelectTab = { selected = it },

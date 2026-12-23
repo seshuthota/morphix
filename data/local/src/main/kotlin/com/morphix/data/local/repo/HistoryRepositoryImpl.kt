@@ -9,6 +9,7 @@ import com.morphix.data.local.db.HistoryDao
 import com.morphix.data.local.db.MorphixDatabase
 import com.morphix.data.local.db.VideoDao
 import com.morphix.data.local.db.WatchHistoryEntity
+import com.morphix.data.local.db.WatchTimeEntity
 import com.morphix.data.local.db.WatchedSpanEntity
 import com.morphix.data.local.db.toEntity
 import com.morphix.data.local.db.toModel
@@ -93,6 +94,7 @@ class HistoryRepositoryImpl @Inject constructor(
         database.withTransaction {
             dao.delete(videoId)
             dao.clearSpans(videoId)
+            dao.clearWatchTime(videoId)
             dao.clearPartProgress(videoId)
         }
     }
@@ -101,7 +103,26 @@ class HistoryRepositoryImpl @Inject constructor(
         database.withTransaction {
             dao.clear()
             dao.clearAllSpans()
+            dao.clearAllWatchTime()
             dao.clearAllPartProgress()
+        }
+    }
+
+    override suspend fun addWatchTime(videoId: String, day: Long, playedMs: Long) = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val old = dao.watchTime(day, videoId)
+            val video = videoDao.find(videoId)
+            val seen = dao.find(videoId)
+            dao.upsertWatchTime(
+                WatchTimeEntity(
+                    day = day,
+                    videoId = videoId,
+                    channelId = video?.channelId ?: old?.channelId,
+                    channelName = video?.channelName ?: seen?.channelName ?: old?.channelName,
+                    channelUrl = video?.channelUrl ?: seen?.channelUrl ?: old?.channelUrl,
+                    playedMs = (old?.playedMs ?: 0L) + playedMs,
+                ),
+            )
         }
     }
 

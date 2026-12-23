@@ -5,6 +5,7 @@ import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.Row
 import com.morphix.core.api.WatchState
+import com.morphix.core.model.WatchDay
 import com.morphix.data.local.HeldList
 import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.RecommendationFeedbackRepository
@@ -56,7 +57,7 @@ internal class HeldLists(
     }
 
     private suspend fun today(query: Query, fetch: (Query) -> Flow<QueryState>): QueryState {
-        val day = now().minusHours(DAY_STARTS_AT).toLocalDate().toEpochDay()
+        val day = WatchDay.of(now())
         val key = MorphixJson.encodeToString(query)
         val lists = store.heldLists().filterValues { it.day == day }
         lists[key]?.let { return QueryState.Data(it.rows) }
@@ -67,10 +68,6 @@ internal class HeldLists(
         // Nothing found is not a choice for the day: the next look tries again.
         if (rows.isNotEmpty()) store.saveHeldLists(lists + (key to HeldList(day, rows)))
         return QueryState.Data(rows)
-    }
-
-    private companion object {
-        const val DAY_STARTS_AT = 4L
     }
 }
 

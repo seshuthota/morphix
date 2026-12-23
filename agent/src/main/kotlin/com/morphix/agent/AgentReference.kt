@@ -53,7 +53,11 @@ internal object AgentReference {
                 "built in, and every kind of video: for one kind (liked music) read get_capabilities(events).\n" +
                 "\"hold\":\"day\" keeps the first result until 4 in the morning, so three picks a day is " +
                 "{\"source\":\"recommended\",\"limit\":3,\"hold\":\"day\"}. " +
-                "Chapters: {\"source\":\"chapters\",\"params\":{\"videoId\":\"user.nowPlaying\"}}.",
+                "Chapters: {\"source\":\"chapters\",\"params\":{\"videoId\":\"user.nowPlaying\"}}.\n" +
+                "How much was watched: {\"source\":\"watchDays\",\"params\":{\"period\":\"week\"}} for Stat measure watchTime or " +
+                "streak and for DayBars; with filters (inCollection, titleContainsAny) only videos that match count. Top channels: " +
+                "watchedChannels. What was watched this week: history with params.period, never without. It counts from " +
+                "the day the app began to record it. A number is always a Stat, never typed into a text.",
         )
     }
 
@@ -69,10 +73,16 @@ internal object AgentReference {
                 if (params.isEmpty()) source.name else "${source.name}(${params.joinToString(",")})"
             } + ".",
         )
-        appendLine("Workflow and button actions: ${catalog.actions.joinToString { it.name }}.")
-        appendLine("Workflow events: ${catalog.events.joinToString { it.name }}.")
+        appendLine("Workflow and button actions: ${grouped(catalog.actions.map { it.name })}.")
+        appendLine("Workflow events: ${grouped(catalog.events.map { it.name })}.")
         append("List filters: ${catalog.sources.flatMap { it.filters }.map { it.name }.distinct().joinToString()}.")
     }
+
+    /** `queue.add, queue.skip, play` as `queue.{add,skip}, play`: the same names in fewer characters. */
+    internal fun grouped(names: List<String>): String =
+        names.groupBy { it.substringBefore('.', "") }.flatMap { (area, group) ->
+            if (area.isEmpty() || group.size < 2) group else listOf("$area.{${group.joinToString(",") { it.substringAfter('.') }}}")
+        }.joinToString()
 
     /** Components and containers with their props, generated from the patch schema. */
     fun components(catalog: CapabilityCatalog): String = buildString {

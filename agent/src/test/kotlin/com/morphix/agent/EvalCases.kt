@@ -181,6 +181,11 @@ object EvalCases {
                 uploadedAt = 1_700_100_000_000
             ),
         ),
+        Sources.WATCHED_CHANNELS to listOf(
+            Row.Channel("uc-kotlin", "https://youtube.com/@kotlin", "Kotlin Daily", playedMs = 7_800_000),
+            Row.Channel("uc-tech", "https://youtube.com/@techlab", "Tech Lab", playedMs = 2_400_000),
+        ),
+        Sources.WATCH_DAYS to (0..6).map { Row.Day(20_439L + it, playedMs = it * 600_000L, videoCount = it, streak = it) },
         Sources.SUBSCRIPTIONS to listOf(
             Row.Channel("uc-kotlin", "https://youtube.com/@kotlin", "Kotlin Daily", subscribedAt = 1_700_000_000_000),
             Row.Channel("uc-tech", "https://youtube.com/@techlab", "Tech Lab", subscribedAt = 1_700_100_000_000),

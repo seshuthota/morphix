@@ -211,6 +211,7 @@ private fun rowKey(row: Row): String = when (row) {
     is Row.Video -> "video_${row.itemIdentity}"
     is Row.Channel -> "channel_${row.id}"
     is Row.Collection -> "collection_${row.id}"
+    is Row.Day -> "day_${row.day}"
 }
 
 private const val MAX_EVENTS = 100

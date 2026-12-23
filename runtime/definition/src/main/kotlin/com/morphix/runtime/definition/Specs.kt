@@ -207,12 +207,28 @@ data class CollectionProgressSpec(val label: String, val style: ProgressStyle) {
     }
 }
 
-data class StatSpec(val label: String, val icon: String) {
+enum class StatMeasure { Count, WatchTime, Streak }
+
+data class StatSpec(val label: String, val icon: String, val measure: StatMeasure = StatMeasure.Count) {
     companion object {
         fun of(node: Node.Component): StatSpec {
             val p = PropReader(node, ComponentRegistry.stat)
-            return StatSpec(label = p.string("label"), icon = p.string("icon"))
+            return StatSpec(
+                label = p.string("label"),
+                icon = p.string("icon"),
+                measure = when (p.string("measure")) {
+                    "watchTime" -> StatMeasure.WatchTime
+                    "streak" -> StatMeasure.Streak
+                    else -> StatMeasure.Count
+                }
+            )
         }
+    }
+}
+
+data class DayBarsSpec(val label: String) {
+    companion object {
+        fun of(node: Node.Component) = DayBarsSpec(PropReader(node, ComponentRegistry.dayBars).string("label"))
     }
 }
 

@@ -26,8 +26,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ImportedWatchEntity::class,
         ImportedSearchEntity::class,
         WatchedSpanEntity::class,
+        WatchTimeEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class MorphixDatabase : RoomDatabase() {
@@ -62,7 +63,7 @@ abstract class MorphixDatabase : RoomDatabase() {
          * The schema version, the same as `@Database(version)` (Room's processor needs a literal
          * there; a test checks they match). A backup from a higher version cannot be restored.
          */
-        const val VERSION = 8
+        const val VERSION = 9
 
         /** v2 denormalizes the channel avatar into the feed cache. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -423,6 +424,26 @@ abstract class MorphixDatabase : RoomDatabase() {
             }
         }
 
+        /** v9 adds the time played per day and video. It starts empty: the old history has no days. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `watch_time` (
+                        `day` INTEGER NOT NULL,
+                        `videoId` TEXT NOT NULL,
+                        `channelId` TEXT,
+                        `channelName` TEXT,
+                        `channelUrl` TEXT,
+                        `playedMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`day`, `videoId`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_watch_time_videoId` ON `watch_time` (`videoId`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> =
             arrayOf(
                 MIGRATION_1_2,
@@ -432,6 +453,7 @@ abstract class MorphixDatabase : RoomDatabase() {
                 MIGRATION_5_6,
                 MIGRATION_6_7,
                 MIGRATION_7_8,
+                MIGRATION_8_9,
             )
     }
 }

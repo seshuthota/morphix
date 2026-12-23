@@ -88,7 +88,6 @@ val LocalHideBarsOnScroll = compositionLocalOf { true }
 /** The params of the screen being rendered, so inputs show what they last wrote. */
 val LocalScreenParams = compositionLocalOf<Map<String, String>> { emptyMap() }
 
-private val Gutter = 16.dp
 private const val MAX_SHOWN = 8
 
 @Composable

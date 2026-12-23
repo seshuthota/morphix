@@ -264,6 +264,12 @@ interface HistoryRepository {
 
     suspend fun clear()
 
+    /**
+     * Adds [playedMs] of the user's time to [videoId] on [day] (see `WatchDay`). Deleting a video
+     * from history or clearing history removes its time too.
+     */
+    suspend fun addWatchTime(videoId: String, day: Long, playedMs: Long)
+
     /** Stretches of [videoId] that were really played, as [start, end). */
     suspend fun spans(videoId: String): List<Pair<Long, Long>>
 

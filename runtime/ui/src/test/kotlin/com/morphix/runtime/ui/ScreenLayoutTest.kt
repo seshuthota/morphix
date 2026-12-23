@@ -23,7 +23,16 @@ internal fun data(vararg ids: String, canLoadMore: Boolean = false, loadingMore:
 internal fun list(id: String, vararg props: Pair<String, Any>) = Node.Component(
     id,
     ComponentNames.VIDEO_LIST,
-    JsonObject(props.associate { (k, v) -> k to when (v) { is Boolean -> JsonPrimitive(v); is Number -> JsonPrimitive(v); else -> JsonPrimitive(v.toString()) } }),
+    JsonObject(
+        props.associate { (k, v) ->
+            k to
+                when (v) {
+                    is Boolean -> JsonPrimitive(v)
+                    is Number -> JsonPrimitive(v)
+                    else -> JsonPrimitive(v.toString())
+                }
+        }
+    ),
     data = "src",
 )
 
@@ -41,7 +50,14 @@ class ScreenLayoutTest {
             mapOf(DefaultIds.CONTINUE_LIST to data("c1", "c2"), DefaultIds.FOR_YOU_LIST to data("f1", "f2", "f3")),
         ) as ScreenBody.Grid
         assertEquals(
-            listOf("h:continue_section", "carousel:continue_list", "h:for_you_section", "for_you_list/v:f1", "for_you_list/v:f2", "for_you_list/v:f3"),
+            listOf(
+                "h:continue_section",
+                "carousel:continue_list",
+                "h:for_you_section",
+                "for_you_list/v:f1",
+                "for_you_list/v:f2",
+                "for_you_list/v:f3"
+            ),
             body.items.map { it.key },
         )
         assertEquals(DefaultIds.FOR_YOU_LIST, body.paginatingNodeId)
@@ -49,7 +65,10 @@ class ScreenLayoutTest {
 
     @Test
     fun `section hides when every child is empty`() {
-        val body = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to data(), DefaultIds.FOR_YOU_LIST to data("f1"))) as ScreenBody.Grid
+        val body = ScreenLayout.body(
+            home,
+            mapOf(DefaultIds.CONTINUE_LIST to data(), DefaultIds.FOR_YOU_LIST to data("f1"))
+        ) as ScreenBody.Grid
         assertTrue(body.items.none { it.key == "h:continue_section" })
         // Still loading shows no empty heading, and nothing below it jumps in first.
         val loading = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to SourceState(), DefaultIds.FOR_YOU_LIST to data("f1")))
@@ -94,7 +113,10 @@ class ScreenLayoutTest {
 
     @Test
     fun `empty feed with continue watching stays a grid with an inline message`() {
-        val body = ScreenLayout.body(home, mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.FOR_YOU_LIST to data())) as ScreenBody.Grid
+        val body = ScreenLayout.body(
+            home,
+            mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.FOR_YOU_LIST to data())
+        ) as ScreenBody.Grid
         assertTrue(body.items.any { it is GridItem.Carousel })
         assertTrue(body.items.any { it is GridItem.Empty && it.nodeId == DefaultIds.FOR_YOU_LIST })
     }
@@ -148,7 +170,12 @@ class ScreenLayoutTest {
     fun `whenEmpty message shows loading, error and empty items`() {
         val node = list("l", "whenEmpty" to "message", "emptyMessage" to "Nothing yet")
         assertTrue(ScreenLayout.flatten(node, emptyMap()).single() is GridItem.Loading)
-        assertTrue(ScreenLayout.flatten(node, mapOf("l" to SourceState(hasLoaded = true, error = SourceError.Network))).single() is GridItem.Failure)
+        assertTrue(
+            ScreenLayout.flatten(
+                node,
+                mapOf("l" to SourceState(hasLoaded = true, error = SourceError.Network))
+            ).single() is GridItem.Failure
+        )
         assertEquals("Nothing yet", (ScreenLayout.flatten(node, mapOf("l" to data())).single() as GridItem.Empty).message)
     }
 
@@ -157,5 +184,42 @@ class ScreenLayoutTest {
         val sources = mapOf(DefaultIds.CONTINUE_LIST to data("x"), DefaultIds.FOR_YOU_LIST to data("x", "y"))
         val keys = (ScreenLayout.body(home, sources) as ScreenBody.Grid).items.map { it.key }
         assertEquals(keys.size, keys.toSet().size)
+    }
+
+    private fun days(vararg minutes: Long, streak: Int = 0) = minutes.mapIndexed { index, played ->
+        Row.Day(day = 20_000L - minutes.lastIndex + index, playedMs = played * 60_000, streak = streak)
+    }
+
+    @Test
+    fun `a stat shows a count, a time or a streak`() {
+        fun text(rows: List<Row>, measure: String): String {
+            val node = Node.Component("s", ComponentNames.STAT, JsonObject(mapOf("measure" to JsonPrimitive(measure))), data = "src")
+            return (ScreenLayout.flatten(node, mapOf("s" to SourceState(rows, hasLoaded = true))).single() as GridItem.StatItem).value
+        }
+        val week = days(0, 200, 0, 5, 1, 0, 134, streak = 1)
+        assertEquals("5 h 40 min", text(week, "watchTime"))
+        assertEquals("1 day", text(week, "streak"))
+        assertEquals("4", text(week, "count"))
+        assertEquals("0 min", text(emptyList(), "watchTime"))
+        assertEquals("0 days", text(emptyList(), "streak"))
+        assertEquals("2", text(listOf(video("a"), video("b")), "count"))
+    }
+
+    @Test
+    fun `day bars hide without play and become months for a year`() {
+        val bars = Node.Component("b", ComponentNames.DAY_BARS, data = "src")
+        val section = container("sec", ContainerKind.Section, bars, title = "Watched")
+        assertEquals(emptyList<GridItem>(), ScreenLayout.flatten(section, mapOf("b" to SourceState(hasLoaded = true))))
+
+        val shown = ScreenLayout.flatten(bars, mapOf("b" to SourceState(days(1, 2, 3), hasLoaded = true))).single() as GridItem.DayBarsItem
+        assertEquals(listOf(1L, 2L, 3L), shown.bars.map { it.playedMs / 60_000 })
+        assertTrue(shown.bars.all { it.label.isNotBlank() })
+
+        val month = DayBars.of(days(*LongArray(30) { 1 }))
+        assertEquals(6, month.count { it.label.isNotBlank() })
+        assertTrue(month.last().label.isNotBlank())
+        val year = DayBars.of(days(*LongArray(365) { 1 }))
+        assertTrue(year.size in 12..13)
+        assertEquals(365L, year.sumOf { it.playedMs } / 60_000)
     }
 }
