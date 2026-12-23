@@ -338,7 +338,7 @@ class ScreenController(
     private fun itemRefs(nodeId: String?): Map<String, String> {
         val plan = plans.value ?: return emptyMap()
         val query = nodeId?.let { plan.bindings[it] } ?: return emptyMap()
-        if (query.source != Sources.COLLECTION) return emptyMap()
+        if (query.source != Sources.COLLECTION && query.source != Sources.COLLECTION_CHANNELS) return emptyMap()
         val id = query.params["collectionId"] ?: return emptyMap()
         return mapOf(Refs.ITEM_COLLECTION_ID to id)
     }

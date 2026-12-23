@@ -340,6 +340,14 @@ interface CollectionRepository {
         position: Int? = null,
     ): Boolean
 
+    /** The channels in this collection, in order; live. */
+    fun channels(collectionId: String): Flow<List<ChannelSummary>>
+
+    /** Adds [channel] at the end. False when it is already there, or the collection does not exist. */
+    suspend fun addChannel(collectionId: String, channel: ChannelSummary): Boolean
+
+    suspend fun removeChannel(collectionId: String, channelId: String): Boolean
+
     /** [itemId] absent removes the whole video. */
     suspend fun removeItem(collectionId: String, videoId: String, itemId: String? = null): Boolean
 

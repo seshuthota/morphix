@@ -4,6 +4,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
 
+/** One channel of `collection.addChannels`. */
+@Serializable
+data class ChannelSpec(val id: String, val url: String? = null, val name: String? = null, val avatarUrl: String? = null)
+
 /**
  * One stretch to save. [startMs] of zero is the first moment. No [endMs] is a moment.
  * The item id is `<videoId>@<startMs>`.
@@ -196,6 +200,29 @@ sealed interface Action {
         /** The collection item. Absent means the whole video, whose item id is [videoId]. */
         val itemId: String? = null,
     ) : Action
+
+    /**
+     * Puts a channel into a collection, which makes the collection a folder of channels. [url] and
+     * [name] may be left out for a followed channel.
+     */
+    @Serializable
+    @SerialName("collection.addChannel")
+    data class CollectionAddChannel(
+        val collectionId: String,
+        val channelId: String,
+        val url: String? = null,
+        val name: String? = null,
+        val avatarUrl: String? = null,
+    ) : Action
+
+    /** Puts many channels into a collection in one step, so a sorted subscription list fits in one proposal. */
+    @Serializable
+    @SerialName("collection.addChannels")
+    data class CollectionAddChannels(val collectionId: String, val channels: List<ChannelSpec>) : Action
+
+    @Serializable
+    @SerialName("collection.removeChannel")
+    data class CollectionRemoveChannel(val collectionId: String, val channelId: String) : Action
 
     /** Likes a video, or takes the like back. It stays on the phone, in the built-in Liked collection. */
     @Serializable

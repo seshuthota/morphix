@@ -150,6 +150,25 @@ object HomeUpgrades {
         )
     }
 
+    /** Shows a folder's channels and their new videos on the Collection screen. Null when it does already, or is gone. */
+    fun channelFolders(experience: Experience): Patch? {
+        val root = experience.screen(DefaultIds.COLLECTION_SCREEN)?.takeIf { it.param(DefaultIds.COLLECTION_PARAM) != null }
+            ?.root as? Node.Container ?: return null
+        val nodes = listOf(collectionChannelList(), collectionChannelVideos())
+        val sources = collectionChannelSources()
+        val present = root.allNodes().map { it.id }.toSet()
+        val missing = nodes.filter { it.id !in present }
+        val missingSources = sources.filterKeys { it !in experience.dataSources }
+        if (missing.isEmpty() && missingSources.isEmpty()) return null
+        val list = root.children.indexOfFirst { it.id == DefaultIds.COLLECTION_LIST }.coerceAtLeast(0)
+        return Patch(
+            missingSources.map { (name, spec) -> PatchOp.SetDataSource(name, spec) } +
+                missing.mapIndexed { index, node -> PatchOp.Insert(root.id, node, list + index) }
+        )
+    }
+
+    const val CHANNEL_FOLDERS_SUMMARY = "Collections: folders show their channels and new videos"
+
     /** The screens and data sources the early demo patches added (Demo 2: tutorials, learning tracks). */
     private val DEMO_SCREENS = listOf("tutorials", "learn", "learnTrack")
     private val DEMO_SOURCES = listOf("unfinishedTutorials", "learningTracks", "trackItems")

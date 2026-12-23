@@ -11,6 +11,7 @@ import com.morphix.core.api.Row
 import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.RuleReport
+import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
 import com.morphix.core.api.WatchPeriod
 import com.morphix.core.model.BuiltInCollections
@@ -102,6 +103,9 @@ class AgentTools(
     private val seenVideos = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** Chapter times the model was shown, or that a chapters fill copied. A proposal may not invent others. */
+    /** Channels the model was shown, besides the followed ones: a folder may hold any of them. */
+    private val seenChannels = java.util.concurrent.ConcurrentHashMap<String, Row.Channel>()
+
     private val seenSpans = java.util.concurrent.ConcurrentHashMap.newKeySet<ProposalGuards.SeenSpan>()
 
     /** One kept call of the proposal being built: its ops and its (expanded) actions. */
@@ -196,7 +200,7 @@ class AgentTools(
         ),
         ToolSpec(
             LIST_USER_DATA,
-            "The user's collections (ids, names, types, counts), subscription count, or history count and watch time. " +
+            "The user's collections (ids, names, types, counts), subscribed channels, or history count and watch time. " +
                 "kind: collections, subscriptions or history.",
             params("kind" to "string"),
         ),
@@ -207,7 +211,7 @@ class AgentTools(
         ),
         ToolSpec(
             PROPOSE_CHANGES,
-            "Add to the proposal the user will see. On errors nothing from that call is kept; earlier calls stay. A call with " +
+            "Add to the proposal the user will see. A call with " +
                 "summary shows everything kept so far as one card and ends your turn. " +
                 "ops: patch ops (get_capabilities(patch)). actions: changes to the user's data or player, " +
                 "each {\"type\":...}: collection.create {id,name,collectionType?}, collection.rename " +
@@ -215,7 +219,8 @@ class AgentTools(
                 "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (chapters: all, or the first " +
                 "count), collection.addPart {collectionId?,videoId?,startMs?,endMs?,title?}, collection.addParts " +
                 "{collectionId,parts}, part.markDone {collectionId,itemId,done}, collection.removeItem " +
-                "{collectionId,videoId}, item.setField {collectionId,videoId,key,value}, player.sleep " +
+                "{collectionId,videoId}, collection.addChannels {collectionId,channels:[<name>]} (a folder), " +
+                "collection.removeChannel {collectionId,channel}, item.setField {collectionId,videoId,key,value}, player.sleep " +
                 "{minutes,mode?: pause|closeApp}, player.sleepEndOfItem, player.cancelSleep, player.audioOnly " +
                 "{enabled}, download.save {videoId?}, download.remove {videoId}, settings.set {key: " +
                 "${SETTING_LABELS.keys.joinToString("|")}, enabled}. " +
@@ -424,6 +429,7 @@ class AgentTools(
                                     put("completed", row.completedCount)
                                     val moments = row.itemCount - row.finishableCount
                                     if (moments > 0) put("moments", moments)
+                                    if (row.channelCount > 0) put("channels", row.channelCount)
                                 }
                             )
                         }
@@ -432,7 +438,11 @@ class AgentTools(
             }.toString()
         }
 
-        "subscriptions" -> buildJsonObject { put("count", rows(Query(Sources.SUBSCRIPTIONS, limit = 500)).size) }.toString()
+        "subscriptions" -> buildJsonObject {
+            val channels = followedChannels()
+            put("count", channels.size)
+            put("channels", encodeStrings(channels.map { it.name }))
+        }.toString()
 
         "history" -> buildJsonObject {
             put("count", rows(Query(Sources.HISTORY, limit = 500)).size)
@@ -483,6 +493,7 @@ class AgentTools(
                     "sample",
                     buildJsonArray {
                         state.rows.take(sampleRows).forEach { row ->
+                            if (row is Row.Channel) seenChannels[row.id] = row
                             val video = row as? Row.Video
                             if (video != null) {
                                 seenVideos[video.id] = video.title
@@ -1321,6 +1332,24 @@ class AgentTools(
         val warnings: List<DefinitionError> = emptyList(),
     )
 
+    private suspend fun followedChannels(): List<Row.Channel> =
+        rows(Query(Sources.SUBSCRIPTIONS, sort = SortSpec("name"), limit = 500)).filterIsInstance<Row.Channel>()
+
+    /**
+     * The channels named in `collection.addChannels`: a followed channel or one from a query, by name
+     * or id. The model writes names only; ids and links come from the app.
+     */
+    private suspend fun namedChannels(json: JsonObject): Pair<List<Row.Channel>, List<String>> {
+        val names = (array(json["channels"]) ?: JsonArray(emptyList())).mapNotNull { element ->
+            (element as? JsonPrimitive)?.contentOrNull ?: element.asObject()?.let { it.text("id") ?: it.text("name") }
+        } + listOfNotNull(json.text("channelId"), json.text("channel"))
+        val known = followedChannels() + seenChannels.values
+        val found = names.associateWith { name ->
+            known.firstOrNull { it.id == name } ?: known.firstOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) }
+        }
+        return found.values.filterNotNull().distinctBy { it.id } to found.filterValues { it == null }.keys.toList()
+    }
+
     /**
      * Expands `collection.addFromQuery`. Whole videos become `collection.addItem`. Rows that are
      * parts become one `collection.addParts`, so a long chapter list still fits in one proposal.
@@ -1337,6 +1366,46 @@ class AgentTools(
         }
         raw.forEachIndexed { index, element ->
             val json = element.asObject() ?: JsonObject(mapOf("type" to JsonPrimitive("?")))
+            if (json.text("type") in CHANNEL_ACTIONS) {
+                val (channels, unknown) = namedChannels(json)
+                if (unknown.isNotEmpty() || channels.isEmpty()) {
+                    problem(
+                        index,
+                        "unknown_channel",
+                        if (unknown.isEmpty()) "channels must name at least one channel." else "Not a channel you were shown: ${unknown.joinToString()}.",
+                        "Use names from list_user_data(subscriptions), or of a channel from preview_query.",
+                    )
+                    return@forEachIndexed
+                }
+                val removing = json.text("type") == "collection.removeChannel"
+                val base = mapOf("type" to JsonPrimitive(if (removing) "collection.removeChannel" else "collection.addChannels")) +
+                    json.filterKeys { it == "collectionId" }
+                if (removing) {
+                    channels.forEach {
+                        out += JsonObject(base + ("channelId" to JsonPrimitive(it.id)))
+                        origin += index
+                    }
+                } else {
+                    out += JsonObject(
+                        base + (
+                            "channels" to buildJsonArray {
+                                channels.forEach { channel ->
+                                    add(
+                                        buildJsonObject {
+                                            put("id", channel.id)
+                                            put("url", channel.url)
+                                            put("name", channel.name)
+                                            channel.avatarUrl?.let { put("avatarUrl", it) }
+                                        }
+                                    )
+                                }
+                            }
+                            )
+                    )
+                    origin += index
+                }
+                return@forEachIndexed
+            }
             if (json.text("type") != FILL_ACTION) {
                 out += json
                 origin += index
@@ -1661,6 +1730,21 @@ class AgentTools(
                     }
                 }
 
+                is Action.CollectionAddChannels -> collection(index, action.collectionId)?.let { name ->
+                    if (action.collectionId in BuiltInCollections.VIDEOS_ONLY) {
+                        problem(index, "invalid_action", "\"$name\" is for videos.", "Create a collection for the channels.")
+                    } else {
+                        actions += action
+                        lines += "Put ${action.channels.joinToString { it.name ?: it.id }} in \"$name\""
+                    }
+                }
+
+                is Action.CollectionRemoveChannel -> collection(index, action.collectionId)?.let { name ->
+                    val channel = (followedChannels() + seenChannels.values).firstOrNull { it.id == action.channelId }
+                    actions += action
+                    lines += "Take ${channel?.name ?: action.channelId} out of \"$name\""
+                }
+
                 is Action.ItemSetField -> {
                     val name = collection(index, action.collectionId)
                     val title = video(index, action.videoId)
@@ -1962,7 +2046,7 @@ class AgentTools(
 
         /** Keys a model may wrap an action's fields in; never real fields of an agent action. */
         private val WRAPPER_KEYS = setOf("args", "params", "data", "collection", "item", "payload")
-        private val ACTION_NAMES: Set<String> get() = (DATA_ACTIONS + PLAYER_ACTIONS + FILL_ACTION).toSet()
+        private val ACTION_NAMES: Set<String> get() = (DATA_ACTIONS + PLAYER_ACTIONS + FILL_ACTION + CHANNEL_ACTIONS).toSet()
         private val OP_NAMES: Set<String> get() = PATCH_OP_NAMES + setOf("add_tab", "remove_tab", "set_screen_params", SpaceBlock.OP)
         private val ACTION_TARGET = Regex("""actions\[(\d+)]""")
 
@@ -1981,6 +2065,9 @@ class AgentTools(
         private const val SAMPLE_ROWS = 5
         private const val MAX_SAMPLE_ROWS = 25
 
+        /** Actions that name channels; the app turns the names into ids. */
+        private val CHANNEL_ACTIONS = setOf("collection.addChannel", "collection.addChannels", "collection.removeChannel")
+
         /** The data actions the agent may ask for. Subscriptions, history and playback are not among them. */
         val DATA_ACTIONS = listOf(
             "collection.create",
@@ -1990,6 +2077,8 @@ class AgentTools(
             "collection.addPart",
             "collection.addParts",
             "collection.removeItem",
+            "collection.addChannels",
+            "collection.removeChannel",
             "item.setField",
             "part.markDone",
         )

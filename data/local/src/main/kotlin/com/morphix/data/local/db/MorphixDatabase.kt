@@ -27,8 +27,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ImportedSearchEntity::class,
         WatchedSpanEntity::class,
         WatchTimeEntity::class,
+        CollectionChannelEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class MorphixDatabase : RoomDatabase() {
@@ -63,7 +64,7 @@ abstract class MorphixDatabase : RoomDatabase() {
          * The schema version, the same as `@Database(version)` (Room's processor needs a literal
          * there; a test checks they match). A backup from a higher version cannot be restored.
          */
-        const val VERSION = 9
+        const val VERSION = 10
 
         /** v2 denormalizes the channel avatar into the feed cache. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -444,6 +445,29 @@ abstract class MorphixDatabase : RoomDatabase() {
             }
         }
 
+        /** v10 lets a collection hold channels. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `collection_channels` (
+                        `collectionId` TEXT NOT NULL,
+                        `channelId` TEXT NOT NULL,
+                        `url` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `avatarUrl` TEXT,
+                        `position` INTEGER NOT NULL,
+                        `addedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`collectionId`, `channelId`)
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_collection_channels_channelId` ON `collection_channels` (`channelId`)",
+                )
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> =
             arrayOf(
                 MIGRATION_1_2,
@@ -454,6 +478,7 @@ abstract class MorphixDatabase : RoomDatabase() {
                 MIGRATION_6_7,
                 MIGRATION_7_8,
                 MIGRATION_8_9,
+                MIGRATION_9_10,
             )
     }
 }

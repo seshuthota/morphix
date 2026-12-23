@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +57,8 @@ fun ChannelHeader(
     onSubscribeClick: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** A small button before Subscribe; null hides it. */
+    onAddToFolder: (() -> Unit)? = null,
 ) {
     val backAvailable = props.showBackButton && onBack != null
     Column(modifier = modifier.fillMaxWidth()) {
@@ -121,6 +125,11 @@ fun ChannelHeader(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            }
+            if (onAddToFolder != null) {
+                IconButton(onClick = onAddToFolder) {
+                    Icon(Icons.Filled.Add, contentDescription = "Add to folder")
                 }
             }
             if (props.showSubscribeButton) {

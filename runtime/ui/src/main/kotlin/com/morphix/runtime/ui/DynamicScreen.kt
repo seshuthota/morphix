@@ -89,7 +89,8 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         controller: ScreenController,
         onAddToCollection: ((Row.Video) -> Unit)? = null,
         onManageCollection: ((Row.Collection, CollectionChangeKind) -> Unit)? = null,
-        onQueue: ((Row.Video, Boolean) -> Unit)? = null
+        onQueue: ((Row.Video, Boolean) -> Unit)? = null,
+        onAddChannel: ((Row.Channel) -> Unit)? = null
     ) = RenderActions(
         onItemClick = { nodeId, row -> viewModelScope.launch { controller.itemClick(nodeId, row) } },
         onItemAction = { nodeId, index, row -> viewModelScope.launch { controller.itemAction(nodeId, index, row) } },
@@ -103,6 +104,7 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         onAddToCollection = onAddToCollection,
         onManageCollection = onManageCollection,
         onQueue = onQueue,
+        onAddChannel = onAddChannel,
         onSetNote = { nodeId, row, text -> viewModelScope.launch { controller.setNote(nodeId, row, text) } },
         onMarkPart = { nodeId, row, done -> viewModelScope.launch { controller.markPart(nodeId, row, done) } },
         showsCollection = controller::showsCollection,
@@ -127,6 +129,8 @@ fun DynamicScreen(
     onManageCollection: ((Row.Collection, CollectionChangeKind) -> Unit)? = null,
     /** "Play next" ([Boolean] true) and "Add to queue" in video menus; null hides them. */
     onQueue: ((Row.Video, Boolean) -> Unit)? = null,
+    /** "Add to folder" in channel menus and the channel header; null hides it. */
+    onAddChannel: ((Row.Channel) -> Unit)? = null,
     viewModel: DynamicScreenViewModel = if (stateOwner != null) {
         hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:${controller.screenId}:${controller.params}")
     } else {
@@ -145,7 +149,7 @@ fun DynamicScreen(
     }
     ScreenContent(
         snapshot = snapshot,
-        actions = viewModel.actions(controller, onAddToCollection, onManageCollection, onQueue),
+        actions = viewModel.actions(controller, onAddToCollection, onManageCollection, onQueue, onAddChannel),
         onRefresh = controller::refresh,
         onLoadMore = controller::loadMore,
         modifier = modifier,

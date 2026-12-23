@@ -275,6 +275,14 @@ object QueryValidator {
                 "Omit the filter or pass a real id."
             )
         }
+        if (filters.channelInCollection != null && filters.channelInCollection.isBlank()) {
+            errors += error(
+                QueryErrorCodes.INVALID_FILTER,
+                "filters.channelInCollection",
+                "channelInCollection needs a collection id.",
+                "Omit the filter or pass a real id."
+            )
+        }
         if (filters.titleContainsAny.any { it.isBlank() } || filters.titleContainsNone.any { it.isBlank() }) {
             errors += error(
                 QueryErrorCodes.INVALID_FILTER,

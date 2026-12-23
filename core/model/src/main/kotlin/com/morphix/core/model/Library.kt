@@ -16,6 +16,9 @@ object BuiltInCollections {
     const val MOMENTS = "moments"
     const val MOMENTS_NAME = "Moments"
 
+    /** These hold videos and moments, never channels. */
+    val VIDEOS_ONLY = setOf(LIKED, MOMENTS)
+
     /** The core refuses to delete these, so nothing should offer it. */
     fun isBuiltIn(id: String): Boolean = id == LIKED || id == MOMENTS
 }

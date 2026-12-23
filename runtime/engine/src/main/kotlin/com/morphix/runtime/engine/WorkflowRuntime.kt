@@ -484,6 +484,8 @@ class WorkflowRuntime(
         CollectionChange.ItemAdded -> "itemAdded"
         CollectionChange.ItemRemoved -> "itemRemoved"
         CollectionChange.ItemMoved -> "itemMoved"
+        CollectionChange.ChannelAdded -> "channelAdded"
+        CollectionChange.ChannelRemoved -> "channelRemoved"
     }
 
     private companion object {

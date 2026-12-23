@@ -47,6 +47,7 @@ import com.morphix.core.api.RejectCodes
 import com.morphix.core.api.Row
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
+import com.morphix.core.model.BuiltInCollections
 import com.morphix.runtime.definition.CollectionType
 import com.morphix.runtime.engine.DefinitionEngine
 import com.morphix.runtime.ui.itemCountText
@@ -94,6 +95,22 @@ class AddToCollectionViewModel @Inject constructor(
         }
     }
 
+    fun addChannel(channel: Row.Channel, collectionId: String, onDone: () -> Unit) {
+        viewModelScope.launch { putChannel(channel, collectionId, onDone) }
+    }
+
+    private suspend fun putChannel(channel: Row.Channel, collectionId: String, onDone: () -> Unit) {
+        val action = Action.CollectionAddChannel(collectionId, channel.id, channel.url, channel.name, channel.avatarUrl)
+        when (val result = core.perform(action)) {
+            is ActionResult.Ok -> {
+                _message.value = "Added to folder"
+                onDone()
+            }
+
+            is ActionResult.Rejected -> _message.value = "Could not add: ${result.message}"
+        }
+    }
+
     private suspend fun addParts(collectionId: String, parts: List<ChapterDraft>, onDone: () -> Unit) {
         for (part in parts) {
             val result = core.perform(
@@ -114,7 +131,14 @@ class AddToCollectionViewModel @Inject constructor(
         onDone()
     }
 
-    fun createAndAdd(videoId: String, name: String, type: String?, parts: List<ChapterDraft>?, onDone: () -> Unit) {
+    fun createAndAdd(
+        videoId: String,
+        name: String,
+        type: String?,
+        parts: List<ChapterDraft>?,
+        channel: Row.Channel?,
+        onDone: () -> Unit,
+    ) {
         val clean = name.trim()
         if (clean.isEmpty()) {
             _message.value = "Give the collection a name"
@@ -126,6 +150,8 @@ class AddToCollectionViewModel @Inject constructor(
                     val id = result.createdId
                     if (id == null) {
                         _message.value = "Collection created, but no id came back"
+                    } else if (channel != null) {
+                        putChannel(channel, id, onDone)
                     } else {
                         add(videoId, id, parts, onDone)
                     }
@@ -144,6 +170,11 @@ class AddToCollectionViewModel @Inject constructor(
 /** One chapter to save. [endMs] null is the last chapter when the video length is unknown. */
 data class ChapterDraft(val videoId: String, val startMs: Long, val endMs: Long?, val title: String)
 
+/** The sheet for a channel: the picked collection becomes a folder that holds it. */
+@Composable
+fun AddToFolderSheet(channel: Row.Channel, onDismiss: () -> Unit) =
+    AddToCollectionSheet(videoId = "", onDismiss = onDismiss, channel = channel)
+
 /**
  * Native "Add to collection" sheet (plan §4.4). Reachable from every video card's overflow menu
  * and from the video screen, so adding a video never depends on the definition.
@@ -154,9 +185,11 @@ fun AddToCollectionSheet(
     videoId: String,
     onDismiss: () -> Unit,
     parts: List<ChapterDraft>? = null,
+    channel: Row.Channel? = null,
     viewModel: AddToCollectionViewModel = hiltViewModel(),
 ) {
-    val collections by viewModel.collections.collectAsStateWithLifecycle()
+    val all by viewModel.collections.collectAsStateWithLifecycle()
+    val collections = if (channel == null) all else all.filterNot { it.id in BuiltInCollections.VIDEOS_ONLY }
     val types by viewModel.types.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -166,6 +199,7 @@ fun AddToCollectionSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             val heading = when {
+                channel != null -> "Add ${channel.name} to a folder"
                 parts == null -> "Add to collection"
                 parts.size > 1 -> "Save all chapters"
                 else -> "Save to collection"
@@ -183,7 +217,13 @@ fun AddToCollectionSheet(
                 items(collections, key = { it.id }) { collection ->
                     Row(
                         modifier = Modifier.fillMaxWidth()
-                            .clickable { viewModel.add(videoId, collection.id, parts) { onDismiss() } }
+                            .clickable {
+                                if (channel != null) {
+                                    viewModel.addChannel(channel, collection.id) { onDismiss() }
+                                } else {
+                                    viewModel.add(videoId, collection.id, parts) { onDismiss() }
+                                }
+                            }
                             .padding(vertical = 12.dp)
                             .testTag("collection-pick:${collection.id}"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -224,12 +264,12 @@ fun AddToCollectionSheet(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("New collection") },
+                    label = { Text(if (channel == null) "New collection" else "New folder") },
                     singleLine = true,
                     modifier = Modifier.weight(1f).testTag("collection-new-name"),
                 )
                 Button(
-                    onClick = { viewModel.createAndAdd(videoId, name, selectedType, parts) { onDismiss() } },
+                    onClick = { viewModel.createAndAdd(videoId, name, selectedType, parts, channel) { onDismiss() } },
                     enabled = name.isNotBlank(),
                     modifier = Modifier.testTag("collection-create"),
                 ) {

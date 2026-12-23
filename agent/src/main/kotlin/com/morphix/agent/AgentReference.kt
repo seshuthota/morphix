@@ -53,6 +53,8 @@ internal object AgentReference {
                 "built in, and every kind of video: for one kind (liked music) read get_capabilities(events).\n" +
                 "\"hold\":\"day\" keeps the first result until 4 in the morning, so three picks a day is " +
                 "{\"source\":\"recommended\",\"limit\":3,\"hold\":\"day\"}. " +
+                "A folder of channels is a collection filled with collection.addChannels, which its own screen shows; new videos of its " +
+                "channels anywhere else: {\"source\":\"feed\",\"filters\":{\"channelInCollection\":\"tech\"}}.\n" +
                 "Chapters: {\"source\":\"chapters\",\"params\":{\"videoId\":\"user.nowPlaying\"}}.\n" +
                 "How much was watched: {\"source\":\"watchDays\",\"params\":{\"period\":\"week\"}} for Stat measure watchTime or " +
                 "streak and for DayBars; with filters (inCollection, titleContainsAny) only videos that match count. Top channels: " +

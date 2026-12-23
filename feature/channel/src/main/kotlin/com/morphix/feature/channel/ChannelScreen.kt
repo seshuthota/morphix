@@ -22,6 +22,7 @@ import com.morphix.core.designsystem.component.ErrorState
 import com.morphix.core.designsystem.component.LoadingState
 import com.morphix.core.designsystem.component.VideoCard
 import com.morphix.core.designsystem.component.VideoCardProps
+import com.morphix.core.model.ChannelSummary
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
@@ -33,6 +34,8 @@ fun ChannelScreen(
     modifier: Modifier = Modifier,
     /** Entries for a video's ⋮ menu (queue, collection); empty hides the menu. */
     videoMenu: (videoId: String) -> List<Pair<String, () -> Unit>> = { emptyList() },
+    /** Opens the folder picker for this channel; null hides the button. */
+    onAddToFolder: ((ChannelSummary) -> Unit)? = null,
     viewModel: ChannelViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -48,6 +51,7 @@ fun ChannelScreen(
         onLoadMore = viewModel::loadMore,
         modifier = modifier,
         videoMenu = videoMenu,
+        onAddToFolder = onAddToFolder,
     )
 }
 
@@ -62,6 +66,8 @@ internal fun ChannelContent(
     modifier: Modifier = Modifier,
     /** Entries for a video's ⋮ menu (queue, collection); empty hides the menu. */
     videoMenu: (videoId: String) -> List<Pair<String, () -> Unit>> = { emptyList() },
+    /** Opens the folder picker for this channel; null hides the button. */
+    onAddToFolder: ((ChannelSummary) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
 
@@ -94,6 +100,7 @@ internal fun ChannelContent(
                             isSubscribed = state.isSubscribed,
                             onSubscribeClick = onToggleSubscription,
                             onBack = onBack,
+                            onAddToFolder = onAddToFolder?.let { add -> { add(state.channel) } },
                         )
                     }
                     items(state.videos, key = { it.id }, contentType = { "video" }) { video ->

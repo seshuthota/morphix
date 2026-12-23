@@ -19,6 +19,7 @@ object Sources {
     const val HIDDEN_VIDEOS = "hiddenVideos"
     const val HIDDEN_CHANNELS = "hiddenChannels"
     const val CHAPTERS = "chapters"
+    const val COLLECTION_CHANNELS = "collectionChannels"
     const val WATCHED_CHANNELS = "watchedChannels"
     const val WATCH_DAYS = "watchDays"
 
@@ -37,6 +38,7 @@ object Sources {
         HIDDEN_VIDEOS,
         HIDDEN_CHANNELS,
         CHAPTERS,
+        COLLECTION_CHANNELS,
         WATCHED_CHANNELS,
         WATCH_DAYS,
     )
@@ -155,6 +157,8 @@ data class VideoFilters(
     val channelNotIn: List<String> = emptyList(),
     /** Only rows whose channel is in this live set. */
     val channelSet: ChannelSet? = null,
+    /** Only rows whose channel is in this collection (a folder of channels). Live, like [channelSet]. */
+    val channelInCollection: String? = null,
     val uploadedWithinDays: Int? = null,
     val watchState: WatchState? = null,
     /** Only rows that belong to this collection. */
@@ -173,6 +177,7 @@ data class VideoFilters(
             channelIn.isEmpty() &&
             channelNotIn.isEmpty() &&
             channelSet == null &&
+            channelInCollection == null &&
             uploadedWithinDays == null &&
             watchState == null &&
             inCollection == null &&
@@ -189,6 +194,7 @@ data class VideoFilters(
         if (channelIn.isNotEmpty()) add("channelIn")
         if (channelNotIn.isNotEmpty()) add("channelNotIn")
         if (channelSet != null) add("channelSet")
+        if (channelInCollection != null) add("channelInCollection")
         if (uploadedWithinDays != null) add("uploadedWithinDays")
         if (watchState != null) add("watchState")
         if (inCollection != null) add("inCollection")

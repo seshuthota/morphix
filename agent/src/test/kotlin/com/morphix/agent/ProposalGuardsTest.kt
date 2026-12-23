@@ -496,4 +496,30 @@ class ProposalGuardsTest {
         assertNull(ProposalGuards.missingPeriod(history(""), "Show my history as a grid"))
         assertNull(ProposalGuards.missingPeriod(history(""","filters":{"watchState":"inProgress"}"""), request))
     }
+
+    // Channel folders ------------------------------------------------------------------------------
+
+    @Test
+    fun `channels go into a folder by name, and a name the app does not know is refused`() = runTest {
+        val channels = listOf(
+            Row.Channel("uc-tech", "https://youtube.com/@techlab", "Tech Lab"),
+            Row.Channel("uc-cook", "https://youtube.com/@cook", "Kitchen Lab"),
+        )
+        val folders = AgentTools(FakeCore(mapOf(Sources.SUBSCRIPTIONS to channels)), { defaultExperience() }).also { it.beginRequest() }
+        val request = "Put my tech channels in a folder."
+        val listed = folders.call("list_user_data", """{"kind":"subscriptions"}""", request)
+        assertTrue("Tech Lab" in listed.content && "uc-tech" !in listed.content, listed.content)
+        fun change(vararg names: String): String {
+            val list = names.joinToString { "\"$it\"" }
+            return """{"actions":[{"type":"collection.create","id":"tech","name":"Tech"},
+                {"type":"collection.addChannels","collectionId":"tech","channels":[$list]}],"summary":"Tech folder"}"""
+        }
+
+        val refused = folders.call("propose_changes", change("tech lab", "Unbox It"), request)
+        assertTrue("unknown_channel" in refused.content && "Unbox It" in refused.content, refused.content)
+        val done = folders.call("propose_changes", change("tech lab"), request)
+        val added = assertNotNull(done.actions, done.content).actions.filterIsInstance<Action.CollectionAddChannels>().single()
+        assertEquals(listOf("uc-tech"), added.channels.map { it.id })
+        assertEquals("https://youtube.com/@techlab", added.channels.single().url)
+    }
 }

@@ -54,6 +54,11 @@ object DefaultIds {
     const val COLLECTION_PROGRESS = "collection_progress"
     const val COLLECTION_LIST = "collection_items"
     const val COLLECTION_ITEMS_SOURCE = "collectionItems"
+    const val COLLECTION_CHANNEL_LIST = "collection_channels"
+    const val COLLECTION_CHANNEL_SECTION = "collection_channel_section"
+    const val COLLECTION_CHANNEL_VIDEOS = "collection_channel_videos"
+    const val COLLECTION_CHANNELS_SOURCE = "collectionChannels"
+    const val COLLECTION_CHANNEL_VIDEOS_SOURCE = "collectionChannelVideos"
 
     const val WORKFLOW_AUTOPLAY = "autoplayNext"
     const val WORKFLOW_AUTOPLAY_RELATED = "autoplayRelated"
@@ -143,6 +148,7 @@ fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenS
             sort = SortSpec("position"),
             limit = 100
         ),
+        *collectionChannelSources().toList().toTypedArray(),
         DefaultIds.COLLECTION_ITEMS_SOURCE to QuerySpec(
             source = Sources.COLLECTION,
             params = mapOf(
@@ -470,6 +476,8 @@ fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenS
                         props = buildJsonObject { put("label", "Watched") },
                         data = DefaultIds.COLLECTION_ITEMS_SOURCE
                     ),
+                    collectionChannelList(),
+                    collectionChannelVideos(),
                     Node.Component(
                         id = DefaultIds.COLLECTION_LIST,
                         component = ComponentNames.VIDEO_LIST,
@@ -477,7 +485,7 @@ fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenS
                             put("layout", "list")
                             put("cardStyle", "compact")
                             put("whenEmpty", "message")
-                            put("emptyMessage", "This collection is empty.")
+                            put("emptyMessage", "No videos saved here.")
                         },
                         data = DefaultIds.COLLECTION_ITEMS_SOURCE,
                         itemActions = listOf(
@@ -535,3 +543,63 @@ private val homeCategories: List<HomeCategory>
         HomeCategory("live", "Live", "live"),
         HomeCategory("gaming", "Gaming", "gaming")
     )
+
+/** The channels of a folder, at the top of the Collection screen. A collection without any does not show it. */
+fun collectionChannelList() = Node.Component(
+    id = DefaultIds.COLLECTION_CHANNEL_LIST,
+    component = ComponentNames.CHANNEL_LIST,
+    props = buildJsonObject {
+        put("maxItems", 50)
+        put("showSubscriberCount", false)
+        put("whenEmpty", "hide")
+    },
+    data = DefaultIds.COLLECTION_CHANNELS_SOURCE,
+    itemActions = listOf(
+        ItemAction(
+            "Remove from folder",
+            ActionSpec(
+                "collection.removeChannel",
+                buildJsonObject {
+                    putJsonObject("collectionId") { put("ref", Refs.ITEM_COLLECTION_ID) }
+                    putJsonObject("channelId") { put("ref", "item.id") }
+                }
+            )
+        )
+    )
+)
+
+/** New videos of a folder's channels, under them. */
+fun collectionChannelVideos() = Node.Container(
+    id = DefaultIds.COLLECTION_CHANNEL_SECTION,
+    kind = ContainerKind.Section,
+    title = "New from these channels",
+    children = listOf(
+        Node.Component(
+            id = DefaultIds.COLLECTION_CHANNEL_VIDEOS,
+            component = ComponentNames.VIDEO_LIST,
+            props = buildJsonObject {
+                put("cardStyle", "compact")
+                put("maxItems", 30)
+                put("whenEmpty", "hide")
+            },
+            data = DefaultIds.COLLECTION_CHANNEL_VIDEOS_SOURCE
+        )
+    )
+)
+
+/** The data sources [collectionChannelList] and [collectionChannelVideos] show. */
+fun collectionChannelSources(): Map<String, QuerySpec> {
+    val param = "${ScreenParamRefs.PREFIX}${DefaultIds.COLLECTION_PARAM}"
+    return mapOf(
+        DefaultIds.COLLECTION_CHANNELS_SOURCE to QuerySpec(
+            source = Sources.COLLECTION_CHANNELS,
+            params = mapOf("collectionId" to buildJsonObject { put("ref", param) }),
+            limit = 50
+        ),
+        DefaultIds.COLLECTION_CHANNEL_VIDEOS_SOURCE to QuerySpec(
+            source = Sources.FEED,
+            filters = VideoFilters(channelInCollection = param),
+            limit = 30
+        )
+    )
+}

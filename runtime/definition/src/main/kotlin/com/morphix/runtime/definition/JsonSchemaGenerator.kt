@@ -529,7 +529,7 @@ object JsonSchemaGenerator {
 
                 "channelSet" -> enumOf(listOf("mostWatched", "neverWatched", "subscribed"))
 
-                "inCollection" -> type("string")
+                "inCollection", "channelInCollection" -> type("string")
 
                 "fieldEquals" -> buildJsonObject {
                     put("type", "object")

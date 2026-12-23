@@ -405,7 +405,7 @@ internal class RemoteQueryRunner(
     private suspend fun rows(items: List<RemoteItem>, query: Query): List<Row> {
         if (items.isEmpty()) return emptyList()
         val videos = items.filterIsInstance<RemoteItem.Video>().map { it.item }
-        val channels = query.filters.channelSet?.let { live?.channels(it)?.first() }
+        val accepts = live?.channels(query.filters)?.first()
         val snapshots = historyRepository.watchStates(videos.map { it.id })
         val contained = query.filters.inCollection?.let { collectionId ->
             collectionRepository.containedVideoIds(collectionId, videos.map { it.id })
@@ -419,7 +419,7 @@ internal class RemoteQueryRunner(
                     val snapshot = if (item.part == null) snapshots[item.item.id] else null
                     val row = item.item.toRow(snapshot, item.reason).copy(itemId = item.itemId, part = item.part)
                     row.takeIf {
-                        it.passes(query.filters, contained) && channels?.accepts(it.channelId, it.channelName) != false
+                        it.passes(query.filters, contained) && accepts?.invoke(it.channelId, it.channelName) != false
                     }
                 }
             }

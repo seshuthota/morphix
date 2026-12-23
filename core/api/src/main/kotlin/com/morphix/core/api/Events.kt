@@ -24,6 +24,12 @@ enum class CollectionChange {
 
     @SerialName("itemMoved")
     ItemMoved,
+
+    @SerialName("channelAdded")
+    ChannelAdded,
+
+    @SerialName("channelRemoved")
+    ChannelRemoved,
 }
 
 /**

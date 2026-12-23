@@ -130,6 +130,22 @@ data class CollectionItemEntity(
     val watchedMs: Long = 0,
 )
 
+/** A channel in a collection, which makes the collection a folder of channels. */
+@Entity(
+    tableName = "collection_channels",
+    primaryKeys = ["collectionId", "channelId"],
+    indices = [Index(value = ["channelId"])],
+)
+data class CollectionChannelEntity(
+    val collectionId: String,
+    val channelId: String,
+    val url: String,
+    val name: String,
+    val avatarUrl: String?,
+    val position: Int,
+    val addedAt: Long,
+)
+
 /** A typed value attached to one collection item, whole video or part. */
 @Entity(
     tableName = "item_fields",

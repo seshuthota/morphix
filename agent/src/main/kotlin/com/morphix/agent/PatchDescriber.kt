@@ -116,6 +116,8 @@ object PatchDescriber {
                     CollectionChange.ItemAdded -> "a video was added"
                     CollectionChange.ItemRemoved -> "a video was removed"
                     CollectionChange.ItemMoved -> "a video was moved"
+                    CollectionChange.ChannelAdded -> "a channel was added"
+                    CollectionChange.ChannelRemoved -> "a channel was removed"
                     else -> "the collection was ${condition.change.name.lowercase()}"
                 }
 

@@ -82,6 +82,7 @@ private val videoFilters = listOf(
         "channelSet",
         "mostWatched, neverWatched or subscribed: channels by what the user does; follows them as they watch.",
     ),
+    FilterCapability("channelInCollection", "Keep rows whose channel is in this collection id (a folder of channels)."),
     FilterCapability("uploadedWithinDays", "Keep rows uploaded in the last N days; unknown dates fail."),
     FilterCapability("watchState", "unwatched, inProgress or completed."),
     FilterCapability("inCollection", "Keep rows that belong to this collection id."),
@@ -205,7 +206,16 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         optionalParams = listOf("type", "parentId"),
         sorts = collectionsSorts,
         maxLimit = 500,
-        description = "User collections with item and completed counts. Live from Room; request up to 500 rows per observation, no cursor.",
+        description = "User collections with item, channel and completed counts. Live from Room; at most 500 rows, no cursor.",
+    ),
+    SourceCapability(
+        name = Sources.COLLECTION_CHANNELS,
+        kind = SourceKind.Local,
+        rowTypes = listOf(RowType.Channel),
+        requiredParams = listOf("collectionId"),
+        maxLimit = 500,
+        description = "The channels in one collection (a folder), in the order they were added. For their " +
+            "videos use feed (followed channels only) with filters.channelInCollection. Live from Room; no cursor.",
     ),
     SourceCapability(
         name = Sources.SUBSCRIPTIONS,
@@ -499,6 +509,26 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "Remove a video, or one part of it, from a collection.",
     ),
     ActionCapability(
+        "collection.addChannel",
+        listOf(
+            ParamCapability("collectionId", "string"),
+            ParamCapability("channelId", "string"),
+            ParamCapability("url", "string", required = false),
+            ParamCapability("name", "string", required = false),
+        ),
+        "Put a channel into a collection, as in a folder. A channel the user does not follow needs url and name.",
+    ),
+    ActionCapability(
+        "collection.addChannels",
+        listOf(ParamCapability("collectionId", "string"), ParamCapability("channels", "array")),
+        "Put many channels into a collection in one step.",
+    ),
+    ActionCapability(
+        "collection.removeChannel",
+        listOf(ParamCapability("collectionId", "string"), ParamCapability("channelId", "string")),
+        "Take a channel out of a collection; the subscription stays.",
+    ),
+    ActionCapability(
         "video.like",
         listOf(
             ParamCapability("videoId", "string"),
@@ -622,7 +652,7 @@ private fun defaultEvents(): List<EventCapability> = listOf(
             ParamCapability(
                 "change",
                 "enum",
-                values = listOf("created", "renamed", "deleted", "itemAdded", "itemRemoved", "itemMoved"),
+                values = listOf("created", "renamed", "deleted", "itemAdded", "itemRemoved", "itemMoved", "channelAdded", "channelRemoved"),
             ),
             ParamCapability("videoId", "string", required = false, description = "The video added, removed or moved."),
             ParamCapability("itemId", "string", required = false, description = "The collection item, when one changed."),

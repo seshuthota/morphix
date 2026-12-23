@@ -112,7 +112,9 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             "item_fields"
         )
 
-        Sources.COLLECTIONS -> arrayOf("collections", "collection_items", "watch_history")
+        Sources.COLLECTIONS -> arrayOf("collections", "collection_items", "collection_channels", "watch_history")
+
+        Sources.COLLECTION_CHANNELS -> arrayOf("collection_channels", "subscriptions")
 
         Sources.SUBSCRIPTIONS -> arrayOf("subscriptions")
 
@@ -131,6 +133,7 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             Sources.COLLECTION -> collectionSql(query, limit)
             Sources.COLLECTIONS -> collectionsSql(query, limit)
             Sources.SUBSCRIPTIONS -> subscriptionsSql(query, limit)
+            Sources.COLLECTION_CHANNELS -> collectionChannelsSql(query, limit)
             Sources.HIDDEN_VIDEOS -> hiddenVideosSql(limit)
             Sources.HIDDEN_CHANNELS -> hiddenChannelsSql(limit)
             Sources.WATCHED_CHANNELS, Sources.WATCH_DAYS -> watchTimeSql(query)
@@ -182,7 +185,7 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         val rows = mutableListOf<Row>()
         while (moveToNext()) {
             rows += when (source) {
-                Sources.SUBSCRIPTIONS -> Row.Channel(
+                Sources.SUBSCRIPTIONS, Sources.COLLECTION_CHANNELS -> Row.Channel(
                     id = string("id"),
                     url = string("url"),
                     name = string("name"),
@@ -211,7 +214,8 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                     itemCount = int("itemCount"),
                     completedCount = int("completedCount"),
                     createdAt = long("createdAt"),
-                    finishableCount = int("finishableCount")
+                    finishableCount = int("finishableCount"),
+                    channelCount = int("channelCount")
                 )
 
                 else -> readVideo()
@@ -556,6 +560,7 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                        c.position AS position,
                        c.createdAt AS createdAt,
                        (SELECT COUNT(*) FROM collection_items ci WHERE ci.collectionId = c.id) AS itemCount,
+                       (SELECT COUNT(*) FROM collection_channels cc WHERE cc.collectionId = c.id) AS channelCount,
                        (SELECT COUNT(*) FROM collection_items ci
                          WHERE ci.collectionId = c.id
                            AND (ci.startMs IS NULL OR ci.endMs IS NOT NULL)) AS finishableCount,
@@ -643,6 +648,20 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         }
         return Sql(sql, listOf(limit))
     }
+
+    private fun collectionChannelsSql(query: Query, limit: Int) = Sql(
+        """
+        SELECT cc.channelId AS id, cc.url AS url, cc.name AS name,
+               COALESCE(s.avatarUrl, cc.avatarUrl) AS avatarUrl,
+               s.subscribedAt AS subscribedAt, NULL AS subscriberCount
+        FROM collection_channels cc
+        LEFT JOIN subscriptions s ON s.channelId = cc.channelId
+        WHERE cc.collectionId = ?
+        ORDER BY cc.position ASC
+        LIMIT ?
+        """.trimIndent(),
+        listOf(query.params["collectionId"].orEmpty(), limit),
+    )
 
     /**
      * Done items over items that can be done. A whole video is done from watch history. A part is

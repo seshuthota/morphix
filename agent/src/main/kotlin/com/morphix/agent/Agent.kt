@@ -414,8 +414,8 @@ class Agent(
             - A topic space with one add_space op: a tab to learn or follow a topic, and its
               collection. A list of videos the user already has (unfinished, short, from history) is
               a data source with filters instead, not a space.
-            - Actions to confirm: collections, the player, downloads and settings (skip, community,
-              picture, autoplay, pause).
+            - Actions to confirm: collections (also folders of channels), player, downloads, settings
+              (skip, community, picture, autoplay, pause).
             ${AgentReference.names(CapabilityCatalog.Default).prependIndent("            ").trimStart()}
             Not possible: notifications, scheduled actions, sources not
             in get_capabilities(sources), editing YouTube (likes and "Watch later" are Morphix's own).
@@ -441,8 +441,8 @@ class Agent(
             2. A part is one thing the user asked for, in their words ("progress", "saved videos"), not
                a build step.
             3. Build the parts with propose_changes calls WITHOUT summary: each call carries the ops
-               and/or actions for one part and "part":"<that part's id>" (a part may take several
-               calls). Each call is checked at once and kept; later calls can use the ids earlier ones
+               and/or actions for one part and "part":"<that part's id>" (or several calls).
+               Each call is checked at once and kept; later calls can use the ids earlier ones
                added. If a call returns errors, fix it as the hints say and resend it; kept parts stay
                kept, so never send them twice. Each result lists the request's open parts by number:
                use the numbers as part ids and build them in turn.
@@ -471,8 +471,6 @@ class Agent(
             ...") is ONE add_space op: pick its sections from the menu in get_capabilities(patch), send it
             in one call with no summary, then build any part it does not cover, then the summary with
             the checklist. Never assemble a workspace from separate collections, screens and workflows.
-
-            Changing the definition never deletes the user's collections, history or subscriptions.
         """.trimIndent()
     }
 }

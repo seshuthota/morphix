@@ -245,7 +245,8 @@ internal fun RenderedChannelHeader(nodeId: String, row: DataRow.Channel, spec: C
                 description = row.description.takeIf { spec.showDescription }
             ),
             isSubscribed = row.subscribedAt != null,
-            onSubscribeClick = { actions.onToggleSubscription(row) }
+            onSubscribeClick = { actions.onToggleSubscription(row) },
+            onAddToFolder = actions.onAddChannel?.let { add -> { add(row) } }
         )
     }
 }

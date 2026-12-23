@@ -580,6 +580,22 @@ collection.
       },
       "limit": 100
     },
+    "collectionChannels": {
+      "source": "collectionChannels",
+      "params": {
+        "collectionId": {
+          "ref": "screen.param.collectionId"
+        }
+      },
+      "limit": 50
+    },
+    "collectionChannelVideos": {
+      "source": "feed",
+      "filters": {
+        "channelInCollection": "screen.param.collectionId"
+      },
+      "limit": 30
+    },
     "collectionItems": {
       "source": "collection",
       "params": {
@@ -1046,13 +1062,59 @@ collection.
           },
           {
             "type": "component",
+            "id": "collection_channels",
+            "component": "ChannelList",
+            "props": {
+              "maxItems": 50,
+              "showSubscriberCount": false,
+              "whenEmpty": "hide"
+            },
+            "data": "collectionChannels",
+            "itemActions": [
+              {
+                "label": "Remove from folder",
+                "action": {
+                  "action": "collection.removeChannel",
+                  "args": {
+                    "collectionId": {
+                      "ref": "item.collectionId"
+                    },
+                    "channelId": {
+                      "ref": "item.id"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "collection_channel_section",
+            "kind": "section",
+            "title": "New from these channels",
+            "children": [
+              {
+                "type": "component",
+                "id": "collection_channel_videos",
+                "component": "VideoList",
+                "props": {
+                  "cardStyle": "compact",
+                  "maxItems": 30,
+                  "whenEmpty": "hide"
+                },
+                "data": "collectionChannelVideos"
+              }
+            ]
+          },
+          {
+            "type": "component",
             "id": "collection_items",
             "component": "VideoList",
             "props": {
               "layout": "list",
               "cardStyle": "compact",
               "whenEmpty": "message",
-              "emptyMessage": "This collection is empty."
+              "emptyMessage": "No videos saved here."
             },
             "data": "collectionItems",
             "itemActions": [

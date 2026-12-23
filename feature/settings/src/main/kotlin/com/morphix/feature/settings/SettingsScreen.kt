@@ -267,6 +267,7 @@ fun SettingsScreen(
                 onUpgradeHome = viewModel::upgradeHome,
                 onGroupHistoryByDate = viewModel::groupHistoryByDate,
                 onRemoveDemoScreens = viewModel::removeDemoScreens,
+                onAddChannelFolders = viewModel::addChannelFolders,
                 onUseLayoutSearchAndChannel = viewModel::useLayoutSearchAndChannel
             )
             SuggestionsSection(
@@ -684,6 +685,7 @@ internal fun ForYouSection(
     onUpgradeHome: () -> Unit = {},
     onGroupHistoryByDate: () -> Unit = {},
     onRemoveDemoScreens: () -> Unit = {},
+    onAddChannelFolders: () -> Unit = {},
     onUseLayoutSearchAndChannel: () -> Unit = {}
 ) {
     SettingsSection("For you")
@@ -833,6 +835,16 @@ internal fun ForYouSection(
             },
             trailingContent = { TextButton(onClick = onUseLayoutSearchAndChannel) { Text("Use") } },
             modifier = Modifier.testTag("search-channel-upgrade")
+        )
+    }
+    if (state.channelFoldersAvailable) {
+        ListItem(
+            headlineContent = { Text("Channel folders") },
+            supportingContent = {
+                Text("A collection that holds channels shows them and their new videos. Undo from the ⋮ menu.")
+            },
+            trailingContent = { TextButton(onClick = onAddChannelFolders) { Text("Add") } },
+            modifier = Modifier.testTag("channel-folders-upgrade")
         )
     }
     if (state.demoCleanupAvailable) {

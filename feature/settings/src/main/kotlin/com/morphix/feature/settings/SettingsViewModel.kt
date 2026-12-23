@@ -213,7 +213,8 @@ class SettingsViewModel @Inject constructor(
                 home = experience?.let(HomeUpgrades::forYouMainFeed) != null,
                 historyByDate = experience?.let(HomeUpgrades::historyByDate) != null,
                 demoCleanup = experience?.let(HomeUpgrades::removeDemoScreens) != null,
-                searchAndChannel = experience?.let(SearchAndChannel::upgrade) != null
+                searchAndChannel = experience?.let(SearchAndChannel::upgrade) != null,
+                channelFolders = experience?.let(HomeUpgrades::channelFolders) != null
             )
         },
         importedHistory.batches
@@ -223,6 +224,7 @@ class SettingsViewModel @Inject constructor(
             historyByDateAvailable = offers.historyByDate,
             demoCleanupAvailable = offers.demoCleanup,
             searchAndChannelAvailable = offers.searchAndChannel,
+            channelFoldersAvailable = offers.channelFolders,
             aiLabels = settings.aiInterestLabels,
             pauseHistory = settings.pauseHistory,
             pauseLearning = settings.pauseLearning,
@@ -388,6 +390,14 @@ class SettingsViewModel @Inject constructor(
         HomeUpgrades.DEMO_CLEANUP_SUMMARY,
         done = "Removed the unused demo screens. Undo from the ⋮ menu.",
         nothing = "There are no unused demo screens"
+    )
+
+    /** Channels and their new videos on the Collection screen; undoable from version history. */
+    fun addChannelFolders() = applyUpgrade(
+        HomeUpgrades::channelFolders,
+        HomeUpgrades.CHANNEL_FOLDERS_SUMMARY,
+        done = "Collections now show their channels. Undo from the ⋮ menu.",
+        nothing = "Collections already show their channels"
     )
 
     /** Search and channel pages from the layout (P8); undoable from version history. */
@@ -670,7 +680,13 @@ data class UsageSettings(val enabled: Boolean = false, val suggestions: List<Sug
 /** P9d: whether the tile may read what the YouTube app is playing. */
 data class HandoffSettings(val notificationAccess: Boolean = false)
 
-private data class LayoutOffers(val home: Boolean, val historyByDate: Boolean, val demoCleanup: Boolean, val searchAndChannel: Boolean)
+private data class LayoutOffers(
+    val home: Boolean,
+    val historyByDate: Boolean,
+    val demoCleanup: Boolean,
+    val searchAndChannel: Boolean,
+    val channelFolders: Boolean
+)
 
 data class ForYouSettings(
     /** The saved Home still has the old Latest/Trending layout. */
@@ -681,6 +697,8 @@ data class ForYouSettings(
     val demoCleanupAvailable: Boolean = false,
     /** The saved layout has no search and channel screens; the native ones are used. */
     val searchAndChannelAvailable: Boolean = false,
+    /** The Collection screen does not show the channels of a folder yet. */
+    val channelFoldersAvailable: Boolean = false,
     val aiLabels: Boolean = true,
     val pauseHistory: Boolean = false,
     val pauseLearning: Boolean = false,

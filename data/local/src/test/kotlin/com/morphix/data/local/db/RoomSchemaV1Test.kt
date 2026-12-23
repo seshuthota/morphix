@@ -57,6 +57,7 @@ class RoomSchemaV1Test {
                 "imported_search",
                 "watched_spans",
                 "watch_time",
+                "collection_channels",
             ),
             tables,
         )
@@ -643,7 +644,7 @@ class RoomSchemaV1Test {
     }
 
     private companion object {
-        const val CURRENT_VERSION = 9
+        const val CURRENT_VERSION = 10
         const val TEST_DATABASE = "schema-test.db"
         const val MIGRATION_DATABASE = "migration-test.db"
     }

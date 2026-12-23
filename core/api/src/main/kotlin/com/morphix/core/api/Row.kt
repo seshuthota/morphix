@@ -101,15 +101,17 @@ sealed interface Row {
         val completedCount: Int = 0,
         val createdAt: Long = 0L,
         /** The items that can be finished: all of [itemCount] except saved moments, which have no end. */
-        val finishableCount: Int = itemCount
+        val finishableCount: Int = itemCount,
+        /** The channels in it, which makes it a folder. They are not in [itemCount]. */
+        val channelCount: Int = 0
     ) : Row {
         /** Completed share in `[0, 1]`; zero when nothing in it can be finished. */
         val progress: Double
             get() = if (finishableCount <= 0) 0.0 else completedCount.toDouble() / finishableCount
 
-        /** False for a collection of moments only: "0 watched" would say nothing about it. */
+        /** False for moments or channels only: "0 watched" would say nothing about them. */
         val hasProgress: Boolean
-            get() = itemCount == 0 || finishableCount > 0
+            get() = finishableCount > 0 || (itemCount == 0 && channelCount == 0)
     }
 
     /** One day of watching. Days end at 04:00 (`WatchDay`). */

@@ -2,10 +2,12 @@ package com.morphix.data.local.repo
 
 import androidx.room.withTransaction
 import com.morphix.core.model.BuiltInCollections
+import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.CollectionRef
 import com.morphix.core.model.LikedVideo
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.SavedPart
+import com.morphix.data.local.db.CollectionChannelEntity
 import com.morphix.data.local.db.CollectionDao
 import com.morphix.data.local.db.CollectionEntity
 import com.morphix.data.local.db.CollectionItemEntity
@@ -80,6 +82,7 @@ class CollectionRepositoryImpl @Inject constructor(
         database.withTransaction {
             dao.deleteCollectionFields(collectionId)
             dao.deleteItems(collectionId)
+            dao.deleteChannels(collectionId)
             dao.delete(collectionId) > 0
         }
     }
@@ -136,6 +139,32 @@ class CollectionRepositoryImpl @Inject constructor(
             )
             true
         }
+    }
+
+    override fun channels(collectionId: String): Flow<List<ChannelSummary>> = dao.observeChannels(collectionId).map { rows ->
+        rows.map { ChannelSummary(id = it.channelId, url = it.url, name = it.name, avatarUrl = it.avatarUrl) }
+    }
+
+    override suspend fun addChannel(collectionId: String, channel: ChannelSummary): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            if (dao.find(collectionId) == null || dao.hasChannel(collectionId, channel.id) > 0) return@withTransaction false
+            dao.insertChannel(
+                CollectionChannelEntity(
+                    collectionId = collectionId,
+                    channelId = channel.id,
+                    url = channel.url,
+                    name = channel.name,
+                    avatarUrl = channel.avatarUrl,
+                    position = (dao.maxChannelPosition(collectionId) ?: -1) + 1,
+                    addedAt = System.currentTimeMillis(),
+                ),
+            )
+            true
+        }
+    }
+
+    override suspend fun removeChannel(collectionId: String, channelId: String): Boolean = withContext(Dispatchers.IO) {
+        dao.deleteChannel(collectionId, channelId) > 0
     }
 
     override suspend fun removeItem(collectionId: String, videoId: String, itemId: String?): Boolean =

@@ -121,7 +121,9 @@ private fun upgradeV1ToV2(json: JsonObject): JsonObject {
             DefaultIds.LIBRARY_COLLECTIONS_SOURCE,
             DefaultIds.LIBRARY_HIDDEN_VIDEOS_SOURCE,
             DefaultIds.LIBRARY_HIDDEN_CHANNELS_SOURCE,
-            DefaultIds.COLLECTION_ITEMS_SOURCE
+            DefaultIds.COLLECTION_ITEMS_SOURCE,
+            DefaultIds.COLLECTION_CHANNELS_SOURCE,
+            DefaultIds.COLLECTION_CHANNEL_VIDEOS_SOURCE
         )
     }
 

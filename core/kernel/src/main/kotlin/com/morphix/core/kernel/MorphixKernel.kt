@@ -4,6 +4,7 @@ import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.CapabilityCatalog
+import com.morphix.core.api.ChannelSpec
 import com.morphix.core.api.CollectionChange
 import com.morphix.core.api.LiveParams
 import com.morphix.core.api.MorphixCore
@@ -96,7 +97,8 @@ class MorphixKernel @Inject constructor(
 
     private val starting = StartingProfile(importedHistory)
 
-    private val live = LiveValues(historyRepository, subscriptionRepository, starting, importedHistory.batches)
+    private val live =
+        LiveValues(historyRepository, subscriptionRepository, starting, importedHistory.batches, collections = collectionRepository)
 
     private val remote = RemoteQueryRunner(
         videoSource,
@@ -187,14 +189,9 @@ class MorphixKernel @Inject constructor(
         )
         return when (source.kind) {
             SourceKind.Local -> {
-                val set = query.filters.channelSet
-                if (set == null) {
-                    localQuery.observe(query)
-                } else {
-                    live.channels(set).flatMapLatest { channels ->
-                        localQuery.observe(query) { row -> channels.accepts(row.channelId, row.channelName) }
-                    }
-                }
+                live.channels(query.filters)?.flatMapLatest { accepts ->
+                    localQuery.observe(query) { row -> accepts(row.channelId, row.channelName) }
+                } ?: localQuery.observe(query)
             }
 
             SourceKind.Remote -> {
@@ -523,6 +520,19 @@ class MorphixKernel @Inject constructor(
                 }
             }
 
+            is Action.CollectionAddChannel -> with(action) {
+                addChannels(collectionId, listOf(ChannelSpec(channelId, url, name, avatarUrl)))
+            }
+
+            is Action.CollectionAddChannels -> addChannels(action.collectionId, action.channels)
+
+            is Action.CollectionRemoveChannel -> if (collectionRepository.removeChannel(action.collectionId, action.channelId)) {
+                emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ChannelRemoved))
+                ActionResult.Ok()
+            } else {
+                reject(RejectCodes.ALREADY_DONE, "The channel is not in this collection")
+            }
+
             is Action.CollectionAddPart -> addPart(action)
 
             is Action.CollectionAddParts -> addParts(action)
@@ -834,6 +844,33 @@ class MorphixKernel @Inject constructor(
     }
 
     /** Saves each part. One already saved is skipped. The first other failure is returned. */
+    private suspend fun addChannels(collectionId: String, channels: List<ChannelSpec>): ActionResult {
+        if (!collectionRepository.exists(collectionId)) return reject(RejectCodes.NOT_FOUND, "No collection '$collectionId'")
+        if (collectionId in BuiltInCollections.VIDEOS_ONLY) {
+            return reject(RejectCodes.INVALID_ARGUMENT, "This collection is for videos")
+        }
+        if (channels.isEmpty() || channels.any { it.id.isBlank() }) {
+            return reject(RejectCodes.INVALID_ARGUMENT, "channels need an id")
+        }
+        val followed = subscriptionRepository.subscriptions.first().associateBy { it.channelId }
+        val known = channels.map { spec ->
+            val subscription = followed[spec.id]
+            val url = subscription?.url ?: spec.url?.takeIf { it.isNotBlank() }
+            val name = subscription?.name ?: spec.name?.takeIf { it.isNotBlank() }
+            if (url == null ||
+                name == null
+            ) {
+                return reject(RejectCodes.INVALID_ARGUMENT, "'${spec.id}' is not followed: url and name are required")
+            }
+            ChannelSummary(id = spec.id, url = url, name = name, avatarUrl = subscription?.avatarUrl ?: spec.avatarUrl)
+        }
+        if (known.count { collectionRepository.addChannel(collectionId, it) } == 0) {
+            return reject(RejectCodes.ALREADY_DONE, "Already in this collection")
+        }
+        emit(AppEvent.CollectionChanged(collectionId, CollectionChange.ChannelAdded))
+        return ActionResult.Ok()
+    }
+
     private suspend fun addParts(action: Action.CollectionAddParts): ActionResult {
         if (action.collectionId.isBlank() || action.parts.isEmpty()) {
             return reject(RejectCodes.INVALID_ARGUMENT, "collectionId and parts are required")

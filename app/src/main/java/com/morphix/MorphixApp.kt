@@ -230,6 +230,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         val tab = tabs.firstOrNull { it.id == selectedTabId } ?: startTab
         var pendingSearch by remember { mutableStateOf<String?>(null) }
         var fullscreen by remember { mutableStateOf(false) }
+        var addToFolder by remember { mutableStateOf<com.morphix.core.api.Row.Channel?>(null) }
         var addToCollectionVideo by remember { mutableStateOf<String?>(null) }
         var saveChapters by remember { mutableStateOf<List<ChapterDraft>?>(null) }
         var managedCollection by remember { mutableStateOf<Pair<Row.Collection, CollectionChangeKind>?>(null) }
@@ -544,6 +545,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                         { stack.removeAt(stack.lastIndex) }
                                     },
                                     onAddToCollection = { row -> addToCollectionVideo = row.id },
+                                    onAddChannel = { row -> addToFolder = row },
                                     onManageCollection = { row, change -> managedCollection = row to change },
                                     onQueue = { row, next ->
                                         viewModel.perform(if (next) Action.QueuePlayNext(row.id) else Action.QueueAdd(row.id))
@@ -646,6 +648,14 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                             }
                             entry<ChannelDestination> { destination ->
                                 ChannelScreen(
+                                    onAddToFolder = { channel ->
+                                        addToFolder = com.morphix.core.api.Row.Channel(
+                                            id = channel.id,
+                                            url = channel.url,
+                                            name = channel.name,
+                                            avatarUrl = channel.avatarUrl
+                                        )
+                                    },
                                     channelUrl = destination.url,
                                     onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
                                     onVideoClick = { videoId -> stack.openVideo(videoId) },
@@ -697,6 +707,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         addToCollectionVideo?.let { videoId ->
             AddToCollectionSheet(videoId = videoId, onDismiss = { addToCollectionVideo = null })
         }
+        addToFolder?.let { channel -> AddToFolderSheet(channel = channel, onDismiss = { addToFolder = null }) }
         saveChapters?.let { parts ->
             AddToCollectionSheet(
                 videoId = parts.first().videoId,

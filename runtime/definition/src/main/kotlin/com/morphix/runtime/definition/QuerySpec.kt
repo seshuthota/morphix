@@ -30,13 +30,22 @@ data class QuerySpec(
     /** `day`: the same rows until 04:00. */
     val hold: Hold? = null,
 ) {
-    /** Param name → ref path, for params written as references. */
-    fun refs(): Map<String, String> = params.mapNotNull { (name, value) ->
+    /** Param or filter name → ref path, for those written as references. */
+    fun refs(): Map<String, String> = filterRefs() + params.mapNotNull { (name, value) ->
         refPath(value)?.takeIf { it !in LiveParams.all }?.let {
             name to
                 it
         }
     }.toMap()
+
+    /**
+     * The collection filters may name a screen param as plain text (`"screen.param.collectionId"`), so
+     * one collection screen can show the videos of whichever folder it was opened with.
+     */
+    private fun filterRefs(): Map<String, String> = listOfNotNull(
+        filters.inCollection?.let { "filters.inCollection" to it },
+        filters.channelInCollection?.let { "filters.channelInCollection" to it },
+    ).filter { ScreenParamRefs.name(it.second) != null }.toMap()
 
     /** True when the value is neither a string literal nor a `{"ref": ...}` object. */
     fun firstMalformedParam(): Map.Entry<String, JsonElement>? =
@@ -51,6 +60,16 @@ data class QuerySpec(
         params.forEach { (name, value) ->
             val resolved = literal(value) ?: refPath(value)?.let(lookup) ?: return null
             out[name] = resolved
+        }
+        val refs = filterRefs()
+        val found = refs.mapValues { (_, ref) -> lookup(ref) ?: return null }
+        val filters = if (refs.isEmpty()) {
+            filters
+        } else {
+            filters.copy(
+                inCollection = found["filters.inCollection"] ?: filters.inCollection,
+                channelInCollection = found["filters.channelInCollection"] ?: filters.channelInCollection,
+            )
         }
         return Query(source = source, params = out, filters = filters, sort = sort, limit = limit, rules = rules, hold = hold)
     }

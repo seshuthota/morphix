@@ -3,6 +3,7 @@ package com.morphix.data.local.repo
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.morphix.core.model.ChannelSummary
 import com.morphix.data.local.db.CollectionItemEntity
 import com.morphix.data.local.db.MorphixDatabase
 import kotlinx.coroutines.flow.first
@@ -122,5 +123,23 @@ class CollectionNextVideoTest {
         assertTrue(repository.removeItem(id, "v1", "v1@0"))
         assertTrue(repository.containsItem(id, "v1"))
         assertFalse(repository.containsEntry(id, "v1@0"))
+    }
+
+    @Test
+    fun `a folder keeps its channels in order and drops them when it is deleted`() = runTest {
+        repository.create(name = "Tech", id = "tech", position = 0)
+        val a = ChannelSummary(id = "UCa", url = "https://a", name = "A")
+        assertTrue(repository.addChannel("tech", a))
+        assertTrue(repository.addChannel("tech", a.copy(id = "UCb", name = "B")))
+        assertFalse("already there", repository.addChannel("tech", a))
+        assertFalse("no such collection", repository.addChannel("missing", a))
+        assertEquals(listOf("UCa", "UCb"), repository.channels("tech").first().map { it.id })
+
+        assertTrue(repository.removeChannel("tech", "UCa"))
+        assertFalse(repository.removeChannel("tech", "UCa"))
+        assertEquals(listOf("UCb"), repository.channels("tech").first().map { it.id })
+
+        repository.delete("tech")
+        assertEquals(emptyList<ChannelSummary>(), repository.channels("tech").first())
     }
 }

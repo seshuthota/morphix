@@ -113,6 +113,8 @@ class RenderActions(
     val onApplyUpdates: () -> Unit = {},
     /** The native "Add to collection" sheet; null hides the menu row. */
     val onAddToCollection: ((row: DataRow.Video) -> Unit)? = null,
+    /** The same sheet for a channel ("Add to folder"); null hides the menu row and the header button. */
+    val onAddChannel: ((row: DataRow.Channel) -> Unit)? = null,
     /** The playback queue: "Play next" ([next] true) or "Add to queue"; null hides both menu rows. */
     val onQueue: ((row: DataRow.Video, next: Boolean) -> Unit)? = null,
     /** The native rename and delete dialogs for a collection row; null hides both menu rows. */
@@ -131,9 +133,18 @@ class RenderActions(
 enum class CollectionChangeKind { Rename, Delete }
 
 /** "1 item" or "12 items". A collection can hold parts of videos, so these are not called videos. */
-fun DataRow.Collection.itemCountText(): String = if (itemCount == 1) "1 item" else "$itemCount items"
+fun DataRow.Collection.itemCountText(): String {
+    val channels = if (channelCount == 1) "1 channel" else "$channelCount channels"
+    val items = if (itemCount == 1) "1 item" else "$itemCount items"
+    return when {
+        channelCount == 0 -> items
+        itemCount == 0 -> channels
+        else -> "$channels, $items"
+    }
+}
 
 internal val Gutter = 16.dp
+private const val ADD_TO_FOLDER = "Add to folder"
 private val CarouselCardWidth = 320.dp
 private val CarouselTileWidth = 220.dp
 
@@ -379,7 +390,8 @@ internal fun RenderedChannel(
         ItemOverflowMenu(
             actions = itemActions,
             onAction = { index -> actions.onItemAction(nodeId, index, row) },
-            testTag = "item-menu:$nodeId:${row.id}"
+            testTag = "item-menu:$nodeId:${row.id}",
+            extra = listOfNotNull(actions.onAddChannel?.let { add -> ADD_TO_FOLDER to { add(row) } })
         )
     }
 }

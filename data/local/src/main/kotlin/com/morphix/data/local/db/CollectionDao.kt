@@ -78,6 +78,24 @@ interface CollectionDao {
     )
     suspend fun containedVideoIds(collectionId: String, videoIds: List<String>): List<String>
 
+    @Query("SELECT * FROM collection_channels WHERE collectionId = :collectionId ORDER BY position ASC")
+    fun observeChannels(collectionId: String): Flow<List<CollectionChannelEntity>>
+
+    @Query("SELECT COUNT(*) FROM collection_channels WHERE collectionId = :collectionId AND channelId = :channelId")
+    suspend fun hasChannel(collectionId: String, channelId: String): Int
+
+    @Query("SELECT MAX(position) FROM collection_channels WHERE collectionId = :collectionId")
+    suspend fun maxChannelPosition(collectionId: String): Int?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertChannel(row: CollectionChannelEntity)
+
+    @Query("DELETE FROM collection_channels WHERE collectionId = :collectionId AND channelId = :channelId")
+    suspend fun deleteChannel(collectionId: String, channelId: String): Int
+
+    @Query("DELETE FROM collection_channels WHERE collectionId = :collectionId")
+    suspend fun deleteChannels(collectionId: String): Int
+
     @Upsert
     suspend fun upsertField(row: ItemFieldEntity)
 

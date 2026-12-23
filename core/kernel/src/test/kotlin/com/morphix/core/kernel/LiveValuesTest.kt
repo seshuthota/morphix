@@ -1,6 +1,9 @@
 package com.morphix.core.kernel
 
+import com.morphix.core.api.Action
+import com.morphix.core.api.ActionResult
 import com.morphix.core.api.ChannelSet
+import com.morphix.core.api.ChannelSpec
 import com.morphix.core.api.LiveParams
 import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
@@ -110,5 +113,23 @@ class LiveValuesTest {
             .take(3)
             .toList()
         assertEquals("nothing finished yet is an empty list", listOf(emptyList(), listOf("r1"), listOf("r2")), lists.map { it.ids() })
+    }
+
+    @Test
+    fun `a folder filter follows the channels put in it`() = runTest {
+        val collections = FakeCollectionRepository().apply { create("Tech", null, null, "tech", null) }
+        val source = FakeVideoSource().apply { trendingVideos = listOf("a", "b").map { testVideo(it).item } }
+        val kernel = testKernel(videoSource = source, collections = collections)
+        val query = Query(Sources.TRENDING, filters = VideoFilters(channelInCollection = "tech"))
+        assertEquals(emptyList<String>(), kernel.observe(query).first { it is QueryState.Data }.ids())
+
+        val b = ChannelSpec(source.trendingVideos[1].channelId!!, "https://b", "Channel b")
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddChannels("tech", listOf(b))))
+        assertEquals(
+            listOf("b"),
+            testKernel(videoSource = source, collections = collections).observe(query).first {
+                it is QueryState.Data
+            }.ids()
+        )
     }
 }

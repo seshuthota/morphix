@@ -718,7 +718,11 @@ object ExperienceValidator {
                                 "Bind a ${Sources.WATCH_DAYS} source with the same filters, or use measure count."
                             )
                         }
-                        if (spec.source == Sources.COLLECTION) itemRefs += Refs.ITEM_COLLECTION_ID
+                        if (spec.source == Sources.COLLECTION ||
+                            spec.source == Sources.COLLECTION_CHANNELS
+                        ) {
+                            itemRefs += Refs.ITEM_COLLECTION_ID
+                        }
                     }
                 }
                 val paramRefs = declared.map { "${ScreenParamRefs.PREFIX}$it" }.toSet()

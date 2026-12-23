@@ -934,6 +934,24 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `a channel goes into a folder once, needs a link when not followed, and never into Liked`() = runTest {
+        val collections = FakeCollectionRepository()
+        collections.create("Tech", null, null, "tech", null)
+        collections.create("Liked", null, null, BuiltInCollections.LIKED, null)
+        val kernel = testKernel(collections = collections)
+        val add = Action.CollectionAddChannel("tech", "UCa", "https://a", "A")
+        fun code(result: ActionResult) = (result as ActionResult.Rejected).code
+
+        assertEquals(ActionResult.Ok(), kernel.perform(add))
+        assertEquals(RejectCodes.ALREADY_DONE, code(kernel.perform(add)))
+        assertEquals(RejectCodes.NOT_FOUND, code(kernel.perform(add.copy(collectionId = "missing"))))
+        assertEquals(RejectCodes.INVALID_ARGUMENT, code(kernel.perform(add.copy(collectionId = BuiltInCollections.LIKED))))
+        assertEquals(RejectCodes.INVALID_ARGUMENT, code(kernel.perform(Action.CollectionAddChannel("tech", "UCb"))))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionRemoveChannel("tech", "UCa")))
+        assertEquals(RejectCodes.ALREADY_DONE, code(kernel.perform(Action.CollectionRemoveChannel("tech", "UCa"))))
+    }
+
+    @Test
     fun `chapters of the video playing come from its details and do not ask YouTube`() = runTest {
         val source = FakeVideoSource()
         source.chapters = listOf(Chapter("From network", 0), Chapter("Also", 30_000))

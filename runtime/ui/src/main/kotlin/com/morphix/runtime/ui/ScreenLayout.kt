@@ -314,8 +314,8 @@ object ScreenLayout {
                 val rows = state.rows.filterIsInstance<Row.Video>()
                 val counted = rows.filter { it.countsInProgress() }
                 val watched = counted.count { it.watchState == WatchState.Completed }
-                // Moments only: there is nothing to finish, so "0 of 0" is not shown.
-                if (rows.isNotEmpty() && counted.isEmpty()) return emptyList()
+                // Moments only, or a folder of channels: nothing to finish, so "0 of 0" is not shown.
+                if (state.hasLoaded && counted.isEmpty()) return emptyList()
                 listOf(GridItem.Progress(node.id, watched, counted.size, CollectionProgressSpec.of(node)))
             }
 

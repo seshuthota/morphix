@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 internal class FakeVideoSource(private val searchPages: List<List<SearchResultItem>> = listOf(emptyList())) : VideoSource {
     var searchCalls = 0
@@ -292,6 +293,21 @@ internal class FakeCollectionRepository : CollectionRepository {
         partTitles[collectionId to itemId] = title
         partBounds[collectionId to itemId] = startMs to endMs
         return true
+    }
+
+    private val folders = MutableStateFlow<Map<String, List<ChannelSummary>>>(emptyMap())
+    override fun channels(collectionId: String): Flow<List<ChannelSummary>> = folders.map { it[collectionId].orEmpty() }
+    override suspend fun addChannel(collectionId: String, channel: ChannelSummary): Boolean {
+        val list = folders.value[collectionId].orEmpty()
+        if (collectionId !in collections || list.any { it.id == channel.id }) return false
+        folders.value += collectionId to list + channel
+        return true
+    }
+
+    override suspend fun removeChannel(collectionId: String, channelId: String): Boolean {
+        val list = folders.value[collectionId].orEmpty()
+        folders.value += collectionId to list.filterNot { it.id == channelId }
+        return list.any { it.id == channelId }
     }
 
     override suspend fun removeItem(collectionId: String, videoId: String, itemId: String?): Boolean {

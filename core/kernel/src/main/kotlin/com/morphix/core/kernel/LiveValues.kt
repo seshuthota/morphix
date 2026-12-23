@@ -3,7 +3,9 @@ package com.morphix.core.kernel
 import com.morphix.core.api.ChannelSet
 import com.morphix.core.api.LiveParams
 import com.morphix.core.api.Query
+import com.morphix.core.api.VideoFilters
 import com.morphix.core.model.HistoryEntry
+import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.HistoryRepository
 import com.morphix.data.local.ImportedHistory
 import com.morphix.data.local.ImportedHistoryRepository
@@ -79,7 +81,8 @@ internal class LiveValues(
     private val subscriptions: SubscriptionRepository?,
     private val starting: StartingProfile,
     private val importChanges: Flow<Any> = flowOf(Unit),
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val collections: CollectionRepository? = null
 ) {
     fun channels(set: ChannelSet): Flow<ChannelMatcher> = when (set) {
         ChannelSet.Subscribed -> (subscriptions?.subscriptions ?: flowOf(emptyList()))
@@ -87,6 +90,20 @@ internal class LiveValues(
 
         else -> combine(history.history, importChanges) { entries, _ -> watchedChannels(set, entries) }
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    /** What the channel filters of [filters] accept, all of them together; null when it has none. */
+    fun channels(filters: VideoFilters): Flow<((channelId: String?, channelName: String?) -> Boolean)>? {
+        val matchers = listOfNotNull(
+            filters.channelSet?.let { channels(it) },
+            filters.channelInCollection?.let { folder(it) },
+        )
+        if (matchers.isEmpty()) return null
+        return combine(matchers) { all -> { id, name -> all.all { it.accepts(id, name) } } }
+    }
+
+    private fun folder(collectionId: String): Flow<ChannelMatcher> = (collections?.channels(collectionId) ?: flowOf(emptyList()))
+        .map { list -> matcher(list.map { it.id to it.name }, inside = true) }
+        .distinctUntilChanged()
 
     private suspend fun watchedChannels(set: ChannelSet, entries: List<HistoryEntry>): ChannelMatcher {
         val imported = starting.history()

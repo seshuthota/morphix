@@ -249,4 +249,28 @@ class HomeUpgradesTest {
         val upgraded = assertIs<PatchResult.Applied>(DefinitionPipeline.apply(custom, HomeUpgrades.forYouMainFeed(custom)!!)).experience
         assertEquals(listOf(DefaultIds.CONTINUE_SECTION, DefaultIds.FOR_YOU_SECTION), homeChildren(upgraded))
     }
+
+    @Test
+    fun `an older Collection screen gets its channels above the saved videos`() {
+        val stock = defaultExperience()
+        assertNull(HomeUpgrades.channelFolders(stock))
+        val old = (
+            DefinitionPipeline.apply(
+                stock,
+                Patch(
+                    listOf(
+                        PatchOp.Remove(DefaultIds.COLLECTION_CHANNEL_LIST),
+                        PatchOp.Remove(DefaultIds.COLLECTION_CHANNEL_SECTION),
+                        PatchOp.RemoveDataSource(DefaultIds.COLLECTION_CHANNELS_SOURCE),
+                        PatchOp.RemoveDataSource(DefaultIds.COLLECTION_CHANNEL_VIDEOS_SOURCE)
+                    )
+                )
+            ) as PatchResult.Applied
+            ).experience
+        val upgraded = assertIs<PatchResult.Applied>(DefinitionPipeline.apply(old, HomeUpgrades.channelFolders(old)!!)).experience
+        assertEquals(stock.screen(DefaultIds.COLLECTION_SCREEN), upgraded.screen(DefaultIds.COLLECTION_SCREEN))
+        val videos = upgraded.dataSources.getValue(DefaultIds.COLLECTION_CHANNEL_VIDEOS_SOURCE)
+        assertNull(videos.resolve { null }, "no folder opened, no query")
+        assertEquals("tech", videos.resolve { "tech" }?.filters?.channelInCollection)
+    }
 }
