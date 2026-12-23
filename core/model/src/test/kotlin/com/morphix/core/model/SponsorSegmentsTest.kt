@@ -37,6 +37,13 @@ class SponsorSegmentsTest {
     }
 
     @Test
+    fun `a skip counts the whole segment when played into, and only the rest when jumped into`() {
+        assertEquals(10_000L to 20_000L, SponsorSegments.skippedStretch(sponsor, 10_000))
+        assertEquals(10_000L to 20_000L, SponsorSegments.skippedStretch(sponsor, 11_500))
+        assertEquals(19_600L to 20_000L, SponsorSegments.skippedStretch(sponsor, 19_600))
+    }
+
+    @Test
     fun `the model fills only the categories SponsorBlock has nothing for`() {
         val guessSponsor = SponsorSegment("m1", 40_000, 50_000, "sponsor", predicted = true)
         val guessPromo = SponsorSegment("m2", 60_000, 70_000, "selfpromo", predicted = true)

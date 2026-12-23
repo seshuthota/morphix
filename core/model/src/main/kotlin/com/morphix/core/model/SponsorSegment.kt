@@ -75,6 +75,18 @@ object SponsorSegments {
 
     private const val END_SLACK_MS = 500L
 
+    /**
+     * The stretch a skip of [segment] from [positionMs] jumped over. Playing into a segment is noticed a
+     * little late, so its start still counts. Landing in the middle of one counts only the rest.
+     */
+    fun skippedStretch(segment: SponsorSegment, positionMs: Long): Pair<Long, Long> {
+        val playedInto = positionMs - segment.startMs <= NOTICE_SLACK_MS
+        return (if (playedInto) segment.startMs else positionMs) to targetFor(segment)
+    }
+
+    /** Positions are checked twice a second, at up to 3x speed. */
+    private const val NOTICE_SLACK_MS = 2_000L
+
     /** Where to land after skipping [segment]. */
     fun targetFor(segment: SponsorSegment): Long = segment.endMs
 }

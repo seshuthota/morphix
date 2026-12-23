@@ -263,7 +263,7 @@ in the collection, and shuffle plays only the whole videos.
 - Opening a part starts at its start, and a start of 0 does seek. A saved position that still lies
   inside the part (the end is exclusive) resumes there. A moment opens at its second.
 - A part with an end is done when 90% of that part was played. A seek fills nothing; a sponsor skip
-  counts. Only parts that playback went through change, so jumping past earlier chapters does not
+  counts, from where the sponsor was entered. Only parts that playback went through change, so jumping past earlier chapters does not
   finish them. Moments stay out of the "n of m" count. What plays while watch history is paused is
   never counted, also not later.
 - `part.finished` comes when playback crosses the end of a done part, once per pass. A part that got

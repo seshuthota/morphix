@@ -75,9 +75,12 @@ lesson. It found four problems, now fixed and checked again on the phone:
 - Tapping a lesson or moment while its video was paused moved to it but did not play.
 - A saved part has "Mark as done" / "Mark as not done" in its menu, without a layout change.
 
-Also fixed, by unit test only: a note on a part (`noteField`) was saved for the whole video. Not checked on the phone:
-"Sleep at the end of this video" with lessons, and paused watch history. Known limit: jumping into the last moments
-of a skipped sponsor stretch counts the whole stretch as watched, so a chapter made only of it gets its tick.
+Also fixed, by unit test only: a note on a part (`noteField`) was saved for the whole video.
+
+Second phone check the same evening, all as intended: "Sleep at the end of this video" stops after the last lesson
+and does not start the next one; nothing played while watch history is paused is counted, also not after it is
+switched on again. A skipped sponsor stretch counts as watched only from where it was entered, so jumping into its
+last moments no longer ticks a chapter made only of it; playing into it still does.
 
 ## P11 step 4 — likes, "finished", and collections that react (2026-12-22, on `phase10`; checked on the phone)
 

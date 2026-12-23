@@ -344,11 +344,12 @@ class PlaybackControllerImpl @Inject constructor(
 
     private fun maybeSkipSponsor(player: Player) {
         val segments = sponsorSegments.filter { skips(it) }
-        val segment = SponsorSegments.skipAt(segments, player.currentPosition, skippedSponsors) ?: return
+        val position = player.currentPosition
+        val segment = SponsorSegments.skipAt(segments, position, skippedSponsors) ?: return
         skippedSponsors += segment.uuid
-        val target = SponsorSegments.targetFor(segment)
-        countedSkips.add(segment.startMs to target)
-        player.seekTo(target)
+        val skipped = SponsorSegments.skippedStretch(segment, position)
+        countedSkips.add(skipped)
+        player.seekTo(skipped.second)
     }
 
     override fun takeCountedSkips(): List<Pair<Long, Long>> {
