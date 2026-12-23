@@ -198,3 +198,19 @@ tool text showed `videoId` and `startMs` of `collection.addPart` as required. A 
 Live eval (full, 8 workers, before those two text fixes): 95/98, false completion 0/86. Repeated three times
 after them: "audio only" and "message on subscribe" passed two of three. "A collection and a question" failed two
 of three: asked only for a Chess collection, the model also fills it with videos.
+
+## Statistics, folders and the smaller items (2026-12-23)
+
+Blocks 6, 7 and 8 are built. Their requests on DeepSeek V4.1 Flash, ops read by hand:
+
+| Request | Built | Right? |
+|---|---|---|
+| Dashboard: watched this week and my top channels | `watchDays` and `watchedChannels` with period week; time, bars and streak | yes |
+| Fitness space with a streak counter | the space, and a Stat with `measure` streak | yes; it is the streak of all watching, not of workouts |
+| Folders Tech, Cooking and Gaming, each with its own tab | three collections, channels put in by name, a Folders screen with three inner tabs | yes; the bottom bar holds five tabs, so they are inner tabs |
+| Notify me when a channel I follow uploads | `channel.uploaded` → `notify` | yes |
+| Skipped a channel three times | `video.skipped`, `countAtLeast` 3 → `recommendations.hideChannel` | yes; says it hides it from For you only |
+| No all-caps clickbait titles | content rule `hideAllCapsTitles` | yes |
+| Hide like counts | `showLikeCounts` false | yes |
+
+With this, every building block the survey asked for exists.

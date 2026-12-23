@@ -453,6 +453,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         }
 
         NotificationPermissionRequest()
+        com.morphix.notify.NotificationsOffDialog(experience)
 
         // Like X and YouTube: scrolling down slides the bottom bar away, scrolling up brings it back.
         val hideBarsOnScroll by remember { viewModel.settings.map { it.hideBarsOnScroll } }

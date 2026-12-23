@@ -1,7 +1,44 @@
 # Morphix — progress
 
-Last updated: 2026-12-23 (P11 parts of a video)
+Last updated: 2026-12-23 (P11 steps 6 to 8: statistics, channel folders, notifications and the smaller items)
 Branch: `phase10` (from `phase9`; nothing pushed)
+
+## P11 steps 6 to 8 (2026-12-23, on `phase10`)
+
+The last blocks of `docs/p11-survey.md`. Room is version 10.
+
+**Watch statistics.** Real minutes per video and day (`watch_time`), a day ends at 4 in the morning, nothing while
+history is paused. Sources `watchDays` and `watchedChannels`, `period` on history, `Stat.measure`, `DayBars`. The
+Assistant may not type a number into a text; a number is always a Stat.
+
+**Channel folders.** A collection can hold channels (`collection_channels`). "Add to folder" is in channel menus and on
+the channel page. The Collection screen lists the channels and their new videos; layouts from before get that from
+Settings, "Channel folders". `filters.channelInCollection` works on every video source. The Assistant names channels,
+the app finds their ids.
+
+**Smaller items.**
+- `channel.uploaded` and `notify`: a notification for a new upload. `UploadCheckJob` looks about once an hour while the
+  app is closed, and is scheduled only while a workflow uses the event.
+- `video.skipped` with `count`, and the condition `countAtLeast`. A skip is leaving within the first minute.
+- `hideAllCapsTitles` (content rule) and `titleAllCaps` (filter). `showLikeCounts` on the video screen.
+
+Survey: all seven requests behind these blocks build what they say (ops read by hand; table in `docs/p11-survey.md`).
+
+**Live eval** (DeepSeek V4.1 Flash): 101/103 passed, false completion 1/92. Failed: "rename a collection and compact
+cards" (did the actions only and claimed both; the cards were already compact; it failed in earlier runs too) and "a
+collection and a question" (added extra videos).
+
+**Phone** (vivo, debug build, on a copy of the user's data that was put back afterwards): the database went from version
+8 to 10 with every row kept. Worked: Settings "Channel folders", adding a channel to a folder, the folder's channels and
+videos, hidden like count, a hidden all-caps title, `video.skipped` with `countAtLeast` 2 (second skip hid the channel),
+minutes, streak, bars and top channel. The upload check scheduled itself, found an upload and ran the workflow, then
+unscheduled itself when no workflow needed it.
+
+Android blocks notifications for Morphix on that phone, so `notify` failed there. `NotificationsOffDialog` now says so
+when an automation with `notify` is added, and opens the Android setting.
+
+**Not checked:** a real notification and its tap, the hourly check with the app process closed, battery use, scrolling
+in Subscriptions.
 
 ## Scrolling speed (2026-12-23, on `phase10`; checked on the phone)
 

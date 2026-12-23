@@ -78,7 +78,8 @@ tab.
 ### Content rules
 
 `hideShorts` bool · `blockedKeywords` (≤50, each ≤60 chars) · `blockedChannels` channel ids (≤100) ·
-`minDurationSec` (optional, ≤86400). Applied to `feed`, `search`, `channelVideos` and `related`
+`hideAllCapsTitles` bool (titles where at least two words of four letters or more are all capitals, and
+they are at least half of such words) · `minDurationSec` (optional, ≤86400). Applied to `feed`, `search`, `channelVideos` and `related`
 queries, never to `history` or collections, and on discovery sources they win over a data source's
 own filters. A video with an unknown duration fails `minDurationSec`.
 
@@ -149,7 +150,7 @@ The paginating list owns the screen's full-page loading, error and empty states.
 (`content_after_paginating_list`) is returned when content follows it. `onItemClick` defaults to
 `openVideo` with `videoId = {"ref":"item.id"}`; refs: `item.id`, `item.url`, `item.title`,
 `item.channelId`, `item.channelUrl`, `item.channelName`, and `item.collectionId` when the bound
-source is `collection`. A ref with no value on the row is left out when the action param is
+source is `collection` or `collectionChannels`. A ref with no value on the row is left out when the action param is
 optional, and makes the action fail when it is required.
 
 **ChannelList** — needs `data` (channel rows).
@@ -181,11 +182,15 @@ A tap runs `onItemClick`; by default it does nothing. Refs: `item.id`, `item.nam
 `item.collectionType`.
 
 **CollectionProgress** — needs `data` (a `collection` source). Draws a bar or ring plus
-"n of m watched"; nothing when the collection holds only moments. Props: `label` (≤60, default
+"n of m watched"; nothing when the collection holds only moments or channels, or is empty. Props: `label` (≤60, default
 "Watched"), `style` bar \| ring.
 
-**Stat** — needs `data` (video, channel or collection rows). Shows the row count, capped at the
-query's limit. Props: `label` (≤60), `icon` star \| play \| channel \| collection \| list.
+**Stat** — needs `data` (video, channel, collection or day rows). Shows the row count, capped at the
+query's limit. Props: `label` (≤60), `icon` star \| play \| channel \| collection \| list, `measure`
+count \| watchTime \| streak (default count; the last two only over `watchDays`).
+
+**DayBars** — needs `data` (a `watchDays` source). One bar per day of the period, or per month when it
+is longer than 62 days. Props: `label` (≤60).
 
 **Button** — runs one action. Props: `label` (≤40, default "Continue"), `style` filled \| outlined
 \| text, `action` (`{action, args}`, **required**).
@@ -221,7 +226,8 @@ unsubscribe). The screen's top bar shows the channel's name once it has loaded. 
 
 `VideoList`, `ChannelList` and `CollectionList` accept `itemActions: [{label, action}]` (at most
 three, label ≤40). They appear in each card's overflow menu and resolve `item.*` refs from the
-tapped row. Video cards always add the native "Add to collection" entry.
+tapped row. Video cards always add the native "Add to collection" entry, and channel rows "Add to
+folder".
 
 ### Actions
 
@@ -237,8 +243,11 @@ stack.
 
 ```json
 {"sections": ["player", "info", "description", "comments", "related"],
- "player": {"defaultSpeed": 1.0, "doubleTapSeekSec": 10}}
+ "player": {"defaultSpeed": 1.0, "doubleTapSeekSec": 10},
+ "showLikeCounts": true}
 ```
+
+`showLikeCounts` false hides the count under the title and on comments.
 
 `sections` is an ordered, duplicate-free subset of player \| info \| description \| chapters \|
 comments \| related; `player` is required. `chapters` is a list under the player (current chapter
@@ -247,6 +256,26 @@ than two chapters. A chapter that was played to 90% of its own stretch, or ticke
 tick. `player.defaultSpeed` is 0.25–3 and `player.doubleTapSeekSec` is
 5–60. Settings' default-speed row writes `set_video_screen`; a patch during playback changes the
 screen without interrupting playback. The 1→2 upgrade and first seed copy the old setting once.
+
+### Folders of channels
+
+A collection can hold channels, videos or both. Its channels do not count as items.
+
+- `collection.addChannel {collectionId, channelId, url?, name?}`, `collection.addChannels {collectionId,
+  channels: [{id, url?, name?}]}` and `collection.removeChannel {collectionId, channelId}`. A followed
+  channel needs only its id. Liked and Moments take no channels.
+- The `collectionChannels` source lists them in the order they were added. `filters.channelInCollection:
+  "<collection id>"` keeps the videos of those channels on any video source, and follows the folder as
+  it changes. That filter and `inCollection` may be `"screen.param.<name>"`, which is how the stock
+  Collection screen shows whichever folder it was opened with.
+- `collection.changed` reports `channelAdded` and `channelRemoved`.
+- A layout from before this gets the two lists from Settings, "Channel folders".
+
+### Watch time
+
+The `watchDays` and `watchedChannels` sources and `history` take `period` today \| week \| month \| year
+(the last 1, 7, 30 or 365 days; default week for the first two). A day ends at 4 in the morning. A streak
+is days in a row with at least a minute watched. See `docs/p11-watch-statistics.md`.
 
 ### Parts
 
@@ -313,6 +342,16 @@ second. Workflows that can trigger each other get a `workflow_cycle` warning at 
   refused on `video.finished`, because the user may already be watching something else.
   `part.finished` is the exception: `playNextInCollection` may run on it, and only while that video
   is still the one playing.
+- `channel.uploaded {videoId, title, channelId, channelName}` fires for each video that appears on a
+  followed channel after an earlier check of that channel, so following one is not news. Several found
+  by one check each run the workflow. With `inCollection`, the channel (or the video) is in that
+  collection. While a workflow uses this event, a job looks about once an hour with the app closed;
+  Android decides the exact moment and may skip it to save battery.
+- `video.skipped {videoId, channelId, channelName, count}` fires when a video is left within its first
+  minute (its first quarter, when shorter than four minutes). `count` is how many videos of that channel were left like that in the
+  last 30 days; `countAtLeast {count}` tests it. Nothing is sent while watch history is paused.
+- `notify {title, text?, videoId?}` shows a phone notification; a tap opens the video.
+  If Android blocks notifications for Morphix, the action fails, and adding such an automation shows a dialog that says so.
 - `part.finished {videoId, itemId, collectionId, collectionType}` fires once per pass, once for each
   collection that holds the part, when 90% of that part was played and its end was then crossed or
   the video was left. Moments never emit it. On this event `inCollection` means that collection.

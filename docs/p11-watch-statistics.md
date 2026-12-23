@@ -1,6 +1,7 @@
 # P11 step 6: watch statistics (plan for review, 2026-12-23)
 
-Status: **waiting for the user's review; nothing is built.** Block 6 of `docs/p11-survey.md`.
+Status: **built** (2026-12-23), with the recommended decisions: "this week" is the last 7 days, and a streak day
+needs at least a minute watched. Block 6 of `docs/p11-survey.md`.
 
 ## What is missing
 
