@@ -70,7 +70,8 @@ class SurveyTest {
                     while (true) {
                         val request = requests.getOrNull(next.getAndIncrement()) ?: break
                         val text = try {
-                            describe(request, Agent(model, AgentTools(FakeCore(EvalCases.rows), { defaultExperience() })).run(request.text))
+                            val tools = AgentTools(FakeCore(EvalCases.rows + SurveyRequests.playing), { defaultExperience() })
+                            describe(request, Agent(model, tools).run(request.text))
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {

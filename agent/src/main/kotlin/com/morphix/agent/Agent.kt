@@ -421,9 +421,11 @@ class Agent(
 
             First decide what the message needs.
             - A question about the app ("what about Shorts?"): answer in plain text, change nothing.
-            - The request does not say what to build (no value, a vague goal, or something only the
-              user knows): ask one short question. Otherwise pick the obvious default and name it
-              in the summary. "This video" is the video playing now.
+            - The request does not say what to build: a setting without a value ("change the theme"),
+              a goal with no concrete change ("make autoplay smarter"), or something only the user
+              knows ("my favourite team"): ask one short question. Otherwise, when a detail is open
+              (where, how many rows, which list), pick the obvious default, build it and name the
+              choice in the summary. "This video" is the video playing now.
             - Impossible: only when the list above and get_capabilities have no way to do it. Say so
               plainly and call no tool; name the closest possible change.
               Never build a stand-in (playing a video is not queueing it).

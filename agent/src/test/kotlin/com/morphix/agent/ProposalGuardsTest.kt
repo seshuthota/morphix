@@ -372,7 +372,7 @@ class ProposalGuardsTest {
 
     @Test
     fun `a chapters fill at the query cap says further chapters were left out`() = runTest {
-        val chapters = (0 until 50).map { index ->
+        val chapters = (0 until 500).map { index ->
             val start = index * 10_000L
             Row.Video(
                 id = "v1",
@@ -393,6 +393,24 @@ class ProposalGuardsTest {
         assertTrue(kept.content.startsWith("{\"ok\":true"), kept.content)
         assertTrue("Further chapters were left out" in kept.content, kept.content)
         assertTrue("collection.addParts" in kept.content, kept.content)
+    }
+
+    @Test
+    fun `the first chapters are only those, and the model is told what is left out`() = runTest {
+        val chapters = (0 until 8).map { index ->
+            val start = index * 10_000L
+            Row.Video(id = "v1", url = "u", title = "C$index", itemId = "v1@$start", part = Part(start, start + 10_000, "Course"))
+        }
+        val core = FakeCore(mapOf(Sources.CHAPTERS to chapters, Sources.COLLECTIONS to emptyList()))
+        val filled = AgentTools(core, { defaultExperience() }).also { it.beginRequest() }.call(
+            "propose_changes",
+            """{"actions":[{"type":"collection.create","id":"lessons","name":"Lessons"},
+                {"type":"collection.addFromQuery","collectionId":"lessons","count":5,
+                  "query":{"source":"chapters","params":{"videoId":"v1"}}}],"summary":"Saved the first five."}""",
+            "Save the first 5 chapters",
+        )
+        val bulk = assertNotNull(filled.actions, filled.content).actions.filterIsInstance<Action.CollectionAddParts>().single()
+        assertEquals(5, bulk.parts.size)
     }
 
     // Feed rules ---------------------------------------------------------------------------------

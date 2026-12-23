@@ -180,8 +180,8 @@ internal object AgentReference {
           With seedColor or colorStyle also set dynamicColor false. "Rounded corners" means large.
           pureBlack only shows in dark mode. A card outline or background is cardSurface, never a VideoList prop.
         - set_content_rules {"rules":{"hideShorts":true}}
-        - set_video_screen {"videoScreen":{"sections":["player","info","description","comments","related"],
-          "player":{"defaultSpeed":1.5,"doubleTapSeekSec":10}}}  speed and video-screen sections are set only here.
+        - set_video_screen {"videoScreen":{"sections":["player","info","description","chapters","comments","related"],
+          "player":{"defaultSpeed":1.5,"doubleTapSeekSec":10}}}  speed and sections go here.
           sections replaces the list; player merges. Distraction-free keeps player, info, description.
         Workflows
         - upsert_workflow {"workflow":{"id","name","trigger":{"event":"playback.completed"},

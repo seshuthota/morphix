@@ -211,8 +211,8 @@ class AgentTools(
                 "ops: patch ops (get_capabilities(patch)). actions: changes to the user's data or player, " +
                 "each {\"type\":...}: collection.create {id,name,collectionType?}, collection.rename " +
                 "{collectionId,name}, collection.delete {collectionId}, collection.addItem {collectionId," +
-                "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (a chapters query saves " +
-                "parts), collection.addPart {collectionId?,videoId,startMs,endMs?,title?}, collection.addParts " +
+                "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (chapters: all, or the first " +
+                "count), collection.addPart {collectionId?,videoId?,startMs?,endMs?,title?}, collection.addParts " +
                 "{collectionId,parts}, part.markDone {collectionId,itemId,done}, collection.removeItem " +
                 "{collectionId,videoId}, item.setField {collectionId,videoId,key,value}, player.sleep " +
                 "{minutes,mode?: pause|closeApp}, player.sleepEndOfItem, player.cancelSleep, player.audioOnly " +
@@ -1355,7 +1355,12 @@ class AgentTools(
                 sized = query.copy(limit = maxLimit)
                 videos = rows(sized).filterIsInstance<Row.Video>()
             }
-            val partRows = videos.filter { it.part != null }
+            // Lessons are only useful together, so without a count every part is saved.
+            val asked = listOfNotNull(json["count"], queryJson["limit"])
+                .firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull() }
+                ?.coerceAtLeast(1)
+            val allParts = videos.filter { it.part != null }
+            val partRows = if (asked == null) allParts else allParts.take(asked)
             val wholeRows = videos.filter { it.part == null }.take(count)
             if (partRows.isEmpty() && wholeRows.isEmpty()) {
                 problem(
@@ -1395,7 +1400,14 @@ class AgentTools(
                     )
                 }
                 origin += index
-                if (partRows.size >= maxLimit) {
+                if (partRows.size < allParts.size) {
+                    warnings += DefinitionError(
+                        "chapters_left_out",
+                        "actions[$index]",
+                        "Saved the first ${partRows.size} of ${allParts.size} chapters, as count says.",
+                        "Leave out count to save every chapter.",
+                    )
+                } else if (partRows.size >= maxLimit) {
                     warnings += DefinitionError(
                         "chapters_capped",
                         "actions[$index]",

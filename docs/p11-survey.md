@@ -179,3 +179,22 @@ Each failure was run three more times. "Sleep timer and true black" passed all t
 auto-hide" passed two. "Rename a collection and compact cards" failed all three, the same way it failed
 before this block: the rename is applied, the cards are already compact, and the check still wants one
 combined change.
+
+### After the review (2026-12-23)
+
+The survey now has a course video with chapters playing, so splitting a video is really exercised.
+
+| Request | Built | Right? |
+|---|---|---|
+| Split this course video into lessons | one `collection.addParts` with the chapters, progress on the collection's rows | yes |
+| Save the first 5 chapters of this video | a collection with five parts | yes |
+| Show chapters under the player | first refused as impossible; after the fix built 3 of 3 times | yes |
+| Moments screen, and a way to save the moment | first said the current position cannot be read; after the fix a screen with a Save button, 3 of 3 | yes |
+| Save recipe steps | the playing video's chapters, though that was a Rust course | partly |
+
+The two refusals came from our own text: the op reference listed the video sections without `chapters`, and the
+tool text showed `videoId` and `startMs` of `collection.addPart` as required. A test now checks the sections.
+
+Live eval (full, 8 workers, before those two text fixes): 95/98, false completion 0/86. Repeated three times
+after them: "audio only" and "message on subscribe" passed two of three. "A collection and a question" failed two
+of three: asked only for a Chess collection, the model also fills it with videos.

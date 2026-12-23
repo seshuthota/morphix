@@ -35,6 +35,15 @@ Notes were already empty. History (32 rows) and the current layout were unchange
 The screen was locked with a fingerprint, so chapters, saving a moment, and playback were not exercised.
 Nothing was played. Media volume was put back to 6, and the screen timeout was put back to 30 minutes.
 
+**Review fixes (2026-12-23).** The first version worked out every part again from what was stored on each sample.
+Lessons done earlier were announced again (which could jump back to lesson 2), time played while history was
+paused was counted later, an untick came back, and a seek after a long pause could count as play.
+`PartProgress` now changes only the parts that playback just went through. Also fixed: the last chapter had no
+end; the next lesson broke "Sleep at the end of this video"; Moments offered Delete; a `chapters` list did not
+follow the playing video and stopped at 50; "the first 5 chapters" saved all of them; the Assistant did not know
+the `chapters` section or that a moment needs no time. Live eval 95/98, false completion 0/86. Not yet checked on
+the phone: chapters, moments and lesson progress.
+
 ## P11 step 4 — likes, "finished", and collections that react (2026-12-22, on `phase10`; checked on the phone)
 
 Plan: `docs/p11-likes-and-inbox.md`.

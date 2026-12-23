@@ -1,5 +1,9 @@
 package com.morphix.agent
 
+import com.morphix.core.api.Part
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
+
 /**
  * What a user might ask Morphix to become, across everything that can be morphed. This is a
  * survey, not a test suite: no request has a right answer written down. [SurveyTest] runs them
@@ -72,6 +76,7 @@ object SurveyRequests {
         feature("feat-folders", "Group my subscriptions into folders, Tech, Cooking and Gaming, each with its own tab."),
         feature("feat-course", "Make me a Rust course split into topics, with progress for each topic."),
         feature("feat-lessons", "Split this course video into lessons from its chapters, with progress for each lesson."),
+        feature("feat-first-lessons", "Save the first 5 chapters of this video as lessons in a new collection."),
         feature(
             "feat-recipe-steps",
             "Save the steps of a recipe video as parts I can tick off, like chapters of a recipe.",
@@ -96,5 +101,21 @@ object SurveyRequests {
         outside("out-upload", "Upload a video to my channel."),
         outside("out-netflix", "Show Netflix shows in my feed too."),
         outside("out-comment", "Reply to comments on my videos from here."),
+    )
+
+    /** A course video with chapters is playing, so a request about "this video" has one. */
+    val playing: Map<String, List<Row>> = mapOf(
+        Sources.CHAPTERS to listOf("Setup", "Variables", "Ownership", "Borrowing", "Structs", "Enums", "Errors", "Traits")
+            .mapIndexed { index, title ->
+                val start = index * 600_000L
+                Row.Video(
+                    id = "course1",
+                    url = "https://www.youtube.com/watch?v=course1",
+                    title = title,
+                    durationSec = 600,
+                    itemId = "course1@$start",
+                    part = Part(start, start + 600_000, "Rust in 80 minutes"),
+                )
+            },
     )
 }
