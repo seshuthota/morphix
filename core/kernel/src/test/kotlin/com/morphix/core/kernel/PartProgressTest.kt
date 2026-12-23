@@ -2,8 +2,10 @@ package com.morphix.core.kernel
 
 import com.morphix.core.api.AppEvent
 import com.morphix.core.model.PlaybackInfo
+import com.morphix.core.model.coveredMs
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -108,5 +110,148 @@ class PartProgressTest {
         progress.onSample(PlaybackInfo(videoId = "v1", positionMs = 3_000, isPlaying = true))
         assertTrue(history.spans.isEmpty())
         assertNull(collections.partDone["c1" to "v1@0"])
+    }
+
+    private val collections = FakeCollectionRepository()
+    private val history = FakeHistoryRepository()
+    private val events = mutableListOf<AppEvent>()
+    private var clock = 0L
+    private var paused = false
+    private val progress = PartProgress(history, collections, { paused }, { events += it }, { clock })
+
+    /** Five lessons of a minute each. */
+    private suspend fun lessons() {
+        collections.create("Lessons", "course", null, "c1", null)
+        for (i in 0L..4L) collections.addPart("c1", "v1", i * 60_000, (i + 1) * 60_000, "Lesson $i")
+    }
+
+    private suspend fun sample(position: Long, advance: Long, playing: Boolean = true, ended: Boolean = false) {
+        clock += advance
+        progress.onSample(PlaybackInfo(videoId = "v1", positionMs = position, isPlaying = playing, isEnded = ended))
+    }
+
+    /** Plays from the last position in half-second steps, as the player reports them. */
+    private suspend fun play(from: Long, to: Long) {
+        sample(from, 0)
+        for (position in from + 500..to step 500) sample(position, 500)
+    }
+
+    private fun finished() = events.filterIsInstance<AppEvent.PartFinished>().map { it.itemId }
+
+    private fun done(start: Long) = collections.partDone["c1" to "v1@$start"] != null
+
+    @Test
+    fun `opening a later lesson does not finish the ones done before`() = runTest {
+        lessons()
+        for (i in 0L..2L) collections.setPartDone("c1", "v1@${i * 60_000}", true)
+        play(240_000, 244_000)
+        progress.onLeft("v1")
+        assertEquals(emptyList<String>(), finished())
+    }
+
+    @Test
+    fun `leaving does not finish a lesson done before that was not played to its end`() = runTest {
+        lessons()
+        collections.setPartDone("c1", "v1@240000", true)
+        collections.setPartDone("c1", "v1@0", true)
+        play(0, 2_000)
+        progress.onLeft("v1")
+        assertEquals(emptyList<String>(), finished())
+    }
+
+    @Test
+    fun `a lesson done earlier finishes again when its end is reached`() = runTest {
+        lessons()
+        collections.setPartDone("c1", "v1@0", true)
+        play(55_000, 62_000)
+        assertEquals(listOf("v1@0"), finished())
+    }
+
+    @Test
+    fun `time played while history is paused is never counted`() = runTest {
+        lessons()
+        play(0, 500)
+        paused = true
+        for (i in 1..120) sample(500L + i * 500, 500)
+        paused = false
+        play(61_000, 63_000)
+        assertFalse(done(0))
+        assertTrue(coveredMs(history.spans["v1"].orEmpty(), 0, 60_000) <= 500L)
+    }
+
+    @Test
+    fun `a seek after a long pause is not play`() = runTest {
+        lessons()
+        play(0, 500)
+        sample(500, 100, playing = false)
+        sample(60_500, 600_000)
+        sample(61_000, 500)
+        assertFalse(done(0))
+        // The same when the pause itself was never reported.
+        sample(121_000, 600_000)
+        assertFalse(done(60_000))
+    }
+
+    @Test
+    fun `an unticked lesson stays unticked until it is played again`() = runTest {
+        lessons()
+        play(0, 61_000)
+        assertTrue(done(0))
+        progress.mark(collections.findEntry("c1", "v1@0")!!, done = false)
+        play(120_000, 122_000)
+        play(0, 5_000)
+        assertFalse(done(0))
+        play(5_000, 60_000)
+        assertTrue(done(0))
+    }
+
+    @Test
+    fun `only the lesson being played is written`() = runTest {
+        lessons()
+        play(0, 61_000)
+        // The seek writes the second already played of lesson 2; after that only lesson 3 plays.
+        sample(130_000, 0)
+        collections.partWatched.clear()
+        play(130_000, 134_000)
+        assertEquals(setOf("c1" to "v1@120000"), collections.partWatched.keys)
+    }
+
+    @Test
+    fun `a sponsor skipped across the end of a lesson finishes it`() = runTest {
+        lessons()
+        play(0, 57_000)
+        clock += 500
+        progress.onSample(PlaybackInfo(videoId = "v1", positionMs = 70_000, isPlaying = true), listOf(57_200L to 69_900L))
+        assertEquals(listOf("v1@0"), finished())
+    }
+
+    @Test
+    fun `the last lesson finishes once when the player ends before the length YouTube gave`() = runTest {
+        lessons()
+        play(240_000, 299_500)
+        sample(299_700, 200)
+        sample(299_700, 10, playing = false, ended = true)
+        sample(299_700, 500, playing = false, ended = true)
+        progress.onLeft("v1")
+        assertEquals(listOf("v1@240000"), finished())
+    }
+
+    @Test
+    fun `a lesson got done but skipped at the end finishes when the video is left`() = runTest {
+        lessons()
+        play(0, 56_000)
+        sample(130_000, 100)
+        assertEquals(emptyList<String>(), finished())
+        progress.onLeft("v1")
+        assertEquals(listOf("v1@0"), finished())
+    }
+
+    @Test
+    fun `a lesson saved after half of it was watched shows that half`() = runTest {
+        lessons()
+        history.spans["v1"] = listOf(0L to 30_000L)
+        progress.catchUp(collections.findEntry("c1", "v1@0")!!)
+        assertEquals(30_000L, collections.partWatched["c1" to "v1@0"])
+        assertFalse(done(0))
     }
 }

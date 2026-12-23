@@ -407,8 +407,8 @@ internal fun RenderedCollection(
     val manage = actions.onManageCollection?.let { change ->
         listOfNotNull(
             "Rename" to { change(row, CollectionChangeKind.Rename) },
-            // Liked is built in: the core refuses to delete it, so the menu does not offer it.
-            ("Delete" to { change(row, CollectionChangeKind.Delete) }).takeIf { row.id != BuiltInCollections.LIKED }
+            // The core refuses to delete Liked and Moments, so the menu does not offer it.
+            ("Delete" to { change(row, CollectionChangeKind.Delete) }).takeIf { !BuiltInCollections.isBuiltIn(row.id) }
         )
     }.orEmpty()
     if (spec.layout == CollectionListLayout.Grid) {

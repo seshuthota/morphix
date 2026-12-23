@@ -15,6 +15,9 @@ object BuiltInCollections {
     /** Moments saved without a collection named. A part here does not put its video in a playlist. */
     const val MOMENTS = "moments"
     const val MOMENTS_NAME = "Moments"
+
+    /** The core refuses to delete these, so nothing should offer it. */
+    fun isBuiltIn(id: String): Boolean = id == LIKED || id == MOMENTS
 }
 
 /** A video the user liked, with when. */

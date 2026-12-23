@@ -53,9 +53,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -196,12 +198,12 @@ class MorphixKernel @Inject constructor(
             }
 
             SourceKind.Remote -> {
-                val prepared = withNowPlaying(query)
-                    ?: return flowOf(QueryState.Data(emptyList()))
-                live.resolve(prepared).flatMapLatest { resolved ->
-                    // Nothing finished yet: an empty list, not an error.
-                    if (resolved == null) flowOf(QueryState.Data(emptyList())) else remote.first(resolved)
-                }
+                nowPlaying(query)
+                    .flatMapLatest { prepared -> if (prepared == null) flowOf(null) else live.resolve(prepared) }
+                    .flatMapLatest { resolved ->
+                        // Nothing playing or finished yet: an empty list, not an error.
+                        if (resolved == null) flowOf(QueryState.Data(emptyList())) else remote.first(resolved)
+                    }
             }
         }
     }
@@ -230,12 +232,18 @@ class MorphixKernel @Inject constructor(
      * Replaces `user.nowPlaying` before any other live value. Null when nothing is playing: that is
      * an empty list, and a blank video id would fail the required-param check.
      */
-    private fun withNowPlaying(query: Query): Query? {
+    private fun withNowPlaying(query: Query, playing: String? = playbackController.playback.value.videoId): Query? {
         if (query.params.values.none { it == LiveParams.NOW_PLAYING }) return query
-        val id = playbackController.playback.value.videoId?.takeIf { it.isNotBlank() } ?: return null
+        val id = playing?.takeIf { it.isNotBlank() } ?: return null
         return query.copy(
             params = query.params.mapValues { (_, value) -> if (value == LiveParams.NOW_PLAYING) id else value },
         )
+    }
+
+    /** [withNowPlaying], again each time another video plays. */
+    private fun nowPlaying(query: Query): Flow<Query?> {
+        if (query.params.values.none { it == LiveParams.NOW_PLAYING }) return flowOf(query)
+        return playbackController.playback.map { it.videoId }.distinctUntilChanged().map { withNowPlaying(query, it) }
     }
 
     /** The stored video, or null when only its id is known. */
@@ -853,6 +861,7 @@ class MorphixKernel @Inject constructor(
     private suspend fun playNext(action: Action.PlayNextInCollection): ActionResult {
         val current = playbackController.playback.value.videoId
         if (queueOwnsNext(current)) return reject(RejectCodes.NO_NEXT, QUEUE_PLAYS_NEXT)
+        if (sleepHolds(current)) return reject(RejectCodes.NO_NEXT, SLEEPS_AFTER_THIS)
         val after = action.afterItemId
         if (after == null) {
             val next = nextInCollection(action.collectionId, current) ?: return reject(RejectCodes.NO_NEXT, "end of collection")
@@ -864,6 +873,8 @@ class MorphixKernel @Inject constructor(
         if (currentItem.videoId != current) return reject(RejectCodes.NO_NEXT, "that video is no longer playing")
         val next = collectionRepository.itemAfter(action.collectionId, after)
             ?: return reject(RejectCodes.NO_NEXT, "end of collection")
+        // "Sleep at the end of this video" means this video: a lesson ending in it may not leave it.
+        if (next.videoId != current && sleepTimer.shouldStopAtEnd()) return reject(RejectCodes.NO_NEXT, SLEEPS_AFTER_THIS)
         val start = next.startMs
         val position = playbackController.playback.value.positionMs
         if (next.videoId == current && start != null && abs(start - position) <= PART_FOLLOW_MS) {
@@ -880,7 +891,7 @@ class MorphixKernel @Inject constructor(
         val item = collectionRepository.findEntry(action.collectionId, action.itemId)
             ?: return reject(RejectCodes.NOT_FOUND, "The video is not in this collection")
         if (item.startMs == null) return reject(RejectCodes.INVALID_ARGUMENT, "that item is a whole video")
-        collectionRepository.setPartDone(action.collectionId, action.itemId, action.done)
+        partProgress.mark(item, action.done)
         return ActionResult.Ok()
     }
 
@@ -898,6 +909,19 @@ class MorphixKernel @Inject constructor(
                 ?.let { return it }
         }
         return partClock(startMs)
+    }
+
+    /**
+     * The video "Sleep at the end of this video" stopped at, and when. Its last lesson finishes at the
+     * same moment, and the workflow that plays the next one runs just after the timer is spent.
+     */
+    @Volatile private var sleptAt: Pair<String, Long>? = null
+
+    private fun sleepHolds(current: String?): Boolean {
+        if (current == null || !playbackController.playback.value.isEnded) return false
+        if (sleepTimer.shouldStopAtEnd()) return true
+        val (videoId, at) = sleptAt ?: return false
+        return videoId == current && System.currentTimeMillis() - at < SLEEP_HOLD_MS
     }
 
     /** The queue is the only play order there is, so a shuffled collection goes through it. */
@@ -1056,6 +1080,7 @@ class MorphixKernel @Inject constructor(
                 watched = null
                 // "Sleep at the end of this video": no queue, no autoplay, no completion workflow.
                 if (sleepTimer.shouldStopAtEnd()) {
+                    sleptAt = videoId to System.currentTimeMillis()
                     sleepTimer.endOfItemReached()
                     playbackController.pause()
                     emitFinished(videoId)
@@ -1146,7 +1171,11 @@ class MorphixKernel @Inject constructor(
         /** As far as history needs to mark a video watched. */
         const val FINISHED_PERCENT = 90
         const val QUEUE_PLAYS_NEXT = "the queue plays next"
+        const val SLEEPS_AFTER_THIS = "playback sleeps at the end of this video"
         const val SHUFFLE_LIMIT = 500
+
+        /** How long workflows of the video that ended are held back. A tap later plays as usual. */
+        const val SLEEP_HOLD_MS = 5_000L
 
         /** The newest likes For you looks at; older ones have faded anyway. */
         const val LIKES_FOR_TASTE = 100

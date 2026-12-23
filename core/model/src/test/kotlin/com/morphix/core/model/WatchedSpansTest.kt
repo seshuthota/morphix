@@ -20,9 +20,19 @@ class WatchedSpansTest {
 
     @Test
     fun `a seek is not watched and a played stretch is`() {
-        assertNull(playedRange(0, 60_000, elapsedMs = 100, speed = 1f))
-        assertEquals(0L to 2_000L, playedRange(0, 2_000, elapsedMs = 2_000, speed = 1f))
-        assertEquals(0L to 4_000L, playedRange(0, 4_000, elapsedMs = 2_000, speed = 2f))
+        assertNull(playedRange(0, 60_000, playingMs = 100, speed = 1f))
+        assertNull(playedRange(0, 60_000, playingMs = 600_000, speed = 1f))
+        assertEquals(0L to 62_000L, playedRange(0, 62_000, playingMs = 2_000, speed = 1f, skippedMs = 60_000))
+        assertEquals(0L to 2_000L, playedRange(0, 2_000, playingMs = 2_000, speed = 1f))
+        assertEquals(0L to 4_000L, playedRange(0, 4_000, playingMs = 2_000, speed = 2f))
+    }
+
+    @Test
+    fun `cutting a stretch keeps what is around it`() {
+        val spans = listOf(0L to 5_000L, 8_000L to 20_000L, 30_000L to 31_000L)
+        assertEquals(listOf(0L to 5_000L, 8_000L to 10_000L, 15_000L to 20_000L, 30_000L to 31_000L), cutSpan(spans, 10_000, 15_000))
+        assertEquals(listOf(30_000L to 31_000L), cutSpan(spans, 0, 20_000))
+        assertEquals(spans, cutSpan(spans, 5_000, 8_000))
     }
 
     @Test

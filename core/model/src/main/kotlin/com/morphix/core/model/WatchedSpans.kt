@@ -1,6 +1,8 @@
 package com.morphix.core.model
 
-/** How far a position may jump past the wall clock and still count as playing, not a seek. */
+import kotlin.math.abs
+
+/** How far a position may be off the wall clock and still count as playing, not a seek. */
 const val PLAYED_SLOP_MS = 2_500L
 
 /** A following part this close to the playhead needs no seek. */
@@ -46,14 +48,24 @@ fun partIsDone(covered: Long, start: Long, end: Long?): Boolean {
     return covered * 100 >= (end - start) * PART_DONE_PERCENT
 }
 
+/** [spans] without [start, end). */
+fun cutSpan(spans: List<Pair<Long, Long>>, start: Long, end: Long): List<Pair<Long, Long>> {
+    if (end <= start) return spans
+    return spans.flatMap { (from, to) ->
+        listOf(from to minOf(to, start), maxOf(from, end) to to).filter { it.second > it.first }
+    }
+}
+
 /**
- * The stretch really played from [fromMs] to [toMs]. A jump farther than the wall clock allows
- * (a seek) counts as nothing: playback samples can skip seconds, but they cannot skip a minute.
- * [speed] is the playback rate. Returns one range, or none.
+ * The stretch really played from [fromMs] to [toMs], or null for a seek. While a video plays, the
+ * position moves as far as the clock does. A jump farther than that is a seek, and so is one that is
+ * much shorter: the video stood still or was moved back in between.
+ * [playingMs] is how long it was playing, [speed] the playback rate, and [skippedMs] what the player
+ * itself jumped over in that time.
  */
-fun playedRange(fromMs: Long, toMs: Long, elapsedMs: Long, speed: Float): Pair<Long, Long>? {
+fun playedRange(fromMs: Long, toMs: Long, playingMs: Long, speed: Float, skippedMs: Long = 0L): Pair<Long, Long>? {
     if (toMs <= fromMs) return null
     val rate = if (speed.isFinite() && speed > 0f) speed else 1f
-    val allowed = (elapsedMs.coerceAtLeast(0) * rate).toLong() + PLAYED_SLOP_MS
-    return if (toMs - fromMs <= allowed) fromMs to toMs else null
+    val expected = (playingMs.coerceAtLeast(0) * rate).toLong() + skippedMs
+    return if (abs(toMs - fromMs - expected) <= PLAYED_SLOP_MS) fromMs to toMs else null
 }

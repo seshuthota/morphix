@@ -54,8 +54,18 @@ class CatalogTest {
                     assertTrue(source.description.contains("no cursor"), source.name)
                 }
 
-                // The channel header is one row, not a list.
-                SourceKind.Remote -> assertEquals(if (source.name == Sources.CHANNEL) 1 else 50, source.maxLimit, source.name)
+                SourceKind.Remote -> {
+                    val expected = when (source.name) {
+                        // The channel header is one row, not a list.
+                        Sources.CHANNEL -> 1
+
+                        // Every chapter comes with the video's details, so there are no pages.
+                        Sources.CHAPTERS -> 500
+
+                        else -> 50
+                    }
+                    assertEquals(expected, source.maxLimit, source.name)
+                }
             }
         }
     }

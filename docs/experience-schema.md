@@ -262,13 +262,21 @@ in the collection, and shuffle plays only the whole videos.
 - Opening a part starts at its start, and a start of 0 does seek. A saved position that still lies
   inside the part (the end is exclusive) resumes there. A moment opens at its second.
 - A part with an end is done when 90% of that part was played. A seek fills nothing; a sponsor skip
-  counts. Jumping past earlier chapters does not finish them. Moments stay out of the "n of m"
-  count. Pause watch history also pauses this progress.
+  counts. Only parts that playback went through change, so jumping past earlier chapters does not
+  finish them. Moments stay out of the "n of m" count. What plays while watch history is paused is
+  never counted, also not later.
+- `part.finished` comes when playback crosses the end of a done part, once per pass. A part that got
+  done in this viewing without reaching its end sends it when the video is left. Opening or leaving a
+  video says nothing about parts that were done before.
 - `part.markDone {collectionId, itemId, done}` ticks a part by hand and does not emit
-  `part.finished`. A menu that passes `item.id` on a part row is filled with that part's item id.
+  `part.finished`. Unticking also forgets that its stretch was played, so it stays unticked until it
+  is watched again. A menu that passes `item.id` on a part row is filled with that part's item id.
 - At the end of a part the video keeps playing. `playNextInCollection` with `afterItemId` plays the
   next item, including a part, and only while that same video is still playing. A part that
-  continues within 2 seconds is not seeked again.
+  continues within 2 seconds is not seeked again. With "Sleep at the end of this video" on, the next
+  item of another video does not start.
+- The `chapters` source returns every chapter (up to 500). The last one ends with the video.
+  `user.nowPlaying` follows the player: another video gives a new list.
 
 ## Workflows
 

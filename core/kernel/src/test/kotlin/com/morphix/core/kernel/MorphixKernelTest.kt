@@ -976,6 +976,87 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `the last chapter ends with the video`() = runTest {
+        val playback = FakePlaybackController()
+        val chapters = listOf(Chapter("Intro", 0), Chapter("Next", 60_000))
+        playback.currentDetails = StreamDetails(video = VideoItem("v1", "u", "Talk", durationSec = 120), chapters = chapters)
+        val data = testKernel(playback = playback)
+            .observe(Query(Sources.CHAPTERS, params = mapOf("videoId" to "v1")))
+            .first { it !is QueryState.Loading } as QueryState.Data
+        val last = data.rows.last() as Row.Video
+        assertEquals(120_000L, last.part?.endMs)
+        assertEquals(60L, last.durationSec)
+    }
+
+    @Test
+    fun `a chapters list follows the video playing`() = runTest {
+        val playback = FakePlaybackController()
+        fun playing(id: String) {
+            playback.currentDetails = StreamDetails(
+                video = VideoItem(id, "u", id, durationSec = 120),
+                chapters = listOf(Chapter("Intro", 0), Chapter("Next", 60_000)),
+            )
+            playback.emit(PlaybackInfo(videoId = id, isPlaying = true))
+        }
+        val kernel = testKernel(playback = playback)
+        val shown = mutableListOf<List<String>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            kernel.observe(Query(Sources.CHAPTERS, params = mapOf("videoId" to LiveParams.NOW_PLAYING))).collect { state ->
+                if (state is QueryState.Data) shown += state.rows.filterIsInstance<Row.Video>().map { it.itemId }
+            }
+        }
+        testScheduler.runCurrent()
+        playing("v1")
+        testScheduler.runCurrent()
+        // Progress in the same video asks for nothing new.
+        playback.emit(PlaybackInfo(videoId = "v1", positionMs = 5_000, isPlaying = true))
+        testScheduler.runCurrent()
+        playing("v2")
+        testScheduler.runCurrent()
+        assertEquals(listOf(emptyList(), listOf("v1@0", "v1@60000"), listOf("v2@0", "v2@60000")), shown)
+    }
+
+    @Test
+    fun `sleep at the end of this video is not broken by the next lesson`() = runTest {
+        val playback = FakePlaybackController()
+        val timer = com.morphix.media.SleepTimer(playback, backgroundScope)
+        val collections = FakeCollectionRepository()
+        val history = FakeHistoryRepository()
+        collections.create("Lessons", null, null, "c1", null)
+        collections.addPart("c1", "v1", 0, 5_000, "a")
+        collections.addPart("c1", "v1", 5_000, 10_000, "b")
+        collections.addPart("c1", "v2", 0, 10_000, "c")
+        history.spans["v1"] = listOf(0L to 9_900L)
+        val kernel = testKernel(playback = playback, sleepTimer = timer, collections = collections, history = history)
+        val outcomes = mutableListOf<ActionResult>()
+        val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        scope.launch {
+            kernel.events.collect { event ->
+                if (event is AppEvent.PartFinished) {
+                    outcomes +=
+                        kernel.perform(Action.PlayNextInCollection("c1", afterItemId = event.itemId))
+                }
+            }
+        }
+        kernel.start(scope)
+        playback.emit(PlaybackInfo(videoId = "v1", positionMs = 9_800, durationMs = 10_000, isPlaying = true))
+        testScheduler.runCurrent()
+        timer.startEndOfItem()
+
+        // Before the end the timer is still set, and a lesson of another video may not start.
+        assertTrue(kernel.perform(Action.PlayNextInCollection("c1", afterItemId = "v1@5000")) is ActionResult.Rejected)
+        playback.emit(PlaybackInfo(videoId = "v1", positionMs = 10_000, durationMs = 10_000, isEnded = true))
+        testScheduler.runCurrent()
+        assertEquals(1, outcomes.size)
+        assertTrue(outcomes.single() is ActionResult.Rejected)
+        // The timer is spent, but a workflow that runs a moment later is still held.
+        assertFalse(timer.shouldStopAtEnd())
+        assertTrue(kernel.perform(Action.PlayNextInCollection("c1", afterItemId = "v1@5000")) is ActionResult.Rejected)
+        assertEquals(emptyList<String>(), playback.played)
+        scope.cancel()
+    }
+
+    @Test
     fun `play next after a part seeks only when it does not follow on`() = runTest {
         val playback = FakePlaybackController()
         playback.emit(PlaybackInfo(videoId = "v1", positionMs = 10_000, isPlaying = true))

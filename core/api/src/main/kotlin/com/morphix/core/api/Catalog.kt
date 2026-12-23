@@ -258,9 +258,9 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         kind = SourceKind.Remote,
         rowTypes = listOf(RowType.Video),
         requiredParams = listOf("videoId"),
-        maxLimit = 50,
+        maxLimit = 500,
         description = "Chapters of one video, one row each. videoId may be \"user.nowPlaying\". " +
-            "Empty when there are fewer than two. Uses cached details; up to 50 rows; no sort.",
+            "Empty when there are fewer than two. Uses cached details; up to 500 rows; no sort.",
     ),
 )
 
@@ -456,7 +456,7 @@ private fun defaultActions(): List<ActionCapability> = listOf(
             ParamCapability("endMs", "long", required = false, description = "Absent saves a moment."),
             ParamCapability("title", "string", required = false),
         ),
-        "Save a part of a video. Without a video or start, it is what is playing now.",
+        "Save a part of a video; without videoId or startMs, the moment playing now.",
     ),
     ActionCapability(
         "collection.addParts",

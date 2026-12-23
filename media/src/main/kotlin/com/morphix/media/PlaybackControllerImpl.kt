@@ -249,6 +249,7 @@ class PlaybackControllerImpl @Inject constructor(
         val c = awaitController()
         withContext(Dispatchers.Main.immediate) {
             departed(_playback.value, c)
+            countedSkips.clear()
             // The start position travels with the item: the session sets items asynchronously,
             // and a separate seekTo sent before that finishes is lost (playback starts at 0).
             c.setMediaItem(item, positionMs.coerceAtLeast(0))

@@ -333,8 +333,10 @@ internal class RemoteQueryRunner(
         val details = chapterDetails(videoId) ?: return SingleRemotePager(emptyList())
         val chapters = details.chapters
         if (chapters.size < 2) return SingleRemotePager(emptyList())
+        val videoEnd = details.video.durationSec?.let { it * 1_000L }
         val rows = chapters.mapIndexed { index, chapter ->
-            val end = chapters.getOrNull(index + 1)?.startMs
+            // The last chapter ends with the video. Without a length (a live stream) it has no end.
+            val end = chapters.getOrNull(index + 1)?.startMs ?: videoEnd?.takeIf { it > chapter.startMs }
             val length = end?.let { (it - chapter.startMs).coerceAtLeast(0) / 1000 }
             RemoteItem.Video(
                 item = details.video.copy(title = chapter.title, durationSec = length),
