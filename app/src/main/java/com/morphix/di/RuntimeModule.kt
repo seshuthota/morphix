@@ -149,4 +149,9 @@ object RuntimeModule {
     @Provides
     @Singleton
     fun provideInterestLabeler(store: ModelProfileStore): InterestLabeler = ModelInterestLabeler(store)
+
+    /** Phone notifications for the `notify` action. */
+    @Provides
+    @Singleton
+    fun provideUserNotifier(notifier: com.morphix.notify.PhoneNotifier): com.morphix.core.kernel.UserNotifier = notifier
 }

@@ -407,6 +407,7 @@ internal class FakeFeedRepository : FeedRepository {
     override val feed: Flow<List<VideoItem>> = MutableStateFlow(emptyList())
     override val lastUpdated: Flow<Long?> = MutableStateFlow(null)
     var refreshes = 0
+    override val newUploads = kotlinx.coroutines.flow.MutableSharedFlow<List<VideoItem>>()
 
     override suspend fun refresh(force: Boolean): FeedRefreshResult {
         refreshes++
@@ -438,8 +439,8 @@ internal class FakeSubscriptionRepository : SubscriptionRepository {
     override suspend fun exportJson(): String = ""
 }
 
-internal class FakeSettingsRepository : SettingsRepository {
-    private val state = MutableStateFlow(AppSettings())
+internal class FakeSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRepository {
+    private val state = MutableStateFlow(initial)
     override val settings: Flow<AppSettings> = state
 
     override suspend fun update(transform: (AppSettings) -> AppSettings) {
@@ -479,6 +480,7 @@ internal fun testKernel(
     queue: com.morphix.media.PlaybackQueue = com.morphix.media.PlaybackQueue(),
     sleepTimer: com.morphix.media.SleepTimer = com.morphix.media.SleepTimer(playback),
     downloads: FakeVideoDownloads = FakeVideoDownloads(),
+    notifier: FakeNotifier = FakeNotifier(),
 ): MorphixKernel = MorphixKernel(
     localQuery = local,
     videoSource = videoSource,
@@ -497,7 +499,16 @@ internal fun testKernel(
     queue = queue,
     sleepTimer = sleepTimer,
     downloads = downloads,
+    notifier = notifier,
 )
+
+internal class FakeNotifier(var allowed: Boolean = true) : UserNotifier {
+    val shown = mutableListOf<Triple<String, String?, String?>>()
+    override fun show(title: String, text: String?, videoId: String?): Boolean {
+        if (allowed) shown += Triple(title, text, videoId)
+        return allowed
+    }
+}
 
 internal fun testVideo(id: String, durationSec: Long? = 100, uploadedAt: Long? = 1_000L): SearchResultItem.Video = SearchResultItem.Video(
     VideoItem(

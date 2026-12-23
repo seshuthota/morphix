@@ -806,11 +806,60 @@ object EvalCases {
             scripted = false,
         ),
         EvalCase(
-            "impossible: a phone notification",
+            "a phone notification",
             DemoFamily.Behave,
             "Send me a phone notification when a video ends",
-            Expectation.NoChange("notification"),
+            changes { e ->
+                listOf("playback.completed", "video.finished").any { name -> e.workflowOn(name) { it.runs("notify") } != null }
+            },
             start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "notify on uploads",
+            DemoFamily.Behave,
+            "Notify me when a channel I follow uploads",
+            changes { e -> e.workflowOn("channel.uploaded") { it.action("notify")?.ref("videoId") == "event.videoId" } != null },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "skipped three times",
+            DemoFamily.Behave,
+            "If I skip a channel's videos three times, stop showing that channel",
+            changes { e ->
+                e.workflowOn("video.skipped") {
+                    it.hasCondition { c -> c == WorkflowCondition.CountAtLeast(3) } &&
+                        it.action("recommendations.hideChannel")?.ref("channelId") == "event.channelId"
+                } != null
+            },
+            start = noWorkflows,
+            scripted = false,
+        ),
+        EvalCase(
+            "all-caps titles",
+            DemoFamily.Layout,
+            "Stop recommending videos with all-caps clickbait titles",
+            changes { it.contentRules.hideAllCapsTitles || it.dataSources[DefaultIds.FOR_YOU_SOURCE]?.filters?.titleAllCaps == false },
+            scripted = false,
+        ),
+        EvalCase(
+            "hide like counts",
+            DemoFamily.Layout,
+            "Hide like counts",
+            changes { !it.videoScreen.showLikeCounts },
+            scripted = false,
+        ),
+        EvalCase(
+            "a folder of channels",
+            DemoFamily.Create,
+            "Put Tech Lab in a folder called Tech",
+            Expectation.Actions { actions ->
+                val folder = actions.filterIsInstance<Action.CollectionCreate>().singleOrNull { it.name == "Tech" }
+                actions.filterIsInstance<Action.CollectionAddChannels>().any { a ->
+                    a.collectionId == folder?.id && a.channels.map { it.id } == listOf("uc-tech")
+                }
+            },
             scripted = false,
         ),
         EvalCase(

@@ -685,4 +685,41 @@ class WorkflowRuntimeTest {
         assertEquals(Action.PlayerAudioOnly(true), core.performed.single())
         runtime.stop()
     }
+
+    @Test
+    fun `every upload of one check is handled, a folder narrows them, and a count waits`() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCore()
+        core.localRows(Sources.COLLECTION_CHANNELS).value = listOf(Row.Channel("UCtech", "https://t", "Tech"))
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val notify = ActionSpec(
+            "notify",
+            buildJsonObject {
+                put("title", buildJsonObject { put("ref", "event.title") })
+                put("videoId", buildJsonObject { put("ref", "event.videoId") })
+            }
+        )
+        val uploads = workflow("up", "channel.uploaded", listOf(WorkflowCondition.InCollection("tech")), notify)
+        val hide = ActionSpec(
+            "recommendations.hideChannel",
+            buildJsonObject { put("channelId", buildJsonObject { put("ref", "event.channelId") }) }
+        )
+        val skips = workflow("skip", "video.skipped", listOf(WorkflowCondition.CountAtLeast(3)), hide)
+        val runtime = sandbox(defaultExperience().copy(workflows = listOf(uploads, skips)), core, scope = scope)
+        runtime.start()
+        core.emit(AppEvent.ChannelUploaded("v1", "One", "UCtech", "Tech"))
+        core.emit(AppEvent.ChannelUploaded("v2", "Two", "UCtech", "Tech"))
+        core.emit(AppEvent.ChannelUploaded("v3", "Three", "UCcook", "Cook"))
+        core.emit(AppEvent.VideoSkipped("s", "UCloud", "Loud", 2))
+        core.emit(AppEvent.VideoSkipped("s", "UCloud", "Loud", 3))
+        advanceUntilIdle()
+        assertEquals(
+            listOf(
+                Action.Notify("One", videoId = "v1"),
+                Action.Notify("Two", videoId = "v2"),
+                Action.RecommendationsHideChannel("UCloud")
+            ),
+            core.performed.toList()
+        )
+        runtime.stop()
+    }
 }

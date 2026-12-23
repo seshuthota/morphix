@@ -406,6 +406,7 @@ fun VideoScreen(
                                 VideoSectionId.VideoInfo -> item(key = "info", contentType = "info") {
                                     VideoInfoSection(
                                         details = details,
+                                        showLikeCounts = videoScreen.showLikeCounts,
                                         isSubscribed = state.isSubscribed,
                                         onChannelClick = onChannelClick,
                                         onToggleSubscription = viewModel::toggleSubscription,
@@ -550,6 +551,7 @@ fun VideoScreen(
                         ) {
                             commentsSection(
                                 state = state,
+                                showLikeCounts = videoScreen.showLikeCounts,
                                 onRetry = viewModel::retryComments,
                                 onLoadMore = viewModel::loadMoreComments,
                                 onToggleExpanded = viewModel::toggleCommentExpanded,
@@ -634,6 +636,7 @@ private fun CommentsTeaser(state: VideoUiState, onOpen: () -> Unit, onRetry: () 
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
+    showLikeCounts: Boolean,
     state: VideoUiState,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
@@ -674,7 +677,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                     CommentRow(
                         props = CommentRowProps(
-                            expanded = comment.id in state.expandedComments
+                            expanded = comment.id in state.expandedComments,
+                            showLikeCount = showLikeCounts
                         ),
                         comment = comment,
                         onToggleExpanded = { onToggleExpanded(comment.id) },
@@ -687,6 +691,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
                     )
                     if (replies != null && replies.expanded) {
                         RepliesBlock(
+                            showLikeCounts = showLikeCounts,
                             state = replies,
                             onLoadMore = { onLoadMoreReplies(comment.id) },
                             onTimestampClick = onTimestampClick
@@ -709,11 +714,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
 }
 
 @Composable
-private fun RepliesBlock(state: RepliesUiState, onLoadMore: () -> Unit, onTimestampClick: (Int) -> Unit) {
+private fun RepliesBlock(showLikeCounts: Boolean, state: RepliesUiState, onLoadMore: () -> Unit, onTimestampClick: (Int) -> Unit) {
     Column(modifier = Modifier.padding(start = 44.dp)) {
         state.items.forEach { reply ->
             CommentRow(
-                props = CommentRowProps(showReplies = false, textMaxLines = 6),
+                props = CommentRowProps(showReplies = false, textMaxLines = 6, showLikeCount = showLikeCounts),
                 comment = reply,
                 onTimestampClick = onTimestampClick
             )
@@ -742,7 +747,8 @@ internal fun VideoInfoSection(
     onAddToCollection: (() -> Unit)? = null,
     onSaveMoment: (() -> Unit)? = null,
     /** Opens the description; null when the definition hides it, which also drops "more". */
-    onMore: (() -> Unit)? = null
+    onMore: (() -> Unit)? = null,
+    showLikeCounts: Boolean = true
 ) {
     val video = details.video
     val channelUrl = video.channelUrl?.takeIf { it.isNotBlank() }
@@ -767,7 +773,7 @@ internal fun VideoInfoSection(
                 modifier = Modifier.testTag("video-title")
             )
             val meta = buildList {
-                Formatters.formatCount(details.likeCount)?.let { add("$it likes") }
+                if (showLikeCounts) Formatters.formatCount(details.likeCount)?.let { add("$it likes") }
                 Formatters.formatViews(video.viewCount)?.let(::add)
                 Formatters.formatRelativeTime(video.uploadedAt, video.uploadDateText)?.let(::add)
             }

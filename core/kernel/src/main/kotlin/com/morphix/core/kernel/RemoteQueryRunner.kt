@@ -20,6 +20,7 @@ import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.SourceError
 import com.morphix.core.model.StreamDetails
+import com.morphix.core.model.TitleStyle
 import com.morphix.core.model.VideoItem
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
@@ -81,6 +82,9 @@ internal class RemoteQueryRunner(
     fun remember(rows: List<Row>) = synchronized(seen) {
         rows.filterIsInstance<Row.Video>().forEach { seen.getOrPut(it.id) { it.toVideoItem() } }
     }
+
+    /** Videos known from elsewhere, such as an upload found by the feed. */
+    fun rememberVideos(videos: List<VideoItem>) = synchronized(seen) { videos.forEach { seen[it.id] = it } }
 
     fun first(query: Query): Flow<QueryState> {
         if (query.source == Sources.RECOMMENDED) return recommendedFlow(query)
@@ -461,6 +465,7 @@ internal class RemoteQueryRunner(
             return false
         }
         if (filters.titleContainsNone.any { title.contains(it, ignoreCase = true) }) return false
+        if (filters.titleAllCaps != null && TitleStyle.isAllCaps(title) != filters.titleAllCaps) return false
         val channel = channelId
         if (filters.channelIn.isNotEmpty() && (channel == null || channel !in filters.channelIn)) {
             return false

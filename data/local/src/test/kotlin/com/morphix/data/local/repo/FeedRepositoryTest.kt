@@ -17,6 +17,7 @@ import com.morphix.data.local.db.MorphixDatabase
 import com.morphix.data.local.db.SubscriptionEntity
 import com.morphix.data.youtube.VideoSource
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,6 +118,32 @@ class FeedRepositoryTest {
         val byId = repository.feed.first().associateBy { it.id }
         assertEquals(914L, byId.getValue("a1").durationSec)
         assertEquals(null, byId.getValue("a2").durationSec)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `only a video that appears on a channel read before is a new upload`() = runTest {
+        database.subscriptionDao().insert(subscription("UCa", "https://youtube.com/@a", "Alpha"))
+        fun entry(id: String, at: Long) = FeedEntry(video(id, at), "UCa", "Alpha", fetchedAt = 1)
+        val source = FakeVideoSource().apply { feeds["UCa"] = listOf(entry("a1", 100)) }
+        val repository = FeedRepositoryImpl(database, database.feedDao(), database.subscriptionDao(), source)
+        val found = mutableListOf<List<VideoItem>>()
+        val job = backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
+            repository.newUploads.collect { found += it }
+        }
+
+        repository.refresh(force = true)
+        assertTrue("the back catalogue is not news", found.isEmpty())
+
+        val threeDays = 3 * 24 * 60 * 60 * 1000L
+        source.feeds["UCa"] = listOf(entry("a3", 300), entry("a2", 200), entry("a1", 100), entry("old", -threeDays))
+        repository.refresh(force = true)
+        assertEquals(listOf(listOf("a2", "a3")), found.map { list -> list.map { it.id } })
+        assertEquals("UCa" to "Alpha", found.single().first().let { it.channelId to it.channelName })
+
+        repository.refresh(force = true)
+        assertEquals("nothing is new twice", 1, found.size)
+        job.cancel()
     }
 
     @Test

@@ -121,6 +121,8 @@ object PatchDescriber {
                     else -> "the collection was ${condition.change.name.lowercase()}"
                 }
 
+                is WorkflowCondition.CountAtLeast -> "it happened at least ${condition.count} times with this channel in 30 days"
+
                 is WorkflowCondition.FieldEquals -> "${condition.key} is ${condition.value}"
 
                 is WorkflowCondition.WatchStateIs -> "the video is ${condition.state.name.lowercase()}"

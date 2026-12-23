@@ -153,6 +153,8 @@ data class VideoFilters(
     val isLive: Boolean? = null,
     val titleContainsAny: List<String> = emptyList(),
     val titleContainsNone: List<String> = emptyList(),
+    /** false drops titles that are mostly in capitals (see `TitleStyle`), true keeps only those. */
+    val titleAllCaps: Boolean? = null,
     val channelIn: List<String> = emptyList(),
     val channelNotIn: List<String> = emptyList(),
     /** Only rows whose channel is in this live set. */
@@ -174,6 +176,7 @@ data class VideoFilters(
             isLive == null &&
             titleContainsAny.isEmpty() &&
             titleContainsNone.isEmpty() &&
+            titleAllCaps == null &&
             channelIn.isEmpty() &&
             channelNotIn.isEmpty() &&
             channelSet == null &&
@@ -191,6 +194,7 @@ data class VideoFilters(
         if (isLive != null) add("isLive")
         if (titleContainsAny.isNotEmpty()) add("titleContainsAny")
         if (titleContainsNone.isNotEmpty()) add("titleContainsNone")
+        if (titleAllCaps != null) add("titleAllCaps")
         if (channelIn.isNotEmpty()) add("channelIn")
         if (channelNotIn.isNotEmpty()) add("channelNotIn")
         if (channelSet != null) add("channelSet")

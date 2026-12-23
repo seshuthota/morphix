@@ -76,6 +76,7 @@ private val videoFilters = listOf(
     FilterCapability("isLive", "Keep live streams (true) or drop them (false)."),
     FilterCapability("titleContainsAny", "Keep rows whose title contains at least one term."),
     FilterCapability("titleContainsNone", "Drop rows whose title contains any term."),
+    FilterCapability("titleAllCaps", "false drops titles mostly in CAPITALS, true keeps only those."),
     FilterCapability("channelIn", "Keep rows from these channel ids; unknown channel fails."),
     FilterCapability("channelNotIn", "Drop rows from these channel ids; unknown channel passes."),
     FilterCapability(
@@ -591,6 +592,15 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         listOf(ParamCapability("channelId", "string"), ParamCapability("channelName", "string", required = false)),
         "Keep a channel out of For you. Search, subscriptions and channel pages still show it.",
     ),
+    ActionCapability(
+        "notify",
+        listOf(
+            ParamCapability("title", "string"),
+            ParamCapability("text", "string", required = false),
+            ParamCapability("videoId", "string", required = false),
+        ),
+        "Show a phone notification, also while the app is closed; a tap opens the video.",
+    ),
     ActionCapability("feed.refresh", emptyList(), "Refresh the subscription feed now."),
     ActionCapability(
         "showMessage",
@@ -673,6 +683,27 @@ private fun defaultEvents(): List<EventCapability> = listOf(
         "subscription.changed",
         listOf(ParamCapability("channelId", "string"), ParamCapability("subscribed", "bool")),
         "A subscription was added or removed.",
+    ),
+    EventCapability(
+        "channel.uploaded",
+        listOf(
+            ParamCapability("videoId", "string"),
+            ParamCapability("title", "string"),
+            ParamCapability("channelId", "string"),
+            ParamCapability("channelName", "string"),
+        ),
+        "A followed channel uploaded a video; checked about every hour, also while the app is closed. " +
+            "inCollection means a folder that holds the channel.",
+    ),
+    EventCapability(
+        "video.skipped",
+        listOf(
+            ParamCapability("videoId", "string"),
+            ParamCapability("channelId", "string", required = false),
+            ParamCapability("channelName", "string", required = false),
+            ParamCapability("count", "int", description = "Videos of this channel skipped in the last 30 days, this one included."),
+        ),
+        "The user left a video within its first minute (or first quarter, when shorter); countAtLeast reads count.",
     ),
     EventCapability("feed.refreshed", listOf(ParamCapability("itemCount", "int")), "The feed refresh finished."),
     EventCapability(

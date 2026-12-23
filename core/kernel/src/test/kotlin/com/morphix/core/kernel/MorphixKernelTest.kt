@@ -632,6 +632,76 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `leaving a video early is a skip, counted per channel, and paused history counts nothing`() = runTest {
+        val now = System.currentTimeMillis()
+        fun entry(id: String, channel: String, position: Long, completedAt: Long? = null) = HistoryEntry(
+            videoId = id,
+            title = id,
+            channelName = channel,
+            durationMs = 600_000,
+            positionMs = position,
+            lastWatchedAt = now,
+            completedAt = completedAt,
+        )
+        val history = FakeHistoryRepository().apply {
+            historyFlow.value = listOf(
+                entry("a1", "Loud", 5_000),
+                entry("a2", "Loud", 200_000),
+                entry("a3", "Loud", 5_000, now),
+                entry("b1", "Calm", 5_000),
+            )
+        }
+        suspend fun skips(settings: AppSettings = AppSettings()): List<AppEvent.VideoSkipped> {
+            val playback = FakePlaybackController()
+            val kernel = testKernel(playback = playback, history = history, settings = FakeSettingsRepository(settings))
+            val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+            val events = mutableListOf<AppEvent>()
+            scope.launch { kernel.events.collect { events += it } }
+            kernel.start(scope)
+            fun info(id: String, position: Long, playing: Boolean = true) = PlaybackInfo(
+                videoId = id,
+                durationMs = 600_000,
+                positionMs = position,
+                isPlaying = playing,
+                channelId = "UCloud",
+                channelName = "Loud",
+            )
+            // Skipped, watched for more than a minute, and one that never started.
+            listOf(info("v1", 10_000), info("v2", 0), info("v2", 61_000), info("v3", 0, playing = false), info("v4", 0))
+                .forEach { playback.emit(it) }
+            testScheduler.advanceUntilIdle()
+            scope.cancel()
+            return events.filterIsInstance<AppEvent.VideoSkipped>()
+        }
+        val skip = skips().single()
+        assertEquals("v1", skip.videoId)
+        assertEquals("UCloud", skip.channelId)
+        assertEquals("a1 and v1; not the half watched or the finished one", 2, skip.count)
+        assertTrue(skips(AppSettings(pauseHistory = true)).isEmpty())
+    }
+
+    @Test
+    fun `an upload becomes an event and notify shows it unless notifications are off`() = runTest {
+        val feed = FakeFeedRepository()
+        val notifier = FakeNotifier()
+        val kernel = testKernel(feed = feed, notifier = notifier)
+        val events = mutableListOf<AppEvent>()
+        val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        scope.launch { kernel.events.collect { events += it } }
+        kernel.start(scope)
+        feed.newUploads.emit(listOf(testVideo("n1").item))
+        val upload = events.filterIsInstance<AppEvent.ChannelUploaded>().single()
+        assertEquals(listOf("n1", "UCn1", "Channel n1"), listOf(upload.videoId, upload.channelId, upload.channelName))
+        assertTrue("workflows can ask about it", kernel.videoMatches("n1", RuleMatch(channels = listOf("Channel n1"))))
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.Notify("New", "Channel n1", "n1")))
+        assertEquals(Triple("New", "Channel n1", "n1"), notifier.shown.single())
+        notifier.allowed = false
+        assertTrue(kernel.perform(Action.Notify("New")) is ActionResult.Rejected)
+        scope.cancel()
+    }
+
+    @Test
     fun `watching a video again finishes it again`() = runTest {
         val events = eventsOf(
             FakePlaybackController(),

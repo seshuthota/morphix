@@ -133,7 +133,7 @@ internal object AgentReference {
         }
         append(
             "Conditions: inCollectionOfType(type), inCollection(collectionId), fieldEquals(key,value), " +
-                "changeIs(change), watchStateIs(state), notInAnyCollection, settingEnabled(key), moment(when), videoMatches(match).\n" +
+                "changeIs(change), countAtLeast(count), watchStateIs(state), notInAnyCollection, settingEnabled(key), moment(when), videoMatches(match).\n" +
                 "moment: {\"condition\":\"moment\",\"when\":{\"network\":\"mobile\"}}; when has from and to (HH:mm), days, " +
                 "network wifi|mobile, screen on|off.\n" +
                 "videoMatches: {\"condition\":\"videoMatches\",\"match\":{\"about\":[\"podcast\"]}}; match has about (words in the " +
@@ -146,6 +146,10 @@ internal object AgentReference {
                 "What a workflow does to one kind of video must end with it: player.speed does, player.audioOnly only with " +
                 "\"scope\":\"video\". Skip sponsors already skips every marked kind in every video, unless the user turned " +
                 "automatic skipping off; say so when you turn it on for player.skipSegments.\n" +
+                "\"Notify me when a channel I follow uploads\" is channel.uploaded with notify {title: event.title, text: " +
+                "event.channelName, videoId: event.videoId}; for some channels add inCollection (a folder) or videoMatches channels.\n" +
+                "\"If I skip a channel three times\" is video.skipped, countAtLeast 3, recommendations.hideChannel {channelId, " +
+                "channelName}; that hides it from For you only, so say so.\n" +
                 "part.finished is one lesson done; playNextInCollection {afterItemId: event.itemId} plays the next " +
                 "while that video still plays.",
         )
@@ -191,9 +195,9 @@ internal object AgentReference {
           "density":"compact|comfortable","typeScale":"small|default|large"}}  only the keys to change.
           With seedColor or colorStyle also set dynamicColor false. "Rounded corners" means large.
           pureBlack only shows in dark mode. A card outline or background is cardSurface, never a VideoList prop.
-        - set_content_rules {"rules":{"hideShorts":true}}
+        - set_content_rules {"rules":{"hideShorts":true,"hideAllCapsTitles":true}}
         - set_video_screen {"videoScreen":{"sections":["player","info","description","chapters","comments","related"],
-          "player":{"defaultSpeed":1.5,"doubleTapSeekSec":10}}}  speed and sections go here.
+          "player":{"defaultSpeed":1.5,"doubleTapSeekSec":10},"showLikeCounts":false}}
           sections replaces the list; player merges. Distraction-free keeps player, info, description.
         Workflows
         - upsert_workflow {"workflow":{"id","name","trigger":{"event":"playback.completed"},
@@ -201,7 +205,7 @@ internal object AgentReference {
           "actions":[{"action":"item.setField","args":{"collectionId":{"ref":"event.collectionId"},
           "videoId":{"ref":"event.videoId"},"key":"status","value":"done"}}]}}
           One event, fixed conditions, 1-5 core actions; "enabled":false turns one off.  remove_workflow {"id"}
-          No time trigger, no notifications. See get_capabilities(events), (actions).
+          No time trigger. See get_capabilities(events), (actions).
         - set_mode, remove_mode  at some hours, days: read get_capabilities(modes) first
         Conventions
         - autoplayNext and autoplayRelated workflows already exist: change, disable or remove them, never duplicate.

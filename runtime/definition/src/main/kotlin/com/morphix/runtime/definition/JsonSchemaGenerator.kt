@@ -117,6 +117,7 @@ object JsonSchemaGenerator {
                 description = "Applied to discovery sources only (${DISCOVERY_SOURCES.joinToString()}); never to history or collections.",
                 properties = mapOf(
                     "hideShorts" to type("boolean"),
+                    "hideAllCapsTitles" to type("boolean"),
                     "blockedKeywords" to array(text(Limits.MAX_KEYWORD_LENGTH, min = 1), max = Limits.MAX_KEYWORDS),
                     "blockedChannels" to array(text(200, min = 1), max = Limits.MAX_BLOCKED_CHANNELS),
                     "minDurationSec" to buildJsonObject {
@@ -189,7 +190,8 @@ object JsonSchemaGenerator {
                         put("uniqueItems", true)
                         put("description", "Ordered sections; player is required. Defaults to all five.")
                     },
-                    "player" to ref("Player")
+                    "player" to ref("Player"),
+                    "showLikeCounts" to type("boolean")
                 )
             )
         )
@@ -268,6 +270,16 @@ object JsonSchemaGenerator {
                             "changeIs",
                             "change" to enumOf(CollectionChange.entries.map { it.name.replaceFirstChar(Char::lowercase) }),
                             description = "Only with collection.changed: what happened. With it, inCollection means the changed collection."
+                        )
+                    )
+                    add(
+                        condition(
+                            "countAtLeast",
+                            "count" to buildJsonObject {
+                                put("type", "integer")
+                                put("minimum", 1)
+                            },
+                            description = "Only with an event that has count (video.skipped): it is at least this."
                         )
                     )
                     add(
@@ -530,6 +542,8 @@ object JsonSchemaGenerator {
                 "channelSet" -> enumOf(listOf("mostWatched", "neverWatched", "subscribed"))
 
                 "inCollection", "channelInCollection" -> type("string")
+
+                "titleAllCaps" -> type("boolean")
 
                 "fieldEquals" -> buildJsonObject {
                     put("type", "object")

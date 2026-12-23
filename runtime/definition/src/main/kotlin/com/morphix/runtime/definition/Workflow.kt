@@ -63,6 +63,11 @@ sealed interface WorkflowCondition {
     @SerialName("notInAnyCollection")
     data object NotInAnyCollection : WorkflowCondition
 
+    /** Only for events with a count, such as `video.skipped`: it happened at least [count] times. */
+    @Serializable
+    @SerialName("countAtLeast")
+    data class CountAtLeast(val count: Int) : WorkflowCondition
+
     /** True while [moment] holds: hours, days, network, screen. */
     @Serializable
     @SerialName("moment")

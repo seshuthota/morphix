@@ -21,6 +21,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,6 +56,9 @@ class FeedRepositoryImpl @Inject constructor(
 
     override val lastUpdated: Flow<Long?> = feedDao.observeLastFetchedAt()
 
+    private val _newUploads = MutableSharedFlow<List<VideoItem>>(extraBufferCapacity = 8)
+    override val newUploads: Flow<List<VideoItem>> = _newUploads
+
     override suspend fun refresh(force: Boolean): FeedRefreshResult = refreshMutex.withLock {
         withContext(Dispatchers.IO) { doRefresh(force) }
     }
@@ -87,6 +91,16 @@ class FeedRepositoryImpl @Inject constructor(
         if (due.isEmpty()) return cachedResult(startedAt)
         val outcomes = due.mapBounded(MAX_CONCURRENCY) { fetchChannel(it) }
         val fetchedAt = clock()
+        val known = feedDao.retentionRows().map { it.videoId }.toSet()
+        val uploads = outcomes.flatMap { outcome ->
+            val readBefore = meta[outcome.subscription.channelId]?.lastFetchedAt?.takeIf { it > 0 } ?: return@flatMap emptyList()
+            outcome.items.filter { it.id !in known && (it.uploadedAt ?: 0L) > readBefore - UPLOAD_SLACK_MS }.map { video ->
+                video.copy(
+                    channelId = outcome.subscription.channelId,
+                    channelName = video.channelName ?: outcome.subscription.name
+                )
+            }
+        }.distinctBy { it.id }.sortedBy { it.uploadedAt }.takeLast(MAX_NEW_UPLOADS)
         database.withTransaction {
             val rows = outcomes
                 .flatMap { outcome ->
@@ -110,6 +124,8 @@ class FeedRepositoryImpl @Inject constructor(
             outcomes.forEach { recordMeta(it, fetchedAt) }
             prune(fetchedAt)
         }
+
+        if (uploads.isNotEmpty()) _newUploads.emit(uploads)
 
         val failed = outcomes.count { it.error != null }
         return FeedRefreshResult(
@@ -261,6 +277,13 @@ class FeedRepositoryImpl @Inject constructor(
 
     private companion object {
         const val MIN_REFRESH_INTERVAL_MS = 15 * 60 * 1000L
+
+        /** YouTube lists a video a while after its upload time. */
+        const val UPLOAD_SLACK_MS = 24 * 60 * 60 * 1000L
+
+        /** After weeks offline only the newest are worth an event each. */
+        const val MAX_NEW_UPLOADS = 20
+
         const val CHANNEL_TTL_MS = 30 * 60 * 1000L
         const val MAX_CONCURRENCY = 8
         const val CHANNEL_TIMEOUT_MS = 20_000L

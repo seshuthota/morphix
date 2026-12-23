@@ -15,6 +15,7 @@ import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.SettingsRepository
 import com.morphix.data.youtube.NewPipeInitializer
 import com.morphix.media.PlaybackController
+import com.morphix.notify.UploadCheckJob
 import com.morphix.runtime.definition.PlayerSpec
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.ThemeSpec
@@ -31,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -86,12 +88,19 @@ class MorphixApplication : Application() {
         // per-channel TTLs decide what actually gets fetched; an explicit pull-to-refresh forces
         // everything. The first pass waits for one interval, so opening the app does not start a
         // network refresh behind the user's back (Subscriptions already refreshes when opened).
-        // A WorkManager job for when the app is closed is a later step.
         appScope.launch {
             while (isActive) {
                 delay(FEED_REFRESH_INTERVAL_MS)
                 runCatching { feedRepository.refresh(force = false) }
             }
+        }
+        // While the app is closed, UploadCheckJob does this, only for a layout that acts on uploads.
+        appScope.launch {
+            definitionEngine.state
+                .mapNotNull { it.experience }
+                .map(UploadCheckJob::isWanted)
+                .distinctUntilChanged()
+                .collect { UploadCheckJob.update(this@MorphixApplication, wanted = it) }
         }
         // Load (or seed) the Experience Definition. The seed copies the user's theme settings once
         // (review R3); afterwards the definition is the only source of theme.

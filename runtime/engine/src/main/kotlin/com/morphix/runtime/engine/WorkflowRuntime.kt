@@ -119,7 +119,9 @@ class WorkflowRuntime(
                 log(event, workflow, WorkflowOutcome.Blocked, "would re-trigger itself in this chain", depth, now)
                 return@forEach
             }
-            val previous = lastRunAt[workflow.id]
+            // Several uploads found by one check are separate things to act on, not one thing repeating.
+            val rateKey = if (event is AppEvent.ChannelUploaded) "${workflow.id}:${event.videoId}" else workflow.id
+            val previous = lastRunAt[rateKey]
             if (previous != null && now - previous < RATE_LIMIT_MS) {
                 log(event, workflow, WorkflowOutcome.Blocked, "rate limited (one run per second)", depth, now)
                 return@forEach
@@ -135,7 +137,8 @@ class WorkflowRuntime(
                     log(event, workflow, WorkflowOutcome.Skipped, "$missingRef has no value for this event", depth, now)
                     return@forEach
                 }
-                lastRunAt[workflow.id] = now
+                lastRunAt.values.removeAll { now - it >= RATE_LIMIT_MS }
+                lastRunAt[rateKey] = now
                 ran += workflow.id
                 val result = runActions(workflow, refs)
                 emittedEvents += result.emittedEvents
@@ -240,12 +243,15 @@ class WorkflowRuntime(
             // A change is about its own collection, whatever else the video is in.
             if (event is AppEvent.CollectionChanged) return event.collectionId == condition.collectionId
             if (event is AppEvent.PartFinished) return event.collectionId == condition.collectionId
+            channelId(event)?.let { if (folderContains(condition.collectionId, it)) return true }
             val videoId = videoId(event) ?: return false
             namedCollection(event) == condition.collectionId ||
                 collectionContains(condition.collectionId, videoId)
         }
 
         is WorkflowCondition.ChangeIs -> (event as? AppEvent.CollectionChanged)?.change == condition.change
+
+        is WorkflowCondition.CountAtLeast -> event is AppEvent.VideoSkipped && event.count >= condition.count
 
         is WorkflowCondition.FieldEquals -> {
             val videoId = videoId(event) ?: return false
@@ -295,6 +301,16 @@ class WorkflowRuntime(
         else -> null
     }
 
+    private fun channelId(event: AppEvent): String? = when (event) {
+        is AppEvent.ChannelUploaded -> event.channelId
+        is AppEvent.VideoSkipped -> event.channelId
+        else -> null
+    }
+
+    private suspend fun folderContains(collectionId: String, channelId: String): Boolean =
+        queryRows(Query(Sources.COLLECTION_CHANNELS, params = mapOf("collectionId" to collectionId), limit = LIMIT))
+            .any { it is Row.Channel && it.id == channelId }
+
     private suspend fun collectionContains(collectionId: String, videoId: String): Boolean =
         queryRows(collectionQuery(collectionId))
             .filterIsInstance<Row.Video>()
@@ -315,6 +331,7 @@ class WorkflowRuntime(
         is WorkflowCondition.InCollectionOfType -> "inCollectionOfType(${condition.type})"
         is WorkflowCondition.InCollection -> "inCollection(${condition.collectionId})"
         is WorkflowCondition.ChangeIs -> "changeIs(${condition.change.wire()})"
+        is WorkflowCondition.CountAtLeast -> "countAtLeast(${condition.count})"
         is WorkflowCondition.FieldEquals -> "fieldEquals(${condition.key})"
         is WorkflowCondition.WatchStateIs -> "watchStateIs(${condition.state.name.lowercase()})"
         is WorkflowCondition.SettingEnabled -> "settingEnabled(${condition.key})"
@@ -365,6 +382,8 @@ class WorkflowRuntime(
         is AppEvent.ScreenOpened -> "screen.opened"
         is AppEvent.ScreenOff -> "device.screenOff"
         is AppEvent.ScreenOn -> "device.screenOn"
+        is AppEvent.ChannelUploaded -> "channel.uploaded"
+        is AppEvent.VideoSkipped -> "video.skipped"
     }
 
     private fun eventDetail(event: AppEvent): String = when (event) {
@@ -409,6 +428,10 @@ class WorkflowRuntime(
         is AppEvent.ScreenOff -> "videoId=${event.videoId}"
 
         is AppEvent.ScreenOn -> "videoId=${event.videoId}"
+
+        is AppEvent.ChannelUploaded -> "videoId=${event.videoId}, channelId=${event.channelId}"
+
+        is AppEvent.VideoSkipped -> "videoId=${event.videoId}, channelId=${event.channelId}, count=${event.count}"
     }
 
     private fun eventRefs(event: AppEvent): Map<String, String> = buildMap {
@@ -474,6 +497,20 @@ class WorkflowRuntime(
             is AppEvent.ScreenOff -> put("event.videoId", event.videoId)
 
             is AppEvent.ScreenOn -> put("event.videoId", event.videoId)
+
+            is AppEvent.ChannelUploaded -> {
+                put("event.videoId", event.videoId)
+                put("event.title", event.title)
+                put("event.channelId", event.channelId)
+                put("event.channelName", event.channelName)
+            }
+
+            is AppEvent.VideoSkipped -> {
+                put("event.videoId", event.videoId)
+                event.channelId?.let { put("event.channelId", it) }
+                event.channelName?.let { put("event.channelName", it) }
+                put("event.count", event.count.toString())
+            }
         }
     }
 

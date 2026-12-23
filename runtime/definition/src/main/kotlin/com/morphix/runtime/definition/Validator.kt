@@ -61,6 +61,7 @@ data class ValidationReport(val errors: List<DefinitionError> = emptyList(), val
  * semantic; every problem is reported, not just the first, so an agent can fix them in one turn.
  */
 object ExperienceValidator {
+    private const val MAX_COUNT = 100
 
     fun check(experience: Experience, catalog: CapabilityCatalog = CapabilityCatalog.Default): ValidationReport {
         val errors = mutableListOf<DefinitionError>()
@@ -463,6 +464,10 @@ object ExperienceValidator {
                 )
             }
 
+            is WorkflowCondition.CountAtLeast -> if (condition.count !in 1..MAX_COUNT) {
+                add(Codes.INVALID_WORKFLOW, workflowId, "countAtLeast must be 1–$MAX_COUNT.", "\"More than 3 times\" is count 4.")
+            }
+
             is WorkflowCondition.WatchStateIs, is WorkflowCondition.ChangeIs -> Unit
 
             WorkflowCondition.NotInAnyCollection -> Unit
@@ -792,6 +797,9 @@ object ExperienceValidator {
                     "'${event.name}' has no video for videoMatches to look at.",
                     "Use an event with a videoId, such as playback.started."
                 )
+            }
+            if (condition is WorkflowCondition.CountAtLeast && event.payload.none { it.name == "count" }) {
+                add(Codes.INVALID_WORKFLOW, workflow.id, "'${event.name}' counts nothing for countAtLeast.", "Use trigger video.skipped.")
             }
             if (condition is WorkflowCondition.ChangeIs && event.name != WorkflowActionEvents.COLLECTION_CHANGED) {
                 add(

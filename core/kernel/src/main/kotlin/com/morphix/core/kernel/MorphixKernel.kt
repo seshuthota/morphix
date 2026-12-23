@@ -27,6 +27,7 @@ import com.morphix.core.model.PART_FOLLOW_MS
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceError
 import com.morphix.core.model.SponsorSegments
+import com.morphix.core.model.TitleStyle
 import com.morphix.core.model.VideoItem
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
@@ -90,6 +91,7 @@ class MorphixKernel @Inject constructor(
     private val queue: PlaybackQueue,
     private val sleepTimer: com.morphix.media.SleepTimer,
     private val downloads: VideoDownloads,
+    private val notifier: UserNotifier,
 ) : MorphixCore,
     UiCommandBus {
 
@@ -162,6 +164,14 @@ class MorphixKernel @Inject constructor(
             started = true
         }
         scope.launch { observePlayback() }
+        scope.launch {
+            feedRepository.newUploads.collect { videos ->
+                remote.rememberVideos(videos)
+                videos.forEach { video ->
+                    emit(AppEvent.ChannelUploaded(video.id, video.title, video.channelId.orEmpty(), video.channelName.orEmpty()))
+                }
+            }
+        }
         // The exact spot a video was left at when another one replaced it or playback stopped.
         scope.launch {
             playbackController.departures.collect { info ->
@@ -189,9 +199,17 @@ class MorphixKernel @Inject constructor(
         )
         return when (source.kind) {
             SourceKind.Local -> {
-                live.channels(query.filters)?.flatMapLatest { accepts ->
-                    localQuery.observe(query) { row -> accepts(row.channelId, row.channelName) }
-                } ?: localQuery.observe(query)
+                val allCaps = query.filters.titleAllCaps
+                val channels = live.channels(query.filters)
+                if (channels == null && allCaps == null) {
+                    localQuery.observe(query)
+                } else {
+                    (channels ?: flowOf { _, _ -> true }).flatMapLatest { accepts ->
+                        localQuery.observe(query) { row ->
+                            accepts(row.channelId, row.channelName) && (allCaps == null || TitleStyle.isAllCaps(row.title) == allCaps)
+                        }
+                    }
+                }
             }
 
             SourceKind.Remote -> {
@@ -678,6 +696,9 @@ class MorphixKernel @Inject constructor(
                 if (action.channelId.isBlank()) {
                     reject(RejectCodes.INVALID_ARGUMENT, "channelId must not be blank")
                 } else {
+                    if (action.channelId in feedbackRepository.feedback.first().hiddenChannels) {
+                        return reject(RejectCodes.ALREADY_DONE, "This channel is already hidden")
+                    }
                     feedbackRepository.hideChannel(action.channelId, action.channelName)
                     val name = action.channelName?.takeIf { it.isNotBlank() } ?: "this channel"
                     publish(
@@ -725,6 +746,12 @@ class MorphixKernel @Inject constructor(
                 val result = feedRepository.refresh(force = true)
                 emit(AppEvent.FeedRefreshed(result.itemCount))
                 ActionResult.Ok()
+            }
+
+            is Action.Notify -> when {
+                action.title.isBlank() -> reject(RejectCodes.INVALID_ARGUMENT, "title must not be blank")
+                notifier.show(action.title, action.text, action.videoId) -> ActionResult.Ok()
+                else -> reject(RejectCodes.FAILED, "Notifications are turned off for Morphix")
             }
 
             is Action.ShowMessage -> publish(UiCommand.ShowMessage(action.text))
@@ -1051,6 +1078,9 @@ class MorphixKernel @Inject constructor(
         var completedFor: String? = null
         // The video being played, once it is watched far enough to count as finished when it is left.
         var watched: String? = null
+        // How the video being played stands, to tell a skip when it is left.
+        var playing: PlaybackInfo? = null
+        var furthestMs = 0L
         val thresholdsFired = mutableSetOf<Int>()
 
         var lastSavedVideoId: String? = null
@@ -1068,6 +1098,10 @@ class MorphixKernel @Inject constructor(
                 watched = null
                 emitFinished(left)
             }
+            playing?.takeIf { it.videoId != videoId }?.let { left ->
+                playing = null
+                if (completedFor != left.videoId && Skips.isSkip(furthestMs, left.durationMs)) emitSkipped(left)
+            }
             if (videoId == null) {
                 lastVideoId = null
                 lastWasPlaying = false
@@ -1084,6 +1118,12 @@ class MorphixKernel @Inject constructor(
                 }
                 completedFor = null
                 emit(AppEvent.PlaybackStarted(videoId, info.title))
+            }
+
+            // Loading is not watching: a video that never started was not skipped.
+            if (info.durationMs > 0 && (playing != null || info.isPlaying)) {
+                furthestMs = maxOf(furthestMs.takeIf { playing != null } ?: 0L, info.positionMs)
+                playing = info
             }
 
             // Replaying the same video (or seeking back to the start) starts a new pass.
@@ -1147,6 +1187,14 @@ class MorphixKernel @Inject constructor(
                 emit(AppEvent.VideoFinished(videoId, collection?.id, collection?.type))
             }
         }
+    }
+
+    private suspend fun emitSkipped(left: PlaybackInfo) {
+        // The count comes from history, so while history is paused there is nothing honest to say.
+        if (settingsRepository.settings.first().pauseHistory) return
+        val videoId = left.videoId ?: return
+        val others = Skips.others(historyRepository.history.first(), videoId, left.channelName, System.currentTimeMillis())
+        emit(AppEvent.VideoSkipped(videoId, left.channelId, left.channelName, others + 1))
     }
 
     private suspend fun emitFinished(videoId: String) {

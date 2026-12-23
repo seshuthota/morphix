@@ -417,8 +417,7 @@ class Agent(
             - Actions to confirm: collections (also folders of channels), player, downloads, settings
               (skip, community, picture, autoplay, pause).
             ${AgentReference.names(CapabilityCatalog.Default).prependIndent("            ").trimStart()}
-            Not possible: notifications, scheduled actions, sources not
-            in get_capabilities(sources), editing YouTube (likes and "Watch later" are Morphix's own).
+            Not possible: scheduled actions, sources not in get_capabilities(sources), editing YouTube (likes and "Watch later" are Morphix's own).
 
             First decide what the message needs.
             - A question about the app ("what about Shorts?"): answer in plain text, change nothing.

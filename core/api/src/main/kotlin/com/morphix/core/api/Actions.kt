@@ -224,6 +224,11 @@ sealed interface Action {
     @SerialName("collection.removeChannel")
     data class CollectionRemoveChannel(val collectionId: String, val channelId: String) : Action
 
+    /** Shows a phone notification. Tapping it opens [videoId], or the app when there is none. */
+    @Serializable
+    @SerialName("notify")
+    data class Notify(val title: String, val text: String? = null, val videoId: String? = null) : Action
+
     /** Likes a video, or takes the like back. It stays on the phone, in the built-in Liked collection. */
     @Serializable
     @SerialName("video.like")

@@ -336,7 +336,9 @@ data class VideoScreenSpec(
         VideoSection.Comments,
         VideoSection.Related
     ),
-    val player: PlayerSpec = PlayerSpec()
+    val player: PlayerSpec = PlayerSpec(),
+    /** Like counts under the title and on comments. */
+    val showLikeCounts: Boolean = true
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -350,6 +352,8 @@ data class VideoScreenSpec(
 data class ContentRules(
     val hideShorts: Boolean = false,
     val blockedKeywords: List<String> = emptyList(),
+    /** Drops titles mostly in capitals, the usual look of clickbait. */
+    val hideAllCapsTitles: Boolean = false,
     /** Channel ids. */
     val blockedChannels: List<String> = emptyList(),
     val minDurationSec: Long? = null

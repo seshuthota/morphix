@@ -141,6 +141,31 @@ sealed interface AppEvent {
         override val at: Long = System.currentTimeMillis(),
     ) : AppEvent
 
+    /** A followed channel put out a video that was not there at the last check. */
+    @Serializable
+    @SerialName("channel.uploaded")
+    data class ChannelUploaded(
+        val videoId: String,
+        val title: String,
+        val channelId: String,
+        val channelName: String,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
+    /**
+     * The user left a video early (see `Skips`). [count] is how many videos of its channel they left
+     * early in the last 30 days, this one included.
+     */
+    @Serializable
+    @SerialName("video.skipped")
+    data class VideoSkipped(
+        val videoId: String,
+        val channelId: String?,
+        val channelName: String?,
+        val count: Int,
+        override val at: Long = System.currentTimeMillis(),
+    ) : AppEvent
+
     @Serializable
     @SerialName("feed.refreshed")
     data class FeedRefreshed(

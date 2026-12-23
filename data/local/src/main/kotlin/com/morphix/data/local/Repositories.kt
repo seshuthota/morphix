@@ -39,6 +39,12 @@ interface FeedRepository {
     val lastUpdated: Flow<Long?>
 
     /**
+     * Videos a refresh found on channels it had read before, oldest first: real uploads, never the
+     * back catalogue of a channel just followed.
+     */
+    val newUploads: Flow<List<VideoItem>> get() = kotlinx.coroutines.flow.emptyFlow()
+
+    /**
      * Fetches every subscribed channel's RSS feed with bounded concurrency and replaces the cache.
      * [force] refreshes channel metadata (avatars) even when cached.
      */
