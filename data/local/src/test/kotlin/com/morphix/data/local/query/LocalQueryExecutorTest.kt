@@ -364,9 +364,20 @@ class LocalQueryExecutorTest {
             CollectionItemEntity("c9", "v1@900000", "v1", 4, 5, startMs = 900_000, endMs = null, title = "At 15:00"),
         )
         val lessons = data(Query(Sources.COLLECTIONS, limit = 50)).rows.filterIsInstance<Row.Collection>()
-            .single { it.id == "c9" }.progress
+            .single { it.id == "c9" }
         // v2 is watched, the intro is done, the next part is not, and the moment is left out: 2 of 4.
-        assertEquals(0.5, lessons!!, 0.0001)
+        assertEquals(0.5, lessons.progress, 0.0001)
+        // The moment is still one of the things in the collection.
+        assertEquals(5, lessons.itemCount)
+        assertEquals(4, lessons.finishableCount)
+
+        database.collectionDao().insert(CollectionEntity("cm", "Moments", null, null, 4, 9))
+        database.collectionDao().insertItem(
+            CollectionItemEntity("cm", "v1@25000", "v1", 0, 6, startMs = 25_000, endMs = null, title = "At 0:25"),
+        )
+        val moments = data(Query(Sources.COLLECTIONS, limit = 50)).rows.filterIsInstance<Row.Collection>().single { it.id == "cm" }
+        assertEquals(1, moments.itemCount)
+        assertEquals(false, moments.hasProgress)
     }
 
     @Test

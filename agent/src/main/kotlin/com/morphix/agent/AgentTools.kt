@@ -421,6 +421,8 @@ class AgentTools(
                                     row.type?.let { put("collectionType", it) }
                                     put("items", row.itemCount)
                                     put("completed", row.completedCount)
+                                    val moments = row.itemCount - row.finishableCount
+                                    if (moments > 0) put("moments", moments)
                                 }
                             )
                         }

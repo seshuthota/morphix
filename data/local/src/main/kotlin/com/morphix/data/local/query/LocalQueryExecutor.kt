@@ -165,7 +165,8 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                     position = int("position"),
                     itemCount = int("itemCount"),
                     completedCount = int("completedCount"),
-                    createdAt = long("createdAt")
+                    createdAt = long("createdAt"),
+                    finishableCount = int("finishableCount")
                 )
 
                 else -> {
@@ -441,9 +442,10 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                        c.parentId AS parentId,
                        c.position AS position,
                        c.createdAt AS createdAt,
+                       (SELECT COUNT(*) FROM collection_items ci WHERE ci.collectionId = c.id) AS itemCount,
                        (SELECT COUNT(*) FROM collection_items ci
                          WHERE ci.collectionId = c.id
-                           AND (ci.startMs IS NULL OR ci.endMs IS NOT NULL)) AS itemCount,
+                           AND (ci.startMs IS NULL OR ci.endMs IS NOT NULL)) AS finishableCount,
                        (SELECT COUNT(*) FROM collection_items ci
                          LEFT JOIN watch_history h ON h.videoId = ci.videoId AND ci.startMs IS NULL
                          WHERE ci.collectionId = c.id

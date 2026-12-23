@@ -49,6 +49,7 @@ import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.CollectionType
 import com.morphix.runtime.engine.DefinitionEngine
+import com.morphix.runtime.ui.itemCountText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -191,7 +192,7 @@ fun AddToCollectionSheet(
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(collection.name, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "${collection.itemCount} items",
+                                collection.itemCountText(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

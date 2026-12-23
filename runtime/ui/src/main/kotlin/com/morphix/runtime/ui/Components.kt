@@ -116,12 +116,19 @@ class RenderActions(
     val onManageCollection: ((row: DataRow.Collection, change: CollectionChangeKind) -> Unit)? = null,
     /** Saves a card's note for a list with `noteField`. */
     val onSetNote: (nodeId: String, row: DataRow.Video, text: String) -> Unit = { _, _, _ -> },
+    /** Ticks or unticks a saved part of a video; null hides the menu row. */
+    val onMarkPart: ((nodeId: String, row: DataRow.Video, done: Boolean) -> Unit)? = null,
+    /** Whether a list shows a collection's items. A video's chapter list has part rows too, but nothing saved. */
+    val showsCollection: (nodeId: String) -> Boolean = { false },
     /** ChannelHeader's Subscribe / Subscribed button. */
     val onToggleSubscription: (row: DataRow.Channel) -> Unit = {}
 )
 
 /** What the user picked in a collection row's overflow menu. */
 enum class CollectionChangeKind { Rename, Delete }
+
+/** "1 item" or "12 items". A collection can hold parts of videos, so these are not called videos. */
+fun DataRow.Collection.itemCountText(): String = if (itemCount == 1) "1 item" else "$itemCount items"
 
 private val Gutter = 16.dp
 private val CarouselCardWidth = 320.dp
@@ -144,6 +151,23 @@ internal fun VideoListSpec.cardProps(cornerRadius: androidx.compose.ui.unit.Dp):
     titleMaxLines = titleMaxLines,
     cornerRadius = cornerRadius
 )
+
+/**
+ * The tick for a saved part, as a menu row. A moment has nothing to finish, a chapter that is not
+ * saved has no tick, and a layout with its own `part.markDone` entry does not get a second one.
+ */
+private fun markPart(
+    nodeId: String,
+    row: DataRow.Video,
+    actions: RenderActions,
+    itemActions: List<LabelledActionSpec>
+): Pair<String, () -> Unit>? {
+    val mark = actions.onMarkPart ?: return null
+    if (row.part?.endMs == null || !actions.showsCollection(nodeId)) return null
+    if (itemActions.any { it.action.action == "part.markDone" }) return null
+    val done = row.watchState == WatchState.Completed
+    return (if (done) "Mark as not done" else "Mark as done") to { mark(nodeId, row, !done) }
+}
 
 /** `12:34–18:00` for a part, or just the start when it is a moment. */
 internal fun partRange(part: com.morphix.core.api.Part): String {
@@ -172,7 +196,8 @@ internal fun RenderedVideo(
     val tokens = LocalThemeTokens.current
     val addToCollection = actions.onAddToCollection
     val queue = actions.onQueue
-    val hasMenu = spec.showMenu && (itemActions.isNotEmpty() || addToCollection != null || queue != null)
+    val hasMenu = spec.showMenu &&
+        (itemActions.isNotEmpty() || addToCollection != null || queue != null || markPart(nodeId, row, actions, itemActions) != null)
     val noteKey = spec.noteField
     if (noteKey != null) {
         androidx.compose.foundation.layout.Column(modifier) {
@@ -215,7 +240,7 @@ private fun RenderedVideoCard(
                     actions = itemActions,
                     onAction = { index -> actions.onItemAction(nodeId, index, row) },
                     onAddToCollection = addToCollection?.let { add -> { add(row) } },
-                    extra = listOfNotNull(likes?.entry(row.id)),
+                    extra = listOfNotNull(markPart(nodeId, row, actions, itemActions), likes?.entry(row.id)),
                     leading = queue?.let { enqueue ->
                         listOf("Play next" to { enqueue(row, true) }, "Add to queue" to { enqueue(row, false) })
                     }.orEmpty()
@@ -436,13 +461,13 @@ internal fun RenderedCollection(
             }
             if (spec.showCount) {
                 Text(
-                    text = "${row.itemCount} items",
+                    text = row.itemCountText(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
-            if (spec.showProgress) {
+            if (spec.showProgress && row.hasProgress) {
                 LinearProgressIndicator(
                     progress = { row.progress.toFloat() },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
@@ -465,8 +490,8 @@ internal fun RenderedCollection(
                     overflow = TextOverflow.Ellipsis
                 )
                 val detail = buildList {
-                    if (spec.showCount) add("${row.itemCount} items")
-                    if (spec.showProgress) add("${row.completedCount} watched")
+                    if (spec.showCount) add(row.itemCountText())
+                    if (spec.showProgress && row.hasProgress) add("${row.completedCount} watched")
                 }.joinToString(" · ")
                 if (detail.isNotEmpty()) {
                     Text(
@@ -746,12 +771,15 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
             ComponentNames.COLLECTION_PROGRESS -> {
                 val rows = (sources[node.id] ?: SourceState()).rows.filterIsInstance<DataRow.Video>()
                 val counted = rows.filter { it.countsInProgress() }
-                RenderedProgress(
-                    node.id,
-                    counted.count { it.watchState == WatchState.Completed },
-                    counted.size,
-                    CollectionProgressSpec.of(node),
-                )
+                // Moments only: there is nothing to finish, so "0 of 0" is not shown.
+                if (rows.isEmpty() || counted.isNotEmpty()) {
+                    RenderedProgress(
+                        node.id,
+                        counted.count { it.watchState == WatchState.Completed },
+                        counted.size,
+                        CollectionProgressSpec.of(node),
+                    )
+                }
             }
 
             ComponentNames.STAT ->

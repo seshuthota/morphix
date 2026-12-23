@@ -17,7 +17,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import com.morphix.core.api.Part
 import com.morphix.core.api.Row
+import com.morphix.core.api.WatchState
 import com.morphix.core.designsystem.MorphixTheme
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
@@ -370,6 +372,45 @@ class RendererTest {
         render(screen, mapOf("cl" to SourceState(listOf(row), hasLoaded = true)))
         compose.onNodeWithText("Kotlin course").assertIsDisplayed()
         compose.onNodeWithText("4 items · 2 watched").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a collection of moments shows its count and no progress`() {
+        val row = Row.Collection(id = "moments", name = "Moments", itemCount = 1, completedCount = 0, finishableCount = 0)
+        val moment = video("v1").copy(itemId = "v1@25000", part = Part(25_000, null, "Title v1"))
+        val list = Node.Component("cl", ComponentNames.COLLECTION_LIST, JsonObject(emptyMap()), data = "src")
+        val progress = Node.Component("cp", ComponentNames.COLLECTION_PROGRESS, JsonObject(emptyMap()), data = "items")
+        render(
+            Screen("s", "S", container("root", ContainerKind.Column, list, progress)),
+            mapOf("cl" to SourceState(listOf(row), hasLoaded = true), "cp" to SourceState(listOf(moment), hasLoaded = true)),
+        )
+        compose.onNodeWithText("1 item").assertIsDisplayed()
+        compose.onNodeWithTag("progress:cp").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a saved part can be ticked and unticked, a moment and a video's chapter cannot`() {
+        val marked = mutableListOf<Pair<String, Boolean>>()
+        val rows = listOf(
+            video("v1").copy(itemId = "v1@0", part = Part(0, 60_000, "Title v1")),
+            video("v2").copy(itemId = "v2@0", part = Part(0, 60_000, "Title v2"), watchState = WatchState.Completed),
+            video("v3").copy(itemId = "v3@0", part = Part(0, null, "Title v3")),
+        )
+        val lessons = list("l", "cardStyle" to "compact")
+        val chapters = list("chapters", "cardStyle" to "compact")
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, lessons, chapters))
+        render(
+            screen,
+            mapOf("l" to SourceState(rows, hasLoaded = true), "chapters" to SourceState(rows.take(1), hasLoaded = true)),
+            RenderActions(onMarkPart = { _, row, done -> marked += row.itemId to done }, showsCollection = { it == "l" }),
+        )
+        // Only the two lessons have a menu: not the moment, and not the chapter list.
+        compose.onAllNodesWithTag("item-menu").assertCountEquals(2)
+        compose.onAllNodesWithTag("item-menu")[0].performClick()
+        compose.onNodeWithText("Mark as done").performClick()
+        compose.onAllNodesWithTag("item-menu")[1].performClick()
+        compose.onNodeWithText("Mark as not done").performClick()
+        assertEquals(listOf("v1@0" to true, "v2@0" to false), marked)
     }
 
     @Test

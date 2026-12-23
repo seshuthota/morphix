@@ -1080,6 +1080,22 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `the next part of the same video is a seek, so its speed is kept`() = runTest {
+        val playback = FakePlaybackController()
+        playback.emit(PlaybackInfo(videoId = "v1", positionMs = 10_000, isPlaying = true))
+        val collections = FakeCollectionRepository()
+        val kernel = testKernel(playback = playback, collections = collections)
+        collections.create("Lessons", "course", null, "c1", null)
+        collections.addPart("c1", "v1", 0, 10_000, "Intro")
+        collections.addPart("c1", "v1", 60_000, 90_000, "Later")
+
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.PlayNextInCollection("c1", afterItemId = "v1@0")))
+        assertTrue(playback.played.isEmpty())
+        assertEquals(listOf(60_000L), playback.seeks)
+        assertEquals(1, playback.resumed)
+    }
+
+    @Test
     fun `a part watched earlier is done when it is saved, and a tick can be taken back`() = runTest {
         val history = FakeHistoryRepository()
         history.spans["v1"] = listOf(0L to 10_000L)

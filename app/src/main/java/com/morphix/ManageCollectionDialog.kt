@@ -26,6 +26,7 @@ import com.morphix.core.api.ActionResult
 import com.morphix.core.api.MorphixCore
 import com.morphix.core.api.Row
 import com.morphix.runtime.ui.CollectionChangeKind
+import com.morphix.runtime.ui.itemCountText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,9 +111,8 @@ fun ManageCollectionDialog(
             onDismissRequest = onDismiss,
             title = { Text("Delete \"${collection.name}\"?") },
             text = {
-                val videos = if (collection.itemCount == 1) "1 video" else "${collection.itemCount} videos"
                 Text(
-                    error ?: "This removes the collection and its list of $videos. It cannot be undone. " +
+                    error ?: "This removes the collection and its list of ${collection.itemCountText()}. It cannot be undone. " +
                         "The videos and your watch history stay.",
                     color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )

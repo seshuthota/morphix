@@ -131,9 +131,15 @@ internal class FakePlaybackController : PlaybackController {
     override fun takeCountedSkips(): List<Pair<Long, Long>> = pendingSkips.toList().also { pendingSkips.clear() }
 
     override fun togglePlayPause() = Unit
-    override fun play() = Unit
+    var resumed = 0
+    override fun play() {
+        resumed++
+    }
     override fun pause() = Unit
-    override fun seekTo(positionMs: Long) = Unit
+    val seeks = mutableListOf<Long>()
+    override fun seekTo(positionMs: Long) {
+        seeks += positionMs
+    }
     override fun seekBy(deltaMs: Long) = Unit
     val speeds = mutableListOf<Float>()
     override fun setSpeed(speed: Float) {

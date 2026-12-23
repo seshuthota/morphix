@@ -94,11 +94,17 @@ sealed interface Row {
         val position: Int = 0,
         val itemCount: Int = 0,
         val completedCount: Int = 0,
-        val createdAt: Long = 0L
+        val createdAt: Long = 0L,
+        /** The items that can be finished: all of [itemCount] except saved moments, which have no end. */
+        val finishableCount: Int = itemCount
     ) : Row {
-        /** Completed share in `[0, 1]`; zero for an empty collection. */
+        /** Completed share in `[0, 1]`; zero when nothing in it can be finished. */
         val progress: Double
-            get() = if (itemCount <= 0) 0.0 else completedCount.toDouble() / itemCount
+            get() = if (finishableCount <= 0) 0.0 else completedCount.toDouble() / finishableCount
+
+        /** False for a collection of moments only: "0 watched" would say nothing about it. */
+        val hasProgress: Boolean
+            get() = itemCount == 0 || finishableCount > 0
     }
 }
 

@@ -219,7 +219,7 @@ class VideoViewModel @Inject constructor(
         open?.let { handledStart = newVideoId to it.startMs }
         val playingThis = playbackController.playback.value.videoId == newVideoId
         if (open != null && playingThis) {
-            seekTarget(playbackController.playback.value.positionMs, open)?.let(playbackController::seekTo)
+            playbackController.goTo(open)
         }
         val loaded = detailsState.value.details
         if (newVideoId == videoId && loaded != null) {
@@ -532,4 +532,10 @@ internal fun seekTarget(positionMs: Long, open: OpenAt): Long? {
     val end = open.endMs
     if (end != null && positionMs in open.startMs until end) return null
     return open.startMs
+}
+
+/** Plays from [open] in the video that is already loaded. A tap on a part plays it, paused or not. */
+internal fun PlaybackController.goTo(open: OpenAt) {
+    seekTarget(playback.value.positionMs, open)?.let(::seekTo)
+    play()
 }

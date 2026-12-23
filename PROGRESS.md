@@ -41,8 +41,22 @@ paused was counted later, an untick came back, and a seek after a long pause cou
 `PartProgress` now changes only the parts that playback just went through. Also fixed: the last chapter had no
 end; the next lesson broke "Sleep at the end of this video"; Moments offered Delete; a `chapters` list did not
 follow the playing video and stopped at 50; "the first 5 chapters" saved all of them; the Assistant did not know
-the `chapters` section or that a moment needs no time. Live eval 95/98, false completion 0/86. Not yet checked on
-the phone: chapters, moments and lesson progress.
+the `chapters` section or that a moment needs no time. Live eval 95/98, false completion 0/86; the last
+wording changes to the Assistant's text came after that run.
+
+**Phone check (2026-12-23, vivo, a real video with 12 chapters):** chapter list, saving a moment and all chapters,
+opening lessons and moments at the right second, ticks only for what was played, next lesson, finishing the last
+lesson. It found four problems, now fixed and checked again on the phone:
+
+- Moments showed "0 items" and "0 of 0". The count now includes moments; `finishableCount` is what progress uses,
+  and a collection of moments only shows no progress.
+- The next lesson in the same video restarted the video, which reset its speed. It is a seek now.
+- Tapping a lesson or moment while its video was paused moved to it but did not play.
+- A saved part has "Mark as done" / "Mark as not done" in its menu, without a layout change.
+
+Also fixed, by unit test only: a note on a part (`noteField`) was saved for the whole video. Not checked on the phone:
+"Sleep at the end of this video" with lessons, and paused watch history. Known limit: jumping into the last moments
+of a skipped sponsor stretch counts the whole stretch as watched, so a chapter made only of it gets its tick.
 
 ## P11 step 4 — likes, "finished", and collections that react (2026-12-22, on `phase10`; checked on the phone)
 

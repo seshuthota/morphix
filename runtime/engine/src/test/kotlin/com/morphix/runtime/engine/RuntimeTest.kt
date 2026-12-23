@@ -2,6 +2,7 @@ package com.morphix.runtime.engine
 
 import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
+import com.morphix.core.api.Part
 import com.morphix.core.api.Query
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
@@ -477,6 +478,13 @@ class ScreenControllerTest {
         val controller = ScreenController(core, flow, DefaultIds.COLLECTION_SCREEN, scope, mapOf(DefaultIds.COLLECTION_PARAM to "c7"))
         assertIs<ActionResult.Ok>(controller.setNote(DefaultIds.COLLECTION_LIST, video("v9"), "  chapter 3 is the key part "))
         assertEquals(Action.ItemSetField("c7", "v9", "note", "chapter 3 is the key part"), core.performed.last())
+        val part = video("v9").copy(itemId = "v9@60000", part = Part(60_000, 90_000, "Video v9"))
+        assertIs<ActionResult.Ok>(controller.setNote(DefaultIds.COLLECTION_LIST, part, "loops"))
+        assertEquals(Action.ItemSetField("c7", "v9", "note", "loops", itemId = "v9@60000"), core.performed.last())
+        assertTrue(controller.showsCollection(DefaultIds.COLLECTION_LIST))
+        assertIs<ActionResult.Ok>(controller.markPart(DefaultIds.COLLECTION_LIST, part, done = true))
+        assertEquals(Action.PartMarkDone("c7", "v9@60000", done = true), core.performed.last())
+        assertIs<ActionResult.Rejected>(controller.markPart("elsewhere", part, done = true))
 
         val plain =
             ScreenController(

@@ -880,7 +880,13 @@ class MorphixKernel @Inject constructor(
         if (next.videoId == current && start != null && abs(start - position) <= PART_FOLLOW_MS) {
             return ActionResult.Ok()
         }
-        playbackController.play(next.videoId, startPositionMs = start, endMs = next.endMs)
+        if (next.videoId == current && start != null) {
+            // The same video is loaded: starting it again would reset its speed, quality and audio track.
+            playbackController.seekTo(start)
+            playbackController.play()
+        } else {
+            playbackController.play(next.videoId, startPositionMs = start, endMs = next.endMs)
+        }
         return ActionResult.Ok()
     }
 

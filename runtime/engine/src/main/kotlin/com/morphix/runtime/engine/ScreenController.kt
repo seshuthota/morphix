@@ -284,7 +284,16 @@ class ScreenController(
         val node = component(nodeId) ?: return rejected("Unknown component '$nodeId'")
         val key = VideoListSpec.of(node).noteField ?: return rejected("List '$nodeId' has no noteField")
         val collectionId = itemRefs(nodeId)[Refs.ITEM_COLLECTION_ID] ?: return rejected("List '$nodeId' is not a collection")
-        return core.perform(Action.ItemSetField(collectionId, row.id, key, text.trim()))
+        return core.perform(Action.ItemSetField(collectionId, row.id, key, text.trim(), itemId = row.itemId.ifEmpty { null }))
+    }
+
+    /** Whether component [nodeId] is bound to a collection's items. */
+    fun showsCollection(nodeId: String): Boolean = Refs.ITEM_COLLECTION_ID in itemRefs(nodeId)
+
+    /** Ticks or unticks a saved part shown in a collection's list. */
+    suspend fun markPart(nodeId: String, row: Row.Video, done: Boolean): ActionResult {
+        val collectionId = itemRefs(nodeId)[Refs.ITEM_COLLECTION_ID] ?: return rejected("List '$nodeId' is not a collection")
+        return core.perform(Action.PartMarkDone(collectionId, row.itemIdentity, done))
     }
 
     suspend fun emptyAction(nodeId: String): ActionResult {

@@ -104,6 +104,8 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         onManageCollection = onManageCollection,
         onQueue = onQueue,
         onSetNote = { nodeId, row, text -> viewModelScope.launch { controller.setNote(nodeId, row, text) } },
+        onMarkPart = { nodeId, row, done -> viewModelScope.launch { controller.markPart(nodeId, row, done) } },
+        showsCollection = controller::showsCollection,
         onToggleSubscription = { row -> viewModelScope.launch { controller.toggleSubscription(row) } }
     )
 }

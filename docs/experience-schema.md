@@ -181,7 +181,8 @@ A tap runs `onItemClick`; by default it does nothing. Refs: `item.id`, `item.nam
 `item.collectionType`.
 
 **CollectionProgress** — needs `data` (a `collection` source). Draws a bar or ring plus
-"n of m watched". Props: `label` (≤60, default "Watched"), `style` bar \| ring.
+"n of m watched"; nothing when the collection holds only moments. Props: `label` (≤60, default
+"Watched"), `style` bar \| ring.
 
 **Stat** — needs `data` (video, channel or collection rows). Shows the row count, capped at the
 query's limit. Props: `label` (≤60), `icon` star \| play \| channel \| collection \| list.
@@ -271,6 +272,8 @@ in the collection, and shuffle plays only the whole videos.
 - `part.markDone {collectionId, itemId, done}` ticks a part by hand and does not emit
   `part.finished`. Unticking also forgets that its stretch was played, so it stays unticked until it
   is watched again. A menu that passes `item.id` on a part row is filled with that part's item id.
+  In a collection's list every part with an end has "Mark as done" / "Mark as not done" in its menu
+  already; a list with its own `part.markDone` entry does not get a second one.
 - At the end of a part the video keeps playing. `playNextInCollection` with `afterItemId` plays the
   next item, including a part, and only while that same video is still playing. A part that
   continues within 2 seconds is not seeked again. With "Sleep at the end of this video" on, the next
