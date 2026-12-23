@@ -578,12 +578,12 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                             entry<SettingsDestination> {
                                 SettingsScreen(
                                     onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                    onOpenDebug = if (BuildConfig.DEBUG) {
+                                    onOpenDebug = if (BuildConfig.DEBUG_SCREENS) {
                                         { stack.add(DebugDestination) }
                                     } else {
                                         null
                                     },
-                                    onOpenExperienceDebug = if (BuildConfig.DEBUG) {
+                                    onOpenExperienceDebug = if (BuildConfig.DEBUG_SCREENS) {
                                         { stack.add(ExperienceDebugDestination) }
                                     } else {
                                         null

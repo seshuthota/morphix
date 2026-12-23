@@ -82,6 +82,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.morphix/.MainActivity
 ```
 
+A debug build scrolls slower than the real app, because Android cannot compile it ahead of time. For
+daily use, or to measure speed, install the optimized build. It uses the same key, so it replaces a
+debug build and keeps the data; `adb shell run-as` does not work on it.
+
+```bash
+./gradlew :app:assembleOptimized
+adb install -r app/build/outputs/apk/optimized/app-optimized.apk
+adb shell cmd package compile -m speed -f com.morphix
+```
+
 Live extractor integration tests (hit real YouTube; excluded from `test`):
 
 ```bash

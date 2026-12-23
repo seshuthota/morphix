@@ -27,6 +27,27 @@ android {
         }
     }
 
+    buildTypes {
+        debug {
+            buildConfigField("boolean", "DEBUG_SCREENS", "true")
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            buildConfigField("boolean", "DEBUG_SCREENS", "false")
+        }
+        // The build for daily use on a developer's phone. A debug build cannot be compiled ahead of
+        // time by Android, so its scrolling is not the app's real speed. Signed with the debug key,
+        // so it installs over a debug build and keeps the data; it keeps the debug screens too.
+        create("optimized") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "DEBUG_SCREENS", "true")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

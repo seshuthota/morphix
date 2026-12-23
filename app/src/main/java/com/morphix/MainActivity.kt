@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var sleepTimer: SleepTimer
 
+    private val displayRate = DisplayRate(this)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -41,6 +43,9 @@ class MainActivity : ComponentActivity() {
         viewModel.handleIntent(intent)
         setContent {
             MorphixApp(viewModel)
+        }
+        lifecycleScope.launch {
+            viewModel.playback.map { it.isPlaying }.distinctUntilChanged().collect(displayRate::onPlaying)
         }
         // The close-app sleep mode stops playback itself; the activity only has to go away.
         lifecycleScope.launch {
@@ -99,6 +104,17 @@ class MainActivity : ComponentActivity() {
         if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             viewModel.onPictureInPictureDismissed()
         }
+    }
+
+    /** Every touch, key press and trackball event comes through here before the views see it. */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        displayRate.onTouch()
+    }
+
+    override fun onDestroy() {
+        displayRate.stop()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

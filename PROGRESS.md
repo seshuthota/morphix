@@ -3,6 +3,27 @@
 Last updated: 2026-12-23 (P11 parts of a video)
 Branch: `phase10` (from `phase9`; nothing pushed)
 
+## Scrolling speed (2026-12-23, on `phase10`; checked on the phone)
+
+Scrolling felt laggy for two reasons: the phone (vivo, 144 Hz) held the app at 60 Hz because it never asked for more,
+and a debug build cannot be compiled ahead of time by Android.
+
+- **`DisplayRate`** asks for the fastest mode up to 120 Hz. While a video plays and nothing was touched for 4 seconds
+  the request is dropped, to save battery.
+- **Build type `optimized`** (`:app:assembleOptimized`): R8 without renaming, not debuggable, signed with the debug key so
+  it replaces a debug build and keeps the data, debug screens included. `release` has the same rules, without them.
+
+| Late frames (95th percentile) | Before: debug, 60 Hz | After: optimized, 120 Hz |
+|---|---|---|
+| Home right after opening | 6.5% (27 ms) | 0.2% (6 ms) |
+| Home, already scrolled | 2% (14 ms) | 0.1% (6 ms) |
+| Library History | 12.8% (40 ms) | 0.9% (11 ms) |
+| Video page while playing | not measured | 1.6% (6 ms) |
+| Home with the mini player playing | not measured | 1.5% (8 ms) |
+
+Checked with the optimized build: playback, search, comments, download and removal, on-device segment detection, an
+Assistant proposal, the Experience debug screen. Not checked: Subscriptions (empty on the phone), battery use.
+
 ## P11 step 5 — parts of a video (2026-12-23, on `phase10`)
 
 Plan: `docs/prompts/p11-parts-handover.md`. The block is in. A part is a start, usually an end, and a title.
