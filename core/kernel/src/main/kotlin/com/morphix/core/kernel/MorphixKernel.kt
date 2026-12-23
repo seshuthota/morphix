@@ -870,7 +870,7 @@ class MorphixKernel @Inject constructor(
         return ActionResult.Ok()
     }
 
-    /** Saves each part. One already saved is skipped. The first other failure is returned. */
+    /** Puts the channels in the folder. A followed channel needs only its id. */
     private suspend fun addChannels(collectionId: String, channels: List<ChannelSpec>): ActionResult {
         if (!collectionRepository.exists(collectionId)) return reject(RejectCodes.NOT_FOUND, "No collection '$collectionId'")
         if (collectionId in BuiltInCollections.VIDEOS_ONLY) {
@@ -898,6 +898,7 @@ class MorphixKernel @Inject constructor(
         return ActionResult.Ok()
     }
 
+    /** Saves each part. One already saved is skipped. The first other failure is returned. */
     private suspend fun addParts(action: Action.CollectionAddParts): ActionResult {
         if (action.collectionId.isBlank() || action.parts.isEmpty()) {
             return reject(RejectCodes.INVALID_ARGUMENT, "collectionId and parts are required")

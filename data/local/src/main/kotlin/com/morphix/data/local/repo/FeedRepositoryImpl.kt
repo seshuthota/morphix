@@ -93,7 +93,9 @@ class FeedRepositoryImpl @Inject constructor(
         val fetchedAt = clock()
         val known = feedDao.retentionRows().map { it.videoId }.toSet()
         val uploads = outcomes.flatMap { outcome ->
-            val readBefore = meta[outcome.subscription.channelId]?.lastFetchedAt?.takeIf { it > 0 } ?: return@flatMap emptyList()
+            // Read since it was followed: one followed again may have been read long ago.
+            val readBefore = meta[outcome.subscription.channelId]?.lastFetchedAt
+                ?.takeIf { it > 0 && it >= outcome.subscription.subscribedAt } ?: return@flatMap emptyList()
             outcome.items.filter { it.id !in known && (it.uploadedAt ?: 0L) > readBefore - UPLOAD_SLACK_MS }.map { video ->
                 video.copy(
                     channelId = outcome.subscription.channelId,

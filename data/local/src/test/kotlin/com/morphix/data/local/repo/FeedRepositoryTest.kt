@@ -146,6 +146,39 @@ class FeedRepositoryTest {
         job.cancel()
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `videos from while a channel was not followed are not new uploads`() = runTest {
+        val day = 24 * 60 * 60 * 1000L
+        var now = PRUNE_SAFE_NOW - 20 * day
+        fun entry(id: String, at: Long) = FeedEntry(video(id, at), "UCa", "Alpha", fetchedAt = 1)
+        val other = subscription("UCb", "https://youtube.com/@b", "Beta")
+        val alpha = subscription("UCa", "https://youtube.com/@a", "Alpha")
+        database.subscriptionDao().insert(other)
+        database.subscriptionDao().insert(alpha)
+        val source = FakeVideoSource().apply { feeds["UCa"] = listOf(entry("a1", -21 * day)) }
+        val repository =
+            FeedRepositoryImpl(database, database.feedDao(), database.subscriptionDao(), source, clock = { now })
+        val found = mutableListOf<List<VideoItem>>()
+        val job = backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
+            repository.newUploads.collect { found += it }
+        }
+        repository.refresh(force = true)
+
+        database.subscriptionDao().delete("UCa")
+        now = PRUNE_SAFE_NOW
+        database.subscriptionDao().insert(alpha.copy(subscribedAt = now - 1_000))
+        source.feeds["UCa"] = listOf(entry("a3", -2 * day), entry("a2", -10 * day), entry("a1", -21 * day))
+        repository.refresh(force = true)
+        assertTrue("uploads from before following again are not news", found.isEmpty())
+
+        now += day
+        source.feeds["UCa"] = listOf(entry("a4", day / 2)) + source.feeds.getValue("UCa")
+        repository.refresh(force = true)
+        assertEquals(listOf(listOf("a4")), found.map { list -> list.map { it.id } })
+        job.cancel()
+    }
+
     @Test
     fun `a recent refresh returns cached counts without network`() = runTest {
         database.subscriptionDao().insert(subscription("UCa", "https://youtube.com/@a", "Alpha"))

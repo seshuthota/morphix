@@ -102,10 +102,10 @@ class AgentTools(
     /** Video ids the model has been shown, with their titles. Actions accept only these. */
     private val seenVideos = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    /** Chapter times the model was shown, or that a chapters fill copied. A proposal may not invent others. */
     /** Channels the model was shown, besides the followed ones: a folder may hold any of them. */
     private val seenChannels = java.util.concurrent.ConcurrentHashMap<String, Row.Channel>()
 
+    /** Chapter times the model was shown, or that a chapters fill copied. A proposal may not invent others. */
     private val seenSpans = java.util.concurrent.ConcurrentHashMap.newKeySet<ProposalGuards.SeenSpan>()
 
     /** One kept call of the proposal being built: its ops and its (expanded) actions. */
