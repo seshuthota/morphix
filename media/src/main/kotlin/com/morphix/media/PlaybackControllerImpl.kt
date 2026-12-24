@@ -4,10 +4,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Looper
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionToken
 import com.morphix.core.model.DownloadSelection
 import com.morphix.core.model.PlaybackFailure
@@ -47,6 +49,7 @@ class PlaybackControllerImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val videoSource: VideoSource,
     private val links: StreamLinks,
+    private val prefetcher: StreamPrefetcher,
     private val settingsRepository: SettingsRepository,
     private val videoRepository: com.morphix.data.local.VideoRepository,
     private val networkMonitor: NetworkMonitor,
@@ -81,6 +84,9 @@ class PlaybackControllerImpl @Inject constructor(
     /** What holds for the current video only. */
     private var audioOnlyThisVideo = false
     private var speedThisVideo: Float? = null
+
+    /** The stored speed setting as last read; [defaultSpeed] wins over it. */
+    private var settingsSpeed = 1f
     private var skipThisVideo: Set<String> = emptySet()
 
     /** The definition's speed; until the app has read it, the stored setting counts. */
@@ -98,9 +104,15 @@ class PlaybackControllerImpl @Inject constructor(
     /** Community segments for the current video and the ones already skipped in this run. */
     private var sponsorSegments: List<SponsorSegment> = emptyList()
     private val skippedSponsors = mutableSetOf<String>()
+
+    /** Segments whose landing spot was already fetched ahead. */
+    private val preparedSkips = mutableSetOf<String>()
+    private var prepareSkipJob: Job? = null
+    private var preparedNext: String? = null
     private val countedSkips = java.util.concurrent.ConcurrentLinkedQueue<Pair<Long, Long>>()
     private var sponsorJob: Job? = null
-    private val sponsorCache = mutableMapOf<String, List<SponsorSegment>>()
+    private val sponsorCache = java.util.concurrent.ConcurrentHashMap<String, List<SponsorSegment>>()
+    private val segmentLookups = com.morphix.data.youtube.InFlightCoalescer<String, List<SponsorSegment>>()
 
     /** True while the on-device model reads the current video's captions. */
     private var detectingSegments = false
@@ -144,11 +156,13 @@ class PlaybackControllerImpl @Inject constructor(
         }
         scope.launch {
             while (isActive) {
-                controller?.let {
-                    maybeSkipSponsor(it)
-                    updateState(it)
+                val c = controller
+                if (c != null) {
+                    maybeSkipSponsor(c)
+                    prepareSkip(c)
+                    updateState(c)
                 }
-                delay(500)
+                delay(c?.let(::untilNextLook) ?: LOOK_EVERY_MS)
             }
         }
         scope.launch {
@@ -182,7 +196,71 @@ class PlaybackControllerImpl @Inject constructor(
         }
     }
 
+    /** A video with everything a player needs to start it. */
+    private class Prepared(
+        val item: MediaItem,
+        val selection: StreamSelection,
+        /** Segments it would open in, which are skipped before it starts. */
+        val opening: List<SponsorSegment>,
+        /** The link to check while it plays; null for a downloaded video. */
+        val link: String?,
+    )
+
     private suspend fun start(videoId: String, positionMs: Long, preloadedDetails: com.morphix.core.model.StreamDetails? = null) {
+        val ready = prepare(videoId, positionMs, preloadedDetails) ?: return
+        val live = ready.selection.isLive
+        val c = awaitController()
+        withContext(Dispatchers.Main.immediate) {
+            departed(_playback.value, c)
+            countedSkips.clear()
+            // The start position travels with the item: the session sets items asynchronously,
+            // and a separate seekTo sent before that finishes is lost (playback starts at 0).
+            // A live stream starts at the newest part: a spot in it does not stay the same spot.
+            if (live) c.setMediaItem(ready.item) else c.setMediaItem(ready.item, countSkips(ready.opening, positionMs.coerceAtLeast(0)))
+            c.prepare()
+            c.setPlaybackSpeed(if (live) 1f else usualSpeed())
+            c.play()
+        }
+        checkLink(ready.link)
+    }
+
+    /** While the first minute plays, make sure the rest will too. */
+    private fun checkLink(link: String?) {
+        if (link != null) linkCheckJob = scope.launch { links.verify(link) }
+    }
+
+    /**
+     * What Android's media controls continue after the app was closed: the video watched last that
+     * is not finished, from where it was left. Null when there is none or it cannot play. From
+     * here on it is the current video, so the app, history and segment skips follow it.
+     */
+    internal suspend fun resumeLast(): MediaSession.MediaItemsWithStartPosition? = withContext(Dispatchers.Main.immediate) {
+        val last = history.continueWatching.first().firstOrNull() ?: return@withContext null
+        val position = startPosition(null) { history.getPosition(last.videoId) }
+        playMutex.withLock {
+            recovery.reset(last.videoId)
+            val ready = prepare(last.videoId, position, null) ?: return@withLock null
+            countedSkips.clear()
+            val from = countSkips(ready.opening, position.coerceAtLeast(0))
+            // Not waited for: it connects to the session that is waiting for this answer.
+            scope.launch { awaitController().setPlaybackSpeed(usualSpeed()) }
+            checkLink(ready.link)
+            MediaSession.MediaItemsWithStartPosition(listOf(ready.item), 0, from)
+        }
+    }
+
+    /** The title and picture of what [resumeLast] would play, without asking YouTube. */
+    internal suspend fun lastPlayed(): MediaSession.MediaItemsWithStartPosition? {
+        val last = history.continueWatching.first().firstOrNull() ?: return null
+        return MediaSession.MediaItemsWithStartPosition(listOf(MediaItemFactory.label(last)), 0, last.positionMs)
+    }
+
+    /** Finds out how to play a video and makes it the current one. Null, with the reason shown, when it cannot play. */
+    private suspend fun prepare(
+        videoId: String,
+        positionMs: Long,
+        preloadedDetails: com.morphix.core.model.StreamDetails?,
+    ): Prepared? {
         linkCheckJob?.cancel()
         lastError = null
         lastFailure = null
@@ -198,32 +276,23 @@ class PlaybackControllerImpl @Inject constructor(
             val failure = PlaybackFailure.from(e.error)
             diagnostics.record(videoId, failure)
             fail(failure)
-            return
+            return null
         } catch (e: Exception) {
             val failure = PlaybackFailure(PlaybackFailure.Kind.Extraction, e.message)
             diagnostics.record(videoId, failure)
             fail(failure)
-            return
+            return null
         }
         if (offline == null) links.remember(details)
         // Stream details carry the authoritative duration; feed rows read it from `videos`.
         runCatching { videoRepository.recordDuration(details.video) }
 
-        val quality = if (networkMonitor.isUnmetered()) settings.wifiQuality else settings.mobileQuality
-        val selection = StreamSelector.select(
-            details = details,
-            quality = quality,
-            displayHeightPx = displayHeightPx(),
-            audioOnly = audioOnly,
-            maxHeightOverride = qualityHeightOverride,
-            audioTrackId = audioTrackOverride,
-            audioLanguage = settings.audioLanguage,
-        )
+        val selection = selectStreams(details, settings, audioOnly, qualityHeightOverride, audioTrackOverride)
         if (selection.isEmpty) {
             val failure = PlaybackFailure(PlaybackFailure.Kind.NoStreams)
             diagnostics.record(videoId, failure)
             fail(failure)
-            return
+            return null
         }
 
         lastDetails = details
@@ -231,6 +300,9 @@ class PlaybackControllerImpl @Inject constructor(
         sponsorJob?.cancel()
         sponsorSegments = if (settings.sponsorBlock) sponsorCache[videoId].orEmpty() else emptyList()
         skippedSponsors.clear()
+        preparedSkips.clear()
+        prepareSkipJob?.cancel()
+        settingsSpeed = settings.defaultSpeed
         detectingSegments = false
         // A restored setting (or a cleared files directory) can have detection on with no files.
         // Only a missing model is fetched here: after a failure the user retries from Settings, so a
@@ -245,21 +317,64 @@ class PlaybackControllerImpl @Inject constructor(
                 isDownloaded = offline != null,
             )
         }
+        val opening = if (selection.isLive) emptyList() else openingSkip(videoId, positionMs, settings)
         val item = MediaItemFactory.create(details, selection, captionsEnabled, preferredCaption)
-        val c = awaitController()
-        withContext(Dispatchers.Main.immediate) {
-            departed(_playback.value, c)
-            countedSkips.clear()
-            // The start position travels with the item: the session sets items asynchronously,
-            // and a separate seekTo sent before that finishes is lost (playback starts at 0).
-            c.setMediaItem(item, positionMs.coerceAtLeast(0))
-            c.prepare()
-            c.setPlaybackSpeed((speedThisVideo ?: defaultSpeed ?: settings.defaultSpeed).coerceIn(0.25f, 3f))
-            c.play()
-        }
-        // While the first minute plays, make sure the rest will too.
         val link = if (offline == null) selection.video?.url ?: selection.audio?.url else null
-        if (link != null) linkCheckJob = scope.launch { links.verify(link) }
+        return Prepared(item, selection, opening, link)
+    }
+
+    private fun selectStreams(
+        details: StreamDetails,
+        settings: com.morphix.core.model.AppSettings,
+        audioOnly: Boolean,
+        maxHeight: Int? = null,
+        audioTrackId: String? = null,
+    ): StreamSelection = StreamSelector.select(
+        details = details,
+        quality = if (networkMonitor.isUnmetered()) settings.wifiQuality else settings.mobileQuality,
+        displayHeightPx = displayHeightPx(),
+        audioOnly = audioOnly,
+        maxHeightOverride = maxHeight,
+        audioTrackId = audioTrackId,
+        audioLanguage = settings.audioLanguage,
+    )
+
+    override fun expect(videoId: String) {
+        scope.launch {
+            val settings = settingsRepository.settings.first()
+            if (settings.sponsorBlock) runCatching { communitySegments(videoId) }
+        }
+    }
+
+    /** SponsorBlock's segments, asked for once per video. */
+    private suspend fun communitySegments(videoId: String): List<SponsorSegment> = segmentLookups.run(videoId) {
+        sponsorCache[videoId] ?: sponsorBlock.segments(videoId).also {
+            if (sponsorCache.size >= MAX_SPONSOR_CACHE) sponsorCache.clear()
+            sponsorCache[videoId] = it
+        }
+    }
+
+    override fun prepareNext(videoId: String) {
+        scope.launch {
+            if (preparedNext == videoId) return@launch
+            preparedNext = videoId
+            if (downloads.isSaved(videoId)) return@launch
+            try {
+                val settings = settingsRepository.settings.first()
+                val details = videoSource.streamDetails(videoId)
+                val selection = selectStreams(details, settings, audioOnly && !audioOnlyThisVideo)
+                if (selection.isLive || selection.isEmpty) return@launch
+                if (settings.sponsorBlock) communitySegments(videoId)
+                val saved = startPosition(null) { history.getPosition(videoId) }
+                val from = openingSkip(videoId, saved, settings).lastOrNull()?.endMs ?: saved
+                prefetcher.load(selection, from, PREPARE_LENGTH_MS)
+                android.util.Log.i("MorphixPrefetch", "next video ready: $videoId")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // It is fetched the usual way when it plays, and any error is shown then.
+            }
+        }
     }
 
     /**
@@ -296,10 +411,7 @@ class PlaybackControllerImpl @Inject constructor(
     ) {
         fun current() = lastDetails?.video?.id == videoId
         val community = if (settings.sponsorBlock) {
-            sponsorCache[videoId] ?: sponsorBlock.segments(videoId).also {
-                if (sponsorCache.size >= MAX_SPONSOR_CACHE) sponsorCache.clear()
-                sponsorCache[videoId] = it
-            }
+            communitySegments(videoId)
         } else {
             emptyList()
         }
@@ -345,11 +457,43 @@ class PlaybackControllerImpl @Inject constructor(
     private fun maybeSkipSponsor(player: Player) {
         val segments = sponsorSegments.filter { skips(it) }
         val position = player.currentPosition
-        val segment = SponsorSegments.skipAt(segments, position, skippedSponsors) ?: return
+        val chain = SponsorSegments.skipChain(segments, position, skippedSponsors)
+        if (chain.isEmpty()) return
+        player.seekTo(countSkips(chain, position))
+    }
+
+    /** Marks [chain] as skipped from [position] and returns where it lands; [position] when it is empty. */
+    private fun countSkips(chain: List<SponsorSegment>, position: Long): Long = chain.fold(position) { from, segment ->
         skippedSponsors += segment.uuid
-        val skipped = SponsorSegments.skippedStretch(segment, position)
-        countedSkips.add(skipped)
-        player.seekTo(skipped.second)
+        SponsorSegments.skippedStretch(segment, from).also { countedSkips.add(it) }.second
+    }
+
+    /** The segments a video would open in at [positionMs], when they are known and skipped by themselves. */
+    private fun openingSkip(videoId: String, positionMs: Long, settings: com.morphix.core.model.AppSettings): List<SponsorSegment> {
+        if (!settings.sponsorBlock || !settings.autoSkipSegments) return emptyList()
+        return SponsorSegments.skipChain(sponsorCache[videoId].orEmpty(), positionMs.coerceAtLeast(0), emptySet())
+    }
+
+    /** Fetches where the next automatic skip will land, so playback does not pause there. */
+    private fun prepareSkip(player: Player) {
+        val segments = sponsorSegments.filter { skips(it) }
+        val position = player.currentPosition
+        val next = SponsorSegments.nextSkip(segments, position, skippedSponsors) ?: return
+        if (next.startMs - position > PREPARE_AHEAD_MS * player.playbackParameters.speed) return
+        if (!preparedSkips.add(next.uuid)) return
+        val selection = lastSelection ?: return
+        val landing = SponsorSegments.skipChain(segments, next.startMs, skippedSponsors).lastOrNull()?.endMs ?: return
+        if (landing <= player.bufferedPosition || landing >= player.duration - 1_000) return
+        prepareSkipJob = scope.launch { prefetcher.load(selection, landing, PREPARE_LENGTH_MS) }
+    }
+
+    /** Twice a second, or sooner when a segment to skip starts before that. */
+    private fun untilNextLook(player: Player): Long {
+        if (!player.isPlaying) return LOOK_EVERY_MS
+        val next = SponsorSegments.nextSkip(sponsorSegments.filter { skips(it) }, player.currentPosition, skippedSponsors)
+            ?: return LOOK_EVERY_MS
+        val left = (next.startMs - player.currentPosition) / player.playbackParameters.speed.coerceAtLeast(0.25f)
+        return left.toLong().coerceIn(20L, LOOK_EVERY_MS)
     }
 
     override fun takeCountedSkips(): List<Pair<Long, Long>> {
@@ -366,12 +510,18 @@ class PlaybackControllerImpl @Inject constructor(
 
     override fun togglePlayPause() {
         val c = controller?.takeIf { it.isConnected } ?: return resumeLost()
-        scope.launch { if (c.isPlaying) c.pause() else c.play() }
+        scope.launch { if (c.isPlaying) c.pause() else c.playOrReplay() }
     }
 
     override fun play() {
         val c = controller?.takeIf { it.isConnected } ?: return resumeLost()
-        scope.launch { c.play() }
+        scope.launch { c.playOrReplay() }
+    }
+
+    /** A finished video ignores play until it is moved off its end, so it starts over. */
+    private fun MediaController.playOrReplay() {
+        if (playbackState == Player.STATE_ENDED) seekToDefaultPosition()
+        play()
     }
 
     /**
@@ -388,8 +538,19 @@ class PlaybackControllerImpl @Inject constructor(
     override fun seekTo(positionMs: Long) = onController { it.seekTo(positionMs.coerceAtLeast(0)) }
 
     override fun seekBy(deltaMs: Long) = onController {
-        it.seekTo((it.currentPosition + deltaMs).coerceIn(0, it.duration.coerceAtLeast(0)))
+        // While the length is unknown there is no end to stop at.
+        val end = it.duration.takeIf { length -> length > 0 } ?: Long.MAX_VALUE
+        it.seekTo((it.currentPosition + deltaMs).coerceIn(0, end))
     }
+
+    override fun seekToLive() = onController {
+        it.seekToDefaultPosition()
+        it.play()
+    }
+
+    override fun holdSpeed(speed: Float?) = onController { it.setPlaybackSpeed(speed?.coerceIn(0.25f, 3f) ?: usualSpeed()) }
+
+    private fun usualSpeed(): Float = (speedThisVideo ?: defaultSpeed ?: settingsSpeed).coerceIn(0.25f, 3f)
 
     override fun skipSegments(category: String) {
         scope.launch { skipThisVideo = skipThisVideo + category }
@@ -610,6 +771,7 @@ class PlaybackControllerImpl @Inject constructor(
                     .distinct()
                     .sortedDescending()
             }
+        val live = if (metadataExtras?.getBoolean(MediaItemFactory.KEY_LIVE, false) == true) livePlayback(player) else null
         val hasCaptions = metadataExtras?.getBoolean(MediaItemFactory.KEY_HAS_CAPTIONS, false)
             ?: lastDetails?.captions?.isNotEmpty()
             ?: false
@@ -624,7 +786,7 @@ class PlaybackControllerImpl @Inject constructor(
             isBuffering = player.playbackState == Player.STATE_BUFFERING,
             isReady = player.playbackState == Player.STATE_READY,
             positionMs = player.currentPosition.coerceAtLeast(0),
-            durationMs = duration,
+            durationMs = if (live == null) duration else 0L,
             bufferedMs = player.bufferedPosition.coerceAtLeast(0),
             speed = player.playbackParameters.speed,
             videoWidth = player.videoSize.width,
@@ -652,8 +814,20 @@ class PlaybackControllerImpl @Inject constructor(
             detectingSegments = detectingSegments,
             audioTracks = lastDetails?.let { StreamSelector.audioTracks(it.audioStreams) }.orEmpty(),
             selectedAudioTrackId = lastSelection?.audio?.audioTrackId,
+            live = live,
             skipOffer = SponsorSegments.at(sponsorSegments, player.currentPosition)
                 ?.takeIf { !skips(it) || it.uuid in skippedSponsors },
+        )
+    }
+
+    private fun livePlayback(player: Player): com.morphix.core.model.LivePlayback {
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return com.morphix.core.model.LivePlayback()
+        val window = timeline.getWindow(player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
+        return com.morphix.core.model.LivePlayback(
+            windowMs = window.durationMs.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0L,
+            behindMs = window.defaultPositionMs.takeIf { it != C.TIME_UNSET }
+                ?.let { (it - player.currentPosition).coerceAtLeast(0) } ?: 0L
         )
     }
 
@@ -689,5 +863,12 @@ class PlaybackControllerImpl @Inject constructor(
 
     private companion object {
         const val MAX_SPONSOR_CACHE = 50
+        const val LOOK_EVERY_MS = 500L
+
+        /** A skip's landing spot is fetched this long before the skip. */
+        const val PREPARE_AHEAD_MS = 20_000L
+
+        /** How much is fetched ahead: what the player wants before it starts, and a little more. */
+        const val PREPARE_LENGTH_MS = 6_000L
     }
 }

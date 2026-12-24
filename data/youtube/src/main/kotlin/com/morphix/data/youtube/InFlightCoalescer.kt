@@ -14,7 +14,7 @@ import kotlinx.coroutines.async
  * lives in [scope], not in any caller, so a caller that is cancelled does not cancel the result for
  * the others; when it finishes (or fails) the key is removed and the next request loads again.
  */
-internal class InFlightCoalescer<K, V>(private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
+class InFlightCoalescer<K, V>(private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
     private val inFlight = ConcurrentHashMap<K, Deferred<V>>()
 
     suspend fun run(key: K, loader: suspend () -> V): V {

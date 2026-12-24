@@ -287,29 +287,41 @@ fun ScreenContent(
                                         }
                                     }
                                 }
-                                ScreenGrid(body, snapshot, actions, onLoadMore, gridState, Modifier.weight(1f))
+                                Box(Modifier.weight(1f)) {
+                                    ScreenGrid(body, snapshot, actions, onLoadMore, gridState, Modifier.fillMaxSize())
+                                    // Below the tabs, so it never covers one.
+                                    NewItemsOffer(
+                                        snapshot = snapshot,
+                                        onShow = {
+                                            actions.onApplyUpdates()
+                                            scope.launch { gridState.animateScrollToItem(0) }
+                                        },
+                                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                // Only a list with something new near its top is offered; a reshuffle waits for a refresh.
-                val waiting = snapshot.sources.values.mapNotNull { it.pending }.filter { it.newRows.isNotEmpty() }
-                NewItemsPill(
-                    visible = snapshot.loaded && screen != null && waiting.isNotEmpty(),
-                    avatars = waiting.flatMap { it.newRows }
-                        .filterIsInstance<com.morphix.core.api.Row.Video>()
-                        .mapNotNull { it.channelAvatarUrl }
-                        .distinct()
-                        .take(3),
-                    onClick = {
-                        actions.onApplyUpdates()
-                        scope.launch { gridState.animateScrollToItem(0) }
-                    },
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
-                )
             }
         }
     }
+}
+
+/** The pill, when a list on this screen has something new near its top; a reshuffle waits for a refresh. */
+@Composable
+private fun NewItemsOffer(snapshot: ScreenSnapshot, onShow: () -> Unit, modifier: Modifier = Modifier) {
+    val waiting = snapshot.sources.values.mapNotNull { it.pending }.filter { it.newRows.isNotEmpty() }
+    NewItemsPill(
+        visible = waiting.isNotEmpty(),
+        avatars = waiting.flatMap { it.newRows }
+            .filterIsInstance<com.morphix.core.api.Row.Video>()
+            .mapNotNull { it.channelAvatarUrl }
+            .distinct()
+            .take(3),
+        onClick = onShow,
+        modifier = modifier
+    )
 }
 
 /**

@@ -138,7 +138,21 @@ data class StreamDetails(
     val category: String? = null,
     /** The uploader's tags (keywords), trimmed and de-duplicated. */
     val tags: List<String> = emptyList(),
+    /** Pictures for the seek bar; null when YouTube has none (live streams, some new videos). */
+    val previews: SeekPreviews? = null,
 )
+
+/** The kinds of uploads a channel page lists apart. */
+enum class ChannelTab(val id: String) {
+    Videos("videos"),
+    Shorts("shorts"),
+    Live("live");
+
+    companion object {
+        /** The tab called [id]; Videos when it is blank, null when there is no such tab. */
+        fun of(id: String?): ChannelTab? = if (id.isNullOrBlank()) Videos else entries.firstOrNull { it.id == id }
+    }
+}
 
 /** An item from the RSS based subscription feed. */
 data class FeedEntry(
@@ -171,4 +185,21 @@ sealed interface ParsedLink {
         ParsedLink
 
     data class Channel(val url: String) : ParsedLink
+
+    data class Playlist(val id: String) : ParsedLink
 }
+
+/** What a playlist page shows above its videos. */
+data class PlaylistSummary(
+    val id: String,
+    val url: String,
+    val title: String,
+    val thumbnailUrl: String? = null,
+    val channelName: String? = null,
+    val channelUrl: String? = null,
+    val videoCount: Long? = null,
+    val description: String? = null,
+)
+
+/** One playlist: its header and its videos, in the playlist's order. */
+class PlaylistContents(val info: PlaylistSummary, val videos: PagedResult<VideoItem>)

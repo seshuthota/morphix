@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -229,7 +230,8 @@ private fun MiniPlayerWindow(
             .background(Color.Black)
             .clickable(onClick = onExpand),
     ) {
-        if (info.videoWidth > 0) {
+        // A finished video has no frame to draw on a new surface: its thumbnail, not a black box.
+        if (info.videoWidth > 0 && !info.isEnded) {
             VideoSurface(player = player, modifier = Modifier.fillMaxSize())
         } else {
             MorphixAsyncImage(
@@ -260,8 +262,16 @@ private fun MiniPlayerWindow(
         } else {
             IconButton(onClick = onPlayPause, modifier = buttonModifier.align(Alignment.TopStart)) {
                 Icon(
-                    imageVector = if (info.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (info.isPlaying) "Pause" else "Play",
+                    imageVector = when {
+                        info.isEnded -> Icons.Filled.Replay
+                        info.isPlaying -> Icons.Filled.Pause
+                        else -> Icons.Filled.PlayArrow
+                    },
+                    contentDescription = when {
+                        info.isEnded -> "Replay"
+                        info.isPlaying -> "Pause"
+                        else -> "Play"
+                    },
                     tint = Color.White,
                 )
             }
@@ -270,20 +280,23 @@ private fun MiniPlayerWindow(
             Icon(Icons.Filled.Close, contentDescription = "Close mini player", tint = Color.White)
         }
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .height(3.dp)
-                .background(Color.White.copy(alpha = 0.3f)),
-        ) {
-            if (progress > 0f) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(progress)
-                        .height(3.dp)
-                        .background(LocalThemeTokens.current.accent),
-                )
+        // A live stream has no length to be part-way through.
+        if (!info.isLive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.3f)),
+            ) {
+                if (progress > 0f) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(progress)
+                            .height(3.dp)
+                            .background(LocalThemeTokens.current.accent),
+                    )
+                }
             }
         }
     }

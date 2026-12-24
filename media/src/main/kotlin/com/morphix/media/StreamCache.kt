@@ -87,6 +87,12 @@ class StreamCache @Inject constructor(
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
+    /**
+     * For live streams: never a cache. A live playlist is asked for again every few seconds at the
+     * same address, and a cached copy would show the player a stream that stopped moving.
+     */
+    val liveDataSourceFactory: DataSource.Factory by lazy { network() }
+
     /** Under both caches, so a replaced link keeps filling the same entry. */
     private fun network(): DataSource.Factory = RefreshingDataSource.Factory(
         OkHttpDataSource.Factory(okHttpClient)

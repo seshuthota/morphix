@@ -17,7 +17,10 @@ sealed class SourceError(val technicalMessage: String? = null) {
 
     @Serializable
     @SerialName("content_unavailable")
-    data object ContentUnavailable : SourceError()
+    data class ContentUnavailable(
+        /** YouTube's own words, such as "This live stream recording is not available."; null when it gave none. */
+        val reason: String? = null
+    ) : SourceError(reason)
 
     @Serializable
     @SerialName("age_restricted")

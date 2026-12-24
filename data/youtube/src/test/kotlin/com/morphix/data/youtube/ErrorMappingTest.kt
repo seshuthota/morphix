@@ -12,6 +12,7 @@ import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
 import org.schabi.newpipe.extractor.exceptions.ParsingException
+import org.schabi.newpipe.extractor.exceptions.PrivateContentException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 
 class ErrorMappingTest {
@@ -45,9 +46,21 @@ class ErrorMappingTest {
     @Test
     fun `removed and private videos become ContentUnavailable`() {
         assertEquals(
-            SourceError.ContentUnavailable,
+            SourceError.ContentUnavailable(),
             ContentNotAvailableException("gone").toSourceException().error,
         )
+    }
+
+    @Test
+    fun `YouTube's own reason is kept`() {
+        fun reason(error: Throwable) = (error.toSourceException().error as SourceError.ContentUnavailable).reason
+        assertEquals(
+            "This live stream recording is not available.",
+            reason(ContentNotAvailableException("Got error UNPLAYABLE: \"This live stream recording is not available.\"")),
+        )
+        assertEquals("Video unavailable.", reason(ContentNotAvailableException("Got error ERROR: \"Video unavailable\"")))
+        assertEquals("This video is private.", reason(PrivateContentException("private")))
+        assertEquals(null, reason(ContentNotAvailableException("gone")))
     }
 
     @Test

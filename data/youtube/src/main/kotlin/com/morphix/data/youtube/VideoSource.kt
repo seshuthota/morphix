@@ -1,13 +1,17 @@
 package com.morphix.data.youtube
 
 import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.ChannelTab
 import com.morphix.core.model.CommentItem
 import com.morphix.core.model.FeedEntry
 import com.morphix.core.model.PagedResult
 import com.morphix.core.model.ParsedLink
+import com.morphix.core.model.PlaylistContents
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.SimplePagedResult
+import com.morphix.core.model.SourceError
+import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoItem
 
@@ -35,6 +39,13 @@ interface VideoSource {
 
     /** Videos tab of a channel, paginated. */
     suspend fun channelVideos(url: String): PagedResult<VideoItem>
+
+    /** One tab of a channel, paginated. Empty when the channel has no such tab. */
+    suspend fun channelTab(url: String, tab: ChannelTab): PagedResult<VideoItem> =
+        if (tab == ChannelTab.Videos) channelVideos(url) else SimplePagedResult(emptyList())
+
+    /** A playlist's header and its videos in the playlist's order, paginated. */
+    suspend fun playlistContents(id: String): PlaylistContents = throw SourceException(SourceError.ContentUnavailable())
 
     /** Top level comments, paginated. */
     suspend fun comments(videoId: String): PagedResult<CommentItem>

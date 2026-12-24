@@ -133,7 +133,8 @@ internal object AgentReference {
         }
         append(
             "Conditions: inCollectionOfType(type), inCollection(collectionId), fieldEquals(key,value), " +
-                "changeIs(change), countAtLeast(count), watchStateIs(state), notInAnyCollection, settingEnabled(key), moment(when), videoMatches(match).\n" +
+                "changeIs(change), countAtLeast(count), watchStateIs(state), notInAnyCollection, " +
+                "settingEnabled(key), moment(when), videoMatches(match).\n" +
                 "moment: {\"condition\":\"moment\",\"when\":{\"network\":\"mobile\"}}; when has from and to (HH:mm), days, " +
                 "network wifi|mobile, screen on|off.\n" +
                 "videoMatches: {\"condition\":\"videoMatches\",\"match\":{\"about\":[\"podcast\"]}}; match has about (words in the " +
@@ -197,7 +198,7 @@ internal object AgentReference {
           pureBlack only shows in dark mode. A card outline or background is cardSurface, never a VideoList prop.
         - set_content_rules {"rules":{"hideShorts":true,"hideAllCapsTitles":true}}
         - set_video_screen {"videoScreen":{"sections":["player","info","description","chapters","comments","related"],
-          "player":{"defaultSpeed":1.5,"doubleTapSeekSec":10},"showLikeCounts":false}}
+          "player":{"defaultSpeed":1.5,"doubleTapSeekSec":10,"holdSpeed":2},"showLikeCounts":false}}
           sections replaces the list; player merges. Distraction-free keeps player, info, description.
         Workflows
         - upsert_workflow {"workflow":{"id","name","trigger":{"event":"playback.completed"},

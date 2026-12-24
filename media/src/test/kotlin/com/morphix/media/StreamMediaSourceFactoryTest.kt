@@ -37,4 +37,36 @@ class StreamMediaSourceFactoryTest {
         assertEquals("https://example.com/video.mp4", track.localConfiguration!!.uri.toString())
         assertEquals("abc123:137", track.localConfiguration!!.customCacheKey)
     }
+
+    @Test
+    fun `a live stream never reads through the cache`() {
+        var cached = 0
+        var live = 0
+        fun counting(count: () -> Unit) = androidx.media3.datasource.DataSource.Factory {
+            count()
+            androidx.media3.datasource.PlaceholderDataSource.INSTANCE
+        }
+        val factory = StreamMediaSourceFactory(counting { cached++ }, counting { live++ })
+        val item = MediaItem.Builder()
+            .setMediaId("live1")
+            .setMediaMetadata(
+                MediaMetadata.Builder().setExtras(
+                    Bundle().apply {
+                        putBoolean(MediaItemFactory.KEY_LIVE, true)
+                        putString(MediaItemFactory.KEY_HLS_URL, "https://example.com/live.m3u8")
+                    },
+                ).build(),
+            )
+            .build()
+        val source = factory.createMediaSource(item)
+        source.prepareSource(
+            { _, _ -> },
+            androidx.media3.exoplayer.analytics.PlayerId.UNSET,
+            androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(
+                org.robolectric.RuntimeEnvironment.getApplication()
+            ),
+        )
+        assertEquals(0, cached)
+        org.junit.Assert.assertTrue(live > 0)
+    }
 }

@@ -2,10 +2,13 @@ package com.morphix.data.youtube
 
 import android.util.Log
 import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.ChannelTab
 import com.morphix.core.model.CommentItem
 import com.morphix.core.model.FeedEntry
 import com.morphix.core.model.PagedResult
 import com.morphix.core.model.ParsedLink
+import com.morphix.core.model.PlaylistContents
+import com.morphix.core.model.PlaylistSummary
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.SimplePagedResult
@@ -31,6 +34,7 @@ import org.schabi.newpipe.extractor.StreamingService
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.comments.CommentsInfoItem
+import org.schabi.newpipe.extractor.playlist.PlaylistExtractor
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
@@ -132,8 +136,28 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
         return first
     }
 
-    private fun playlist(id: String): ListExtractor<out InfoItem> =
-        service.getPlaylistExtractor("https://www.youtube.com/playlist?list=$id")
+    private fun playlist(id: String): PlaylistExtractor = service.getPlaylistExtractor(YoutubeUrls.playlistUrl(id))
+
+    override suspend fun playlistContents(id: String): PlaylistContents = guarded {
+        val extractor = playlist(id)
+        extractor.fetchPage()
+        // Only the videos matter: a header field YouTube left out must not fail the page.
+        fun <T> optional(read: () -> T): T? = runCatching(read).getOrNull()
+        val videos = trendingSlice(extractor, extractor.initialPage)
+        PlaylistContents(
+            info = PlaylistSummary(
+                id = id,
+                url = YoutubeUrls.playlistUrl(id),
+                title = optional { extractor.name }?.takeIf { it.isNotBlank() } ?: "Playlist",
+                thumbnailUrl = optional { extractor.thumbnails.bestUrl(720) } ?: videos.items.firstOrNull()?.thumbnailUrl,
+                channelName = optional { extractor.uploaderName }?.takeIf { it.isNotBlank() },
+                channelUrl = optional { extractor.uploaderUrl }?.takeIf { it.isNotBlank() },
+                videoCount = optional { extractor.streamCount }?.takeIf { it >= 0 },
+                description = optional { extractor.description?.content?.cleanDescription() }?.takeIf { it.isNotBlank() }
+            ),
+            videos = videos
+        )
+    }
 
     /** Round-robin over the charts, without repeating a video. */
     private fun interleave(lists: List<List<VideoItem>>): List<VideoItem> {
@@ -191,15 +215,21 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
         )
     }
 
-    override suspend fun channelVideos(url: String): PagedResult<VideoItem> = guarded {
+    override suspend fun channelVideos(url: String): PagedResult<VideoItem> = channelTab(url, ChannelTab.Videos)
+
+    override suspend fun channelTab(url: String, tab: ChannelTab): PagedResult<VideoItem> = guarded {
         val info = ChannelInfo.getInfo(service, url)
-        val tab = service.getChannelTabExtractorFromIdAndBaseUrl(
-            info.id,
-            ChannelTabs.VIDEOS,
-            info.url
-        )
-        tab.fetchPage()
-        channelVideosSlice(tab, tab.initialPage)
+        val name = when (tab) {
+            ChannelTab.Videos -> ChannelTabs.VIDEOS
+            ChannelTab.Shorts -> ChannelTabs.SHORTS
+            ChannelTab.Live -> ChannelTabs.LIVESTREAMS
+        }
+        // A channel lists only the tabs it has. Videos is asked for anyway, as it always was.
+        val listed = info.tabs.any { name in it.contentFilters }
+        if (tab != ChannelTab.Videos && !listed) return@guarded SimplePagedResult(emptyList())
+        val extractor = service.getChannelTabExtractorFromIdAndBaseUrl(info.id, name, info.url)
+        extractor.fetchPage()
+        channelVideosSlice(extractor, extractor.initialPage)
     }
 
     private fun channelVideosSlice(
@@ -267,7 +297,7 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
         // Three consecutive failures disable it for the rest of the process so a 50-channel
         // feed refresh does not spend 50 pointless requests before using the videos tab.
         if (rssUnavailable.get() >= RSS_FAILURE_THRESHOLD) {
-            throw SourceException(SourceError.ContentUnavailable)
+            throw SourceException(SourceError.ContentUnavailable())
         }
         try {
             val extractor = requireNotNull(
@@ -288,7 +318,7 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
             rssUnavailable.set(0)
             entries
         } catch (e: SourceException) {
-            if (e.error == SourceError.ContentUnavailable) rssUnavailable.incrementAndGet()
+            if (e.error is SourceError.ContentUnavailable) rssUnavailable.incrementAndGet()
             throw e
         }
     }

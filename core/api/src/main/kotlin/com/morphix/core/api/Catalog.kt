@@ -241,9 +241,11 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         kind = SourceKind.Remote,
         rowTypes = listOf(RowType.Video),
         requiredParams = listOf("channel"),
+        optionalParams = listOf("tab"),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
         maxLimit = 50,
-        description = "A channel's Videos tab. Post-filtered page by page; up to 50 rows per page; no sort.",
+        description = "One tab of a channel. Optional params.tab: videos (default), shorts or live (current and " +
+            "past streams). Post-filtered page by page; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
         name = Sources.CHANNEL,
@@ -253,6 +255,16 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         maxLimit = 1,
         description = "One channel's page header: name, avatar, banner, subscriber count, description " +
             "and whether the user follows it (subscribedAt, live). params.channel is the channel URL.",
+    ),
+    SourceCapability(
+        name = Sources.PLAYLIST,
+        kind = SourceKind.Remote,
+        rowTypes = listOf(RowType.Video),
+        requiredParams = listOf("playlist"),
+        filters = remoteVideoFilters(includeUploadedWithinDays = false),
+        maxLimit = 50,
+        description = "A YouTube playlist's videos in its order. params.playlist is its link or id. " +
+            "Up to 50 rows per page; no sort.",
     ),
     SourceCapability(
         name = Sources.RELATED,

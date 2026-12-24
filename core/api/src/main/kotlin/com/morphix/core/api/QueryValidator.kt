@@ -1,5 +1,6 @@
 package com.morphix.core.api
 
+import com.morphix.core.model.ChannelTab
 import kotlinx.serialization.Serializable
 
 /**
@@ -137,6 +138,15 @@ object QueryValidator {
                     "Use all, videos or channels."
                 )
             }
+        }
+
+        if (source.name == Sources.CHANNEL_VIDEOS && ChannelTab.of(query.params["tab"]) == null) {
+            errors += error(
+                QueryErrorCodes.INVALID_PARAM,
+                "params.tab",
+                "Unknown channel tab '${query.params["tab"]}'.",
+                "Use ${ChannelTab.entries.joinToString { it.id }}."
+            )
         }
 
         if (source.name == Sources.TRENDING) {

@@ -72,6 +72,15 @@ internal class FakeVideoSource(private val searchPages: List<List<SearchResultIt
         )
     }
 
+    val playlistsAsked = mutableListOf<String>()
+    override suspend fun playlistContents(id: String): com.morphix.core.model.PlaylistContents {
+        playlistsAsked += id
+        return com.morphix.core.model.PlaylistContents(
+            com.morphix.core.model.PlaylistSummary(id, "https://www.youtube.com/playlist?list=$id", "A playlist"),
+            channelVideos(id),
+        )
+    }
+
     override suspend fun channel(url: String): ChannelSummary = ChannelSummary("channel", url, "Channel")
 
     override suspend fun channelVideos(url: String): PagedResult<VideoItem> =
@@ -86,7 +95,8 @@ internal class FakeVideoSource(private val searchPages: List<List<SearchResultIt
 
     override suspend fun channelFeed(channelId: String, channelName: String): List<com.morphix.core.model.FeedEntry> = emptyList()
 
-    override fun parseLink(url: String): com.morphix.core.model.ParsedLink? = null
+    override fun parseLink(url: String): com.morphix.core.model.ParsedLink? =
+        url.substringAfter("playlist?list=", "").takeIf { it.isNotEmpty() }?.let { com.morphix.core.model.ParsedLink.Playlist(it) }
 
     private class FakePaged<T>(private val pages: List<List<T>>, private val onAdvance: () -> Unit = {}) : PagedResult<T> {
         private var index = 0
@@ -130,6 +140,11 @@ internal class FakePlaybackController : PlaybackController {
     val starts = mutableListOf<Long?>()
     val pendingSkips = mutableListOf<Pair<Long, Long>>()
     override fun takeCountedSkips(): List<Pair<Long, Long>> = pendingSkips.toList().also { pendingSkips.clear() }
+
+    val prepared = mutableListOf<String>()
+    override fun prepareNext(videoId: String) {
+        prepared += videoId
+    }
 
     override fun togglePlayPause() = Unit
     var resumed = 0

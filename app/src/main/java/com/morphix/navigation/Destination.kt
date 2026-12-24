@@ -46,3 +46,6 @@ data class VideoDestination(
 
 @Serializable
 data class ChannelDestination(val url: String) : Destination
+
+@Serializable
+data class PlaylistDestination(val id: String) : Destination

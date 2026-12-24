@@ -8,8 +8,15 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Owns the only ExoPlayer instance. It survives navigation, rotation and the app going to the
@@ -22,12 +29,35 @@ class MorphixPlaybackService : MediaSessionService() {
     @Inject
     lateinit var streamCache: StreamCache
 
+    @Inject
+    lateinit var playback: dagger.Lazy<PlaybackControllerImpl>
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** Play pressed on Android's media controls or a headset after the app was closed. */
+    private val resumption = object : MediaSession.Callback {
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val answer = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            scope.launch {
+                val last = runCatching { if (isForPlayback) playback.get().resumeLast() else playback.get().lastPlayed() }
+                android.util.Log.i("MorphixPlayback", "resume asked, play=$isForPlayback found=${last.getOrNull() != null}")
+                last.getOrNull()?.let(answer::set)
+                    ?: answer.setException(last.exceptionOrNull() ?: UnsupportedOperationException("nothing to resume"))
+            }
+            return answer
+        }
+    }
+
     private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(StreamMediaSourceFactory(streamCache.dataSourceFactory))
+            .setMediaSourceFactory(StreamMediaSourceFactory(streamCache.dataSourceFactory, streamCache.liveDataSourceFactory))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -69,6 +99,7 @@ class MorphixPlaybackService : MediaSessionService() {
         }
 
         mediaSession = MediaSession.Builder(this, player)
+            .setCallback(resumption)
             .apply { sessionActivity?.let { setSessionActivity(it) } }
             .build()
     }
@@ -88,6 +119,7 @@ class MorphixPlaybackService : MediaSessionService() {
             release()
         }
         mediaSession = null
+        scope.cancel()
         super.onDestroy()
     }
 }

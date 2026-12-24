@@ -15,7 +15,9 @@ import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.toVideoItem
 import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.ChannelTab
 import com.morphix.core.model.PagedResult
+import com.morphix.core.model.ParsedLink
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.SourceError
@@ -307,7 +309,14 @@ internal class RemoteQueryRunner(
 
         Sources.CHANNEL_VIDEOS -> {
             val channel = query.params["channel"].orEmpty()
-            PagedRemotePager(videoSource.channelVideos(channel)) { RemoteItem.Video(it) }
+            val tab = ChannelTab.of(query.params["tab"]) ?: ChannelTab.Videos
+            PagedRemotePager(videoSource.channelTab(channel, tab)) { RemoteItem.Video(it) }
+        }
+
+        Sources.PLAYLIST -> {
+            val given = query.params["playlist"].orEmpty().trim()
+            val id = (videoSource.parseLink(given) as? ParsedLink.Playlist)?.id ?: given
+            PagedRemotePager(videoSource.playlistContents(id).videos) { RemoteItem.Video(it) }
         }
 
         Sources.RELATED -> {

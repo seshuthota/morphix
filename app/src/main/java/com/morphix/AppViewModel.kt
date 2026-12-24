@@ -193,7 +193,12 @@ class AppViewModel @Inject constructor(
         val text: String? = intent.getStringExtra(Intent.EXTRA_TEXT)
         val candidate = intent.dataString ?: extractUrl(text)
         if (candidate == null) return
-        val link = videoSource.parseLink(candidate) ?: return
+        val link = videoSource.parseLink(candidate)
+        if (link == null) {
+            // The front page is the app itself; anything else must not fail in silence.
+            _unsupportedLink.value = !isYouTubeHome(candidate)
+            return
+        }
         if (link !is ParsedLink.Video || link.startMs > 0) {
             _pendingLink.value = link
             return
@@ -206,6 +211,27 @@ class AppViewModel @Inject constructor(
             val position = withContext(Dispatchers.IO) { youtubePosition(link.videoId, sharedTitle) }
             _pendingLink.value = if (position > RESUME_MIN_MS) link.copy(startMs = position) else link
         }
+    }
+
+    /** A link that is not a video, channel or playlist was opened; the shell says so once. */
+    private val _unsupportedLink = MutableStateFlow(false)
+    val unsupportedLink: StateFlow<Boolean> = _unsupportedLink
+
+    fun consumeUnsupportedLink() {
+        _unsupportedLink.value = false
+    }
+
+    private fun isYouTubeHome(url: String): Boolean =
+        runCatching {
+            val uri = java.net.URI(url)
+            uri.host.orEmpty().endsWith("youtube.com", ignoreCase = true) && uri.path.orEmpty().trim('/').isEmpty()
+        }.getOrDefault(false)
+
+    /** Queues a list behind its first video, which the shell opens. */
+    fun queueAfterFirst(videos: List<VideoItem>) = kernel.queueAfterFirst(videos)
+
+    fun savePlaylist(playlist: com.morphix.core.model.PlaylistSummary, videos: List<VideoItem>) {
+        viewModelScope.launch { kernel.savePlaylist(playlist.id, playlist.title, videos) }
     }
 
     fun consumePendingLink() {

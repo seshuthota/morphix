@@ -78,4 +78,12 @@ class PlaybackQueueTest {
         val queue = PlaybackQueue(FakeQueueStore(listOf(video("a"), video("a"), video("b"))))
         assertEquals(listOf("a", "b"), queue.items.value.map { it.id })
     }
+
+    @Test
+    fun `a list put first keeps its order and takes along what was queued already`() {
+        val queue = PlaybackQueue()
+        listOf("x", "b").forEach { queue.add(video(it)) }
+        queue.putFirst(listOf(video("a"), video("b"), video("a")))
+        assertEquals(listOf("a", "b", "x"), queue.items.value.map { it.id })
+    }
 }

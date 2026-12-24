@@ -134,6 +134,15 @@ class QueryValidatorTest {
     }
 
     @Test
+    fun `a channel's videos take a known tab only`() {
+        fun codes(tab: String) = QueryValidator
+            .validate(Query(source = Sources.CHANNEL_VIDEOS, params = mapOf("channel" to "@a", "tab" to tab)))
+            .map { it.code }
+        assertEquals(emptyList(), codes("shorts") + codes("live") + codes("videos") + codes(""))
+        assertEquals(listOf(QueryErrorCodes.INVALID_PARAM), codes("community"))
+    }
+
+    @Test
     fun `invalid search kinds are rejected`() {
         val errors = QueryValidator.validate(
             Query(source = Sources.SEARCH, params = mapOf("text" to "x", "kind" to "shorts"))

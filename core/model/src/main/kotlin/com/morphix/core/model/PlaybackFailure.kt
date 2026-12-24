@@ -10,6 +10,9 @@ data class PlaybackFailure(val kind: Kind, val technicalMessage: String? = null)
         /** The extractor could not resolve streams (network, unavailable, captcha, parsing). */
         Extraction,
 
+        /** YouTube says the video cannot be watched; [technicalMessage] is its reason, when it gave one. */
+        Unavailable,
+
         /** The player lost the network while buffering. */
         Network,
 
@@ -34,6 +37,7 @@ data class PlaybackFailure(val kind: Kind, val technicalMessage: String? = null)
     val userMessage: String
         get() = when (kind) {
             Kind.Extraction -> "Could not load this video."
+            Kind.Unavailable -> technicalMessage ?: "This video isn't available on YouTube."
             Kind.Network -> "You're offline. Check your connection and try again."
             Kind.RefusedStream -> "YouTube refused this stream. Trying again may help."
             Kind.UnsupportedFormat -> "Unsupported stream format."
@@ -45,7 +49,7 @@ data class PlaybackFailure(val kind: Kind, val technicalMessage: String? = null)
     companion object {
         fun from(error: SourceError): PlaybackFailure = when (error) {
             SourceError.Network -> PlaybackFailure(Kind.Network, error.technicalMessage)
-            SourceError.ContentUnavailable -> PlaybackFailure(Kind.Extraction, "content unavailable")
+            is SourceError.ContentUnavailable -> PlaybackFailure(Kind.Unavailable, error.reason)
             SourceError.AgeRestricted -> PlaybackFailure(Kind.Extraction, "age restricted")
             SourceError.GeoBlocked -> PlaybackFailure(Kind.Extraction, "geo blocked")
             SourceError.Captcha -> PlaybackFailure(Kind.Extraction, "captcha")

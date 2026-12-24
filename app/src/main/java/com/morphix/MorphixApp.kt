@@ -96,6 +96,7 @@ import com.morphix.debug.DebugScreen
 import com.morphix.debug.ExperienceDebugScreen
 import com.morphix.downloads.DownloadsScreen
 import com.morphix.feature.channel.ChannelScreen
+import com.morphix.feature.channel.PlaylistScreen
 import com.morphix.feature.search.SearchScreen
 import com.morphix.feature.settings.SettingsScreen
 import com.morphix.feature.video.FloatingMiniPlayer
@@ -107,6 +108,7 @@ import com.morphix.navigation.DebugDestination
 import com.morphix.navigation.DownloadsDestination
 import com.morphix.navigation.DynamicDestination
 import com.morphix.navigation.ExperienceDebugDestination
+import com.morphix.navigation.PlaylistDestination
 import com.morphix.navigation.SearchDestination
 import com.morphix.navigation.SettingsDestination
 import com.morphix.navigation.VideoDestination
@@ -377,8 +379,17 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
             when (link) {
                 is ParsedLink.Video -> stack.openVideo(link.videoId, link.startMs.takeIf { it > 0 })
                 is ParsedLink.Channel -> stack.add(channelKey(experience, link.url))
+                is ParsedLink.Playlist -> stack.add(PlaylistDestination(link.id))
             }
             viewModel.consumePendingLink()
+        }
+
+        val unsupportedLink by viewModel.unsupportedLink.collectAsStateWithLifecycle()
+        LaunchedEffect(unsupportedLink) {
+            if (!unsupportedLink) return@LaunchedEffect
+            viewModel.consumeUnsupportedLink()
+            // Not in this effect: taking the link restarts it.
+            scope.launch { snackbar.showSnackbar("Morphix can't open that link. It opens videos, channels and playlists.") }
         }
 
         // Navigation actions are rejected unless the shell is resumed and collecting.
@@ -647,6 +658,29 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                     }
                                 )
                             }
+                            entry<PlaylistDestination> { destination ->
+                                PlaylistScreen(
+                                    playlistId = destination.id,
+                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onVideoClick = { videoId -> stack.openVideo(videoId) },
+                                    onChannelClick = { url -> stack.add(channelKey(experience, url)) },
+                                    onPlayAll = { videos ->
+                                        viewModel.queueAfterFirst(videos)
+                                        stack.openVideo(videos.first().id)
+                                    },
+                                    onSave = { playlist, videos -> viewModel.savePlaylist(playlist, videos) },
+                                    videoMenu = { videoId ->
+                                        com.morphix.core.designsystem.component.videoMenuEntries(
+                                            videoId = videoId,
+                                            onQueue = { id, next ->
+                                                viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
+                                            },
+                                            onAddToCollection = { id -> addToCollectionVideo = id },
+                                            likes = likes
+                                        )
+                                    }
+                                )
+                            }
                             entry<ChannelDestination> { destination ->
                                 ChannelScreen(
                                     onAddToFolder = { channel ->
@@ -807,6 +841,7 @@ private fun NavKey.screenId(): String = when (this) {
     DebugDestination -> "debug"
     is VideoDestination -> "video"
     is ChannelDestination -> "channel"
+    is PlaylistDestination -> "playlist"
     else -> javaClass.simpleName
 }
 

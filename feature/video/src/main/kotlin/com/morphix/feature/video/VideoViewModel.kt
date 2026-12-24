@@ -254,6 +254,7 @@ class VideoViewModel @Inject constructor(
             showDetails(newVideoId, playing)
             return
         }
+        playbackController.expect(newVideoId)
         // Until the details arrive the page shows the card's thumbnail and title, not a blank.
         detailsState.value = DetailsState(isLoading = true, preview = VideoPreviews.get(newVideoId))
 
@@ -462,6 +463,10 @@ class VideoViewModel @Inject constructor(
     fun togglePlayPause() = playbackController.togglePlayPause()
 
     fun setSpeed(speed: Float) = playbackController.setSpeed(speed)
+
+    fun holdSpeed(speed: Float?) = playbackController.holdSpeed(speed)
+
+    fun seekToLive() = playbackController.seekToLive()
 
     fun setAudioTrack(trackId: String?) {
         viewModelScope.launch { playbackController.setAudioTrack(trackId) }

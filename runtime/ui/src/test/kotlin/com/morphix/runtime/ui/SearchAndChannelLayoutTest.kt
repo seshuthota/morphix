@@ -64,6 +64,7 @@ class SearchAndChannelLayoutTest {
         val items = grid(body)
         assertEquals(GridItem.ChannelHeaderItem::class, items.first()::class)
         assertEquals(header, (items.first() as GridItem.ChannelHeaderItem).row)
-        assertTrue(items[1] is GridItem.Video)
+        // The Videos, Shorts and Live chips come between them.
+        assertEquals(listOf("a"), items.drop(2).map { (it as GridItem.Video).row.id })
     }
 }

@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import com.morphix.core.model.CaptionTrack
+import com.morphix.core.model.HistoryEntry
 import com.morphix.core.model.StreamDetails
 import java.util.Locale
 
@@ -97,6 +98,20 @@ object MediaItemFactory {
             }
             .build()
     }
+
+    /** What a video is called, for controls that show it before it is loaded. */
+    internal fun label(entry: HistoryEntry): MediaItem = MediaItem.Builder()
+        .setMediaId(entry.videoId)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(entry.title)
+                .setArtist(entry.channelName)
+                .setArtworkUri(entry.thumbnailUrl?.toUri())
+                .setDurationMs(entry.durationMs.takeIf { it > 0 })
+                .setIsPlayable(true)
+                .build()
+        )
+        .build()
 
     /** The track the user chose, else the device language, else any human-made track. */
     internal fun pickCaption(captions: List<CaptionTrack>, preferred: CaptionChoice? = null): CaptionTrack? {

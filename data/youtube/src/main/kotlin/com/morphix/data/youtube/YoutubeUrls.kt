@@ -6,6 +6,7 @@ import com.morphix.core.model.ParsedLink
 object YoutubeUrls {
     private const val VIDEO_ID = "[A-Za-z0-9_-]{11}"
     private val videoIdPattern = Regex("^$VIDEO_ID$")
+    private val playlistIdPattern = Regex("^[A-Za-z0-9_-]{2,}$")
     private val hostPattern = Regex(
         "^(www\\.|m\\.|music\\.)?(youtube\\.com|youtube-nocookie\\.com)$",
         RegexOption.IGNORE_CASE,
@@ -14,13 +15,18 @@ object YoutubeUrls {
 
     fun watchUrl(videoId: String): String = "https://www.youtube.com/watch?v=$videoId"
 
+    fun playlistUrl(playlistId: String): String = "https://www.youtube.com/playlist?list=$playlistId"
+
     fun videoId(url: String): String? = parseVideo(url)?.videoId
 
     fun isVideoId(value: String): Boolean = videoIdPattern.matches(value)
 
     fun channelUrl(channelId: String): String =
-        if (channelId.startsWith("http")) channelId
-        else "https://www.youtube.com/channel/$channelId"
+        if (channelId.startsWith("http")) {
+            channelId
+        } else {
+            "https://www.youtube.com/channel/$channelId"
+        }
 
     /** Channel id from a canonical /channel/ URL, else null (handles are resolved by the source). */
     fun channelIdFromUrl(url: String): String? {
@@ -44,7 +50,13 @@ object YoutubeUrls {
         if (segments.isEmpty()) return null
         return when {
             segments[0] in setOf("channel", "c", "user") -> ParsedLink.Channel(normalizedChannel(url))
+
             segments[0].startsWith("@") -> ParsedLink.Channel(normalizedChannel(url))
+
+            // `watch?list=` without a video opens the list too.
+            segments[0] in setOf("playlist", "watch") ->
+                queryParam(uri.rawQuery, "list")?.takeIf { playlistIdPattern.matches(it) }?.let { ParsedLink.Playlist(it) }
+
             else -> null
         }
     }
@@ -99,9 +111,24 @@ object YoutubeUrls {
         for (char in t) {
             when (char) {
                 in '0'..'9' -> number = number * 10 + (char - '0')
-                'h' -> { total += number * 3600; number = 0; matched = true }
-                'm' -> { total += number * 60; number = 0; matched = true }
-                's' -> { total += number; number = 0; matched = true }
+
+                'h' -> {
+                    total += number * 3600
+                    number = 0
+                    matched = true
+                }
+
+                'm' -> {
+                    total += number * 60
+                    number = 0
+                    matched = true
+                }
+
+                's' -> {
+                    total += number
+                    number = 0
+                    matched = true
+                }
             }
         }
         return if (matched) total * 1000 else 0

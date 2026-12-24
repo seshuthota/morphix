@@ -5,8 +5,10 @@ import com.morphix.core.api.Hold
 import com.morphix.core.api.LiveParams
 import com.morphix.core.api.Query
 import com.morphix.core.api.SortSpec
+import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchPeriod
+import com.morphix.core.model.ChannelTab
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -90,6 +92,7 @@ data class QuerySpec(
 
     private fun placeholder(param: String, ref: String): String = when {
         param == WatchPeriod.PARAM -> WatchPeriod.Default.id
+        param == "tab" && source == Sources.CHANNEL_VIDEOS -> ChannelTab.Videos.id
         ref.endsWith(".kind") -> "all"
         else -> "value"
     }

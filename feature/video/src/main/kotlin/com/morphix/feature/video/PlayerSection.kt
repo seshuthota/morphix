@@ -137,6 +137,8 @@ fun PlayerSection(
     onEnterPip: (() -> Unit)? = null,
     /** Chapter starts, in order; they split the seek bar and name the pill beside the time. */
     chapters: List<Chapter> = emptyList(),
+    /** Pictures shown while seeking; null shows the time alone. */
+    previews: com.morphix.core.model.SeekPreviews? = null,
     /** Opens the chapter list; null leaves the chapter pill as a label. */
     onChaptersClick: (() -> Unit)? = null,
     /** False in picture-in-picture: the video only, with no controls or gesture hints. */
@@ -153,7 +155,13 @@ fun PlayerSection(
     onCancelSleep: () -> Unit = {},
     /** A downward drag on the video: how far it moved (px), then [onMinimizeDragEnd]. Null: no gesture. */
     onMinimizeDrag: ((Float) -> Unit)? = null,
-    onMinimizeDragEnd: () -> Unit = {}
+    onMinimizeDragEnd: () -> Unit = {},
+    /** Speed while a finger rests on the video; 0 turns the gesture off. */
+    holdSpeed: Float = 2f,
+    /** Applies [holdSpeed] while held; null goes back. */
+    onHoldSpeed: (Float?) -> Unit = {},
+    /** Jumps to the newest part of a live stream. */
+    onSeekToLive: () -> Unit = {}
 ) {
     val minimizeDrag by rememberUpdatedState(onMinimizeDrag)
     val fullscreenState = rememberUpdatedState(fullscreen)
@@ -162,8 +170,18 @@ fun PlayerSection(
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
     var seekPreview by remember { mutableStateOf<Long?>(null) }
+
+    /** Where a finger on the seek bar is. */
+    var barScrub by remember { mutableStateOf<Long?>(null) }
     var seekRipple by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
-    val duration = playback.durationMs
+    var holding by remember { mutableStateOf(false) }
+    val duration = playback.seekableMs
+    // At the end there is nothing to watch behind the controls, so they stay.
+    val controlsShown = controlsVisible || playback.isEnded
+    val canHold by rememberUpdatedState(playback.isPlaying && !playback.isLive && holdSpeed > 0f)
+    val holdTo by rememberUpdatedState(holdSpeed)
+    val hold by rememberUpdatedState(onHoldSpeed)
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val context = LocalContext.current
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
@@ -177,9 +195,11 @@ fun PlayerSection(
     }
     val positionState = rememberUpdatedState(playback.positionMs)
     val durationState = rememberUpdatedState(duration)
+    val canSeek by rememberUpdatedState(playback.live?.canSeek != false)
 
-    LaunchedEffect(playback.isPlaying, controlsVisible, playback.isEnded) {
-        if (controlsVisible && playback.isPlaying && !playback.isEnded) {
+    // Not while a finger is on the seek bar: hiding the controls would take the bar away from it.
+    LaunchedEffect(playback.isPlaying, controlsVisible, playback.isEnded, barScrub != null) {
+        if (controlsVisible && playback.isPlaying && !playback.isEnded && barScrub == null) {
             delay(3_000)
             controlsVisible = false
         }
@@ -194,6 +214,9 @@ fun PlayerSection(
     LaunchedEffect(playback.isPlaying, playback.isEnded) {
         if (!playback.isPlaying || playback.isEnded) controlsVisible = true
     }
+
+    // Leaving the page (or turning fullscreen) mid-hold must not leave the speed up.
+    DisposableEffect(Unit) { onDispose { if (holding) hold(null) } }
 
     DisposableEffect(fullscreen) {
         val window = activity?.window
@@ -241,6 +264,14 @@ fun PlayerSection(
                 .pointerInput(doubleTapSeekSec) {
                     detectTapGestures(
                         onTap = { controlsVisible = !controlsVisible },
+                        // Hold to speed up, let go to return, as on YouTube.
+                        onLongPress = {
+                            if (canHold) {
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                holding = true
+                                hold(holdTo)
+                            }
+                        },
                         onDoubleTap = { offset ->
                             val forward = offset.x >= size.width / 2f
                             val seconds = if (forward) doubleTapSeekSec else -doubleTapSeekSec
@@ -249,13 +280,25 @@ fun PlayerSection(
                         }
                     )
                 }
+                // The hold lasts until the finger lifts, however much it moves meanwhile.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            if (holding && event.changes.none { it.pressed }) {
+                                holding = false
+                                hold(null)
+                            }
+                        }
+                    }
+                }
                 .pointerInput(Unit) {
                     var mode = DragMode.None
                     var total = Offset.Zero
                     var startPosition = 0L
                     detectDragGestures(
                         onDragStart = {
-                            mode = DragMode.None
+                            mode = if (holding) DragMode.Ignored else DragMode.None
                             total = Offset.Zero
                             startPosition = positionState.value
                         },
@@ -286,7 +329,7 @@ fun PlayerSection(
                             }
                             if (mode == DragMode.Seek) {
                                 val length = durationState.value
-                                if (length > 0) {
+                                if (length > 0 && canSeek) {
                                     val delta = (total.x / size.width * length).toLong()
                                     seekPreview = (startPosition + delta).coerceIn(0L, length)
                                 }
@@ -327,7 +370,7 @@ fun PlayerSection(
             )
         }
 
-        if (showControls && controlsVisible && playback.errorMessage == null) {
+        if (showControls && controlsShown && !holding && playback.errorMessage == null) {
             // One even dim over the whole video, as on YouTube, rather than bands top and bottom.
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
             Column(modifier = Modifier.fillMaxSize()) {
@@ -341,6 +384,12 @@ fun PlayerSection(
                     onOpenSettings = { settingsOpen = true }
                 )
                 Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    if (previews != null && (seekPreview ?: barScrub) != null) return@Box
+                    // A finished video offers what comes next in the place of the buttons.
+                    if (playback.isEnded) {
+                        EndedCard(nextTitle = nextTitle, onReplay = onTogglePlayPause, onPlayNext = onPlayNext)
+                        return@Box
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 64.dp else 40.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -355,14 +404,11 @@ fun PlayerSection(
                             onClick = {}
                         )
                         CenterButton(
-                            icon = if (playback.isPlaying && !playback.isEnded) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            icon = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             description = if (playback.isPlaying) "Pause" else "Play",
                             size = 58.dp,
                             iconSize = 38.dp,
-                            onClick = {
-                                if (playback.isEnded) onSeekTo(0)
-                                onTogglePlayPause()
-                            }
+                            onClick = onTogglePlayPause
                         )
                         CenterButton(
                             icon = Icons.Filled.SkipNext,
@@ -383,10 +429,13 @@ fun PlayerSection(
                     onToggleFullscreen = onToggleFullscreen,
                     onEnterPip = onEnterPip,
                     chapters = chapters,
-                    onChaptersClick = onChaptersClick
+                    onChaptersClick = onChaptersClick,
+                    onSeekToLive = onSeekToLive,
+                    onScrub = { barScrub = it },
+                    labelScrub = previews == null
                 )
             }
-        } else if (showControls && !fullscreen && playback.errorMessage == null && duration > 0) {
+        } else if (showControls && !fullscreen && playback.errorMessage == null && duration > 0 && !playback.isLive) {
             // Controls hidden: a thin progress line along the bottom edge.
             val played = (playback.positionMs.toFloat() / duration).coerceIn(0f, 1f)
             val accent = com.morphix.core.designsystem.LocalThemeTokens.current.accent
@@ -397,13 +446,14 @@ fun PlayerSection(
             }
         }
 
+        val seekingTo = seekPreview ?: barScrub
         val offer = playback.skipOffer
-        if (showControls && offer != null && playback.errorMessage == null) {
+        if (showControls && offer != null && seekingTo == null && playback.errorMessage == null) {
             OverlayPill(
                 onClick = { onSeekTo(offer.endMs) },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = if (controlsVisible || fullscreen) 64.dp else 16.dp)
+                    .padding(end = 12.dp, bottom = if (controlsShown || fullscreen) 64.dp else 16.dp)
             ) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(segmentColor(offer.category)))
                 Text(
@@ -440,41 +490,23 @@ fun PlayerSection(
             }
         }
 
-        if (showControls && playback.isEnded && playback.errorMessage == null) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .background(Color.Black.copy(alpha = 0.72f), MaterialTheme.shapes.large)
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Up next",
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Text(
-                    text = nextTitle ?: playback.title.orEmpty(),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(vertical = 6.dp)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = {
-                        onSeekTo(0)
-                        onTogglePlayPause()
-                    }) { Text("Replay") }
-                    if (onPlayNext != null) {
-                        TextButton(onClick = onPlayNext) { Text("Play next") }
-                    }
-                }
+        if (holding) {
+            OverlayPill(modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) {
+                Text("${Formatters.formatSpeed(holdSpeed)} speed", color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
         }
 
-        seekPreview?.let { target ->
-            SeekHint(positionMs = target, modifier = Modifier.align(Alignment.Center))
+        if (seekingTo != null && previews != null) {
+            SeekPreviewCard(
+                positionMs = seekingTo,
+                durationMs = duration,
+                previews = previews,
+                chapters = chapters,
+                large = fullscreen,
+                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = if (fullscreen) 108.dp else 74.dp)
+            )
+        } else {
+            seekPreview?.let { SeekHint(positionMs = it, modifier = Modifier.align(Alignment.Center)) }
         }
 
         seekRipple?.let { (forward, seconds) ->
@@ -519,6 +551,51 @@ fun PlayerSection(
             onStartCloseAppSleep = onStartCloseAppSleep,
             onStartEndOfItemSleep = onStartEndOfItemSleep,
             onCancelSleep = onCancelSleep
+        )
+    }
+}
+
+/** What a finished video shows: watch it again, or go on to the next one. */
+@Composable
+private fun EndedCard(nextTitle: String?, onReplay: () -> Unit, onPlayNext: (() -> Unit)?) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 24.dp)) {
+        if (onPlayNext != null && nextTitle != null) {
+            Text(text = "Up next", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+            Text(
+                text = nextTitle,
+                color = Color.White,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            com.morphix.core.designsystem.component.PillButton(label = "Replay", onClick = onReplay, filled = false)
+            if (onPlayNext != null) {
+                com.morphix.core.designsystem.component.PillButton(label = "Play next", onClick = onPlayNext)
+            }
+        }
+    }
+}
+
+/** "LIVE", bright at the newest part; behind it, how far, and a tap goes back to it. */
+@Composable
+private fun LiveBadge(live: com.morphix.core.model.LivePlayback, onSeekToLive: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(enabled = !live.atEdge, onClickLabel = "Go to live", onClick = onSeekToLive)
+            .padding(vertical = 4.dp, horizontal = 2.dp)
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (live.atEdge) Color(0xFFFF0033) else Color(0xFFAAAAAA)))
+        Text(
+            text = if (live.atEdge) "LIVE" else "LIVE  -${Formatters.formatDurationMs(live.behindMs)}",
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 6.dp)
         )
     }
 }
@@ -587,9 +664,13 @@ private fun PlayerBottomBar(
     onToggleFullscreen: () -> Unit,
     onEnterPip: (() -> Unit)?,
     chapters: List<Chapter>,
-    onChaptersClick: (() -> Unit)?
+    onChaptersClick: (() -> Unit)?,
+    onSeekToLive: () -> Unit,
+    onScrub: (Long?) -> Unit,
+    labelScrub: Boolean
 ) {
     val duration = playback.durationMs
+    val live = playback.live
     val current = chapters.lastOrNull { it.startMs <= playback.positionMs }
     Column(
         modifier = Modifier
@@ -600,18 +681,24 @@ private fun PlayerBottomBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 16.dp, end = 4.dp)
         ) {
-            // "6:11 / 12:23": the position bright, the length a little dimmer.
-            Text(
-                text = androidx.compose.ui.text.buildAnnotatedString {
-                    append(Formatters.formatDurationMs(playback.positionMs) ?: "0:00")
-                    pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.7f)))
-                    append(" / " + (Formatters.formatDurationMs(duration) ?: "--:--"))
-                    pop()
-                },
-                color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1
-            )
+            if (live != null) {
+                LiveBadge(live, onSeekToLive)
+            } else {
+                // "6:11 / 12:23": the position bright, the length a little dimmer.
+                Text(
+                    text = androidx.compose.ui.text.buildAnnotatedString {
+                        // At the end the player can report a little more than the length.
+                        val shown = if (duration > 0) playback.positionMs.coerceAtMost(duration) else playback.positionMs
+                        append(Formatters.formatDurationMs(shown) ?: "0:00")
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.7f)))
+                        append(" / " + (Formatters.formatDurationMs(duration) ?: "--:--"))
+                        pop()
+                    },
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1
+                )
+            }
             // The chapter name and a chevron take the free space up to the buttons, then ellipsise.
             Box(modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
                 if (current != null) {
@@ -691,13 +778,17 @@ private fun PlayerBottomBar(
                 )
             }
         }
-        PlayerSeekBar(
-            playback = playback,
-            onSeekTo = onSeekTo,
-            chapters = chapters,
-            onEdge = !fullscreen,
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (live == null || live.canSeek) {
+            PlayerSeekBar(
+                playback = playback,
+                onSeekTo = onSeekTo,
+                chapters = chapters,
+                onEdge = !fullscreen,
+                onScrub = onScrub,
+                labelScrub = labelScrub,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -708,16 +799,24 @@ private fun PlayerSeekBar(
     chapters: List<Chapter> = emptyList(),
     /** Inline: the bar sits on the video's bottom edge, as on YouTube. */
     onEdge: Boolean = false,
+    /** Where the finger is while it drags the bar; null when it lets go. */
+    onScrub: (Long?) -> Unit = {},
+    /** Shows the time above the bar while dragging. */
+    labelScrub: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     var scrub by remember { mutableStateOf<Long?>(null) }
-    val duration = playback.durationMs
+    val duration = playback.seekableMs
+    // Read inside the gesture: a live stream's length changes while a finger is on the bar.
+    val currentDuration by rememberUpdatedState(duration)
+    val report by rememberUpdatedState(onScrub)
+    val seek by rememberUpdatedState(onSeekTo)
     val shown = scrub ?: playback.positionMs
     val played = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val buffered = if (duration > 0) (playback.bufferedMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val playedColor = com.morphix.core.designsystem.LocalThemeTokens.current.accent
     Column(modifier) {
-        if (scrub != null) {
+        if (scrub != null && labelScrub) {
             val chapter = chapterAt(chapters, shown)
             Text(
                 text = listOfNotNull(Formatters.formatDurationMs(shown) ?: "0:00", chapter?.title).joinToString(" · "),
@@ -732,26 +831,34 @@ private fun PlayerSeekBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (onEdge) 22.dp else 28.dp)
-                .pointerInput(duration) {
+                .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        if (duration <= 0) return@awaitEachGesture
-                        fun targetFor(x: Float): Long = (x / size.width * duration).toLong().coerceIn(0L, duration)
-                        scrub = targetFor(down.position.x)
-                        down.consume()
-                        var up = false
-                        while (!up) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull() ?: break
-                            if (change.changedToUpIgnoreConsumed()) {
-                                up = true
-                            } else if (change.positionChanged()) {
-                                scrub = targetFor(change.position.x)
-                                change.consume()
-                            }
+                        if (currentDuration <= 0) return@awaitEachGesture
+                        fun moveTo(x: Float) {
+                            val length = currentDuration
+                            scrub = (x / size.width * length).toLong().coerceIn(0L, length)
+                            report(scrub)
                         }
-                        scrub?.let(onSeekTo)
-                        scrub = null
+                        try {
+                            moveTo(down.position.x)
+                            down.consume()
+                            var up = false
+                            while (!up) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull() ?: break
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    up = true
+                                } else if (change.positionChanged()) {
+                                    moveTo(change.position.x)
+                                    change.consume()
+                                }
+                            }
+                            scrub?.let { seek(it) }
+                        } finally {
+                            scrub = null
+                            report(null)
+                        }
                     }
                 }
         ) {

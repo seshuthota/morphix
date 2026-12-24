@@ -4,6 +4,7 @@ import com.morphix.core.model.AudioStreamOption
 import com.morphix.core.model.CaptionTrack
 import com.morphix.core.model.Chapter
 import com.morphix.core.model.Delivery
+import com.morphix.core.model.SeekPreviews
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.StreamKind
 import com.morphix.core.model.VideoItem
@@ -14,6 +15,7 @@ import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.Youtub
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.Frameset
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamSegment
@@ -189,8 +191,19 @@ internal fun StreamInfo.toStreamDetails(): StreamDetails {
         startPositionMs = startPosition.coerceAtLeast(0) * 1000,
         category = category?.trim()?.takeIf { it.isNotEmpty() },
         tags = tags.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(MAX_TAGS),
+        previews = if (kind == StreamKind.Live) null else SeekPreviews.pick(previewFrames.orEmpty().map { it.toPreviews() }),
     )
 }
+
+private fun Frameset.toPreviews() = SeekPreviews(
+    sheetUrls = urls.orEmpty(),
+    columns = framesPerPageX,
+    rows = framesPerPageY,
+    frameWidth = frameWidth,
+    frameHeight = frameHeight,
+    frameCount = totalCount,
+    frameDurationMs = durationPerFrame.toLong(),
+)
 
 private const val MAX_TAGS = 30
 

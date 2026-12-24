@@ -4,6 +4,7 @@ import com.morphix.core.api.FeedRule
 import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.RuleSource
 import com.morphix.core.api.Sources
+import com.morphix.core.model.ChannelTab
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.VideoItem
@@ -52,7 +53,9 @@ internal class RuleSupply(private val videoSource: VideoSource, private val subs
     private suspend fun load(source: RuleSource): List<VideoItem> = when (source.source) {
         Sources.TRENDING -> videoSource.trending(source.params["category"]).items
 
-        Sources.CHANNEL_VIDEOS -> channelUrl(source.params["channel"].orEmpty())?.let { videoSource.channelVideos(it).items }.orEmpty()
+        Sources.CHANNEL_VIDEOS -> channelUrl(source.params["channel"].orEmpty())?.let { url ->
+            videoSource.channelTab(url, ChannelTab.of(source.params["tab"]) ?: ChannelTab.Videos).items
+        }.orEmpty()
 
         else -> videoSource.search(source.params["text"].orEmpty(), SearchFilter.Videos).items
             .filterIsInstance<SearchResultItem.Video>().map { it.item }

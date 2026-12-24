@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -638,5 +639,31 @@ class RendererTest {
         }
         visit(screen.root)
         return out
+    }
+
+    @Test
+    fun `the new videos pill sits below the tabs`() {
+        val screen = Screen(
+            "s",
+            "S",
+            container(
+                "tabs",
+                ContainerKind.Tabs,
+                container("one", ContainerKind.Section, list("l")).copy(title = "One"),
+                container("two", ContainerKind.Section, list("m")).copy(title = "Two"),
+            ),
+        )
+        val fresh = video("fresh")
+        render(
+            screen,
+            mapOf(
+                "l" to data("a", "b").copy(
+                    pending = com.morphix.runtime.engine.PendingRows(rows = listOf(fresh), newRows = listOf(fresh)),
+                ),
+            ),
+        )
+        val tab = compose.onNodeWithTag("tab:one").getUnclippedBoundsInRoot()
+        val pill = compose.onNodeWithTag("new-items").getUnclippedBoundsInRoot()
+        assertTrue("pill at ${pill.top}, tabs end at ${tab.bottom}", pill.top >= tab.bottom)
     }
 }

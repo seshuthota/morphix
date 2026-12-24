@@ -323,6 +323,12 @@ object JsonSchemaGenerator {
                         put("type", "integer")
                         put("minimum", 5)
                         put("maximum", 60)
+                    },
+                    "holdSpeed" to buildJsonObject {
+                        put("type", "number")
+                        put("minimum", 0)
+                        put("maximum", 3)
+                        put("description", "Speed while the video is held, 1.25 to 3. 0 is off.")
                     }
                 )
             )

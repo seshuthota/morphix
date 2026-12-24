@@ -322,7 +322,9 @@ data class PlayerSpec(
     /** Playback speed applied when a video opens, 0.25–3. */
     val defaultSpeed: Float = 1f,
     /** Seconds skipped by a double tap, 5–60. */
-    val doubleTapSeekSec: Int = 10
+    val doubleTapSeekSec: Int = 10,
+    /** Speed while a finger rests on the video, 1.25–3; 0 turns the gesture off. */
+    val holdSpeed: Float = 2f
 )
 
 /** Native video screen order/visibility and player defaults. Patched, never hard-coded. */

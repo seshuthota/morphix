@@ -37,6 +37,32 @@ class SearchAndChannelTest {
         assertNull(SearchAndChannel.upgrade(taken))
     }
 
+    @Test
+    fun `a saved channel page gains the tab chips above its list, offered once`() {
+        assertNull(SearchAndChannel.channelTabs(stock), "the stock page already has them")
+        val page = stock.screen(SearchAndChannel.CHANNEL)!!
+        val root = page.root as Node.Container
+        val before = stock.copy(
+            screens = stock.screens.map {
+                if (it.id != page.id) {
+                    it
+                } else {
+                    it.copy(
+                        params = it.params.filter { param -> param.name != SearchAndChannel.TAB_PARAM },
+                        root = root.copy(children = root.children.filter { child -> child.id != SearchAndChannel.CHANNEL_TABS })
+                    )
+                }
+            },
+            dataSources = stock.dataSources.mapValues { (name, query) ->
+                if (name == SearchAndChannel.CHANNEL_VIDEOS_SOURCE) query.copy(params = query.params - "tab") else query
+            }
+        )
+        val upgraded = DefinitionPipeline.apply(before, assertNotNull(SearchAndChannel.channelTabs(before))).applied()
+        assertEquals(page, upgraded.screen(SearchAndChannel.CHANNEL))
+        assertEquals(stock.dataSources, upgraded.dataSources)
+        assertNull(SearchAndChannel.channelTabs(upgraded))
+    }
+
     private fun chips(options: JsonArray, writes: String = SearchAndChannel.KIND_PARAM): Patch = Patch(
         listOf(
             PatchOp.SetProps(

@@ -268,7 +268,8 @@ fun SettingsScreen(
                 onGroupHistoryByDate = viewModel::groupHistoryByDate,
                 onRemoveDemoScreens = viewModel::removeDemoScreens,
                 onAddChannelFolders = viewModel::addChannelFolders,
-                onUseLayoutSearchAndChannel = viewModel::useLayoutSearchAndChannel
+                onUseLayoutSearchAndChannel = viewModel::useLayoutSearchAndChannel,
+                onAddChannelTabs = viewModel::addChannelTabs
             )
             SuggestionsSection(
                 state = suggestions,
@@ -686,7 +687,8 @@ internal fun ForYouSection(
     onGroupHistoryByDate: () -> Unit = {},
     onRemoveDemoScreens: () -> Unit = {},
     onAddChannelFolders: () -> Unit = {},
-    onUseLayoutSearchAndChannel: () -> Unit = {}
+    onUseLayoutSearchAndChannel: () -> Unit = {},
+    onAddChannelTabs: () -> Unit = {}
 ) {
     SettingsSection("For you")
     ListItem(
@@ -835,6 +837,14 @@ internal fun ForYouSection(
             },
             trailingContent = { TextButton(onClick = onUseLayoutSearchAndChannel) { Text("Use") } },
             modifier = Modifier.testTag("search-channel-upgrade")
+        )
+    }
+    if (state.channelTabsAvailable) {
+        ListItem(
+            headlineContent = { Text("Shorts and Live on channel pages") },
+            supportingContent = { Text("Adds Videos, Shorts and Live to a channel's page. Undo from the ⋮ menu.") },
+            trailingContent = { TextButton(onClick = onAddChannelTabs) { Text("Add") } },
+            modifier = Modifier.testTag("channel-tabs-upgrade")
         )
     }
     if (state.channelFoldersAvailable) {

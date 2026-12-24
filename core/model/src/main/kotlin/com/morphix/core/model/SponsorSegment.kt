@@ -43,6 +43,25 @@ object SponsorSegments {
         }
         .minByOrNull { it.startMs }
 
+    /**
+     * [skipAt] and every segment that the skip would land in, so back-to-back segments are one jump.
+     * Landing where the last one ends.
+     */
+    fun skipChain(segments: List<SponsorSegment>, positionMs: Long, skipped: Set<String>): List<SponsorSegment> {
+        val chain = mutableListOf(skipAt(segments, positionMs, skipped) ?: return emptyList())
+        val seen = skipped.toMutableSet().apply { add(chain.first().uuid) }
+        while (true) {
+            val next = skipAt(segments, targetFor(chain.last()), seen) ?: return chain
+            seen += next.uuid
+            if (next.endMs > chain.last().endMs) chain += next
+        }
+    }
+
+    /** The next segment that starts after [positionMs] and would be skipped; null when there is none. */
+    fun nextSkip(segments: List<SponsorSegment>, positionMs: Long, skipped: Set<String>): SponsorSegment? = segments
+        .filter { it.actionType == "skip" && it.uuid !in skipped && it.startMs > positionMs }
+        .minByOrNull { it.startMs }
+
     /** The categories the on-device model can find. */
     val PredictedCategories: List<String> = listOf("sponsor", "selfpromo", "interaction")
 

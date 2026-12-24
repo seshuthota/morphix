@@ -78,6 +78,21 @@ class YoutubeVideoSourceNetworkTest {
     }
 
     @Test
+    fun `a channel lists its shorts and streams apart, and a video has seek pictures`() = runBlocking {
+        val url = "https://www.youtube.com/@NASA"
+        val shorts = source.channelTab(url, com.morphix.core.model.ChannelTab.Shorts).items
+        val live = source.channelTab(url, com.morphix.core.model.ChannelTab.Live).items
+        println("shorts ${shorts.size} ${shorts.take(2)}")
+        println("live ${live.size} ${live.take(2)}")
+        assertTrue(shorts.isNotEmpty() && shorts.all { it.isShort })
+        assertTrue(live.isNotEmpty())
+        val previews = source.streamDetails("aircAruvnKk").previews
+        println("previews $previews")
+        assertNotNull(previews)
+        assertStreamAccessible(previews!!.frameAt(60_000).sheetUrl)
+    }
+
+    @Test
     fun `channel header videos and feed work`() = runBlocking {
         val channel = source.channel("https://www.youtube.com/@NewPipe")
         println("channel: ${channel.name} subs=${channel.subscriberCount} id=${channel.id}")
@@ -95,7 +110,7 @@ class YoutubeVideoSourceNetworkTest {
         if (exception != null) {
             assertTrue(exception is com.morphix.core.model.SourceException)
             assertEquals(
-                com.morphix.core.model.SourceError.ContentUnavailable,
+                com.morphix.core.model.SourceError.ContentUnavailable(),
                 (exception as com.morphix.core.model.SourceException).error,
             )
         }

@@ -76,26 +76,32 @@ private fun friendlyError(error: SourceError): FriendlyError = when (error) {
         title = "You're offline",
         body = "Check your connection and try again.",
     )
+
     is SourceError.ContentUnavailable -> FriendlyError(
-        title = "Video unavailable",
-        body = "This video may have been removed or made private.",
+        title = "Not available on YouTube",
+        body = error.reason ?: "It may have been removed or made private.",
     )
+
     is SourceError.AgeRestricted -> FriendlyError(
         title = "Age-restricted",
         body = "This video needs a YouTube account and cannot be played here.",
     )
+
     is SourceError.GeoBlocked -> FriendlyError(
         title = "Not available in your country",
         body = "The uploader did not make this video available where you are.",
     )
+
     is SourceError.Captcha -> FriendlyError(
         title = "YouTube is asking for verification",
         body = "Open YouTube in a browser, solve the check, then retry here.",
     )
+
     is SourceError.ParsingFailed -> FriendlyError(
         title = "YouTube changed something",
         body = "Morphix could not read this page. Try again, and update the app if it keeps happening.",
     )
+
     is SourceError.Unknown -> FriendlyError(
         title = "Something went wrong",
         body = "Nothing was lost. Try again in a moment.",

@@ -176,7 +176,8 @@ class MorphixKernel @Inject constructor(
         scope.launch {
             playbackController.departures.collect { info ->
                 val videoId = info.videoId?.takeIf { it.isNotBlank() } ?: return@collect
-                if (info.positionMs < 1_000) return@collect
+                // A live stream has no spot to come back to.
+                if (info.isLive || info.positionMs < 1_000) return@collect
                 if (settingsRepository.settings.first().pauseHistory) return@collect
                 runCatching {
                     historyRepository.record(info.toVideoItem(), info.positionMs, info.durationMs, completed = false)
@@ -1017,6 +1018,41 @@ class MorphixKernel @Inject constructor(
         return ActionResult.Ok()
     }
 
+    /** "Play all": [videos] after the first play next, before anything queued earlier. The caller opens the first. */
+    fun queueAfterFirst(videos: List<VideoItem>) {
+        val first = videos.firstOrNull() ?: return
+        remote.rememberVideos(videos)
+        queue.remove(first.id)
+        queue.putFirst(videos.drop(1).filter { it.id != first.id })
+    }
+
+    /**
+     * Keeps a YouTube playlist as a collection of the same name, in its order. Saving it again adds
+     * the videos that are new in it. The collection's id comes from the playlist, so there is one.
+     */
+    suspend fun savePlaylist(playlistId: String, title: String, videos: List<VideoItem>): ActionResult {
+        if (videos.isEmpty()) return reject(RejectCodes.INVALID_ARGUMENT, "the playlist has no videos")
+        val id = "playlist-$playlistId"
+        val known = collectionRepository.exists(id)
+        if (!known) collectionRepository.create(name = title, id = id)
+        // Only what is missing: adding a video again would move it and lose its fields.
+        val present = collectionRepository.containedVideoIds(id, videos.map { it.id })
+        val missing = videos.distinctBy { it.id }.filter { it.id !in present }
+        missing.forEach { video ->
+            videoRepository.upsert(video)
+            collectionRepository.addItem(id, video.id)
+        }
+        val added = missing.size
+        if (!known) emit(AppEvent.CollectionChanged(id, CollectionChange.Created))
+        val text = when {
+            !known -> "Saved to your Library: $title"
+            added > 0 -> "Added $added new ${if (added == 1) "video" else "videos"} to $title"
+            else -> "$title is already in your Library"
+        }
+        publish(UiCommand.ShowMessage(text))
+        return ActionResult.Ok(createdId = id)
+    }
+
     /** A confirmation the user may miss in the background; the action itself already succeeded. */
     private fun publishQuietly(command: UiCommand): ActionResult {
         publish(command)
@@ -1158,6 +1194,8 @@ class MorphixKernel @Inject constructor(
                     }
                 }
 
+            prepareNext(info, videoId)
+
             // Emit after the history write so a completion workflow can act on a stored row.
             if (info.isEnded && completedFor != videoId) {
                 completedFor = videoId
@@ -1188,6 +1226,29 @@ class MorphixKernel @Inject constructor(
                 emit(AppEvent.VideoFinished(videoId, collection?.id, collection?.type))
             }
         }
+    }
+
+    /** The video and queue head the next video was last looked up for. */
+    private var preparedFor: Pair<String, String?>? = null
+
+    /**
+     * Near the end, has what surely plays next fetched, so it begins at once: the head of the queue,
+     * or with autoplay on the next video of the collection. Nothing is fetched on a guess.
+     */
+    private suspend fun prepareNext(info: PlaybackInfo, videoId: String) {
+        if (!info.isPlaying || info.durationMs <= 0 || info.isLooping) return
+        if (info.durationMs - info.positionMs > PREPARE_NEXT_MS * info.speed) return
+        val queued = queue.items.value.firstOrNull()?.id
+        if (preparedFor == videoId to queued || sleepTimer.shouldStopAtEnd()) return
+        preparedFor = videoId to queued
+        val next = queued ?: if (settingsRepository.settings.first().autoplayNext) {
+            runCatching {
+                collectionRepository.firstForVideo(videoId)?.let { collectionRepository.nextVideoId(it.id, videoId) }
+            }.getOrNull()
+        } else {
+            null
+        }
+        if (next != null && next != videoId) playbackController.prepareNext(next)
     }
 
     private suspend fun emitSkipped(left: PlaybackInfo) {
@@ -1231,6 +1292,12 @@ class MorphixKernel @Inject constructor(
 
         val now = System.currentTimeMillis()
         val changedVideo = videoId != lastSavedVideoId
+        if (info.isLive) {
+            // It belongs in history, but its position moves with the broadcast: nothing to resume.
+            if (!changedVideo || !info.isPlaying) return null
+            historyRepository.record(info.toVideoItem(), positionMs = 0L, durationMs = 0L)
+            return Triple(videoId, 0L, now)
+        }
         val movedEnough = abs(info.positionMs - lastSavedPosition) >= SAVE_EVERY_MS
         val pausedElsewhere = !info.isPlaying && !info.isBuffering &&
             info.positionMs != lastSavedPosition
@@ -1254,7 +1321,8 @@ class MorphixKernel @Inject constructor(
         channelId = channelId,
         channelName = channelName,
         thumbnailUrl = thumbnailUrl,
-        durationSec = durationMs / 1000,
+        durationSec = (durationMs / 1000).takeIf { !isLive },
+        isLive = isLive,
     )
 
     private companion object {
@@ -1268,6 +1336,9 @@ class MorphixKernel @Inject constructor(
 
         /** How long workflows of the video that ended are held back. A tap later plays as usual. */
         const val SLEEP_HOLD_MS = 5_000L
+
+        /** The next video is fetched this long before the end of the current one. */
+        const val PREPARE_NEXT_MS = 25_000L
 
         /** The newest likes For you looks at; older ones have faded anyway. */
         const val LIKES_FOR_TASTE = 100

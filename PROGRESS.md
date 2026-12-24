@@ -1,7 +1,39 @@
 # Morphix — progress
 
-Last updated: 2026-12-23 (P11 steps 6 to 8: statistics, channel folders, notifications and the smaller items)
-Branch: `phase10` (from `phase9`; nothing pushed)
+Last updated: 2026-12-24 (a better YouTube client: playlists, live, skips, seek pictures, resume, channel tabs)
+Branch: `client-first` (from `phase10`; nothing pushed)
+
+## A better YouTube client (2026-12-24, on `client-first`; not committed yet)
+
+Fixes for what the phone baseline found, then additions. "Phone" means checked on the vivo with the optimized build.
+
+**Fixed.**
+- Playlist links open a playlist page: Play all, Shuffle, Save to Library (phone). `playlist` is also a query source, so
+  any screen can show one. A link Morphix cannot open says so (phone).
+- Live streams were read through the on-disk cache, so an old playlist came back and playback failed and restarted every
+  few seconds. `StreamCache.liveDataSourceFactory` skips the cache (phone: 42 s without an error). There is a LIVE badge,
+  and a seek bar when the stream can be rewound at least two minutes (phone).
+- A finished video shows its picture with Replay in the mini player, and Replay / Play next on the page, in the place of
+  the buttons (phone).
+- Automatic skips paused for about 0.55 s. The landing spot is now fetched ahead (`StreamPrefetcher`), segments that touch
+  are one jump, and a video that opens with a segment starts after it. Phone: 0.17 s on the one mid-video skip measured,
+  no stall on three openings.
+- "New videos" sits below the tab row. Unit test only: the phone did not offer new videos during the checks.
+- An unavailable video shows YouTube's reason (phone).
+
+**Added.**
+- The next video is prepared 25 s before the end: 0.24 s between two queued videos (phone); a normal start is about 1.5 s.
+- Hold for 2x. `player.holdSpeed`, 1.25 to 3, 0 is off; the Assistant can change it (phone for the default).
+- Pictures while seeking, from YouTube's storyboards (`SeekPreviews`), with time and chapter (phone). The controls no
+  longer hide while a finger is on the bar. Downloads and live streams show the time alone.
+- Play on Android's media controls or a headset continues the last unfinished video after the app was closed
+  (`onPlaybackResumption`; phone: 2.9 s with the app not running, using a media button command).
+- Videos, Shorts and Live on channel pages: `params.tab` on `channelVideos` (phone). Layouts from before get the chips
+  from Settings, "Shorts and Live on channel pages".
+
+**Not done.** Playlists in search and on channel pages (they need a new row type), a Shorts player, casting, volume
+levelling (no loudness data found in the extractor).
+
 
 ## P11 steps 6 to 8 (2026-12-23, on `phase10`)
 

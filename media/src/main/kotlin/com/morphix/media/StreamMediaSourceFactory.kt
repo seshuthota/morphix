@@ -29,11 +29,17 @@ import java.io.ByteArrayInputStream
  * - HLS/DASH for live streams.
  */
 @UnstableApi
-class StreamMediaSourceFactory(private val dataSourceFactory: DataSource.Factory) : MediaSource.Factory {
+class StreamMediaSourceFactory(
+    private val dataSourceFactory: DataSource.Factory,
+    /** Must not cache: see [StreamCache.liveDataSourceFactory]. */
+    liveDataSourceFactory: DataSource.Factory
+) : MediaSource.Factory {
 
     private val progressiveFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
     private val dashFactory = DashMediaSource.Factory(dataSourceFactory)
     private val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
+    private val liveDashFactory = DashMediaSource.Factory(liveDataSourceFactory)
+    private val liveHlsFactory = HlsMediaSource.Factory(liveDataSourceFactory)
     private val subtitleParserFactory = DefaultSubtitleParserFactory()
     private val manifestParser = DashManifestParser()
 
@@ -58,9 +64,9 @@ class StreamMediaSourceFactory(private val dataSourceFactory: DataSource.Factory
             val url = dash ?: hls ?: error("Live stream without a manifest URL")
             val liveItem = mediaItem.buildUpon().setUri(url.toUri()).build()
             return if (dash != null) {
-                dashFactory.createMediaSource(liveItem)
+                liveDashFactory.createMediaSource(liveItem)
             } else {
-                hlsFactory.createMediaSource(liveItem)
+                liveHlsFactory.createMediaSource(liveItem)
             }
         }
 

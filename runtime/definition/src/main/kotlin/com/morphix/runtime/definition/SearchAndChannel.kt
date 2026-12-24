@@ -28,12 +28,15 @@ object SearchAndChannel {
     const val CHANNEL = "channel"
     const val CHANNEL_ROOT = "channel_root"
     const val CHANNEL_HEADER = "channel_header"
+    const val CHANNEL_TABS = "channel_tabs"
     const val CHANNEL_VIDEOS = "channel_videos"
     const val CHANNEL_SOURCE = "channelInfo"
     const val CHANNEL_VIDEOS_SOURCE = "channelUploads"
     const val CHANNEL_PARAM = "url"
+    const val TAB_PARAM = "tab"
 
     const val UPGRADE_SUMMARY = "Search and channel pages from the layout"
+    const val TABS_UPGRADE_SUMMARY = "Videos, Shorts and Live on channel pages"
 
     private fun ref(param: String): JsonObject = buildJsonObject { put("ref", "${ScreenParamRefs.PREFIX}$param") }
 
@@ -45,7 +48,11 @@ object SearchAndChannel {
                 limit = 20
             ),
             CHANNEL_SOURCE to QuerySpec(Sources.CHANNEL, params = mapOf("channel" to ref(CHANNEL_PARAM)), limit = 1),
-            CHANNEL_VIDEOS_SOURCE to QuerySpec(Sources.CHANNEL_VIDEOS, params = mapOf("channel" to ref(CHANNEL_PARAM)), limit = 20)
+            CHANNEL_VIDEOS_SOURCE to QuerySpec(
+                Sources.CHANNEL_VIDEOS,
+                params = mapOf("channel" to ref(CHANNEL_PARAM), "tab" to ref(TAB_PARAM)),
+                limit = 20
+            )
         )
 
     fun searchScreen(): Screen = Screen(
@@ -71,19 +78,7 @@ object SearchAndChannel {
                     component = ComponentNames.FILTER_CHIPS,
                     props = buildJsonObject {
                         put("writes", KIND_PARAM)
-                        put(
-                            "options",
-                            buildJsonArray {
-                                listOf("All" to "all", "Videos" to "videos", "Channels" to "channels").forEach { (label, value) ->
-                                    add(
-                                        buildJsonObject {
-                                            put("label", label)
-                                            put("value", value)
-                                        }
-                                    )
-                                }
-                            }
-                        )
+                        put("options", options("All" to "all", "Videos" to "videos", "Channels" to "channels"))
                     }
                 ),
                 Node.Component(
@@ -131,15 +126,40 @@ object SearchAndChannel {
         )
     )
 
+    private const val NOTHING_IN_TAB = "This channel has nothing here."
+
+    private val tabParam = ScreenParam(TAB_PARAM, default = "videos")
+
+    private fun options(vararg choices: Pair<String, String>) = buildJsonArray {
+        choices.forEach { (label, value) ->
+            add(
+                buildJsonObject {
+                    put("label", label)
+                    put("value", value)
+                }
+            )
+        }
+    }
+
+    private fun tabChips() = Node.Component(
+        id = CHANNEL_TABS,
+        component = ComponentNames.FILTER_CHIPS,
+        props = buildJsonObject {
+            put("writes", TAB_PARAM)
+            put("options", options("Videos" to "videos", "Shorts" to "shorts", "Live" to "live"))
+        }
+    )
+
     fun channelScreen(): Screen = Screen(
         id = CHANNEL,
         title = "Channel",
-        params = listOf(ScreenParam(CHANNEL_PARAM, required = true)),
+        params = listOf(ScreenParam(CHANNEL_PARAM, required = true), tabParam),
         root = Node.Container(
             id = CHANNEL_ROOT,
             kind = ContainerKind.Column,
             children = listOf(
                 Node.Component(id = CHANNEL_HEADER, component = ComponentNames.CHANNEL_HEADER, data = CHANNEL_SOURCE),
+                tabChips(),
                 Node.Component(
                     id = CHANNEL_VIDEOS,
                     component = ComponentNames.VIDEO_LIST,
@@ -148,7 +168,7 @@ object SearchAndChannel {
                         put("showChannelName", false)
                         put("showChannelAvatar", false)
                         put("whenEmpty", "message")
-                        put("emptyMessage", "This channel has no videos.")
+                        put("emptyMessage", NOTHING_IN_TAB)
                     },
                     data = CHANNEL_VIDEOS_SOURCE
                 )
@@ -170,6 +190,28 @@ object SearchAndChannel {
         return Patch(
             sources.filter { it.key !in experience.dataSources }.map { (name, query) -> PatchOp.SetDataSource(name, query) } +
                 screens.map { PatchOp.AddScreen(it) }
+        )
+    }
+
+    /**
+     * Adds the Videos, Shorts and Live chips to a saved channel page that predates them, just above
+     * its list. Null when the page has them, or was changed so that they have no clear place.
+     */
+    fun channelTabs(experience: Experience): Patch? {
+        val screen = experience.screen(CHANNEL) ?: return null
+        val source = experience.dataSources[CHANNEL_VIDEOS_SOURCE] ?: return null
+        if (source.source != Sources.CHANNEL_VIDEOS || "tab" in source.params) return null
+        if (experience.findNode(CHANNEL_TABS) != null || screen.params.any { it.name == TAB_PARAM }) return null
+        val root = screen.root as? Node.Container ?: return null
+        val index = root.children.indexOfFirst { it is Node.Component && it.data == CHANNEL_VIDEOS_SOURCE }
+        if (index < 0) return null
+        return Patch(
+            listOf(
+                PatchOp.SetScreenParams(CHANNEL, screen.params + tabParam),
+                PatchOp.SetDataSource(CHANNEL_VIDEOS_SOURCE, source.copy(params = source.params + ("tab" to ref(TAB_PARAM)))),
+                PatchOp.Insert(root.id, tabChips(), index),
+                PatchOp.SetProps(root.children[index].id, buildJsonObject { put("emptyMessage", NOTHING_IN_TAB) })
+            )
         )
     }
 

@@ -57,4 +57,22 @@ class SponsorSegmentsTest {
         assertNull(SponsorSegments.at(listOf(sponsor), 19_800))
         assertNull(SponsorSegments.at(listOf(mute), 21_000))
     }
+
+    @Test
+    fun `back-to-back segments are one jump`() {
+        val next = SponsorSegment("next", 19_500, 30_000, "selfpromo")
+        val far = SponsorSegment("far", 40_000, 50_000, "sponsor")
+        assertEquals(listOf(sponsor, next), SponsorSegments.skipChain(listOf(far, next, sponsor), 10_100, emptySet()))
+        assertEquals(listOf(sponsor), SponsorSegments.skipChain(listOf(next, sponsor), 10_100, setOf("next")))
+        assertEquals(emptyList(), SponsorSegments.skipChain(listOf(sponsor), 5_000, emptySet()))
+    }
+
+    @Test
+    fun `the next skip is the nearest one ahead that is still to be skipped`() {
+        val later = SponsorSegment("later", 40_000, 50_000, "sponsor")
+        val all = listOf(later, sponsor, mute)
+        assertEquals(sponsor, SponsorSegments.nextSkip(all, 1_000, emptySet()))
+        assertEquals(later, SponsorSegments.nextSkip(all, 1_000, setOf("a")))
+        assertNull(SponsorSegments.nextSkip(all, 45_000, emptySet()))
+    }
 }

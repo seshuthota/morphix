@@ -48,4 +48,15 @@ class YoutubeUrlsTest {
         )
         assertEquals("@handle", YoutubeUrls.channelIdFromUrl("https://www.youtube.com/@handle"))
     }
+
+    @Test
+    fun `playlist links open the playlist and a video in one stays a video`() {
+        val id = "PLBCF2DAC6FFB574DE"
+        assertEquals(ParsedLink.Playlist(id), YoutubeUrls.parse("https://www.youtube.com/playlist?list=$id"))
+        assertEquals(ParsedLink.Playlist(id), YoutubeUrls.parse("https://m.youtube.com/playlist?si=x&list=$id"))
+        assertEquals(ParsedLink.Playlist(id), YoutubeUrls.parse("https://www.youtube.com/watch?list=$id"))
+        assertTrue(YoutubeUrls.parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=$id") is ParsedLink.Video)
+        assertNull(YoutubeUrls.parse("https://www.youtube.com/playlist"))
+        assertNull(YoutubeUrls.parse("https://example.com/playlist?list=$id"))
+    }
 }

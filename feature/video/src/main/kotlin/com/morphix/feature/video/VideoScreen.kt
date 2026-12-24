@@ -193,6 +193,7 @@ fun VideoScreen(
 
     // Filled when the stream is loaded: YouTube's chapters, or the description when it has none.
     val chapters = state.details?.chapters.orEmpty()
+    val previews = state.details?.previews
 
     BackHandler(enabled = fullscreen) {
         fullscreen = false
@@ -215,6 +216,9 @@ fun VideoScreen(
             onSeekTo = viewModel::seekTo,
             onSeekBy = viewModel::seekBy,
             onSetSpeed = viewModel::setSpeed,
+            holdSpeed = videoScreen.player.holdSpeed,
+            onHoldSpeed = viewModel::holdSpeed,
+            onSeekToLive = viewModel::seekToLive,
             onSetQuality = viewModel::setQuality,
             onSetAudioTrack = viewModel::setAudioTrack,
             onToggleCaptions = viewModel::setCaptionsEnabled,
@@ -231,6 +235,7 @@ fun VideoScreen(
             onPlayNext = playNext,
             onEnterPip = enterPip,
             chapters = chapters,
+            previews = previews,
             sleep = sleep,
             onStartSleep = viewModel::startSleep,
             onStartCloseAppSleep = viewModel::startCloseAppSleep,
@@ -359,6 +364,9 @@ fun VideoScreen(
                         onSeekTo = viewModel::seekTo,
                         onSeekBy = viewModel::seekBy,
                         onSetSpeed = viewModel::setSpeed,
+                        holdSpeed = videoScreen.player.holdSpeed,
+                        onHoldSpeed = viewModel::holdSpeed,
+                        onSeekToLive = viewModel::seekToLive,
                         onSetQuality = viewModel::setQuality,
                         onSetAudioTrack = viewModel::setAudioTrack,
                         onToggleCaptions = viewModel::setCaptionsEnabled,
@@ -375,6 +383,7 @@ fun VideoScreen(
                         onPlayNext = playNext,
                         onEnterPip = enterPip,
                         chapters = chapters,
+                        previews = previews,
                         sleep = sleep,
                         onStartSleep = viewModel::startSleep,
                         onStartCloseAppSleep = viewModel::startCloseAppSleep,

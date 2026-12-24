@@ -672,6 +672,9 @@ collection.
       "params": {
         "channel": {
           "ref": "screen.param.url"
+        },
+        "tab": {
+          "ref": "screen.param.tab"
         }
       }
     }
@@ -1298,6 +1301,28 @@ collection.
           },
           {
             "type": "component",
+            "id": "channel_tabs",
+            "component": "FilterChips",
+            "props": {
+              "writes": "tab",
+              "options": [
+                {
+                  "label": "Videos",
+                  "value": "videos"
+                },
+                {
+                  "label": "Shorts",
+                  "value": "shorts"
+                },
+                {
+                  "label": "Live",
+                  "value": "live"
+                }
+              ]
+            }
+          },
+          {
+            "type": "component",
             "id": "channel_videos",
             "component": "VideoList",
             "props": {
@@ -1305,7 +1330,7 @@ collection.
               "showChannelName": false,
               "showChannelAvatar": false,
               "whenEmpty": "message",
-              "emptyMessage": "This channel has no videos."
+              "emptyMessage": "This channel has nothing here."
             },
             "data": "channelUploads"
           }
@@ -1315,6 +1340,10 @@ collection.
         {
           "name": "url",
           "required": true
+        },
+        {
+          "name": "tab",
+          "default": "videos"
         }
       ]
     }

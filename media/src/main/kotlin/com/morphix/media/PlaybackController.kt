@@ -55,6 +55,21 @@ interface PlaybackController {
     /** The speed of this video, kept when its stream is loaded again; the next one is at the usual speed. */
     fun setSpeed(speed: Float)
 
+    /** Plays at [speed] while the user holds the video; null goes back to the speed it had. */
+    fun holdSpeed(speed: Float?) {}
+
+    /** Goes to the newest part of a live stream. */
+    fun seekToLive() {}
+
+    /**
+     * The page of [videoId] is loading: look its segments up meanwhile, so a video that opens with
+     * one starts after it instead of playing into it and jumping.
+     */
+    fun expect(videoId: String) {}
+
+    /** [videoId] is about to play: fetch what its start needs, so it begins at once. */
+    fun prepareNext(videoId: String) {}
+
     /** The usual speed, used by every video without its own. */
     fun setDefaultSpeed(speed: Float) {}
 

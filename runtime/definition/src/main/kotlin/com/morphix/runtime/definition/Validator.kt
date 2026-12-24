@@ -520,6 +520,10 @@ object ExperienceValidator {
         if (seek !in 5..60) {
             add(Codes.INVALID_VALUE, "videoScreen.player.doubleTapSeekSec", "doubleTapSeekSec must be 5–60.", "Use a number of seconds.")
         }
+        val hold = spec.player.holdSpeed
+        if (hold != 0f && hold !in 1.25f..3f) {
+            add(Codes.INVALID_VALUE, "videoScreen.player.holdSpeed", "holdSpeed must be 1.25–3, or 0 for off.", "Use a speed such as 2.")
+        }
     }
 
     private fun checkContainer(node: Node.Container, isRoot: Boolean, hasAncestors: Boolean, add: Add) {

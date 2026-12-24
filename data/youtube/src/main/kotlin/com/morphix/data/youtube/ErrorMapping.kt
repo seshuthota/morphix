@@ -39,7 +39,7 @@ internal fun Throwable.toSourceException(): SourceException = when (this) {
     is PaidContentException,
     is AccountTerminatedException,
     is YoutubeMusicPremiumContentException,
-    -> SourceException(SourceError.ContentUnavailable, this)
+    -> SourceException(SourceError.ContentUnavailable(unavailableReason()), this)
 
     is ParsingException -> SourceException(SourceError.ParsingFailed(message), this)
 
@@ -47,8 +47,10 @@ internal fun Throwable.toSourceException(): SourceException = when (this) {
         val text = message.orEmpty()
         when {
             text.contains("429") -> SourceException(SourceError.Captcha, this)
+
             text.contains("404") || text.contains("410") ->
-                SourceException(SourceError.ContentUnavailable, this)
+                SourceException(SourceError.ContentUnavailable(), this)
+
             else -> SourceException(SourceError.Network, this)
         }
     }
@@ -64,3 +66,19 @@ internal fun Throwable.toSourceException(): SourceException = when (this) {
 
     else -> SourceException(SourceError.Unknown(message), this)
 }
+
+/**
+ * Why YouTube will not play it, as a sentence for the user, or null when only the extractor's own
+ * wording is known. The extractor wraps YouTube's text as `Got error UNPLAYABLE: "<text>"`.
+ */
+private fun Throwable.unavailableReason(): String? {
+    val text = when (this) {
+        is PrivateContentException -> "This video is private."
+        is YoutubeMusicPremiumContentException -> "This video is only for YouTube Music Premium members."
+        is PaidContentException, is AccountTerminatedException -> message
+        else -> youtubeReason.find(message.orEmpty())?.groupValues?.get(1)
+    }
+    return text?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.last() in ".!?") it else "$it." }
+}
+
+private val youtubeReason = Regex("Got error[^\"]*\"(.+)\"", RegexOption.DOT_MATCHES_ALL)

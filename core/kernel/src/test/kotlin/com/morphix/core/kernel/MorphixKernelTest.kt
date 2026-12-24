@@ -1332,6 +1332,99 @@ class MorphixKernelTest {
     }
 
     private fun data(state: QueryState): QueryState.Data = state as QueryState.Data
+
+    @Test
+    fun `a playlist is a source, by link or by id`() = runTest {
+        val source = FakeVideoSource(searchPages = listOf(listOf(testVideo("p1"), testVideo("p2")), listOf(testVideo("p3"))))
+        val kernel = testKernel(videoSource = source)
+        val byLink = Query(Sources.PLAYLIST, params = mapOf("playlist" to "https://www.youtube.com/playlist?list=PL123"), limit = 2)
+        val first = data(kernel.observe(byLink).first { it !is QueryState.Loading })
+        assertEquals(listOf("p1", "p2"), first.rows.map { it.videoIds() })
+        assertEquals(listOf("p3"), (kernel.loadMore(byLink, first.cursor!!) as PageResult.Page).rows.map { it.videoIds() })
+        data(kernel.observe(byLink.copy(params = mapOf("playlist" to "PL123"))).first { it !is QueryState.Loading })
+        assertEquals(listOf("PL123", "PL123"), source.playlistsAsked)
+    }
+
+    @Test
+    fun `play all puts the rest of the list before what was queued earlier`() = runTest {
+        val queue = com.morphix.media.PlaybackQueue()
+        val kernel = testKernel(queue = queue)
+        listOf("old", "b").forEach { queue.add(testVideo(it).item) }
+        kernel.queueAfterFirst(listOf("a", "b", "c").map { testVideo(it).item })
+        assertEquals(listOf("b", "c", "old"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `saving a playlist again adds only what is new and keeps the order`() = runTest {
+        val collections = FakeCollectionRepository()
+        val kernel = testKernel(collections = collections)
+        kernel.savePlaylist("PL1", "Rust course", listOf("a", "b").map { testVideo(it).item })
+        kernel.savePlaylist("PL1", "Rust course", listOf("a", "b", "c").map { testVideo(it).item })
+        assertEquals("Rust course", collections.collections.values.single().name)
+        assertEquals(listOf("a", "b", "c"), collections.items["playlist-PL1"])
+        assertTrue(kernel.savePlaylist("PL2", "Empty", emptyList()) is ActionResult.Rejected)
+    }
+
+    @Test
+    fun `a live stream is in history once, with no place to resume and no progress`() = runTest {
+        val playback = FakePlaybackController()
+        val history = FakeHistoryRepository()
+        val kernel = testKernel(playback = playback, history = history)
+        val events = mutableListOf<AppEvent>()
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernelScope.launch { kernel.events.collect { events += it } }
+        kernel.start(kernelScope)
+
+        val live = com.morphix.core.model.LivePlayback(windowMs = 30_000)
+        listOf(17_000L, 22_000L, 29_000L).forEach {
+            playback.emit(PlaybackInfo(videoId = "live1", positionMs = it, isPlaying = true, live = live))
+        }
+        playback.departed.tryEmit(PlaybackInfo(videoId = "live1", positionMs = 29_000, live = live))
+        testScheduler.advanceUntilIdle()
+
+        val record = history.records.single()
+        assertEquals(0L, record.positionMs)
+        assertFalse(record.completed)
+        assertTrue(record.video.isLive)
+        assertNull(record.video.durationSec)
+        assertTrue(events.none { it is AppEvent.PlaybackProgress })
+        kernelScope.cancel()
+    }
+
+    @Test
+    fun `the head of the queue is prepared once, near the end`() = runTest {
+        val playback = FakePlaybackController()
+        val queue = com.morphix.media.PlaybackQueue()
+        val kernel = testKernel(playback = playback, queue = queue)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+        queue.add(testVideo("q1").item)
+        fun at(positionMs: Long) = playback.emit(
+            PlaybackInfo(videoId = "v1", durationMs = 100_000, positionMs = positionMs, isPlaying = true),
+        )
+        at(50_000)
+        assertTrue(playback.prepared.isEmpty())
+        at(80_000)
+        at(81_000)
+        assertEquals(listOf("q1"), playback.prepared)
+        // The user picks another one to play next.
+        queue.playNext(testVideo("q2").item)
+        at(82_000)
+        assertEquals(listOf("q1", "q2"), playback.prepared)
+        kernelScope.cancel()
+    }
+
+    @Test
+    fun `nothing is prepared on a guess`() = runTest {
+        val playback = FakePlaybackController()
+        val kernel = testKernel(playback = playback)
+        val kernelScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        kernel.start(kernelScope)
+        playback.emit(PlaybackInfo(videoId = "v1", durationMs = 100_000, positionMs = 90_000, isPlaying = true))
+        testScheduler.advanceUntilIdle()
+        assertTrue(playback.prepared.isEmpty())
+        kernelScope.cancel()
+    }
 }
 
 private fun Row.videoIds(): String = (this as Row.Video).id
