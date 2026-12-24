@@ -187,7 +187,14 @@ class RandomExperiences(seed: Long) {
                     RowType.Channel -> Node.Component(
                         id = id("channels"),
                         component = ComponentNames.CHANNEL_LIST,
-                        props = randomProps(ComponentRegistry.channelList),
+                        props = paged(ComponentRegistry.channelList, paginated, flattenable),
+                        data = source
+                    )
+
+                    RowType.Playlist -> Node.Component(
+                        id = id("playlists"),
+                        component = ComponentNames.PLAYLIST_LIST,
+                        props = paged(ComponentRegistry.playlistList, paginated, flattenable),
                         data = source
                     )
 
@@ -199,15 +206,10 @@ class RandomExperiences(seed: Long) {
                     )
 
                     else -> {
-                        val props = randomProps(ComponentRegistry.videoList).toMutableMap()
-                        val carousel = (props["layout"] as? JsonPrimitive)?.content == "carousel"
-                        val paginate = flattenable && !carousel && !paginated[0] && random.nextBoolean()
-                        if (paginate) paginated[0] = true
-                        props["paginate"] = JsonPrimitive(paginate)
                         Node.Component(
                             id = id("list"),
                             component = ComponentNames.VIDEO_LIST,
-                            props = JsonObject(props),
+                            props = paged(ComponentRegistry.videoList, paginated, flattenable),
                             data = source,
                             onItemClick = if (random.nextInt(4) == 0) {
                                 ActionSpec("openChannel", buildJsonObject { put("url", buildJsonObject { put("ref", "item.channelUrl") }) })
@@ -236,10 +238,20 @@ class RandomExperiences(seed: Long) {
         }
     }
 
+    /** Random props of a list, with `paginate` only where the validator allows one. */
+    private fun paged(descriptor: ComponentDescriptor, paginated: BooleanArray, flattenable: Boolean): JsonObject {
+        val props = randomProps(descriptor).toMutableMap()
+        val carousel = (props["layout"] as? JsonPrimitive)?.content == "carousel"
+        val paginate = flattenable && !carousel && !paginated[0] && random.nextBoolean()
+        if (paginate) paginated[0] = true
+        props["paginate"] = JsonPrimitive(paginate)
+        return JsonObject(props)
+    }
+
     private fun rowTypeOf(sourceName: String): RowType = when (sourcePool.getValue(sourceName).source) {
         Sources.SUBSCRIPTIONS -> RowType.Channel
         Sources.COLLECTIONS -> RowType.Collection
-        Sources.SEARCH -> if (random.nextBoolean()) RowType.Channel else RowType.Video
+        Sources.SEARCH -> listOf(RowType.Channel, RowType.Playlist, RowType.Video).random(random)
         else -> RowType.Video
     }
 

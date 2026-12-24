@@ -485,6 +485,7 @@ class LocalQueryExecutorTest {
         when (row) {
             is Row.Video -> row.id
             is Row.Channel -> row.id
+            is Row.Playlist -> row.id
             is Row.Collection -> row.id
             is Row.Day -> row.day.toString()
         }

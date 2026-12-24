@@ -214,7 +214,7 @@ class SettingsViewModel @Inject constructor(
                 historyByDate = experience?.let(HomeUpgrades::historyByDate) != null,
                 demoCleanup = experience?.let(HomeUpgrades::removeDemoScreens) != null,
                 searchAndChannel = experience?.let(SearchAndChannel::upgrade) != null,
-                channelTabs = experience?.let(SearchAndChannel::channelTabs) != null,
+                browse = experience?.let(SearchAndChannel::browse) != null,
                 channelFolders = experience?.let(HomeUpgrades::channelFolders) != null
             )
         },
@@ -225,7 +225,7 @@ class SettingsViewModel @Inject constructor(
             historyByDateAvailable = offers.historyByDate,
             demoCleanupAvailable = offers.demoCleanup,
             searchAndChannelAvailable = offers.searchAndChannel,
-            channelTabsAvailable = offers.channelTabs,
+            browseAvailable = offers.browse,
             channelFoldersAvailable = offers.channelFolders,
             aiLabels = settings.aiInterestLabels,
             pauseHistory = settings.pauseHistory,
@@ -410,12 +410,12 @@ class SettingsViewModel @Inject constructor(
         nothing = "Search and channel pages already come from your layout"
     )
 
-    /** Videos, Shorts and Live chips on the channel page; undoable. */
-    fun addChannelTabs() = applyUpgrade(
-        SearchAndChannel::channelTabs,
-        SearchAndChannel.TABS_UPGRADE_SUMMARY,
-        done = "Channel pages now have Videos, Shorts and Live. Undo from the ⋮ menu.",
-        nothing = "Channel pages already have these"
+    /** Playlists in search, and tabs on the channel page; undoable. */
+    fun addBrowse() = applyUpgrade(
+        SearchAndChannel::browse,
+        SearchAndChannel.BROWSE_UPGRADE_SUMMARY,
+        done = "Added to search and channel pages. Undo from the ⋮ menu.",
+        nothing = "Search and channel pages already have these"
     )
 
     private fun applyUpgrade(
@@ -695,7 +695,7 @@ private data class LayoutOffers(
     val historyByDate: Boolean,
     val demoCleanup: Boolean,
     val searchAndChannel: Boolean,
-    val channelTabs: Boolean,
+    val browse: Boolean,
     val channelFolders: Boolean
 )
 
@@ -709,7 +709,7 @@ data class ForYouSettings(
     /** The saved layout has no search and channel screens; the native ones are used. */
     val searchAndChannelAvailable: Boolean = false,
     /** The saved channel page lists videos only, without Shorts and Live. */
-    val channelTabsAvailable: Boolean = false,
+    val browseAvailable: Boolean = false,
     /** The Collection screen does not show the channels of a folder yet. */
     val channelFoldersAvailable: Boolean = false,
     val aiLabels: Boolean = true,

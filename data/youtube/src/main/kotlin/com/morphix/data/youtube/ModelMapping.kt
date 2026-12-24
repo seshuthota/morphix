@@ -1,10 +1,13 @@
 package com.morphix.data.youtube
 
 import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.ParsedLink
+import com.morphix.core.model.PlaylistSummary
 import com.morphix.core.model.StreamKind
 import com.morphix.core.model.VideoItem
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 
@@ -39,10 +42,27 @@ internal fun StreamInfoItem.toVideoItem(forcedChannelName: String? = null): Vide
     )
 }
 
+/** Null for a playlist Morphix cannot open, such as an endless mix made for one viewer. */
+internal fun PlaylistInfoItem.toPlaylistSummary(): PlaylistSummary? {
+    val id = (YoutubeUrls.parse(url ?: return null) as? ParsedLink.Playlist)?.id ?: return null
+    return PlaylistSummary(
+        id = id,
+        url = YoutubeUrls.playlistUrl(id),
+        title = name?.takeIf { it.isNotBlank() } ?: return null,
+        thumbnailUrl = thumbnails.bestUrl(480),
+        channelName = uploaderName?.takeIf { it.isNotBlank() },
+        channelUrl = uploaderUrl?.removeSuffix("/playlists")?.takeIf { it.isNotBlank() },
+        videoCount = streamCount.takeIf { it >= 0 },
+    )
+}
+
 internal fun ChannelInfoItem.toChannelSummary(): ChannelSummary? {
     val channelUrl = url ?: return null
-    val normalized = if (channelUrl.startsWith("http")) channelUrl
-    else "https://www.youtube.com/$channelUrl"
+    val normalized = if (channelUrl.startsWith("http")) {
+        channelUrl
+    } else {
+        "https://www.youtube.com/$channelUrl"
+    }
     return ChannelSummary(
         id = YoutubeUrls.channelIdFromUrl(normalized) ?: normalized,
         url = normalized,

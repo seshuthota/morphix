@@ -152,6 +152,7 @@ data class ChannelHeaderSpec(
 data class ChannelListSpec(
     val layout: ListLayout,
     val showSubscriberCount: Boolean,
+    val paginate: Boolean,
     val maxItems: Int,
     val whenEmpty: WhenEmpty,
     val emptyMessage: String
@@ -162,12 +163,42 @@ data class ChannelListSpec(
             return ChannelListSpec(
                 layout = if (p.string("layout") == "carousel") ListLayout.Carousel else ListLayout.List,
                 showSubscriberCount = p.bool("showSubscriberCount"),
+                paginate = p.bool("paginate"),
                 maxItems = p.int("maxItems"),
                 whenEmpty = if (p.string("whenEmpty") == "message") WhenEmpty.Message else WhenEmpty.Hide,
                 emptyMessage = p.string("emptyMessage")
             )
         }
     }
+}
+
+data class PlaylistListSpec(
+    val showChannelName: Boolean,
+    val paginate: Boolean,
+    val maxItems: Int,
+    val whenEmpty: WhenEmpty,
+    val emptyMessage: String
+) {
+    companion object {
+        fun of(node: Node.Component): PlaylistListSpec {
+            val p = PropReader(node, ComponentRegistry.playlistList)
+            return PlaylistListSpec(
+                showChannelName = p.bool("showChannelName"),
+                paginate = p.bool("paginate"),
+                maxItems = p.int("maxItems"),
+                whenEmpty = if (p.string("whenEmpty") == "message") WhenEmpty.Message else WhenEmpty.Hide,
+                emptyMessage = p.string("emptyMessage")
+            )
+        }
+    }
+}
+
+/** How a list that asks to load more rows at its end lays them out; null when it does not ask. */
+fun Node.Component.pagingLayout(): ListLayout? = when (component) {
+    ComponentNames.VIDEO_LIST -> VideoListSpec.of(this).let { spec -> spec.layout.takeIf { spec.paginate } }
+    ComponentNames.CHANNEL_LIST -> ChannelListSpec.of(this).let { spec -> spec.layout.takeIf { spec.paginate } }
+    ComponentNames.PLAYLIST_LIST -> ListLayout.List.takeIf { PlaylistListSpec.of(this).paginate }
+    else -> null
 }
 
 data class CollectionListSpec(

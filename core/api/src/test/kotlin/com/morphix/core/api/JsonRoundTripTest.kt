@@ -61,7 +61,9 @@ class JsonRoundTripTest {
             completedCount = 1,
         )
 
-        listOf<Row>(video, channel, collection).forEach { row ->
+        val playlist = Row.Playlist("PL1", "https://youtube.com/playlist?list=PL1", "Course", videoCount = 12)
+
+        listOf<Row>(video, channel, playlist, collection).forEach { row ->
             val json = MorphixJson.encodeToString(row)
             assertEquals(row, MorphixJson.decodeFromString<Row>(json))
             assertEquals(json, MorphixJson.encodeToString(MorphixJson.decodeFromString<Row>(json)))
@@ -78,6 +80,7 @@ class JsonRoundTripTest {
             Action.Navigate("home", mapOf("tab" to "latest")),
             Action.OpenVideo("v1", 42L),
             Action.OpenChannel("https://youtube.com/@c"),
+            Action.OpenPlaylist("PL1"),
             Action.Back,
             Action.Play("v1"),
             Action.PlayNextInCollection("col1"),

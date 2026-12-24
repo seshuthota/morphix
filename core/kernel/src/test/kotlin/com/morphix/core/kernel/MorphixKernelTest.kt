@@ -767,12 +767,15 @@ class MorphixKernelTest {
         assertEquals(ActionResult.Ok(), kernel.perform(Action.Navigate("home")))
         assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenVideo("v1", 10L)))
         assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenChannel("https://youtube.com/@c")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenPlaylist("https://www.youtube.com/playlist?list=PL1")))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenPlaylist("PL2")))
         assertEquals(ActionResult.Ok(), kernel.perform(Action.Back))
         assertEquals(ActionResult.Ok(), kernel.perform(Action.ShowMessage("hi")))
 
         assertTrue(commands.any { it is UiCommand.Navigate })
         assertTrue(commands.any { it is UiCommand.OpenVideo && it.startMs == 10L })
         assertTrue(commands.any { it is UiCommand.OpenChannel })
+        assertEquals(listOf("PL1", "PL2"), commands.filterIsInstance<UiCommand.OpenPlaylist>().map { it.id })
         assertTrue(commands.any { it is UiCommand.Back })
         assertTrue(commands.any { it is UiCommand.ShowMessage })
     }
@@ -1343,6 +1346,25 @@ class MorphixKernelTest {
         assertEquals(listOf("p3"), (kernel.loadMore(byLink, first.cursor!!) as PageResult.Page).rows.map { it.videoIds() })
         data(kernel.observe(byLink.copy(params = mapOf("playlist" to "PL123"))).first { it !is QueryState.Loading })
         assertEquals(listOf("PL123", "PL123"), source.playlistsAsked)
+    }
+
+    @Test
+    fun `playlists are rows in search and under a channel's playlists tab, and video filters leave them alone`() = runTest {
+        fun playlist(id: String) = com.morphix.core.model.SearchResultItem.Playlist(
+            com.morphix.core.model.PlaylistSummary(id, "https://www.youtube.com/playlist?list=$id", "List $id", videoCount = 3)
+        )
+        val source = FakeVideoSource(searchPages = listOf(listOf(testVideo("v1"), playlist("PL1")), listOf(playlist("PL2"))))
+        val kernel = testKernel(videoSource = source)
+        val filters = com.morphix.core.api.VideoFilters(durationMinSec = 10_000)
+        val search = Query(Sources.SEARCH, params = mapOf("text" to "x"), filters = filters)
+        val found = data(kernel.observe(search).first { it !is QueryState.Loading })
+        assertEquals(listOf("PL1", "PL2"), found.rows.map { (it as Row.Playlist).id })
+
+        val tab = Query(Sources.CHANNEL_VIDEOS, params = mapOf("channel" to "@a", "tab" to "playlists"), limit = 1)
+        val first = data(kernel.observe(tab).first { it !is QueryState.Loading })
+        assertEquals("List PL1", (first.rows.single() as Row.Playlist).title)
+        val next = kernel.loadMore(tab, first.cursor!!) as PageResult.Page
+        assertEquals("PL2", (next.rows.single() as Row.Playlist).id)
     }
 
     @Test

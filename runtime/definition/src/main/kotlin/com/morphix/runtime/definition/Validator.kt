@@ -1164,9 +1164,8 @@ object ExperienceValidator {
             screen.paginationScopes().forEach { scope ->
                 val paginating = mutableListOf<Node.Component>()
                 scope.walk { node, _, ancestors ->
-                    if (node !is Node.Component || node.component != ComponentNames.VIDEO_LIST) return@walk
-                    val spec = VideoListSpec.of(node)
-                    if (!spec.paginate) return@walk
+                    if (node !is Node.Component) return@walk
+                    val layout = node.pagingLayout() ?: return@walk
                     paginating += node
                     val blocked = ancestors.firstOrNull { it.kind == ContainerKind.Row || it.kind == ContainerKind.Grid }
                     if (blocked != null) {
@@ -1177,7 +1176,7 @@ object ExperienceValidator {
                             "Move it under a column or section, or set paginate false."
                         )
                     }
-                    if (spec.layout == ListLayout.Carousel) {
+                    if (layout == ListLayout.Carousel) {
                         add(
                             Codes.PAGINATE_NOT_FLATTENABLE,
                             node.id,
@@ -1186,7 +1185,10 @@ object ExperienceValidator {
                         )
                     }
                 }
-                if (paginating.size > 1) {
+                // Lists of different rows over one source load together, so they count as one.
+                val together = paginating.map { it.data }.distinct().size <= 1 &&
+                    paginating.distinctBy { it.component }.size == paginating.size
+                if (!together) {
                     val where = if (scope === screen.root) "Screen '${screen.id}'" else "Tab '${scope.id}' of screen '${screen.id}'"
                     add(
                         Codes.MULTIPLE_PAGINATING,
@@ -1252,9 +1254,9 @@ object ExperienceValidator {
         e.screens.forEach { screen ->
             screen.paginationScopes().forEach { scope ->
                 val order = scope.allNodes()
-                order.filterIsInstance<Node.Component>().forEach { node ->
-                    val spec = if (node.component == ComponentNames.VIDEO_LIST) VideoListSpec.of(node) else null
-                    if (spec?.paginate != true || spec.layout == ListLayout.Carousel) return@forEach
+                order.filterIsInstance<Node.Component>().lastOrNull {
+                    it.pagingLayout().let { layout -> layout != null && layout != ListLayout.Carousel }
+                }?.let { node ->
                     val rest = order.dropWhile { it !== node }.drop(1)
                     val after = rest.filter { it.hasContent() }
                     if (after.isNotEmpty()) {

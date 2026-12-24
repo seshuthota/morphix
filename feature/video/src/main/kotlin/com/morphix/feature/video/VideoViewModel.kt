@@ -20,6 +20,7 @@ import com.morphix.media.PlaybackController
 import com.morphix.media.VideoDownloads
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -279,6 +280,12 @@ class VideoViewModel @Inject constructor(
                     }
                 }
                 .onFailure { error ->
+                    // The page was left, or shows another video by now.
+                    if (error is CancellationException) throw error
+                    if (videoId != newVideoId) return@onFailure
+                    // The error page has no player on it, so what played before must not go on
+                    // unseen. Paused, it waits in the mini player.
+                    playbackController.pause()
                     detailsState.value = DetailsState(
                         isLoading = false,
                         error = (error as? SourceException)?.error

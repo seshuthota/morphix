@@ -333,6 +333,23 @@ class ValidatorTest {
     }
 
     @Test
+    fun `lists of different rows may page over one source, not over two`() {
+        val found = mapOf(
+            "found" to QuerySpec("search", params = mapOf("text" to kotlinx.serialization.json.JsonPrimitive("rust"))),
+            "other" to QuerySpec("search", params = mapOf("text" to kotlinx.serialization.json.JsonPrimitive("go")))
+        )
+        fun screen(playlistsFrom: String) = column(
+            Ids.HOME_ROOT,
+            Node.Component("p", ComponentNames.PLAYLIST_LIST, buildJsonObject { put("paginate", true) }, data = playlistsFrom),
+            videoList("v", "found", "paginate" to true)
+        )
+        val together = withHomeRoot(screen("found"), sources + found)
+        together.assertValid()
+        assertTrue(ExperienceValidator.check(together).warnings.isEmpty())
+        withHomeRoot(screen("other"), sources + found).assertError(Codes.MULTIPLE_PAGINATING, Ids.HOME)
+    }
+
+    @Test
     fun `a tabs screen may have one paginating list per tab`() {
         fun tabs(vararg children: Node) = Node.Container(Ids.HOME_ROOT, ContainerKind.Tabs, children = children.toList())
         val one = section("one", "One", videoList("a", "feed", "paginate" to true))

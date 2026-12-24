@@ -42,6 +42,11 @@ sealed interface Action {
     @SerialName("openChannel")
     data class OpenChannel(val url: String) : Action
 
+    /** [playlist] is a link or an id. */
+    @Serializable
+    @SerialName("openPlaylist")
+    data class OpenPlaylist(val playlist: String) : Action
+
     @Serializable
     @SerialName("back")
     data object Back : Action
@@ -329,6 +334,10 @@ sealed interface UiCommand {
     @Serializable
     @SerialName("openChannel")
     data class OpenChannel(val url: String) : UiCommand
+
+    @Serializable
+    @SerialName("openPlaylist")
+    data class OpenPlaylist(val id: String) : UiCommand
 
     @Serializable
     @SerialName("back")

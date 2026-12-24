@@ -18,6 +18,8 @@ object SearchAndChannel {
     const val SEARCH_KIND = "search_kind"
     const val SEARCH_CHANNELS_SECTION = "search_channels_section"
     const val SEARCH_CHANNELS = "search_channels"
+    const val SEARCH_PLAYLISTS_SECTION = "search_playlists_section"
+    const val SEARCH_PLAYLISTS = "search_playlists"
     const val SEARCH_VIDEOS_SECTION = "search_videos_section"
     const val SEARCH_VIDEOS = "search_videos"
     const val SEARCH_EMPTY = "search_empty"
@@ -29,6 +31,7 @@ object SearchAndChannel {
     const val CHANNEL_ROOT = "channel_root"
     const val CHANNEL_HEADER = "channel_header"
     const val CHANNEL_TABS = "channel_tabs"
+    const val CHANNEL_PLAYLISTS = "channel_playlists"
     const val CHANNEL_VIDEOS = "channel_videos"
     const val CHANNEL_SOURCE = "channelInfo"
     const val CHANNEL_VIDEOS_SOURCE = "channelUploads"
@@ -36,7 +39,7 @@ object SearchAndChannel {
     const val TAB_PARAM = "tab"
 
     const val UPGRADE_SUMMARY = "Search and channel pages from the layout"
-    const val TABS_UPGRADE_SUMMARY = "Videos, Shorts and Live on channel pages"
+    const val BROWSE_UPGRADE_SUMMARY = "Playlists in search; Shorts, Live and playlists on channel pages"
 
     private fun ref(param: String): JsonObject = buildJsonObject { put("ref", "${ScreenParamRefs.PREFIX}$param") }
 
@@ -78,7 +81,7 @@ object SearchAndChannel {
                     component = ComponentNames.FILTER_CHIPS,
                     props = buildJsonObject {
                         put("writes", KIND_PARAM)
-                        put("options", options("All" to "all", "Videos" to "videos", "Channels" to "channels"))
+                        put("options", options("All" to "all", "Videos" to "videos", "Channels" to "channels", PLAYLISTS_CHIP))
                     }
                 ),
                 Node.Component(
@@ -101,11 +104,13 @@ object SearchAndChannel {
                             props = buildJsonObject {
                                 put("maxItems", 3)
                                 put("showSubscriberCount", true)
+                                put("paginate", true)
                             },
                             data = SEARCH_SOURCE
                         )
                     )
                 ),
+                searchPlaylists(),
                 Node.Container(
                     id = SEARCH_VIDEOS_SECTION,
                     kind = ContainerKind.Section,
@@ -126,7 +131,38 @@ object SearchAndChannel {
         )
     )
 
+    /** A few among mixed results, all of them under the Playlists chip. */
+    private fun searchPlaylists() = Node.Container(
+        id = SEARCH_PLAYLISTS_SECTION,
+        kind = ContainerKind.Section,
+        title = "Playlists",
+        children = listOf(
+            Node.Component(
+                id = SEARCH_PLAYLISTS,
+                component = ComponentNames.PLAYLIST_LIST,
+                props = buildJsonObject {
+                    put("maxItems", 2)
+                    put("paginate", true)
+                },
+                data = SEARCH_SOURCE
+            )
+        )
+    )
+
+    private fun channelPlaylists() = Node.Component(
+        id = CHANNEL_PLAYLISTS,
+        component = ComponentNames.PLAYLIST_LIST,
+        props = buildJsonObject {
+            put("showChannelName", false)
+            put("paginate", true)
+        },
+        data = CHANNEL_VIDEOS_SOURCE
+    )
+
     private const val NOTHING_IN_TAB = "This channel has nothing here."
+
+    private const val PLAYLISTS = "playlists"
+    private val PLAYLISTS_CHIP = "Playlists" to PLAYLISTS
 
     private val tabParam = ScreenParam(TAB_PARAM, default = "videos")
 
@@ -146,7 +182,7 @@ object SearchAndChannel {
         component = ComponentNames.FILTER_CHIPS,
         props = buildJsonObject {
             put("writes", TAB_PARAM)
-            put("options", options("Videos" to "videos", "Shorts" to "shorts", "Live" to "live"))
+            put("options", options("Videos" to "videos", "Shorts" to "shorts", "Live" to "live", PLAYLISTS_CHIP))
         }
     )
 
@@ -160,6 +196,7 @@ object SearchAndChannel {
             children = listOf(
                 Node.Component(id = CHANNEL_HEADER, component = ComponentNames.CHANNEL_HEADER, data = CHANNEL_SOURCE),
                 tabChips(),
+                channelPlaylists(),
                 Node.Component(
                     id = CHANNEL_VIDEOS,
                     component = ComponentNames.VIDEO_LIST,
@@ -194,26 +231,83 @@ object SearchAndChannel {
     }
 
     /**
-     * Adds the Videos, Shorts and Live chips to a saved channel page that predates them, just above
-     * its list. Null when the page has them, or was changed so that they have no clear place.
+     * Brings a saved search and channel page up to date: tabs on the channel page, and playlists in
+     * both. A part whose page was changed so that it has no clear place is left out; null when
+     * nothing is left to add.
      */
-    fun channelTabs(experience: Experience): Patch? {
-        val screen = experience.screen(CHANNEL) ?: return null
-        val source = experience.dataSources[CHANNEL_VIDEOS_SOURCE] ?: return null
-        if (source.source != Sources.CHANNEL_VIDEOS || "tab" in source.params) return null
-        if (experience.findNode(CHANNEL_TABS) != null || screen.params.any { it.name == TAB_PARAM }) return null
-        val root = screen.root as? Node.Container ?: return null
-        val index = root.children.indexOfFirst { it is Node.Component && it.data == CHANNEL_VIDEOS_SOURCE }
-        if (index < 0) return null
-        return Patch(
-            listOf(
-                PatchOp.SetScreenParams(CHANNEL, screen.params + tabParam),
-                PatchOp.SetDataSource(CHANNEL_VIDEOS_SOURCE, source.copy(params = source.params + ("tab" to ref(TAB_PARAM)))),
-                PatchOp.Insert(root.id, tabChips(), index),
-                PatchOp.SetProps(root.children[index].id, buildJsonObject { put("emptyMessage", NOTHING_IN_TAB) })
-            )
+    fun browse(experience: Experience): Patch? {
+        val ops = channelTabs(experience) + channelPlaylistOps(experience) + searchPlaylistOps(experience)
+        return if (ops.isEmpty()) null else Patch(ops)
+    }
+
+    private fun channelTabs(experience: Experience): List<PatchOp> {
+        val screen = experience.screen(CHANNEL) ?: return emptyList()
+        val source = experience.dataSources[CHANNEL_VIDEOS_SOURCE] ?: return emptyList()
+        if (source.source != Sources.CHANNEL_VIDEOS || "tab" in source.params) return emptyList()
+        if (experience.findNode(CHANNEL_TABS) != null || screen.params.any { it.name == TAB_PARAM }) return emptyList()
+        val (root, index) = screen.listOf(CHANNEL_VIDEOS_SOURCE) ?: return emptyList()
+        return listOf(
+            PatchOp.SetScreenParams(CHANNEL, screen.params + tabParam),
+            PatchOp.SetDataSource(CHANNEL_VIDEOS_SOURCE, source.copy(params = source.params + ("tab" to ref(TAB_PARAM)))),
+            PatchOp.Insert(root.id, tabChips(), index),
+            PatchOp.SetProps(root.children[index].id, buildJsonObject { put("emptyMessage", NOTHING_IN_TAB) })
         )
     }
+
+    /** The playlists go just above the videos, over the same source: a tab returns one or the other. */
+    private fun channelPlaylistOps(experience: Experience): List<PatchOp> {
+        val screen = experience.screen(CHANNEL) ?: return emptyList()
+        if (screen.showsPlaylists()) return emptyList()
+        val (root, index) = screen.listOf(CHANNEL_VIDEOS_SOURCE) ?: return emptyList()
+        val list = root.children[index].id
+        val tabs = experience.findNode(CHANNEL_TABS)?.second
+        // Chips this upgrade adds already have Playlists; the list then goes under them.
+        if (tabs == null) {
+            if (channelTabs(experience).isEmpty()) return emptyList()
+            return listOf(PatchOp.Insert(root.id, channelPlaylists(), index + 1))
+        }
+        val chips = tabs.withPlaylistsChip(TAB_PARAM) ?: return emptyList()
+        return listOf(chips, PatchOp.Insert(root.id, channelPlaylists(), root.children.indexOfFirst { it.id == list }))
+    }
+
+    private fun searchPlaylistOps(experience: Experience): List<PatchOp> {
+        val screen = experience.screen(SEARCH) ?: return emptyList()
+        if (screen.showsPlaylists() || experience.dataSources[SEARCH_SOURCE]?.source != Sources.SEARCH) return emptyList()
+        val root = screen.root as? Node.Container ?: return emptyList()
+        val index = root.children.indexOfFirst { it.id == SEARCH_VIDEOS_SECTION }
+        val chips = experience.findNode(SEARCH_KIND)?.second?.withPlaylistsChip(KIND_PARAM)
+        if (index < 0 || chips == null) return emptyList()
+        val channels = experience.findNode(SEARCH_CHANNELS)?.second
+            .takeIf { it is Node.Component && it.component == ComponentNames.CHANNEL_LIST && it.data == SEARCH_SOURCE }
+        return listOfNotNull(
+            chips,
+            channels?.let { PatchOp.SetProps(it.id, buildJsonObject { put("paginate", true) }) },
+            PatchOp.Insert(root.id, searchPlaylists(), index)
+        )
+    }
+
+    /** The op that adds a Playlists chip after the chips a node has; null when it has no room or writes something else. */
+    private fun Node.withPlaylistsChip(param: String): PatchOp? {
+        if (this !is Node.Component || component != ComponentNames.FILTER_CHIPS) return null
+        val spec = FilterChipsSpec.of(this)
+        if (spec.writes != param || spec.options.isEmpty() || spec.options.size >= MAX_CHIPS) return null
+        if (spec.options.any { it.value == PLAYLISTS }) return null
+        val all = spec.options.map { it.label to it.value } + PLAYLISTS_CHIP
+        return PatchOp.SetProps(id, buildJsonObject { put("options", options(*all.toTypedArray())) })
+    }
+
+    private const val MAX_CHIPS = 8
+
+    /** The root and the place in it of the first video list over [source]. */
+    private fun Screen.listOf(source: String): Pair<Node.Container, Int>? {
+        val container = root as? Node.Container ?: return null
+        val index = container.children.indexOfFirst {
+            it is Node.Component && it.component == ComponentNames.VIDEO_LIST && it.data == source
+        }
+        return if (index < 0) null else container to index
+    }
+
+    private fun Screen.showsPlaylists(): Boolean = root.components().any { it.component == ComponentNames.PLAYLIST_LIST }
 
     private fun Node.allIds(): List<String> = when (this) {
         is Node.Component -> listOf(id)

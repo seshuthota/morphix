@@ -18,6 +18,7 @@ import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.ChannelTab
 import com.morphix.core.model.PagedResult
 import com.morphix.core.model.ParsedLink
+import com.morphix.core.model.PlaylistSummary
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.SourceError
@@ -296,6 +297,7 @@ internal class RemoteQueryRunner(
             val filter = when (query.params["kind"]) {
                 "videos" -> SearchFilter.Videos
                 "channels" -> SearchFilter.Channels
+                "playlists" -> SearchFilter.Playlists
                 else -> SearchFilter.All
             }
             val text = query.params["text"].orEmpty()
@@ -303,6 +305,7 @@ internal class RemoteQueryRunner(
                 when (item) {
                     is SearchResultItem.Video -> RemoteItem.Video(item.item)
                     is SearchResultItem.Channel -> RemoteItem.Channel(item.item)
+                    is SearchResultItem.Playlist -> RemoteItem.Playlist(item.item)
                 }
             }
         }
@@ -310,7 +313,11 @@ internal class RemoteQueryRunner(
         Sources.CHANNEL_VIDEOS -> {
             val channel = query.params["channel"].orEmpty()
             val tab = ChannelTab.of(query.params["tab"]) ?: ChannelTab.Videos
-            PagedRemotePager(videoSource.channelTab(channel, tab)) { RemoteItem.Video(it) }
+            if (tab == ChannelTab.Playlists) {
+                PagedRemotePager(videoSource.channelPlaylists(channel)) { RemoteItem.Playlist(it) }
+            } else {
+                PagedRemotePager(videoSource.channelTab(channel, tab)) { RemoteItem.Video(it) }
+            }
         }
 
         Sources.PLAYLIST -> {
@@ -428,6 +435,8 @@ internal class RemoteQueryRunner(
             when (item) {
                 is RemoteItem.Channel -> item.item.toChannelRow()
 
+                is RemoteItem.Playlist -> item.item.toPlaylistRow()
+
                 is RemoteItem.Video -> {
                     val snapshot = if (item.part == null) snapshots[item.item.id] else null
                     val row = item.item.toRow(snapshot, item.reason).copy(itemId = item.itemId, part = item.part)
@@ -438,6 +447,16 @@ internal class RemoteQueryRunner(
             }
         }
     }
+
+    private fun PlaylistSummary.toPlaylistRow() = Row.Playlist(
+        id = id,
+        url = url,
+        title = title,
+        thumbnailUrl = thumbnailUrl,
+        channelName = channelName,
+        channelUrl = channelUrl,
+        videoCount = videoCount,
+    )
 
     private fun VideoItem.toRow(snapshot: WatchSnapshot?, reason: String? = null): Row.Video = Row.Video(
         id = id,
@@ -543,6 +562,8 @@ internal class RemoteQueryRunner(
         ) : RemoteItem
 
         data class Channel(val item: ChannelSummary) : RemoteItem
+
+        data class Playlist(val item: PlaylistSummary) : RemoteItem
     }
 
     private class CursorState(val queryKey: String, val pager: RemotePager, val pending: MutableList<Row> = mutableListOf())

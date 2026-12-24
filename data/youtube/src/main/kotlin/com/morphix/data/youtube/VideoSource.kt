@@ -7,6 +7,7 @@ import com.morphix.core.model.FeedEntry
 import com.morphix.core.model.PagedResult
 import com.morphix.core.model.ParsedLink
 import com.morphix.core.model.PlaylistContents
+import com.morphix.core.model.PlaylistSummary
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.SimplePagedResult
@@ -40,9 +41,12 @@ interface VideoSource {
     /** Videos tab of a channel, paginated. */
     suspend fun channelVideos(url: String): PagedResult<VideoItem>
 
-    /** One tab of a channel, paginated. Empty when the channel has no such tab. */
+    /** One tab of a channel, paginated. Empty when the channel has no such tab; see [channelPlaylists] for that one. */
     suspend fun channelTab(url: String, tab: ChannelTab): PagedResult<VideoItem> =
         if (tab == ChannelTab.Videos) channelVideos(url) else SimplePagedResult(emptyList())
+
+    /** The playlists a channel made, paginated. Empty when it shows none. */
+    suspend fun channelPlaylists(url: String): PagedResult<PlaylistSummary> = SimplePagedResult(emptyList())
 
     /** A playlist's header and its videos in the playlist's order, paginated. */
     suspend fun playlistContents(id: String): PlaylistContents = throw SourceException(SourceError.ContentUnavailable())

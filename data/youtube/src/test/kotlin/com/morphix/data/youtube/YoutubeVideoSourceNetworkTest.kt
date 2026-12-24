@@ -93,6 +93,21 @@ class YoutubeVideoSourceNetworkTest {
     }
 
     @Test
+    fun `playlists are found by search and on a channel, and open`() = runBlocking {
+        val all = source.search("rust programming course", SearchFilter.All).items
+        println("all: ${all.groupingBy { it::class.simpleName }.eachCount()}")
+        val found = source.search("rust programming course", SearchFilter.Playlists)
+        println("search ${found.items.size} more=${found.hasMore} ${found.items.take(2)}")
+        assertTrue(found.items.isNotEmpty() && found.items.all { it is SearchResultItem.Playlist })
+        val made = source.channelPlaylists("https://www.youtube.com/@3blue1brown")
+        println("channel ${made.items.size} more=${made.hasMore} ${made.items.take(2)}")
+        assertTrue(made.items.isNotEmpty())
+        val opened = source.playlistContents(made.items.first().id)
+        println("opened ${opened.info} ${opened.videos.items.size}")
+        assertTrue(opened.videos.items.isNotEmpty())
+    }
+
+    @Test
     fun `channel header videos and feed work`() = runBlocking {
         val channel = source.channel("https://www.youtube.com/@NewPipe")
         println("channel: ${channel.name} subs=${channel.subscriberCount} id=${channel.id}")

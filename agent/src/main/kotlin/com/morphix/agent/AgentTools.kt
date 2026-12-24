@@ -1372,7 +1372,11 @@ class AgentTools(
                     problem(
                         index,
                         "unknown_channel",
-                        if (unknown.isEmpty()) "channels must name at least one channel." else "Not a channel you were shown: ${unknown.joinToString()}.",
+                        if (unknown.isEmpty()) {
+                            "channels must name at least one channel."
+                        } else {
+                            "Not a channel you were shown: ${unknown.joinToString()}."
+                        },
                         "Use names from list_user_data(subscriptions), or of a channel from preview_query.",
                     )
                     return@forEachIndexed
@@ -1993,6 +1997,7 @@ class AgentTools(
     private fun Row.rowId(): String = when (this) {
         is Row.Video -> id
         is Row.Channel -> id
+        is Row.Playlist -> id
         is Row.Collection -> id
         is Row.Day -> day.toString()
     }
@@ -2001,12 +2006,13 @@ class AgentTools(
         is Row.Video -> playedMs
         is Row.Channel -> playedMs
         is Row.Day -> playedMs
-        is Row.Collection -> null
+        is Row.Playlist, is Row.Collection -> null
     }
 
     private fun Row.label(): String = when (this) {
         is Row.Video -> title
         is Row.Channel -> name
+        is Row.Playlist -> title
         is Row.Collection -> name
         is Row.Day -> java.time.LocalDate.ofEpochDay(day).toString()
     }

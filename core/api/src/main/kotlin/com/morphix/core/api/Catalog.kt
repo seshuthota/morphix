@@ -229,23 +229,24 @@ private fun defaultSources(): List<SourceCapability> = listOf(
     SourceCapability(
         name = Sources.SEARCH,
         kind = SourceKind.Remote,
-        rowTypes = listOf(RowType.Video, RowType.Channel),
+        rowTypes = listOf(RowType.Video, RowType.Channel, RowType.Playlist),
         requiredParams = listOf("text"),
         optionalParams = listOf("kind"),
         filters = remoteVideoFilters(includeUploadedWithinDays = false),
         maxLimit = 50,
-        description = "YouTube search. Post-filtered page by page; up to 50 rows per page; no sort.",
+        description = "YouTube search. Optional params.kind: all (default), videos, channels or playlists. " +
+            "Filters apply to videos. Post-filtered page by page; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
         name = Sources.CHANNEL_VIDEOS,
         kind = SourceKind.Remote,
-        rowTypes = listOf(RowType.Video),
+        rowTypes = listOf(RowType.Video, RowType.Playlist),
         requiredParams = listOf("channel"),
         optionalParams = listOf("tab"),
         filters = remoteVideoFilters(includeUploadedWithinDays = true),
         maxLimit = 50,
-        description = "One tab of a channel. Optional params.tab: videos (default), shorts or live (current and " +
-            "past streams). Post-filtered page by page; up to 50 rows per page; no sort.",
+        description = "One tab of a channel. Optional params.tab: videos (default), shorts, live (current and " +
+            "past streams) or playlists (for PlaylistList; filters do not apply). Post-filtered page by page; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
         name = Sources.CHANNEL,
@@ -333,6 +334,11 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "openChannel",
         listOf(ParamCapability("url", "string")),
         "Open a channel by URL. Dropped when not in the foreground.",
+    ),
+    ActionCapability(
+        "openPlaylist",
+        listOf(ParamCapability("playlist", "string", description = "Its link or id.")),
+        "Open a YouTube playlist's page. Dropped when not in the foreground.",
     ),
     ActionCapability("back", emptyList(), "Pop the active back stack. Dropped when not in the foreground."),
     ActionCapability("play", listOf(ParamCapability("videoId", "string")), "Start playback."),

@@ -102,8 +102,8 @@ internal fun VideoThumbnail(
  * Text drawn on top of media. Photo and video overlays are the one place where theme colors
  * cannot work: the backdrop is the image, not the surface, so a fixed scrim/white pair is used.
  */
-private val MediaScrim = Color(0xCC000000)
-private val MediaScrimContent = Color.White
+internal val MediaScrim = Color(0xCC000000)
+internal val MediaScrimContent = Color.White
 
 @Composable
 private fun MediaBadge(

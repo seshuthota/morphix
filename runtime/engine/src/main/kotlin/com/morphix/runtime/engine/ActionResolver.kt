@@ -152,6 +152,15 @@ object ActionResolver {
             else -> null
         }
 
+        is Row.Playlist -> when (ref) {
+            "item.id" -> row.id
+            "item.url" -> row.url
+            "item.name", "item.title" -> row.title
+            "item.channelName" -> row.channelName
+            "item.channelUrl" -> row.channelUrl
+            else -> null
+        }
+
         is Row.Collection -> when (ref) {
             "item.id" -> row.id
             "item.name", "item.title" -> row.name

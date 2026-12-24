@@ -55,6 +55,9 @@ enum class RowType {
     @SerialName("channel")
     Channel,
 
+    @SerialName("playlist")
+    Playlist,
+
     @SerialName("collection")
     Collection,
 

@@ -37,30 +37,71 @@ class SearchAndChannelTest {
         assertNull(SearchAndChannel.upgrade(taken))
     }
 
-    @Test
-    fun `a saved channel page gains the tab chips above its list, offered once`() {
-        assertNull(SearchAndChannel.channelTabs(stock), "the stock page already has them")
-        val page = stock.screen(SearchAndChannel.CHANNEL)!!
-        val root = page.root as Node.Container
-        val before = stock.copy(
-            screens = stock.screens.map {
-                if (it.id != page.id) {
-                    it
-                } else {
-                    it.copy(
-                        params = it.params.filter { param -> param.name != SearchAndChannel.TAB_PARAM },
-                        root = root.copy(children = root.children.filter { child -> child.id != SearchAndChannel.CHANNEL_TABS })
+    /** The stock layout as it was before playlists; with [tabs], the channel page already has its three chips. */
+    private fun older(tabs: Boolean): Experience {
+        fun Node.without(ids: Set<String>): Node = when (this) {
+            is Node.Container -> copy(children = children.filter { it.id !in ids }.map { it.without(ids) })
+
+            is Node.Component -> when {
+                component == ComponentNames.FILTER_CHIPS ->
+                    copy(props = JsonObject(props + ("options" to JsonArray((props["options"] as JsonArray).dropLast(1)))))
+
+                component == ComponentNames.CHANNEL_LIST -> copy(props = JsonObject(props - "paginate"))
+
+                else -> this
+            }
+        }
+        val gone = setOf(SearchAndChannel.SEARCH_PLAYLISTS_SECTION, SearchAndChannel.CHANNEL_PLAYLISTS) +
+            if (tabs) emptySet() else setOf(SearchAndChannel.CHANNEL_TABS)
+        return stock.copy(
+            screens = stock.screens.map { screen ->
+                when (screen.id) {
+                    SearchAndChannel.SEARCH -> screen.copy(root = screen.root.without(gone))
+
+                    SearchAndChannel.CHANNEL -> screen.copy(
+                        params = screen.params.filter { tabs || it.name != SearchAndChannel.TAB_PARAM },
+                        root = screen.root.without(gone)
                     )
+
+                    else -> screen
                 }
             },
             dataSources = stock.dataSources.mapValues { (name, query) ->
-                if (name == SearchAndChannel.CHANNEL_VIDEOS_SOURCE) query.copy(params = query.params - "tab") else query
+                if (name == SearchAndChannel.CHANNEL_VIDEOS_SOURCE && !tabs) query.copy(params = query.params - "tab") else query
             }
         )
-        val upgraded = DefinitionPipeline.apply(before, assertNotNull(SearchAndChannel.channelTabs(before))).applied()
-        assertEquals(page, upgraded.screen(SearchAndChannel.CHANNEL))
-        assertEquals(stock.dataSources, upgraded.dataSources)
-        assertNull(SearchAndChannel.channelTabs(upgraded))
+    }
+
+    @Test
+    fun `saved search and channel pages gain playlists and tabs, offered once`() {
+        assertNull(SearchAndChannel.browse(stock), "the stock pages already have them")
+        listOf(false, true).forEach { tabs ->
+            val before = older(tabs)
+            val upgraded = DefinitionPipeline.apply(before, assertNotNull(SearchAndChannel.browse(before))).applied()
+            assertEquals(stock.screen(SearchAndChannel.SEARCH), upgraded.screen(SearchAndChannel.SEARCH))
+            assertEquals(stock.screen(SearchAndChannel.CHANNEL), upgraded.screen(SearchAndChannel.CHANNEL))
+            assertEquals(stock.dataSources, upgraded.dataSources)
+            assertNull(SearchAndChannel.browse(upgraded))
+        }
+    }
+
+    @Test
+    fun `a page without a clear place is left as it is, and the other still gains its part`() {
+        val before = older(tabs = false)
+        val changed = before.copy(
+            screens = before.screens.map { screen ->
+                if (screen.id != SearchAndChannel.CHANNEL) {
+                    screen
+                } else {
+                    val root = screen.root as Node.Container
+                    screen.copy(root = root.copy(children = root.children.filter { it.id != SearchAndChannel.CHANNEL_VIDEOS }))
+                }
+            }
+        )
+        val upgraded = DefinitionPipeline.apply(changed, assertNotNull(SearchAndChannel.browse(changed))).applied()
+        assertEquals(changed.screen(SearchAndChannel.CHANNEL), upgraded.screen(SearchAndChannel.CHANNEL))
+        assertEquals(stock.screen(SearchAndChannel.SEARCH), upgraded.screen(SearchAndChannel.SEARCH))
+        assertNull(SearchAndChannel.browse(upgraded))
     }
 
     private fun chips(options: JsonArray, writes: String = SearchAndChannel.KIND_PARAM): Patch = Patch(

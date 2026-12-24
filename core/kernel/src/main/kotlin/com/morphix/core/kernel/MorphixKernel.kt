@@ -24,6 +24,7 @@ import com.morphix.core.api.toVideoItem
 import com.morphix.core.model.BuiltInCollections
 import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.PART_FOLLOW_MS
+import com.morphix.core.model.ParsedLink
 import com.morphix.core.model.PlaybackInfo
 import com.morphix.core.model.SourceError
 import com.morphix.core.model.SponsorSegments
@@ -299,6 +300,15 @@ class MorphixKernel @Inject constructor(
                     reject(RejectCodes.INVALID_ARGUMENT, "url must not be blank")
                 } else {
                     publish(UiCommand.OpenChannel(action.url))
+                }
+            }
+
+            is Action.OpenPlaylist -> {
+                val given = action.playlist.trim()
+                if (given.isEmpty()) {
+                    reject(RejectCodes.INVALID_ARGUMENT, "playlist must not be blank")
+                } else {
+                    publish(UiCommand.OpenPlaylist((videoSource.parseLink(given) as? ParsedLink.Playlist)?.id ?: given))
                 }
             }
 

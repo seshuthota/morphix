@@ -35,6 +35,7 @@ import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.comments.CommentsInfoItem
 import org.schabi.newpipe.extractor.playlist.PlaylistExtractor
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
@@ -73,6 +74,7 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
             SearchFilter.All -> "all"
             SearchFilter.Videos -> "videos"
             SearchFilter.Channels -> "channels"
+            SearchFilter.Playlists -> "playlists"
         }
         val extractor = service.getSearchExtractor(query, listOf(contentFilter), "")
         extractor.fetchPage()
@@ -89,6 +91,8 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
 
                 is org.schabi.newpipe.extractor.channel.ChannelInfoItem ->
                     item.toChannelSummary()?.let(SearchResultItem::Channel)
+
+                is PlaylistInfoItem -> item.toPlaylistSummary()?.let(SearchResultItem::Playlist)
 
                 else -> null
             }
@@ -218,28 +222,35 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
     override suspend fun channelVideos(url: String): PagedResult<VideoItem> = channelTab(url, ChannelTab.Videos)
 
     override suspend fun channelTab(url: String, tab: ChannelTab): PagedResult<VideoItem> = guarded {
+        channelTabSlice(url, tab) { (it as? StreamInfoItem)?.toVideoItem() }
+    }
+
+    override suspend fun channelPlaylists(url: String): PagedResult<PlaylistSummary> = guarded {
+        channelTabSlice(url, ChannelTab.Playlists) { (it as? PlaylistInfoItem)?.toPlaylistSummary() }
+    }
+
+    private fun <T> channelTabSlice(url: String, tab: ChannelTab, map: (InfoItem) -> T?): PagedResult<T> {
         val info = ChannelInfo.getInfo(service, url)
         val name = when (tab) {
             ChannelTab.Videos -> ChannelTabs.VIDEOS
             ChannelTab.Shorts -> ChannelTabs.SHORTS
             ChannelTab.Live -> ChannelTabs.LIVESTREAMS
+            ChannelTab.Playlists -> ChannelTabs.PLAYLISTS
         }
         // A channel lists only the tabs it has. Videos is asked for anyway, as it always was.
         val listed = info.tabs.any { name in it.contentFilters }
-        if (tab != ChannelTab.Videos && !listed) return@guarded SimplePagedResult(emptyList())
+        if (tab != ChannelTab.Videos && !listed) return SimplePagedResult(emptyList())
         val extractor = service.getChannelTabExtractorFromIdAndBaseUrl(info.id, name, info.url)
         extractor.fetchPage()
-        channelVideosSlice(extractor, extractor.initialPage)
+        return tabPage(extractor, extractor.initialPage, map)
     }
 
-    private fun channelVideosSlice(
+    private fun <T> tabPage(
         tab: org.schabi.newpipe.extractor.channel.tabs.ChannelTabExtractor,
-        page: org.schabi.newpipe.extractor.ListExtractor.InfoItemsPage<org.schabi.newpipe.extractor.InfoItem>
-    ): PagedResult<VideoItem> = Slice(
-        items = page.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoItem() },
-        next = page.nextPage
-    ) { next ->
-        guarded { channelVideosSlice(tab, tab.getPage(next)) }
+        page: ListExtractor.InfoItemsPage<InfoItem>,
+        map: (InfoItem) -> T?
+    ): PagedResult<T> = Slice(items = page.items.mapNotNull(map), next = page.nextPage) { next ->
+        guarded { tabPage(tab, tab.getPage(next), map) }
     }
 
     override suspend fun comments(videoId: String): PagedResult<CommentItem> = guarded {

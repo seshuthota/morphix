@@ -35,13 +35,14 @@ data class ChannelSummary(
     val isVerified: Boolean = false,
 )
 
-/** Where a list item came from, so a list can mix videos and channels. */
+/** Where a list item came from, so a list can mix videos, channels and playlists. */
 sealed interface SearchResultItem {
     data class Video(val item: VideoItem) : SearchResultItem
     data class Channel(val item: ChannelSummary) : SearchResultItem
+    data class Playlist(val item: PlaylistSummary) : SearchResultItem
 }
 
-enum class SearchFilter { All, Videos, Channels }
+enum class SearchFilter { All, Videos, Channels, Playlists }
 
 /** How a stream must be delivered to ExoPlayer. */
 enum class Delivery { Progressive, Dash, Hls }
@@ -146,7 +147,10 @@ data class StreamDetails(
 enum class ChannelTab(val id: String) {
     Videos("videos"),
     Shorts("shorts"),
-    Live("live");
+    Live("live"),
+
+    /** Its rows are playlists, not videos. */
+    Playlists("playlists");
 
     companion object {
         /** The tab called [id]; Videos when it is blank, null when there is no such tab. */
@@ -189,7 +193,7 @@ sealed interface ParsedLink {
     data class Playlist(val id: String) : ParsedLink
 }
 
-/** What a playlist page shows above its videos. */
+/** A playlist, either from search, a channel page or its own page. */
 data class PlaylistSummary(
     val id: String,
     val url: String,

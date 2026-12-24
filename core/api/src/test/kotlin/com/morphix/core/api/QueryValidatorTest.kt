@@ -138,7 +138,7 @@ class QueryValidatorTest {
         fun codes(tab: String) = QueryValidator
             .validate(Query(source = Sources.CHANNEL_VIDEOS, params = mapOf("channel" to "@a", "tab" to tab)))
             .map { it.code }
-        assertEquals(emptyList(), codes("shorts") + codes("live") + codes("videos") + codes(""))
+        assertEquals(emptyList(), codes("shorts") + codes("live") + codes("playlists") + codes("videos") + codes(""))
         assertEquals(listOf(QueryErrorCodes.INVALID_PARAM), codes("community"))
     }
 

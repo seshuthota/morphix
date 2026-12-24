@@ -425,6 +425,8 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
 
                         is UiCommand.OpenChannel -> stack.add(channelKey(experience, command.url))
 
+                        is UiCommand.OpenPlaylist -> stack.add(PlaylistDestination(command.id))
+
                         UiCommand.Back -> if (stack.size > 1) {
                             stack.removeAt(stack.lastIndex)
                         } else if (tab != startTab) {

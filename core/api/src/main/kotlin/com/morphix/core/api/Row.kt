@@ -87,6 +87,19 @@ sealed interface Row {
         val playedMs: Long? = null
     ) : Row
 
+    /** A YouTube playlist, from search or a channel page. The user's own lists are [Collection]s. */
+    @Serializable
+    @SerialName("playlist")
+    data class Playlist(
+        val id: String,
+        val url: String,
+        val title: String,
+        val thumbnailUrl: String? = null,
+        val channelName: String? = null,
+        val channelUrl: String? = null,
+        val videoCount: Long? = null,
+    ) : Row
+
     @Serializable
     @SerialName("collection")
     data class Collection(

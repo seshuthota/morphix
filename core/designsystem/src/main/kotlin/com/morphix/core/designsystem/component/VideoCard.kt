@@ -66,7 +66,7 @@ internal data class PartCard(val caption: String?, val badge: String?, val done:
 
 internal val LocalPartCard = compositionLocalOf<PartCard?> { null }
 
-private val CompactThumbnailWidth = 140.dp
+internal val CompactThumbnailWidth = 140.dp
 private val LargeAvatarSize = 40.dp
 private val StandardAvatarSize = 36.dp
 

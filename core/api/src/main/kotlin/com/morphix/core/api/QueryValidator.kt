@@ -33,7 +33,7 @@ object QueryErrorCodes {
  */
 object QueryValidator {
 
-    private val searchKinds = setOf("all", "videos", "channels")
+    private val searchKinds = setOf("all", "videos", "channels", "playlists")
     private val trendingCategories = setOf("all", "gaming", "music", "movies", "podcasts", "live")
 
     fun validate(query: Query, catalog: CapabilityCatalog = CapabilityCatalog.Default): List<QueryError> {
@@ -135,7 +135,7 @@ object QueryValidator {
                     QueryErrorCodes.INVALID_PARAM,
                     "params.kind",
                     "Unknown search kind '$kind'.",
-                    "Use all, videos or channels."
+                    "Use all, videos, channels or playlists."
                 )
             }
         }
@@ -347,6 +347,9 @@ object QueryValidator {
                     wrong(rule.id, "from cannot be '${from.source}'.", "Use one of: ${FeedRule.SOURCES.joinToString()}.")
                 } else {
                     validate(Query(from.source, from.params), catalog).forEach { wrong(rule.id, "from: ${it.message}", it.hint) }
+                    if (from.source == Sources.CHANNEL_VIDEOS && from.params["tab"] == ChannelTab.Playlists.id) {
+                        wrong(rule.id, "from: playlists are not videos.", "Use tab videos, shorts or live.")
+                    }
                 }
             }
         }

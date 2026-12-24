@@ -63,12 +63,14 @@ import com.morphix.core.designsystem.component.ChannelRowProps
 import com.morphix.core.designsystem.component.EmptyState
 import com.morphix.core.designsystem.component.ErrorState
 import com.morphix.core.designsystem.component.LoadingState
+import com.morphix.core.designsystem.component.PlaylistRow
 import com.morphix.core.designsystem.component.SectionHeader
 import com.morphix.core.designsystem.component.VideoCard
 import com.morphix.core.designsystem.component.VideoCardProps
 import com.morphix.core.designsystem.text.Formatters
 import com.morphix.core.model.BuiltInCollections
 import com.morphix.core.model.ChannelSummary
+import com.morphix.core.model.PlaylistSummary
 import com.morphix.runtime.definition.ButtonSpec
 import com.morphix.runtime.definition.ButtonStyle
 import com.morphix.runtime.definition.CardStyleSpec
@@ -84,6 +86,7 @@ import com.morphix.runtime.definition.FilterChipsSpec
 import com.morphix.runtime.definition.LabelledActionSpec
 import com.morphix.runtime.definition.ListLayout
 import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.PlaylistListSpec
 import com.morphix.runtime.definition.ProgressStyle
 import com.morphix.runtime.definition.SearchBarSpec
 import com.morphix.runtime.definition.SpacerSize
@@ -397,6 +400,31 @@ internal fun RenderedChannel(
 }
 
 @Composable
+internal fun RenderedPlaylist(
+    nodeId: String,
+    row: DataRow.Playlist,
+    spec: PlaylistListSpec,
+    actions: RenderActions,
+    itemActions: List<LabelledActionSpec>
+) {
+    PlaylistRow(
+        playlist = PlaylistSummary(row.id, row.url, row.title, row.thumbnailUrl, row.channelName, row.channelUrl, row.videoCount),
+        onClick = { actions.onItemClick(nodeId, row) },
+        showChannelName = spec.showChannelName,
+        modifier = Modifier
+            .padding(horizontal = Gutter, vertical = LocalThemeTokens.current.itemSpacing)
+            .testTag("playlist:$nodeId:${row.id}"),
+        menu = {
+            ItemOverflowMenu(
+                actions = itemActions,
+                onAction = { index -> actions.onItemAction(nodeId, index, row) },
+                testTag = "item-menu:$nodeId:${row.id}"
+            )
+        }
+    )
+}
+
+@Composable
 internal fun RenderedChannelCarousel(
     nodeId: String,
     rows: List<DataRow.Channel>,
@@ -697,6 +725,8 @@ internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
 
         is GridItem.ChannelCarousel -> RenderedChannelCarousel(item.nodeId, item.rows, item.spec, actions, item.actions)
 
+        is GridItem.Playlist -> RenderedPlaylist(item.nodeId, item.row, item.spec, actions, item.actions)
+
         is GridItem.CollectionCard -> RenderedCollection(item.nodeId, item.row, item.spec, actions, item.actions)
 
         is GridItem.Progress -> RenderedProgress(item.nodeId, item.watched, item.total, item.spec)
@@ -781,6 +811,14 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
                 val rows = state.rows.filterIsInstance<DataRow.Channel>().take(spec.maxItems)
                 Column(modifier.fillMaxWidth()) {
                     rows.forEach { RenderedChannel(node.id, it, spec, actions, node.itemActionSpecs()) }
+                }
+            }
+
+            ComponentNames.PLAYLIST_LIST -> {
+                val spec = PlaylistListSpec.of(node)
+                val rows = sources[node.id]?.rows.orEmpty().filterIsInstance<DataRow.Playlist>().take(spec.maxItems)
+                Column(modifier.fillMaxWidth()) {
+                    rows.forEach { RenderedPlaylist(node.id, it, spec, actions, node.itemActionSpecs()) }
                 }
             }
 

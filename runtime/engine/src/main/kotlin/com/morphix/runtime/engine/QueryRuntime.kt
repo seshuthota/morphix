@@ -60,6 +60,7 @@ val Row.key: String
     get() = when (this) {
         is Row.Video -> "v:$itemIdentity"
         is Row.Channel -> "c:$id"
+        is Row.Playlist -> "p:$id"
         is Row.Collection -> "l:$id"
         is Row.Day -> "d:$day"
     }

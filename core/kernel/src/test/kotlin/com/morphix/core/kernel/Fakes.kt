@@ -88,6 +88,9 @@ internal class FakeVideoSource(private val searchPages: List<List<SearchResultIt
             pagesFetched++
         }
 
+    override suspend fun channelPlaylists(url: String): PagedResult<com.morphix.core.model.PlaylistSummary> =
+        FakePaged(searchPages.map { page -> page.mapNotNull { (it as? SearchResultItem.Playlist)?.item } })
+
     override suspend fun comments(videoId: String): PagedResult<com.morphix.core.model.CommentItem> = FakePaged(listOf(emptyList()))
 
     override suspend fun replies(videoId: String, commentId: String): PagedResult<com.morphix.core.model.CommentItem> =

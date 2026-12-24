@@ -15,12 +15,14 @@ import com.morphix.runtime.definition.EmptyHintSpec
 import com.morphix.runtime.definition.LabelledActionSpec
 import com.morphix.runtime.definition.ListLayout
 import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.PlaylistListSpec
 import com.morphix.runtime.definition.Screen
 import com.morphix.runtime.definition.StatSpec
 import com.morphix.runtime.definition.TextSpec
 import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.WhenEmpty
 import com.morphix.runtime.definition.itemActionSpecs
+import com.morphix.runtime.definition.pagingLayout
 import com.morphix.runtime.engine.SourceState
 import com.morphix.runtime.engine.key
 
@@ -95,6 +97,17 @@ sealed interface GridItem {
         override val key = "channel-carousel:$nodeId"
         override val span = GRID_TRACKS
         override val contentType = "channel-carousel"
+    }
+
+    data class Playlist(
+        val nodeId: String,
+        val row: Row.Playlist,
+        val spec: PlaylistListSpec,
+        val actions: List<LabelledActionSpec>,
+    ) : GridItem {
+        override val key = "$nodeId/${row.key}"
+        override val span = GRID_TRACKS
+        override val contentType = "playlist-row"
     }
 
     data class CollectionCard(
@@ -255,8 +268,7 @@ object ScreenLayout {
         if (paginating != null) {
             val state = sources[paginating.id] ?: SourceState()
             val spec = VideoListSpec.of(paginating)
-            val rows = state.rows.filterIsInstance<Row.Video>()
-            if (rows.isEmpty() && !state.idle) {
+            if (state.rows.isEmpty() && !state.idle) {
                 val inlineState = items.any { it.nodeId() == paginating.id }
                 when {
                     state.isInitialLoading && keepsInputs -> if (!inlineState &&
@@ -307,6 +319,8 @@ object ScreenLayout {
             ComponentNames.VIDEO_LIST -> videoList(node, state)
 
             ComponentNames.CHANNEL_LIST -> channelList(node, state)
+
+            ComponentNames.PLAYLIST_LIST -> playlistList(node, state)
 
             ComponentNames.COLLECTION_LIST -> collectionList(node, state)
 
@@ -360,16 +374,7 @@ object ScreenLayout {
         val actions = node.itemActionSpecs()
         val all = state.rows.filterIsInstance<Row.Video>()
         val rows = if (spec.paginate) all else all.take(spec.maxItems)
-        if (rows.isEmpty()) {
-            if (spec.whenEmpty == WhenEmpty.Hide) return emptyList()
-            return listOf(
-                when {
-                    state.isInitialLoading -> GridItem.Loading(node.id)
-                    state.error != null -> GridItem.Failure(node.id, state.error!!)
-                    else -> GridItem.Empty(node.id, spec.emptyMessage, spec.emptyAction?.label)
-                },
-            )
-        }
+        if (rows.isEmpty()) return withoutRows(node, state, spec.whenEmpty, spec.emptyMessage, spec.emptyAction?.label)
         val items: List<GridItem> = when (spec.layout) {
             ListLayout.Carousel -> listOf(GridItem.Carousel(node.id, rows, spec, actions))
 
@@ -380,6 +385,31 @@ object ScreenLayout {
         }
         return if (spec.paginate && state.isLoadingMore) items + GridItem.LoadingMore(node.id) else items
     }
+
+    /**
+     * What a list with nothing to show leaves in its place. A source can mix kinds of rows, and a
+     * list that shows one kind says nothing about the others: "empty" is about the whole source.
+     */
+    private fun withoutRows(
+        node: Node.Component,
+        state: SourceState,
+        whenEmpty: WhenEmpty,
+        message: String,
+        actionLabel: String? = null,
+    ): List<GridItem> = when {
+        whenEmpty == WhenEmpty.Hide || state.rows.isNotEmpty() -> emptyList()
+        state.isInitialLoading -> listOf(GridItem.Loading(node.id))
+        state.error != null -> listOf(GridItem.Failure(node.id, state.error!!))
+        else -> listOf(GridItem.Empty(node.id, message, actionLabel))
+    }
+
+    /** Up to [maxItems] rows of one kind; all of them when the list pages and its source has no other kind. */
+    private fun <T : Row> SourceState.limited(own: List<T>, paginate: Boolean, maxItems: Int): List<T> =
+        if (paginate && own.size == rows.size) own else own.take(maxItems)
+
+    /** The spinner at the end belongs to the list the new rows will join. */
+    private fun SourceState.loadingMore(node: Node.Component, own: List<Row>, paginate: Boolean): List<GridItem> =
+        if (paginate && isLoadingMore && own.size == rows.size) listOf(GridItem.LoadingMore(node.id)) else emptyList()
 
     /** The clock date headings are measured against; tests replace it. */
     internal var clock: () -> Long = System::currentTimeMillis
@@ -405,22 +435,24 @@ object ScreenLayout {
         if (state.idle) return emptyList()
         val spec = ChannelListSpec.of(node)
         val actions = node.itemActionSpecs()
-        val rows = state.rows.filterIsInstance<Row.Channel>().take(spec.maxItems)
-        if (rows.isEmpty()) {
-            if (spec.whenEmpty == WhenEmpty.Hide) return emptyList()
-            return listOf(
-                when {
-                    state.isInitialLoading -> GridItem.Loading(node.id)
-                    state.error != null -> GridItem.Failure(node.id, state.error!!)
-                    else -> GridItem.Empty(node.id, spec.emptyMessage, null)
-                },
-            )
-        }
+        val own = state.rows.filterIsInstance<Row.Channel>()
+        val rows = state.limited(own, spec.paginate, spec.maxItems)
+        if (rows.isEmpty()) return withoutRows(node, state, spec.whenEmpty, spec.emptyMessage)
         return if (spec.layout == ListLayout.Carousel) {
             listOf(GridItem.ChannelCarousel(node.id, rows, spec, actions))
         } else {
-            rows.map { GridItem.Channel(node.id, it, spec, actions) }
+            rows.map { GridItem.Channel(node.id, it, spec, actions) } + state.loadingMore(node, own, spec.paginate)
         }
+    }
+
+    private fun playlistList(node: Node.Component, state: SourceState): List<GridItem> {
+        if (state.idle) return emptyList()
+        val spec = PlaylistListSpec.of(node)
+        val actions = node.itemActionSpecs()
+        val own = state.rows.filterIsInstance<Row.Playlist>()
+        val rows = state.limited(own, spec.paginate, spec.maxItems)
+        if (rows.isEmpty()) return withoutRows(node, state, spec.whenEmpty, spec.emptyMessage)
+        return rows.map { GridItem.Playlist(node.id, it, spec, actions) } + state.loadingMore(node, own, spec.paginate)
     }
 
     private fun collectionList(node: Node.Component, state: SourceState): List<GridItem> {
@@ -428,16 +460,7 @@ object ScreenLayout {
         val spec = CollectionListSpec.of(node)
         val actions = node.itemActionSpecs()
         val rows = state.rows.filterIsInstance<Row.Collection>().take(spec.maxItems)
-        if (rows.isEmpty()) {
-            if (spec.whenEmpty == WhenEmpty.Hide) return emptyList()
-            return listOf(
-                when {
-                    state.isInitialLoading -> GridItem.Loading(node.id)
-                    state.error != null -> GridItem.Failure(node.id, state.error!!)
-                    else -> GridItem.Empty(node.id, spec.emptyMessage, null)
-                },
-            )
-        }
+        if (rows.isEmpty()) return withoutRows(node, state, spec.whenEmpty, spec.emptyMessage)
         val span = if (spec.layout == com.morphix.runtime.definition.CollectionListLayout.Grid) {
             GRID_TRACKS / spec.columns.coerceIn(1, 4)
         } else {
@@ -468,6 +491,12 @@ object ScreenLayout {
                     val spec = ChannelListSpec.of(node)
                     spec.whenEmpty == WhenEmpty.Hide &&
                         sources[node.id]?.rows.orEmpty().none { it is Row.Channel }
+                }
+
+                ComponentNames.PLAYLIST_LIST -> {
+                    val spec = PlaylistListSpec.of(node)
+                    spec.whenEmpty == WhenEmpty.Hide &&
+                        sources[node.id]?.rows.orEmpty().none { it is Row.Playlist }
                 }
 
                 ComponentNames.COLLECTION_LIST -> {
@@ -511,6 +540,7 @@ object ScreenLayout {
             val hides = when (node.component) {
                 ComponentNames.VIDEO_LIST -> VideoListSpec.of(node).whenEmpty == WhenEmpty.Hide
                 ComponentNames.CHANNEL_LIST -> ChannelListSpec.of(node).whenEmpty == WhenEmpty.Hide
+                ComponentNames.PLAYLIST_LIST -> PlaylistListSpec.of(node).whenEmpty == WhenEmpty.Hide
                 ComponentNames.COLLECTION_LIST -> CollectionListSpec.of(node).whenEmpty == WhenEmpty.Hide
                 ComponentNames.DAY_BARS -> true
                 else -> false
@@ -522,15 +552,19 @@ object ScreenLayout {
     private fun Node.contains(target: Node): Boolean =
         this == target || (this is Node.Container && children.any { it.contains(target) })
 
+    /**
+     * The list whose end loads more. Lists of different rows may page over one source; the last of them stands for
+     * all, because it is the one nearest the end of the screen.
+     */
     private fun Node.paginatingList(): Node.Component? {
         var found: Node.Component? = null
         fun visit(node: Node, flattenable: Boolean) {
             when (node) {
-                is Node.Component -> if (found == null && flattenable &&
-                    node.component == ComponentNames.VIDEO_LIST
+                is Node.Component -> if (flattenable &&
+                    found.let { it == null || (it.component != node.component && it.data == node.data) }
                 ) {
-                    val spec = VideoListSpec.of(node)
-                    if (spec.paginate && spec.layout != ListLayout.Carousel) found = node
+                    val layout = node.pagingLayout()
+                    if (layout != null && layout != ListLayout.Carousel) found = node
                 }
 
                 is Node.Container -> node.children.forEach {

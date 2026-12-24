@@ -78,6 +78,7 @@ data class ContainerDescriptor(
 object ComponentNames {
     const val VIDEO_LIST = "VideoList"
     const val CHANNEL_LIST = "ChannelList"
+    const val PLAYLIST_LIST = "PlaylistList"
     const val COLLECTION_LIST = "CollectionList"
     const val COLLECTION_PROGRESS = "CollectionProgress"
     const val STAT = "Stat"
@@ -116,6 +117,15 @@ object Refs {
         "item.channelUrl",
         "item.name",
         "item.title"
+    )
+
+    val playlistItem: Set<String> = setOf(
+        "item.id",
+        "item.url",
+        "item.title",
+        "item.name",
+        "item.channelName",
+        "item.channelUrl"
     )
 
     val collectionItem: Set<String> = setOf(
@@ -192,7 +202,7 @@ object ComponentRegistry {
             bool(
                 "paginate",
                 false,
-                "Load more rows when scrolled to the end. At most one list per screen (per tab on a tabs screen), only under column/section."
+                "Load more rows when scrolled to the end. At most one list per screen (per tab on a tabs screen), or several over one data source; only under column/section."
             ),
             enum("whenEmpty", listOf("hide", "message"), "hide", "With no rows: render nothing, or show emptyMessage."),
             PropDescriptor(
@@ -225,12 +235,21 @@ object ComponentRegistry {
         )
     )
 
+    /** For a list whose source can mix it with other rows, as search does. */
+    private val paginateAlone = bool(
+        "paginate",
+        false,
+        "When the source returns only these rows (search with one kind), show them all and load more at the " +
+            "end; with other rows between them maxItems still counts. Several lists over one data source may set it."
+    )
+
     val channelList = ComponentDescriptor(
         name = ComponentNames.CHANNEL_LIST,
         description = "Channels from a data source as a list or a horizontal carousel.",
         props = listOf(
             enum("layout", listOf("list", "carousel"), "list", "list stacks channel rows, carousel scrolls one row sideways."),
-            bool("showSubscriberCount", true, "Subscriber count under the name.")
+            bool("showSubscriberCount", true, "Subscriber count under the name."),
+            paginateAlone
         ) + emptyProps(),
         rowTypes = setOf(RowType.Channel),
         requiresData = true,
@@ -240,6 +259,25 @@ object ComponentRegistry {
             args = buildJsonObject { put("url", buildJsonObject { put("ref", "item.url") }) }
         ),
         itemRefs = Refs.channelItem,
+        itemActions = true
+    )
+
+    val playlistList = ComponentDescriptor(
+        name = ComponentNames.PLAYLIST_LIST,
+        description = "YouTube playlists as rows: picture, title, channel and number of videos. From search " +
+            "or a channel's playlists tab. The user's own lists are CollectionList.",
+        props = listOf(
+            bool("showChannelName", true, "Channel name under the title."),
+            paginateAlone
+        ) + emptyProps(),
+        rowTypes = setOf(RowType.Playlist),
+        requiresData = true,
+        itemClick = true,
+        defaultItemClick = ActionSpec(
+            action = "openPlaylist",
+            args = buildJsonObject { put("playlist", buildJsonObject { put("ref", "item.id") }) }
+        ),
+        itemRefs = Refs.playlistItem,
         itemActions = true
     )
 
@@ -286,7 +324,7 @@ object ComponentRegistry {
             PropDescriptor("label", PropType.Text(MAX_SECTION_TITLE), JsonPrimitive("Items"), "Caption under the number."),
             enum("icon", listOf("star", "play", "channel", "collection", "list"), "star", "Small icon next to the number.")
         ),
-        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection, RowType.Day),
+        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Playlist, RowType.Collection, RowType.Day),
         requiresData = true
     )
 
@@ -319,7 +357,7 @@ object ComponentRegistry {
             PropDescriptor("message", PropType.Text(MAX_EMPTY_MESSAGE), JsonPrimitive(""), "One or two lines of explanation."),
             PropDescriptor("action", PropType.LabelledAction(), null, "Optional button: {label, action}.")
         ),
-        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Collection, RowType.Day)
+        rowTypes = setOf(RowType.Video, RowType.Channel, RowType.Playlist, RowType.Collection, RowType.Day)
     )
 
     val searchBar = ComponentDescriptor(
@@ -357,7 +395,7 @@ object ComponentRegistry {
     val filterChips = ComponentDescriptor(
         name = ComponentNames.FILTER_CHIPS,
         description = "A row of chips; tapping one writes its value to a screen param, so the screen's " +
-            "data sources rebind (for example search's kind: all, videos or channels).",
+            "data sources rebind (for example search's kind: all, videos, channels or playlists).",
         props = listOf(
             PropDescriptor(
                 "writes",
@@ -409,6 +447,7 @@ object ComponentRegistry {
         listOf(
             videoList,
             channelList,
+            playlistList,
             collectionList,
             collectionProgress,
             stat,

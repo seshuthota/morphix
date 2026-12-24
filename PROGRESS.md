@@ -3,7 +3,7 @@
 Last updated: 2026-12-24 (a better YouTube client: playlists, live, skips, seek pictures, resume, channel tabs)
 Branch: `client-first` (from `phase10`; nothing pushed)
 
-## A better YouTube client (2026-12-24, on `client-first`; not committed yet)
+## A better YouTube client (2026-12-24, on `client-first`)
 
 Fixes for what the phone baseline found, then additions. "Phone" means checked on the vivo with the optimized build.
 
@@ -20,6 +20,9 @@ Fixes for what the phone baseline found, then additions. "Phone" means checked o
   no stall on three openings.
 - "New videos" sits below the tab row. Unit test only: the phone did not offer new videos during the checks.
 - An unavailable video shows YouTube's reason (phone).
+- Opening an unavailable video left the one before it playing behind the error page. It is paused now and waits in the
+  mini player.
+- The Channels chip in search stopped at 3 channels; it shows them all and loads more (phone).
 
 **Added.**
 - The next video is prepared 25 s before the end: 0.24 s between two queued videos (phone); a normal start is about 1.5 s.
@@ -28,10 +31,13 @@ Fixes for what the phone baseline found, then additions. "Phone" means checked o
   longer hide while a finger is on the bar. Downloads and live streams show the time alone.
 - Play on Android's media controls or a headset continues the last unfinished video after the app was closed
   (`onPlaybackResumption`; phone: 2.9 s with the app not running, using a media button command).
-- Videos, Shorts and Live on channel pages: `params.tab` on `channelVideos` (phone). Layouts from before get the chips
-  from Settings, "Shorts and Live on channel pages".
+- Videos, Shorts, Live and Playlists on channel pages: `params.tab` on `channelVideos` (phone).
+- Playlists in search: a chip, and up to two among mixed results (phone). New row type `playlist`, component
+  `PlaylistList` and action `openPlaylist`. Lists of different rows over one source may all set `paginate`; `maxItems`
+  counts only while the source returns other rows too.
+- Layouts from before get the tabs and playlists from Settings, "Playlists, Shorts and Live".
 
-**Not done.** Playlists in search and on channel pages (they need a new row type), a Shorts player, casting, volume
+**Not done.** A Shorts player, casting, volume
 levelling (no loudness data found in the extractor).
 
 

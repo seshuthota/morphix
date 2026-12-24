@@ -210,6 +210,7 @@ private fun EventTab(events: List<String>, onRefreshFeed: () -> Unit) {
 private fun rowKey(row: Row): String = when (row) {
     is Row.Video -> "video_${row.itemIdentity}"
     is Row.Channel -> "channel_${row.id}"
+    is Row.Playlist -> "playlist_${row.id}"
     is Row.Collection -> "collection_${row.id}"
     is Row.Day -> "day_${row.day}"
 }

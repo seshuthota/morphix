@@ -159,12 +159,30 @@ optional, and makes the action fail when it is required.
 |---|---|---|
 | `layout` | list \| carousel | list |
 | `showSubscriberCount` | bool | true |
+| `paginate` | bool | false |
 | `maxItems` | 1–50 | 20 |
 | `whenEmpty` | hide \| message | hide |
 | `emptyMessage` | text ≤200 | "Nothing here yet." |
 
 Default tap opens the channel (`refs`: `item.id`, `item.channelId`, `item.url`, `item.channelUrl`,
 `item.name`).
+
+With `paginate`, a source that returns only channels (search with `kind: channels`) shows them all and
+loads more at the end; among other rows `maxItems` still counts. Lists of different rows over one data
+source may all set it: they load together.
+
+**PlaylistList** — needs `data` (playlist rows: `search`, or `channelVideos` with `tab: playlists`).
+
+| Prop | Type | Default |
+|---|---|---|
+| `showChannelName` | bool | true |
+| `paginate` | bool, as for ChannelList | false |
+| `maxItems` | 1–50 | 20 |
+| `whenEmpty` | hide \| message | hide |
+| `emptyMessage` | text ≤200 | "Nothing here yet." |
+
+Default tap opens the playlist (`openPlaylist`). Refs: `item.id`, `item.url`, `item.title`,
+`item.name`, `item.channelName`, `item.channelUrl`. The user's own lists are `CollectionList`.
 
 **CollectionList** — needs `data` (collection rows).
 
@@ -224,7 +242,7 @@ unsubscribe). The screen's top bar shows the channel's name once it has loaded. 
 
 ### Item actions
 
-`VideoList`, `ChannelList` and `CollectionList` accept `itemActions: [{label, action}]` (at most
+`VideoList`, `ChannelList`, `PlaylistList` and `CollectionList` accept `itemActions: [{label, action}]` (at most
 three, label ≤40). They appear in each card's overflow menu and resolve `item.*` refs from the
 tapped row. Video cards always add the native "Add to collection" entry, and channel rows "Add to
 folder".
@@ -1222,6 +1240,10 @@ collection.
                 {
                   "label": "Channels",
                   "value": "channels"
+                },
+                {
+                  "label": "Playlists",
+                  "value": "playlists"
                 }
               ]
             }
@@ -1248,7 +1270,26 @@ collection.
                 "component": "ChannelList",
                 "props": {
                   "maxItems": 3,
-                  "showSubscriberCount": true
+                  "showSubscriberCount": true,
+                  "paginate": true
+                },
+                "data": "searchResults"
+              }
+            ]
+          },
+          {
+            "type": "container",
+            "id": "search_playlists_section",
+            "kind": "section",
+            "title": "Playlists",
+            "children": [
+              {
+                "type": "component",
+                "id": "search_playlists",
+                "component": "PlaylistList",
+                "props": {
+                  "maxItems": 2,
+                  "paginate": true
                 },
                 "data": "searchResults"
               }
@@ -1317,9 +1358,23 @@ collection.
                 {
                   "label": "Live",
                   "value": "live"
+                },
+                {
+                  "label": "Playlists",
+                  "value": "playlists"
                 }
               ]
             }
+          },
+          {
+            "type": "component",
+            "id": "channel_playlists",
+            "component": "PlaylistList",
+            "props": {
+              "showChannelName": false,
+              "paginate": true
+            },
+            "data": "channelUploads"
           },
           {
             "type": "component",

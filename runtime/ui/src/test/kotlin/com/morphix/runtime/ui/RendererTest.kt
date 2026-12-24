@@ -358,6 +358,22 @@ class RendererTest {
     }
 
     @Test
+    fun `playlist list renders rows and opens a playlist`() {
+        val row = Row.Playlist("PL1", "u", "Rust course", channelName = "Teacher", videoCount = 12)
+        val node = Node.Component("pl", ComponentNames.PLAYLIST_LIST, JsonObject(emptyMap()), data = "src")
+        val clicks = mutableListOf<String>()
+        render(
+            Screen("s", "S", container("root", ContainerKind.Column, node)),
+            mapOf("pl" to SourceState(listOf(row), hasLoaded = true)),
+            RenderActions(onItemClick = { _, r -> clicks += (r as Row.Playlist).id })
+        )
+        compose.onNodeWithText("Teacher").assertIsDisplayed()
+        compose.onNodeWithText("12 videos").assertIsDisplayed()
+        compose.onNodeWithText("Rust course").performClick()
+        assertEquals(listOf("PL1"), clicks)
+    }
+
+    @Test
     fun `collection list shows counts and progress`() {
         val row = Row.Collection(id = "c1", name = "Kotlin course", itemCount = 4, completedCount = 2)
         val screen =

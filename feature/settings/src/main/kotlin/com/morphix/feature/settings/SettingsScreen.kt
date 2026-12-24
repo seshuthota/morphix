@@ -269,7 +269,7 @@ fun SettingsScreen(
                 onRemoveDemoScreens = viewModel::removeDemoScreens,
                 onAddChannelFolders = viewModel::addChannelFolders,
                 onUseLayoutSearchAndChannel = viewModel::useLayoutSearchAndChannel,
-                onAddChannelTabs = viewModel::addChannelTabs
+                onAddBrowse = viewModel::addBrowse
             )
             SuggestionsSection(
                 state = suggestions,
@@ -688,7 +688,7 @@ internal fun ForYouSection(
     onRemoveDemoScreens: () -> Unit = {},
     onAddChannelFolders: () -> Unit = {},
     onUseLayoutSearchAndChannel: () -> Unit = {},
-    onAddChannelTabs: () -> Unit = {}
+    onAddBrowse: () -> Unit = {}
 ) {
     SettingsSection("For you")
     ListItem(
@@ -839,12 +839,14 @@ internal fun ForYouSection(
             modifier = Modifier.testTag("search-channel-upgrade")
         )
     }
-    if (state.channelTabsAvailable) {
+    if (state.browseAvailable) {
         ListItem(
-            headlineContent = { Text("Shorts and Live on channel pages") },
-            supportingContent = { Text("Adds Videos, Shorts and Live to a channel's page. Undo from the ⋮ menu.") },
-            trailingContent = { TextButton(onClick = onAddChannelTabs) { Text("Add") } },
-            modifier = Modifier.testTag("channel-tabs-upgrade")
+            headlineContent = { Text("Playlists, Shorts and Live") },
+            supportingContent = {
+                Text("Adds playlists to search, and Shorts, Live and playlists to channel pages. Undo from the ⋮ menu.")
+            },
+            trailingContent = { TextButton(onClick = onAddBrowse) { Text("Add") } },
+            modifier = Modifier.testTag("browse-upgrade")
         )
     }
     if (state.channelFoldersAvailable) {

@@ -14,7 +14,14 @@ class SearchAndChannelLayoutTest {
     private val search = experience.screen(S.SEARCH)!!
     private val channel = experience.screen(S.CHANNEL)!!
 
-    private fun searchSources(state: SourceState) = listOf(S.SEARCH_CHANNELS, S.SEARCH_VIDEOS, S.SEARCH_EMPTY).associateWith { state }
+    private fun searchSources(state: SourceState) = listOf(
+        S.SEARCH_CHANNELS,
+        S.SEARCH_PLAYLISTS,
+        S.SEARCH_VIDEOS,
+        S.SEARCH_EMPTY
+    ).associateWith {
+        state
+    }
 
     private fun grid(body: ScreenBody): List<GridItem> = (body as ScreenBody.Grid).items
 
@@ -49,6 +56,37 @@ class SearchAndChannelLayoutTest {
 
         val none = grid(ScreenLayout.body(search, searchSources(SourceState(hasLoaded = true))))
         assertTrue(none.any { it is GridItem.Hint && it.title == "No results" })
+    }
+
+    private fun playlist(id: String) = Row.Playlist(id, "u", "List $id")
+
+    @Test
+    fun `mixed results keep channels and playlists short, one kind alone shows and loads all of it`() {
+        val playlists = List(9) { playlist("PL$it") }
+        fun items(rows: List<Row>, more: Boolean = false) =
+            ScreenLayout.body(search, searchSources(SourceState(rows = rows, hasLoaded = true, isLoadingMore = more))) as ScreenBody.Grid
+        assertEquals(2, items(playlists + video("a")).items.count { it is GridItem.Playlist })
+
+        val alone = items(playlists, more = true)
+        assertEquals(9, alone.items.count { it is GridItem.Playlist })
+        assertEquals(1, alone.items.count { it is GridItem.LoadingMore })
+        assertEquals(S.SEARCH_VIDEOS, alone.paginatingNodeId)
+
+        assertEquals(7, items(List(7) { Row.Channel("UC$it", "u", "C$it") }).items.count { it is GridItem.Channel })
+    }
+
+    @Test
+    fun `a channel's playlists tab shows playlists without the empty message of the video list`() {
+        fun items(rows: List<Row>) = ScreenLayout.body(
+            channel,
+            mapOf(
+                S.CHANNEL_HEADER to SourceState(rows = listOf(Row.Channel("UC1", "u", "Chan")), hasLoaded = true),
+                S.CHANNEL_PLAYLISTS to SourceState(rows = rows, hasLoaded = true),
+                S.CHANNEL_VIDEOS to SourceState(rows = rows, hasLoaded = true)
+            )
+        ).let { (it as ScreenBody.Grid).items }
+        assertEquals(listOf("PL1", "PL2"), items(listOf(playlist("PL1"), playlist("PL2"))).drop(2).map { (it as GridItem.Playlist).row.id })
+        assertEquals(1, items(emptyList()).count { it is GridItem.Empty })
     }
 
     @Test
