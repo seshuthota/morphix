@@ -1,5 +1,6 @@
 package com.morphix.runtime.definition
 
+import com.morphix.core.model.VideoSearchOptions
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -52,11 +53,15 @@ class SearchAndChannelTest {
             }
         }
         val gone = setOf(SearchAndChannel.SEARCH_PLAYLISTS_SECTION, SearchAndChannel.CHANNEL_PLAYLISTS) +
-            if (tabs) emptySet() else setOf(SearchAndChannel.CHANNEL_TABS)
+            SearchAndChannel.SEARCH_FILTERS + if (tabs) emptySet() else setOf(SearchAndChannel.CHANNEL_TABS)
+        val filters = VideoSearchOptions.params.keys
         return stock.copy(
             screens = stock.screens.map { screen ->
                 when (screen.id) {
-                    SearchAndChannel.SEARCH -> screen.copy(root = screen.root.without(gone))
+                    SearchAndChannel.SEARCH -> screen.copy(
+                        params = screen.params.filter { it.name !in filters },
+                        root = screen.root.without(gone)
+                    )
 
                     SearchAndChannel.CHANNEL -> screen.copy(
                         params = screen.params.filter { tabs || it.name != SearchAndChannel.TAB_PARAM },
@@ -67,7 +72,11 @@ class SearchAndChannelTest {
                 }
             },
             dataSources = stock.dataSources.mapValues { (name, query) ->
-                if (name == SearchAndChannel.CHANNEL_VIDEOS_SOURCE && !tabs) query.copy(params = query.params - "tab") else query
+                when {
+                    name == SearchAndChannel.CHANNEL_VIDEOS_SOURCE && !tabs -> query.copy(params = query.params - "tab")
+                    name == SearchAndChannel.SEARCH_SOURCE -> query.copy(params = query.params - filters)
+                    else -> query
+                }
             }
         )
     }
@@ -115,6 +124,19 @@ class SearchAndChannelTest {
             )
         )
     )
+
+    @Test
+    fun `showWhen names a param of the screen and its values`() {
+        fun patch(text: String) =
+            Patch(listOf(PatchOp.SetProps("search_length", buildJsonObject { put("showWhen", text) })))
+        val shown = DefinitionPipeline.apply(stock, patch("kind = videos | all")).applied()
+        val spec = FilterChipsSpec.of(shown.findNode("search_length")!!.second as Node.Component)
+        assertTrue(spec.shows(mapOf("kind" to "all")))
+        assertTrue(!spec.shows(mapOf("kind" to "channels")))
+        listOf("kind", "nope=all").forEach { text ->
+            assertTrue(DefinitionErrorCodes.UNKNOWN_SCREEN_PARAM in DefinitionPipeline.apply(stock, patch(text)).rejectedCodes(), text)
+        }
+    }
 
     private fun option(label: String, value: String): JsonObject = buildJsonObject {
         put("label", label)

@@ -1,6 +1,7 @@
 package com.morphix.core.api
 
 import com.morphix.core.model.ChannelTab
+import com.morphix.core.model.VideoSearchOptions
 import kotlinx.serialization.Serializable
 
 /**
@@ -137,6 +138,17 @@ object QueryValidator {
                     "Unknown search kind '$kind'.",
                     "Use all, videos, channels or playlists."
                 )
+            }
+            VideoSearchOptions.params.forEach { (name, allowed) ->
+                val value = query.params[name]
+                if (!value.isNullOrBlank() && value !in allowed) {
+                    errors += error(
+                        QueryErrorCodes.INVALID_PARAM,
+                        "params.$name",
+                        "Unknown search $name '$value'.",
+                        "Use ${allowed.joinToString()}."
+                    )
+                }
             }
         }
 

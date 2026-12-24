@@ -25,6 +25,7 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.TitleStyle
 import com.morphix.core.model.VideoItem
+import com.morphix.core.model.VideoSearchOptions
 import com.morphix.data.local.CollectionRepository
 import com.morphix.data.local.FeedRepository
 import com.morphix.data.local.HistoryRepository
@@ -301,7 +302,11 @@ internal class RemoteQueryRunner(
                 else -> SearchFilter.All
             }
             val text = query.params["text"].orEmpty()
-            PagedRemotePager(videoSource.search(text, filter)) { item ->
+            val options = VideoSearchOptions.of(query.params)
+            // Only videos have a length or a date, so with one of these "all" means videos.
+            val videosOnly = !options.isDefault && (filter == SearchFilter.All || filter == SearchFilter.Videos)
+            val found = if (videosOnly) videoSource.searchVideos(text, options) else videoSource.search(text, filter)
+            PagedRemotePager(found) { item ->
                 when (item) {
                     is SearchResultItem.Video -> RemoteItem.Video(item.item)
                     is SearchResultItem.Channel -> RemoteItem.Channel(item.item)

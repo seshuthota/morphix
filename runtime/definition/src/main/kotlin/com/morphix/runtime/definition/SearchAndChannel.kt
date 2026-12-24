@@ -1,6 +1,7 @@
 package com.morphix.runtime.definition
 
 import com.morphix.core.api.Sources
+import com.morphix.core.model.VideoSearchOptions
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -16,6 +17,7 @@ object SearchAndChannel {
     const val SEARCH_ROOT = "search_root"
     const val SEARCH_BAR = "search_bar"
     const val SEARCH_KIND = "search_kind"
+    const val SEARCH_FILTERS = "search_filters"
     const val SEARCH_CHANNELS_SECTION = "search_channels_section"
     const val SEARCH_CHANNELS = "search_channels"
     const val SEARCH_PLAYLISTS_SECTION = "search_playlists_section"
@@ -39,7 +41,7 @@ object SearchAndChannel {
     const val TAB_PARAM = "tab"
 
     const val UPGRADE_SUMMARY = "Search and channel pages from the layout"
-    const val BROWSE_UPGRADE_SUMMARY = "Playlists in search; Shorts, Live and playlists on channel pages"
+    const val BROWSE_UPGRADE_SUMMARY = "Filters and playlists in search; Shorts, Live and playlists on channel pages"
 
     private fun ref(param: String): JsonObject = buildJsonObject { put("ref", "${ScreenParamRefs.PREFIX}$param") }
 
@@ -47,7 +49,7 @@ object SearchAndChannel {
         get() = linkedMapOf(
             SEARCH_SOURCE to QuerySpec(
                 Sources.SEARCH,
-                params = mapOf("text" to ref(QUERY_PARAM), "kind" to ref(KIND_PARAM)),
+                params = mapOf("text" to ref(QUERY_PARAM), "kind" to ref(KIND_PARAM)) + filterRefs,
                 limit = 20
             ),
             CHANNEL_SOURCE to QuerySpec(Sources.CHANNEL, params = mapOf("channel" to ref(CHANNEL_PARAM)), limit = 1),
@@ -61,7 +63,7 @@ object SearchAndChannel {
     fun searchScreen(): Screen = Screen(
         id = SEARCH,
         title = "Search",
-        params = listOf(ScreenParam(QUERY_PARAM, default = ""), ScreenParam(KIND_PARAM, default = "all")),
+        params = listOf(ScreenParam(QUERY_PARAM, default = ""), ScreenParam(KIND_PARAM, default = "all")) + filterParams,
         root = Node.Container(
             id = SEARCH_ROOT,
             kind = ContainerKind.Column,
@@ -84,6 +86,7 @@ object SearchAndChannel {
                         put("options", options("All" to "all", "Videos" to "videos", "Channels" to "channels", PLAYLISTS_CHIP))
                     }
                 ),
+                searchFilters(),
                 Node.Component(
                     id = SEARCH_EMPTY,
                     component = ComponentNames.EMPTY_HINT,
@@ -129,6 +132,47 @@ object SearchAndChannel {
                 )
             )
         )
+    )
+
+    private val filterRefs: Map<String, JsonObject> get() = VideoSearchOptions.params.keys.associateWith { ref(it) }
+
+    private val filterParams = VideoSearchOptions.params.map { (name, values) -> ScreenParam(name, default = values.first()) }
+
+    /** Date, length and order side by side. YouTube applies them to videos only. */
+    private fun searchFilters() = Node.Container(
+        id = SEARCH_FILTERS,
+        kind = ContainerKind.Row,
+        children = listOf(
+            filterMenu(
+                VideoSearchOptions.UPLOADED,
+                "Date",
+                "Any date" to "any",
+                "Today" to "today",
+                "This week" to "week",
+                "This month" to "month",
+                "This year" to "year"
+            ),
+            filterMenu(
+                VideoSearchOptions.LENGTH,
+                "Length",
+                "Any length" to "any",
+                "Under 4 min" to "short",
+                "4 to 20 min" to "medium",
+                "Over 20 min" to "long"
+            ),
+            filterMenu(VideoSearchOptions.ORDER, "Sort", "Relevance" to "relevance", "Most viewed" to "views")
+        )
+    )
+
+    private fun filterMenu(param: String, name: String, vararg choices: Pair<String, String>) = Node.Component(
+        id = "search_$param",
+        component = ComponentNames.FILTER_CHIPS,
+        props = buildJsonObject {
+            put("writes", param)
+            put("menu", name)
+            put("showWhen", "$KIND_PARAM=all|videos")
+            put("options", options(*choices))
+        }
     )
 
     /** A few among mixed results, all of them under the Playlists chip. */
@@ -231,12 +275,13 @@ object SearchAndChannel {
     }
 
     /**
-     * Brings a saved search and channel page up to date: tabs on the channel page, and playlists in
-     * both. A part whose page was changed so that it has no clear place is left out; null when
+     * Brings a saved search and channel page up to date: filters in search, tabs on the channel page,
+     * and playlists in both. A part whose page was changed so that it has no clear place is left out; null when
      * nothing is left to add.
      */
     fun browse(experience: Experience): Patch? {
-        val ops = channelTabs(experience) + channelPlaylistOps(experience) + searchPlaylistOps(experience)
+        val ops = channelTabs(experience) + channelPlaylistOps(experience) + searchPlaylistOps(experience) +
+            searchFilterOps(experience)
         return if (ops.isEmpty()) null else Patch(ops)
     }
 
@@ -268,6 +313,27 @@ object SearchAndChannel {
         }
         val chips = tabs.withPlaylistsChip(TAB_PARAM) ?: return emptyList()
         return listOf(chips, PatchOp.Insert(root.id, channelPlaylists(), root.children.indexOfFirst { it.id == list }))
+    }
+
+    /** Right under the kind chips, whose param the filters look at. */
+    private fun searchFilterOps(experience: Experience): List<PatchOp> {
+        val screen = experience.screen(SEARCH) ?: return emptyList()
+        val source = experience.dataSources[SEARCH_SOURCE]?.takeIf { it.source == Sources.SEARCH } ?: return emptyList()
+        val names = VideoSearchOptions.params.keys
+        if (names.any { it in source.params } || screen.params.any { it.name in names }) return emptyList()
+        if (screen.params.none { it.name == KIND_PARAM } ||
+            searchFilters().allIds().any { experience.findNode(it) != null }
+        ) {
+            return emptyList()
+        }
+        val root = screen.root as? Node.Container ?: return emptyList()
+        val index = root.children.indexOfFirst { it.id == SEARCH_KIND }
+        if (index < 0) return emptyList()
+        return listOf(
+            PatchOp.SetScreenParams(SEARCH, screen.params + filterParams),
+            PatchOp.SetDataSource(SEARCH_SOURCE, source.copy(params = source.params + filterRefs)),
+            PatchOp.Insert(root.id, searchFilters(), index + 1)
+        )
     }
 
     private fun searchPlaylistOps(experience: Experience): List<PatchOp> {

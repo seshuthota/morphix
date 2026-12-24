@@ -121,11 +121,27 @@ data class SearchBarSpec(
 
 data class Choice(val label: String, val value: String)
 
-data class FilterChipsSpec(val writes: String?, val options: List<Choice>) {
+data class FilterChipsSpec(
+    val writes: String?,
+    val options: List<Choice>,
+    /** The name on a single chip that opens [options] as a menu; blank for a row of chips. */
+    val menu: String = "",
+    /** The param to look at and the values it may have; null shows the chips always. */
+    val showWhen: Pair<String, List<String>>? = null
+) {
+    fun shows(params: Map<String, String>): Boolean = showWhen == null || params[showWhen.first] in showWhen.second
+
     companion object {
         fun of(node: Node.Component): FilterChipsSpec {
             val p = PropReader(node, ComponentRegistry.filterChips)
-            return FilterChipsSpec(p.string("writes").takeIf { it.isNotBlank() }, p.choices("options"))
+            return FilterChipsSpec(
+                p.string("writes").takeIf { it.isNotBlank() },
+                p.choices("options"),
+                p.string("menu").trim(),
+                p.string("showWhen").takeIf { it.isNotBlank() }?.let { text ->
+                    text.substringBefore('=').trim() to text.substringAfter('=', "").split('|').map { it.trim() }.filter { it.isNotEmpty() }
+                }
+            )
         }
     }
 }

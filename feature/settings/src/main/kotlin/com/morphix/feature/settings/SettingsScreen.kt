@@ -841,9 +841,9 @@ internal fun ForYouSection(
     }
     if (state.browseAvailable) {
         ListItem(
-            headlineContent = { Text("Playlists, Shorts and Live") },
+            headlineContent = { Text("Search filters, playlists, Shorts and Live") },
             supportingContent = {
-                Text("Adds playlists to search, and Shorts, Live and playlists to channel pages. Undo from the ⋮ menu.")
+                Text("Adds filters and playlists to search, and Shorts, Live and playlists to channel pages. Undo from the ⋮ menu.")
             },
             trailingContent = { TextButton(onClick = onAddBrowse) { Text("Add") } },
             modifier = Modifier.testTag("browse-upgrade")

@@ -405,14 +405,14 @@ class Agent(
               standard|compact|large|tile|feed. Components: VideoList, ChannelList, PlaylistList,
               CollectionList, CollectionProgress, Stat, DayBars, Button, EmptyHint, SearchBar, FilterChips, ChannelHeader,
               Text, Spacer.
-            - Watch time per day, streaks, top channels (scope sources).
+            - Watch time, streaks, top channels (scope sources).
             - Tabs; content rules (hide Shorts, block keywords or channels, minimum length); video
               screen sections, speed and double-tap seek.
             - For you: more, less or one in N of something; lists following the user (scope feed).
             - Modes: theme, sections, autoplay by hour, day, network (scope modes).
-            - Workflows: an event runs actions, if the video, hour or network fits (scope events).
-            - A topic space with one add_space op: a tab to learn or follow a topic, and its
-              collection. A list of videos the user already has (unfinished, short, from history) is
+            - Workflows: an event runs actions if video, hour or network fit (scope events).
+            - A topic space with one add_space op: a tab to learn or follow a topic, with a
+              collection. A list of videos the user has (unfinished, short, history) is
               a data source with filters instead, not a space.
             - Actions to confirm: collections (also folders of channels), player, downloads, settings
               (skip, community, picture, autoplay, pause).

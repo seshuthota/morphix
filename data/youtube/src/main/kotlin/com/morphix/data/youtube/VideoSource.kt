@@ -15,6 +15,7 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoItem
+import com.morphix.core.model.VideoSearchOptions
 
 /**
  * The only surface the app uses to talk to YouTube. No extractor type appears in this interface.
@@ -24,6 +25,10 @@ import com.morphix.core.model.VideoItem
  */
 interface VideoSource {
     suspend fun search(query: String, filter: SearchFilter = SearchFilter.All): PagedResult<SearchResultItem>
+
+    /** Videos only, narrowed or ordered by YouTube. */
+    suspend fun searchVideos(query: String, options: VideoSearchOptions): PagedResult<SearchResultItem> =
+        search(query, SearchFilter.Videos)
 
     suspend fun suggestions(query: String): List<String>
 

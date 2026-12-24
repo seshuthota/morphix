@@ -30,7 +30,7 @@ class SearchAndChannelLayoutTest {
     @Test
     fun `before any search only the field and the chips show`() {
         val items = grid(ScreenLayout.body(search, searchSources(SourceState(hasLoaded = true, idle = true))))
-        assertEquals(listOf("leaf:${S.SEARCH_BAR}", "leaf:${S.SEARCH_KIND}"), items.map { it.key })
+        assertEquals(listOf(S.SEARCH_BAR, S.SEARCH_KIND, S.SEARCH_FILTERS), items.map { it.key.toString().substringAfter(':') })
     }
 
     @Test

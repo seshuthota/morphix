@@ -42,8 +42,10 @@ import com.morphix.core.api.Row as DataRow
 import com.morphix.core.designsystem.component.ChannelHeader
 import com.morphix.core.designsystem.component.ChannelHeaderProps
 import com.morphix.core.designsystem.component.FilterChipRow
+import com.morphix.core.designsystem.component.FilterMenuChip
 import com.morphix.core.model.ChannelSummary
 import com.morphix.runtime.definition.ChannelHeaderSpec
+import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.FilterChipsSpec
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.SearchBarSpec
@@ -210,12 +212,34 @@ private fun SearchSuggestions(nodeId: String, text: String, assist: SearchAssist
     }
 }
 
+internal fun Node.isFilterMenu(): Boolean =
+    this is Node.Component && component == ComponentNames.FILTER_CHIPS && FilterChipsSpec.of(this).menu.isNotEmpty()
+
+@Composable
+internal fun FilterMenu(node: Node.Component, spec: FilterChipsSpec, actions: RenderActions, modifier: Modifier = Modifier) {
+    val writes = spec.writes ?: return
+    val params = LocalScreenParams.current
+    if (spec.options.isEmpty() || !spec.shows(params)) return
+    FilterMenuChip(
+        name = spec.menu,
+        labels = spec.options.map { it.label },
+        selectedIndex = spec.options.indexOfFirst { it.value == params[writes] }.coerceAtLeast(0),
+        onSelect = { index -> actions.onParam(writes, spec.options[index].value) },
+        modifier = modifier.testTag("chips:${node.id}")
+    )
+}
+
 @Composable
 internal fun FilterChipsField(node: Node.Component, spec: FilterChipsSpec, actions: RenderActions, modifier: Modifier) {
     val writes = spec.writes ?: return
     if (spec.options.isEmpty()) return
     val current = LocalScreenParams.current[writes]
+    if (!spec.shows(LocalScreenParams.current)) return
     val selected = spec.options.indexOfFirst { it.value == current }
+    if (spec.menu.isNotEmpty()) {
+        FilterMenu(node, spec, actions, modifier.padding(horizontal = Gutter))
+        return
+    }
     FilterChipRow(
         labels = spec.options.map { it.label },
         selectedIndex = selected,

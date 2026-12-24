@@ -408,6 +408,18 @@ object ComponentRegistry {
                 PropType.Choices(2, 8, MAX_CHIP_LABEL, MAX_CHIP_VALUE),
                 null,
                 "2 to 8 chips: [{\"label\": \"Videos\", \"value\": \"videos\"}, ...]."
+            ),
+            PropDescriptor(
+                "menu",
+                PropType.Text(MAX_CHIP_LABEL),
+                JsonPrimitive(""),
+                "With a name such as Date: one chip that opens the options as a menu. The first option means no choice."
+            ),
+            PropDescriptor(
+                "showWhen",
+                PropType.Text(80),
+                JsonPrimitive(""),
+                "Only show while another screen param has one of these values: \"kind=all|videos\"."
             )
         ),
         requiredProps = setOf("writes", "options")

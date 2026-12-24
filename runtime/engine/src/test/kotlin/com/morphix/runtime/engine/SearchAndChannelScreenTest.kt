@@ -36,14 +36,18 @@ class SearchAndChannelScreenTest {
         controller.setParam(SearchAndChannel.QUERY_PARAM, "kotlin")
         val searches = core.observed.filter { it.source == Sources.SEARCH }
         assertEquals(1, searches.size, "the channel and video lists share one handle")
-        assertEquals(mapOf("text" to "kotlin", "kind" to "all"), searches.single().params)
+        val unfiltered = mapOf("uploaded" to "any", "length" to "any", "order" to "relevance")
+        assertEquals(mapOf("text" to "kotlin", "kind" to "all") + unfiltered, searches.single().params)
         assertEquals(
-            mapOf(SearchAndChannel.QUERY_PARAM to "kotlin", SearchAndChannel.KIND_PARAM to "all"),
+            mapOf(SearchAndChannel.QUERY_PARAM to "kotlin", SearchAndChannel.KIND_PARAM to "all") + unfiltered,
             controller.snapshot.value.params
         )
 
         controller.setParam(SearchAndChannel.KIND_PARAM, "videos")
         assertEquals("videos", core.observed.last { it.source == Sources.SEARCH }.params["kind"])
+
+        controller.setParam("length", "long")
+        assertEquals("long", core.observed.last { it.source == Sources.SEARCH }.params["length"])
 
         // Clearing the text goes back to idle.
         controller.setParam(SearchAndChannel.QUERY_PARAM, "")

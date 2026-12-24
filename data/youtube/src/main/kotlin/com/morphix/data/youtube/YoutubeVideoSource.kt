@@ -16,6 +16,7 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.VideoItem
+import com.morphix.core.model.VideoSearchOptions
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -79,6 +80,15 @@ class YoutubeVideoSource @Inject constructor(private val initializer: NewPipeIni
         val extractor = service.getSearchExtractor(query, listOf(contentFilter), "")
         extractor.fetchPage()
         searchSlice(extractor, extractor.initialPage)
+    }
+
+    /** The extractor has no way to pass these on, so the first page is asked for here; it reads the rest. */
+    override suspend fun searchVideos(query: String, options: VideoSearchOptions): PagedResult<SearchResultItem> {
+        if (options.isDefault) return search(query, SearchFilter.Videos)
+        return guarded {
+            val extractor = service.getSearchExtractor(query, listOf("videos"), "")
+            searchSlice(extractor, FilteredSearch.firstPage(extractor, query, options))
+        }
     }
 
     private fun searchSlice(

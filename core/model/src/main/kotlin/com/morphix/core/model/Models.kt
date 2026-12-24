@@ -44,6 +44,44 @@ sealed interface SearchResultItem {
 
 enum class SearchFilter { All, Videos, Channels, Playlists }
 
+/**
+ * What YouTube itself can narrow a video search by. It answers "newest first" with the usual order
+ * (checked 2026-12), so there is no such [Order]; [Uploaded] is the way to recent videos.
+ */
+data class VideoSearchOptions(
+    val uploaded: Uploaded = Uploaded.Any,
+    val length: Length = Length.Any,
+    val order: Order = Order.Relevance,
+) {
+    val isDefault: Boolean get() = this == VideoSearchOptions()
+
+    enum class Uploaded(val id: String) { Any("any"), Today("today"), Week("week"), Month("month"), Year("year") }
+
+    /** Under 4 minutes, 4 to 20, over 20. */
+    enum class Length(val id: String) { Any("any"), Short("short"), Medium("medium"), Long("long") }
+
+    enum class Order(val id: String) { Relevance("relevance"), Views("views") }
+
+    companion object {
+        const val UPLOADED = "uploaded"
+        const val LENGTH = "length"
+        const val ORDER = "order"
+
+        /** Each param and the values it takes, its default first. */
+        val params: Map<String, List<String>> = mapOf(
+            UPLOADED to Uploaded.entries.map { it.id },
+            LENGTH to Length.entries.map { it.id },
+            ORDER to Order.entries.map { it.id },
+        )
+
+        fun of(params: Map<String, String>) = VideoSearchOptions(
+            uploaded = Uploaded.entries.firstOrNull { it.id == params[UPLOADED] } ?: Uploaded.Any,
+            length = Length.entries.firstOrNull { it.id == params[LENGTH] } ?: Length.Any,
+            order = Order.entries.firstOrNull { it.id == params[ORDER] } ?: Order.Relevance,
+        )
+    }
+}
+
 /** How a stream must be delivered to ExoPlayer. */
 enum class Delivery { Progressive, Dash, Hls }
 

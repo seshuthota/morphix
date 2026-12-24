@@ -1,6 +1,7 @@
 package com.morphix.core.api
 
 import com.morphix.core.model.SponsorSegments
+import com.morphix.core.model.VideoSearchOptions
 import kotlinx.serialization.Serializable
 
 /** One filter a source accepts, with the one-line description the agent will read. */
@@ -231,11 +232,12 @@ private fun defaultSources(): List<SourceCapability> = listOf(
         kind = SourceKind.Remote,
         rowTypes = listOf(RowType.Video, RowType.Channel, RowType.Playlist),
         requiredParams = listOf("text"),
-        optionalParams = listOf("kind"),
+        optionalParams = listOf("kind") + VideoSearchOptions.params.keys,
         filters = remoteVideoFilters(includeUploadedWithinDays = false),
         maxLimit = 50,
         description = "YouTube search. Optional params.kind: all (default), videos, channels or playlists. " +
-            "Filters apply to videos. Post-filtered page by page; up to 50 rows per page; no sort.",
+            "For videos also params.uploaded (today, week, month, year), params.length (short under 4 min, medium, " +
+            "long over 20) and params.order (relevance, views). Filters apply to videos. Post-filtered page by page; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
         name = Sources.CHANNEL_VIDEOS,

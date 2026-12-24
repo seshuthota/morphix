@@ -36,6 +36,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.newpipe.extractor)
+    implementation(libs.nanojson)
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.hilt.android)

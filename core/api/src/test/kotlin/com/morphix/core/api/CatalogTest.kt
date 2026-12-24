@@ -23,7 +23,7 @@ class CatalogTest {
         assertEquals(SourceKind.Remote, search.kind)
         assertEquals(50, search.maxLimit)
         assertEquals(listOf("text"), search.requiredParams)
-        assertEquals(listOf("kind"), search.optionalParams)
+        assertEquals(listOf("kind", "uploaded", "length", "order"), search.optionalParams)
         assertTrue(search.filters.none { it.name == "uploadedWithinDays" })
 
         assertEquals(listOf("collectionId"), catalog.source(Sources.COLLECTION)!!.requiredParams)

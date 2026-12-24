@@ -744,6 +744,15 @@ object ExperienceValidator {
                     ComponentNames.FILTER_CHIPS -> FilterChipsSpec.of(node).writes
                     else -> null
                 }
+                val showWhen = if (node.component == ComponentNames.FILTER_CHIPS) FilterChipsSpec.of(node).showWhen else null
+                if (showWhen != null && (screen.param(showWhen.first) == null || showWhen.second.isEmpty())) {
+                    add(
+                        Codes.UNKNOWN_SCREEN_PARAM,
+                        node.id,
+                        "showWhen must name a param of screen '${screen.id}' and its values.",
+                        "Write it as \"param=value|value\"."
+                    )
+                }
                 writes?.let { name ->
                     val label = node.component
                     val param = screen.param(name)

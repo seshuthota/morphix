@@ -229,7 +229,11 @@ usage log.
 **FilterChips** — a chip row writing a screen param. Props (both **required**): `writes` (a
 defaulted optional param, as for SearchBar) and `options`: 2–8 `{label ≤20, value ≤40}` with
 distinct values. The chip whose value equals the param is selected; tapping one rebinds the
-screen's sources.
+screen's sources. `menu` (a name, ≤20) shows one chip that opens the options as a menu instead; its
+first option means no choice. `showWhen` (`"kind=all|videos"`) hides the chips while another param of
+the screen has a different value. Search uses three menus in a row for the `search` source's
+`uploaded` (any \| today \| week \| month \| year), `length` (any \| short \| medium \| long) and
+`order` (relevance \| views); YouTube applies them to videos only, so with one set `kind` all means videos.
 
 **ChannelHeader** — requires `data` producing channel rows (the `channel` source); shows the first
 row's banner, avatar, name, subscriber count and a Subscribe / Subscribed button (subscribe,
@@ -674,6 +678,15 @@ collection.
         },
         "kind": {
           "ref": "screen.param.kind"
+        },
+        "uploaded": {
+          "ref": "screen.param.uploaded"
+        },
+        "length": {
+          "ref": "screen.param.length"
+        },
+        "order": {
+          "ref": "screen.param.order"
         }
       }
     },
@@ -1250,6 +1263,93 @@ collection.
             }
           },
           {
+            "type": "container",
+            "id": "search_filters",
+            "kind": "row",
+            "children": [
+              {
+                "type": "component",
+                "id": "search_uploaded",
+                "component": "FilterChips",
+                "props": {
+                  "writes": "uploaded",
+                  "menu": "Date",
+                  "showWhen": "kind=all|videos",
+                  "options": [
+                    {
+                      "label": "Any date",
+                      "value": "any"
+                    },
+                    {
+                      "label": "Today",
+                      "value": "today"
+                    },
+                    {
+                      "label": "This week",
+                      "value": "week"
+                    },
+                    {
+                      "label": "This month",
+                      "value": "month"
+                    },
+                    {
+                      "label": "This year",
+                      "value": "year"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "component",
+                "id": "search_length",
+                "component": "FilterChips",
+                "props": {
+                  "writes": "length",
+                  "menu": "Length",
+                  "showWhen": "kind=all|videos",
+                  "options": [
+                    {
+                      "label": "Any length",
+                      "value": "any"
+                    },
+                    {
+                      "label": "Under 4 min",
+                      "value": "short"
+                    },
+                    {
+                      "label": "4 to 20 min",
+                      "value": "medium"
+                    },
+                    {
+                      "label": "Over 20 min",
+                      "value": "long"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "component",
+                "id": "search_order",
+                "component": "FilterChips",
+                "props": {
+                  "writes": "order",
+                  "menu": "Sort",
+                  "showWhen": "kind=all|videos",
+                  "options": [
+                    {
+                      "label": "Relevance",
+                      "value": "relevance"
+                    },
+                    {
+                      "label": "Most viewed",
+                      "value": "views"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
             "type": "component",
             "id": "search_empty",
             "component": "EmptyHint",
@@ -1324,6 +1424,18 @@ collection.
         {
           "name": "kind",
           "default": "all"
+        },
+        {
+          "name": "uploaded",
+          "default": "any"
+        },
+        {
+          "name": "length",
+          "default": "any"
+        },
+        {
+          "name": "order",
+          "default": "relevance"
         }
       ]
     },

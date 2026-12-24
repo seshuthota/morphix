@@ -38,7 +38,10 @@ Fixes for what the phone baseline found, then additions. "Phone" means checked o
   `PlaylistList` and action `openPlaylist`. Lists of different rows over one source may all set `paginate`; `maxItems`
   counts only while the source returns other rows too.
 - Layouts from before get the tabs and playlists from Settings, "Playlists, Shorts and Live".
-
+- Search filters: Date, Length and Sort (most viewed) under the chips, for videos. `uploaded`, `length` and `order` on the
+  `search` source; `FilterChips` gained `menu` and `showWhen`. The extractor cannot pass these on, so `FilteredSearch` asks
+  for the first page. YouTube ignores "newest first" (checked 2026-12-24), so it is not offered. Live check on the PC,
+  not on the phone. Saved layouts get them from Settings, "Search filters, playlists, Shorts and Live".
 - Shorts player (`ShortsScreen`): full screen, swipe up for the next. It goes through the Shorts of the list the first was
   opened from, then on with the channel of the last one. A Short repeats, comments load when opened, and nothing goes on
   in the mini player afterwards. `player.shortsPlayer` false opens Shorts like other videos; the Assistant can set it.

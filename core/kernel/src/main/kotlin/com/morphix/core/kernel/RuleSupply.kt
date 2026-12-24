@@ -8,6 +8,7 @@ import com.morphix.core.model.ChannelTab
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.VideoItem
+import com.morphix.core.model.VideoSearchOptions
 import com.morphix.data.local.SubscriptionRepository
 import com.morphix.data.youtube.VideoSource
 import kotlinx.coroutines.async
@@ -57,7 +58,7 @@ internal class RuleSupply(private val videoSource: VideoSource, private val subs
             videoSource.channelTab(url, ChannelTab.of(source.params["tab"]) ?: ChannelTab.Videos).items
         }.orEmpty()
 
-        else -> videoSource.search(source.params["text"].orEmpty(), SearchFilter.Videos).items
+        else -> videoSource.searchVideos(source.params["text"].orEmpty(), VideoSearchOptions.of(source.params)).items
             .filterIsInstance<SearchResultItem.Video>().map { it.item }
     }
 

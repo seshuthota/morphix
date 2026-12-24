@@ -33,6 +33,7 @@ import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.RandomExperiences
 import com.morphix.runtime.definition.RustWorkspace
 import com.morphix.runtime.definition.Screen
+import com.morphix.runtime.definition.SearchAndChannel
 import com.morphix.runtime.definition.defaultExperience
 import com.morphix.runtime.engine.ScreenSnapshot
 import com.morphix.runtime.engine.SourceState
@@ -210,6 +211,38 @@ class RendererTest {
         compose.onAllNodesWithTag("video:a:a2").assertCountEquals(0)
         compose.onNodeWithTag("grid:g").assertExists()
         compose.onAllNodesWithTag("video:c:c3").assertCountEquals(1)
+    }
+
+    @Test
+    fun `a search filter opens as a menu, writes its param, and goes away for channels`() {
+        val stock = defaultExperience().screen(SearchAndChannel.SEARCH)!!
+        val written = mutableListOf<Pair<String, String>>()
+        var params by mutableStateOf(
+            mapOf(
+                "query" to "rust",
+                "kind" to "all",
+                "uploaded" to "week",
+                "length" to "any",
+                "order" to "relevance"
+            )
+        )
+        compose.setContent {
+            MorphixTheme {
+                ScreenContent(
+                    snapshot(stock, emptyMap()).copy(params = params),
+                    RenderActions(onParam = { name, value -> written += name to value }),
+                    {},
+                    {},
+                )
+            }
+        }
+        compose.onNodeWithText("This week").assertIsDisplayed()
+        compose.onNodeWithText("Length").performClick()
+        compose.onNodeWithText("Over 20 min").performClick()
+        assertEquals(listOf("length" to "long"), written)
+        params = params + ("kind" to "channels")
+        compose.waitForIdle()
+        compose.onNodeWithText("Length").assertDoesNotExist()
     }
 
     @Test

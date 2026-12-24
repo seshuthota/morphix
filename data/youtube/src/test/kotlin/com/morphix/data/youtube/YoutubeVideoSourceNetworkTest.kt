@@ -2,6 +2,7 @@ package com.morphix.data.youtube
 
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
+import com.morphix.core.model.VideoSearchOptions
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -90,6 +91,19 @@ class YoutubeVideoSourceNetworkTest {
         println("previews $previews")
         assertNotNull(previews)
         assertStreamAccessible(previews!!.frameAt(60_000).sheetUrl)
+    }
+
+    @Test
+    fun `a video search narrows by date, length and views, and pages on`() = runBlocking {
+        fun videos(items: List<SearchResultItem>) = items.map { (it as SearchResultItem.Video).item }
+        val week = source.searchVideos("rust programming", VideoSearchOptions(uploaded = VideoSearchOptions.Uploaded.Week))
+        println("week ${week.items.size} more=${week.hasMore} ${videos(week.items).take(6).map { it.uploadDateText }}")
+        val long = source.searchVideos("rust programming", VideoSearchOptions(length = VideoSearchOptions.Length.Long))
+        val pages = videos(long.items) + videos(long.nextPage().items)
+        println("long ${pages.size} ${pages.map { it.durationSec }}")
+        assertTrue(week.items.size > 5 && pages.size > long.items.size)
+        assertTrue(videos(week.items).all { (it.uploadedAt ?: Long.MAX_VALUE) > System.currentTimeMillis() - 9 * 86_400_000L })
+        assertTrue(pages.all { (it.durationSec ?: 0) >= 20 * 60 })
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.morphix.runtime.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -774,9 +776,19 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
     if (ScreenLayout.isEmpty(node, sources)) return
     when (node) {
         is Node.Container -> when (node.kind) {
-            ContainerKind.Row -> Row(modifier.fillMaxWidth().testTag("row:${node.id}")) {
-                node.children.forEach { child ->
-                    Column(Modifier.weight(1f)) { RenderedInline(child, actions) }
+            // Filter menus are as wide as their words; in equal thirds "This month" would be cut short.
+            ContainerKind.Row -> if (node.children.all { it.isFilterMenu() }) {
+                Row(
+                    modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Gutter).testTag("row:${node.id}"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    node.children.forEach { child -> if (child is Node.Component) FilterMenu(child, FilterChipsSpec.of(child), actions) }
+                }
+            } else {
+                Row(modifier.fillMaxWidth().testTag("row:${node.id}")) {
+                    node.children.forEach { child ->
+                        Column(Modifier.weight(1f)) { RenderedInline(child, actions) }
+                    }
                 }
             }
 
