@@ -133,6 +133,8 @@ import com.morphix.runtime.engine.ScreenKey
 import com.morphix.runtime.ui.CollectionChangeKind
 import com.morphix.runtime.ui.DynamicScreen
 import com.morphix.runtime.ui.toThemeProps
+import com.morphix.suggest.SuggestionBar
+import com.morphix.suggest.SuggestionViewModel
 import com.morphix.workflows.WorkflowRunsScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -277,6 +279,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
         val assistant: AssistantViewModel = hiltViewModel()
         val layouts: LayoutsViewModel = hiltViewModel()
         var layoutsOpen by rememberSaveable { mutableStateOf(false) }
+        val suggestions: SuggestionViewModel = hiltViewModel()
 
         /** Goes to a definition screen: its tab when that shows it, a page on this tab otherwise. */
         fun openScreen(screenId: String) {
@@ -561,12 +564,32 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
         }
 
         val bottomBar = !fullscreen && !onVideoScreen && !onShorts && !inPip && barShown
+        // A suggestion waits at the root of the start tab, and is gone once the user has moved on.
+        val suggestion by suggestions.offer.collectAsStateWithLifecycle()
+        val atStart = tab.id == startTab.id && stack.size == 1
+        val offered = suggestion?.takeIf { atStart && preview == null }
+        var suggestionSeen by remember { mutableStateOf(false) }
+        LaunchedEffect(offered != null, atStart, preview != null) {
+            if (offered != null) {
+                suggestionSeen = true
+            } else if (suggestionSeen && !atStart && preview == null) {
+                suggestions.passBy()
+            }
+        }
         val previewBar = preview != null && preview.key != ARRANGE_PREVIEW && !fullscreen && !onShorts && !inPip
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 Column {
+                    offered?.takeIf { !fullscreen && !inPip }?.let { offer ->
+                        SuggestionBar(
+                            suggestion = offer,
+                            onPreview = { suggestions.preview(offer) },
+                            onDismiss = { suggestions.dismiss(offer) },
+                            modifier = if (bottomBar) Modifier else Modifier.navigationBarsPadding()
+                        )
+                    }
                     if (previewBar) {
                         preview?.let { shown ->
                             val here = (current as? DynamicDestination)?.screenId
@@ -586,12 +609,21 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                     ?.let { id -> { stack.openVideo(id) } },
                                 onBack = {
                                     assistant.endPreview()
-                                    if (isLayout) layoutsOpen = true else assistantOpen = true
+                                    when {
+                                        isLayout -> layoutsOpen = true
+
+                                        // Back where it was offered, with the offer still there.
+                                        suggestions.isSuggestion(shown.key) -> Unit
+
+                                        else -> assistantOpen = true
+                                    }
                                 },
                                 onKeep = {
                                     val change = assistant.previewed(shown.key)
                                     if (isLayout) {
                                         layouts.use(shown.key) { problem -> scope.launch { snackbar.showSnackbar(problem) } }
+                                    } else if (suggestions.isSuggestion(shown.key)) {
+                                        suggestions.keep { problem -> scope.launch { snackbar.showSnackbar(problem) } }
                                     } else if (change == null) {
                                         assistant.endPreview()
                                     } else {

@@ -67,6 +67,10 @@ Keep to switch, one Undo back. A layout is the whole definition; collection type
 (`layoutOnto`). They live in `saved_layouts.json` (at most 15), which the backup includes. The Assistant cannot save or
 switch layouts yet: its prompt is at its size limit. Unit and UI tests and a rendered picture; not on a device.
 
+**Suggestions on the start screen.** With usage suggestions on (Settings, off by default), one is offered above the
+bottom bar with Preview and Not now; leaving the screen puts it away until the next start. Settings still lists them
+all. Unit tests only.
+
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
 
