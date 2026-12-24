@@ -8,6 +8,8 @@ import com.morphix.agent.AgentTools
 import com.morphix.agent.ChatMessage
 import com.morphix.agent.ChatModel
 import com.morphix.agent.PatchDescriber
+import com.morphix.agent.TimedVideo
+import com.morphix.agent.VideoReader
 import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.MorphixCore
@@ -53,6 +55,8 @@ sealed interface AssistantEntry {
         val videos: List<Row.Video> = emptyList(),
         /** What "Add to queue" did; null until it is tapped. */
         val queued: String? = null,
+        /** The video this answers about: times in [text] open it there. */
+        val about: TimedVideo? = null,
     ) : AssistantEntry
 
     /** A note the Assistant kept; [forgotten] once the user deletes it. */
@@ -114,10 +118,11 @@ class AssistantViewModel @Inject constructor(
     private val sessionStore: AssistantSessionStore,
     private val memory: MemoryNoteStore,
     layouts: SavedLayoutStore,
+    videos: VideoReader,
 ) : ViewModel() {
     private val agent = Agent(
         model,
-        AgentTools(core, { engine.current }, memory = memory, layouts = StoredLayoutShelf(layouts) { engine.current }),
+        AgentTools(core, { engine.current }, memory = memory, layouts = StoredLayoutShelf(layouts) { engine.current }, videos = videos),
     )
     private var conversation: List<ChatMessage> = emptyList()
 
@@ -271,7 +276,13 @@ class AssistantViewModel @Inject constructor(
             }
             when (val outcome = result.outcome) {
                 is AgentOutcome.Reply -> add(
-                    AssistantEntry.Reply(nextId++, outcome.text, layoutId = outcome.layout?.id, videos = outcome.videos)
+                    AssistantEntry.Reply(
+                        nextId++,
+                        outcome.text,
+                        layoutId = outcome.layout?.id,
+                        videos = outcome.videos,
+                        about = outcome.about,
+                    )
                 )
 
                 is AgentOutcome.Failed -> add(AssistantEntry.Reply(nextId++, outcome.reason, isError = true))

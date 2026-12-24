@@ -53,6 +53,7 @@ device.
   local Ollama or LM Studio); keys sealed per profile in the Android Keystore; a probe that checks
   a model's tool calling, JSON reliability and context size before it is used; an eval harness
   with a live-provider mode.
+  It also answers questions about a video from its captions, with times to tap.
 
 About 62,000 lines of Kotlin and ~750 tests. The design decisions and their reasons are in
 [`docs/decisions.md`](docs/decisions.md), the schema in

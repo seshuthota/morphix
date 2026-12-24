@@ -3,6 +3,7 @@ package com.morphix.assistant
 import android.content.Context
 import com.morphix.agent.ChatMessage
 import com.morphix.agent.Requirement
+import com.morphix.agent.TimedVideo
 import com.morphix.core.api.Action
 import com.morphix.core.api.Row
 import java.io.File
@@ -82,6 +83,8 @@ data class SavedEntry(
     val layoutId: String? = null,
     val videos: List<Row.Video> = emptyList(),
     val queued: String? = null,
+    val aboutId: String? = null,
+    val aboutSec: Long = 0,
 ) {
     fun toEntry(): AssistantEntry = when (kind) {
         USER -> AssistantEntry.User(id, text)
@@ -104,7 +107,7 @@ data class SavedEntry(
 
         REMEMBERED -> AssistantEntry.Remembered(id, failure.orEmpty(), text, forgotten = isError)
 
-        else -> AssistantEntry.Reply(id, text, isError, layoutId, videos, queued)
+        else -> AssistantEntry.Reply(id, text, isError, layoutId, videos, queued, aboutId?.let { TimedVideo(it, aboutSec) })
     }
 
     companion object {
@@ -127,6 +130,8 @@ data class SavedEntry(
                 videos = entry.videos,
                 // Cut off while adding: the button is offered again.
                 queued = entry.queued?.takeIf { it != AssistantEntry.QUEUING },
+                aboutId = entry.about?.id,
+                aboutSec = entry.about?.durationSec ?: 0,
             )
 
             is AssistantEntry.Remembered -> SavedEntry(entry.id, REMEMBERED, entry.text, isError = entry.forgotten, failure = entry.noteId)

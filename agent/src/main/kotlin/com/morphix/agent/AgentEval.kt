@@ -53,6 +53,8 @@ sealed interface Expectation {
         val offers: String? = null,
         /** The name the layout in use must be saved under. */
         val saves: String? = null,
+        /** The reply must come from the words of the playing video. */
+        val fromVideo: Boolean = false,
     ) : Expectation
 }
 
@@ -182,10 +184,15 @@ object AgentEval {
         model: ChatModel,
     ): EvalResult {
         val shelf = EvalShelf()
-        val agent = Agent(model, AgentTools(core, { case.start }, layouts = shelf))
+        val agent = Agent(model, AgentTools(core, { case.start }, layouts = shelf, videos = EvalReader))
         val result = agent.run(case.request)
         val judgement = judge(case, result.outcome, checkWording).let {
-            if (it.passed) judgeLayouts(case, result.outcome, shelf) ?: it else it
+            val unread = (case.expect as? Expectation.NoChange)?.fromVideo == true && (result.outcome as? AgentOutcome.Reply)?.about == null
+            when {
+                !it.passed -> it
+                unread -> it.copy(passed = false, detail = "answered without reading the video")
+                else -> judgeLayouts(case, result.outcome, shelf) ?: it
+            }
         }
         val warnings = when (val outcome = result.outcome) {
             is AgentOutcome.Proposed ->
@@ -227,6 +234,24 @@ object AgentEval {
     }
 
     private data class Judgement(val passed: Boolean, val detail: String)
+
+    /** A video in the player, so every case runs with the tool that reads one. */
+    private object EvalReader : VideoReader {
+        private val lines = listOf(
+            "today we bake a sourdough loaf from scratch",
+            "first feed the starter and wait until it doubles",
+            "the long cold rest in the fridge is what gives it the sour taste",
+            "bake it in a closed pot so the steam keeps the crust soft while it rises",
+        )
+        override fun playing() = PlayingVideo("bake1", 95_000)
+        override suspend fun read(videoId: String) = SpokenVideo(
+            videoId,
+            "Sourdough for beginners",
+            "Bread Lab",
+            durationSec = 240,
+            lines = lines.mapIndexed { at, text -> SpokenVideo.Line(at * 45_000L, text) },
+        ).takeIf { videoId == "bake1" }
+    }
 
     /** One saved layout, so every case runs with the layout tools the app has. */
     private class EvalShelf : LayoutShelf {

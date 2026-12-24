@@ -330,6 +330,20 @@ object EvalCases {
             scripted = false,
         ),
         EvalCase(
+            "video: summarise the one playing",
+            DemoFamily.Layout,
+            "summarise this video",
+            Expectation.NoChange(fromVideo = true),
+            scripted = false,
+        ),
+        EvalCase(
+            "video: explain what was said",
+            DemoFamily.Layout,
+            "why does it go in the fridge?",
+            Expectation.NoChange(fromVideo = true),
+            scripted = false,
+        ),
+        EvalCase(
             "layout: switch to a saved one",
             DemoFamily.Layout,
             "switch to my evening layout",

@@ -294,6 +294,8 @@ class AppViewModel @Inject constructor(
 
     fun togglePlayPause() = playbackController.togglePlayPause()
 
+    fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+
     fun stopPlayback() = playbackController.stop()
 
     /**

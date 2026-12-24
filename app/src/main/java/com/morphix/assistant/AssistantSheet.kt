@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -89,12 +90,19 @@ fun AssistantSheet(
     onPreviewLayout: (String) -> Boolean = { false },
     /** Opens a video from an answer; the sheet closes. */
     onOpenVideo: (String) -> Unit = {},
+    /** Goes to a time in a video, from an answer about it; the sheet closes. */
+    onOpenAt: (videoId: String, positionMs: Long) -> Unit = { _, _ -> },
+    /** Title of the video in the player, to offer questions about it. */
+    playingTitle: String? = null,
+    /** Opened to ask about that video rather than to change the app. */
+    aboutVideo: Boolean = false,
     viewModel: AssistantViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
     var input by rememberSaveable(draft) { mutableStateOf(draft) }
+    val asksAboutVideo = aboutVideo && playingTitle != null
     var modelDialog by rememberSaveable { mutableStateOf(openModel) }
     var memoryDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -154,7 +162,11 @@ fun AssistantSheet(
                 if (state.entries.isEmpty()) {
                     item {
                         Text(
-                            "Tell me how you want the app to look or behave. I'll show you the change before anything happens.",
+                            if (asksAboutVideo) {
+                                "Ask me anything about “$playingTitle”. I read its captions to answer."
+                            } else {
+                                "Tell me how you want the app to look or behave. I'll show you the change before anything happens."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -162,12 +174,13 @@ fun AssistantSheet(
                 }
                 items(state.entries, key = { it.id }) { entry ->
                     when (entry) {
-                        is AssistantEntry.User -> Bubble(entry.text, mine = true)
+                        is AssistantEntry.User -> Bubble(AnnotatedString(entry.text), mine = true)
 
                         is AssistantEntry.Reply -> ReplyRow(
                             entry,
                             onPreviewLayout = { if (onPreviewLayout(it)) onPreview() else viewModel.layoutGone(entry.id) },
                             onOpenVideo = onOpenVideo,
+                            onOpenAt = onOpenAt,
                             onQueue = { viewModel.queueAll(entry.id) },
                         )
 
@@ -188,12 +201,16 @@ fun AssistantSheet(
                 }
             }
 
-            if (state.entries.isEmpty()) {
+            val suggestions = buildList {
+                if (playingTitle != null && (asksAboutVideo || state.entries.isEmpty())) addAll(VIDEO_QUESTIONS)
+                if (!asksAboutVideo && state.entries.isEmpty()) addAll(EXAMPLES)
+            }
+            if (suggestions.isNotEmpty() && !state.busy) {
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    EXAMPLES.forEach { example ->
+                    suggestions.forEach { example ->
                         SuggestionChip(onClick = { send(example) }, label = { Text(example) })
                     }
                 }
@@ -204,7 +221,7 @@ fun AssistantSheet(
                     value = input,
                     onValueChange = { input = it.take(MAX_INPUT) },
                     modifier = Modifier.weight(1f).testTag("assistant-input"),
-                    placeholder = { Text("What should change?") },
+                    placeholder = { Text(if (asksAboutVideo) "Ask about this video" else "What should change?") },
                     maxLines = 4,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send(input) }),
@@ -329,7 +346,8 @@ private fun ModelDialog(
                     Text(
                         "Each request sends the active endpoint your message, the app's current layout " +
                             "definition and what the assistant looks up: collection names and counts, and " +
-                            "up to five titles when it previews a list. Keys are encrypted on this device and " +
+                            "up to five titles when it previews a list. When you ask about a video, that includes its " +
+                            "captions. Keys are encrypted on this device and " +
                             "are not in backups. Checking a model sends it a few short test requests.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -532,9 +550,14 @@ internal fun ReplyRow(
     onPreviewLayout: (String) -> Unit,
     onOpenVideo: (String) -> Unit,
     onQueue: () -> Unit,
+    onOpenAt: (videoId: String, positionMs: Long) -> Unit = { _, _ -> },
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Bubble(entry.text, mine = false, isError = entry.isError)
+        val linkColor = MaterialTheme.colorScheme.primary
+        val text = remember(entry.text, entry.about, linkColor) {
+            answerText(entry.text, entry.about, linkColor) { id, positionMs -> onOpenAt(id, positionMs) }
+        }
+        Bubble(text, mine = false, isError = entry.isError)
         entry.layoutId?.let { id ->
             OutlinedButton(onClick = { onPreviewLayout(id) }, modifier = Modifier.testTag("layout-preview")) { Text("Preview") }
         }
@@ -555,7 +578,7 @@ internal fun ReplyRow(
 }
 
 @Composable
-private fun Bubble(text: String, mine: Boolean, isError: Boolean = false) {
+private fun Bubble(text: AnnotatedString, mine: Boolean, isError: Boolean = false) {
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Surface(
             color = when {
@@ -710,6 +733,8 @@ private fun ChangeCard(
 }
 
 private const val MAX_INPUT = 500
+
+private val VIDEO_QUESTIONS = listOf("Summarise this video", "What are the main points?", "Explain what was just said")
 
 /** Lines of a proposed change shown before "Show more". */
 private const val MAX_LINES = 4

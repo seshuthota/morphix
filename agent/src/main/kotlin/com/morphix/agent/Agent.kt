@@ -25,6 +25,8 @@ sealed interface AgentOutcome {
         val layout: LayoutOffer? = null,
         /** Videos the user can play or queue from this reply. */
         val videos: List<com.morphix.core.api.Row.Video> = emptyList(),
+        /** The video whose words [text] was written from: the times in it lead there. */
+        val about: TimedVideo? = null,
     ) : AgentOutcome
 
     data class Failed(val reason: String) : AgentOutcome
@@ -87,7 +89,23 @@ class Agent(
      */
     private var budget: ContextBudget = ContextBudget.ROOMY
 
-    suspend fun run(request: String, history: List<ChatMessage> = emptyList()): AgentResult {
+    /**
+     * Answers one request. A video's words are only for that request: kept, a whole transcript would
+     * be stored and sent along with every later message, whatever that is about.
+     */
+    suspend fun run(request: String, history: List<ChatMessage> = emptyList()): AgentResult = answer(request, history).let { result ->
+        result.copy(
+            conversation = result.conversation.map { message ->
+                if (message is ChatMessage.Tool && message.name == AgentTools.READ_VIDEO && !message.content.startsWith("{\"ok\":false")) {
+                    message.copy(content = WORDS_LEFT_OUT)
+                } else {
+                    message
+                }
+            },
+        )
+    }
+
+    private suspend fun answer(request: String, history: List<ChatMessage>): AgentResult {
         tools.beginRequest()
         val conversation = history.toMutableList()
         conversation += ChatMessage.User(request.trim())
@@ -157,7 +175,7 @@ class Agent(
                 val outcome = when {
                     text.isEmpty() -> AgentOutcome.Failed("The model returned nothing.")
                     tools.hasUnshownParts -> AgentOutcome.Reply("$text\n\n$NOTHING_CHANGED")
-                    else -> AgentOutcome.Reply(text)
+                    else -> AgentOutcome.Reply(text, about = tools.videoRead())
                 }
                 return AgentResult(outcome, steps, conversation)
             }
@@ -360,6 +378,9 @@ class Agent(
         private val TOO_LARGE = Regex("too large|context length|maximum context|context window|too many tokens", RegexOption.IGNORE_CASE)
         private const val OMITTED_RESULT =
             """{"ok":true,"omitted":"An earlier tool result was omitted to save context. Read it again only if needed."}"""
+
+        private const val WORDS_LEFT_OUT =
+            """{"ok":true,"omitted":"The video's words are left out once a request is answered. For more about it, call read_video again."}"""
 
         private val OMITTED_ARGS = JsonObject(mapOf("omitted" to JsonPrimitive(true)))
 

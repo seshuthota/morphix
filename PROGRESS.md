@@ -103,6 +103,19 @@ why it matters and how many lessons are done. No video twice, none it was not sh
   The prompt names the paths, only when there are any: without that, "the derivatives video is boring" was looked for in the
   history. A second change in one request replaces the first. Live runs read by hand; not checked on a device.
 
+**Questions about a video.** "Summarise this", "where do they explain X", "what did that mean" are answered from the
+captions. `read_video` (`VideoReader`, `CaptionVideoReader`) gives the model the words with their times; an hour of talk
+fits whole, a longer video is thinned evenly and `find` or `from`/`to` give one part in full. Times in the answer are links
+(`answerText`) when the request read exactly one video. More actions on a video page has "Ask about this video"; the
+Assistant offers such questions first while something is in the player.
+- Captions: written ones in the language that is spoken, else the automatic ones (`CaptionReader`, shared with the segment
+  model). Without captions it says so and uses title, chapters and description. The last six videos are kept in memory.
+- The words are sent only for the request that asks, then dropped from the conversation, so neither the saved session nor
+  later requests carry them.
+- Live run (`VideoQuestionLiveTest`, deepseek-v4.1-flash, four real videos, nine questions): every time it named was read
+  beside what is said there and fits, also in a two-hour lecture and a German video; 5 to 11 s each. A provider with a small
+  request limit gets the start of a long video only. Not checked on a device.
+
 **Tabs at the top.** The bottom bar is gone. One row under the title holds the tabs by name and scrolls sideways
 (`ShellTabRow`), up to 12 of them, so paths and feeds have room. The start screen's inner tabs (Music, Live, Gaming)
 follow in the same row (`topPlaces`); other screens show theirs as chips. Pages opened from a tab have the back arrow and

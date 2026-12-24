@@ -353,6 +353,9 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
         var arranging by rememberSaveable { mutableStateOf<ArrangeTarget?>(null) }
         var assistantDraft by rememberSaveable { mutableStateOf("") }
 
+        // Opened from a video page, to ask about the video rather than to change the app.
+        var assistantAbout by rememberSaveable { mutableStateOf(false) }
+
         fun arrange(destination: DynamicDestination, sectionId: String?) {
             val tabShown = viewModel.screenRegistry.acquire(destination.screenId, destination.params).snapshot.value.selectedTabId
             arranging = ArrangeTarget(destination.screenId, tabShown, sectionId)
@@ -841,6 +844,10 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                     videoScreen = experience.videoScreen,
                                     onAddToCollection = { videoId -> addToCollectionVideo = videoId },
                                     onSaveMoment = { viewModel.perform(Action.CollectionAddPart()) },
+                                    onAsk = {
+                                        assistantAbout = true
+                                        assistantOpen = true
+                                    },
                                     onSaveChapters = { saves ->
                                         saveChapters = saves.map {
                                             ChapterDraft(destination.videoId, it.startMs, it.endMs, it.title)
@@ -956,21 +963,24 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
             )
         }
 
+        fun closeAssistant() {
+            assistantOpen = false
+            assistantModel = false
+            assistantDraft = ""
+            assistantAbout = false
+        }
+
         if (assistantOpen) {
             AssistantSheet(
                 onDismiss = {
-                    assistantOpen = false
-                    assistantModel = false
-                    assistantDraft = ""
+                    closeAssistant()
                 },
                 openModel = assistantModel,
                 draft = assistantDraft,
                 onPreview = {
                     // Noted here, where the tabs are still the ones from before the preview.
                     if (previewStart == null) previewStart = PreviewStart(tab.id, stack.size, head?.id)
-                    assistantOpen = false
-                    assistantModel = false
-                    assistantDraft = ""
+                    closeAssistant()
                 },
                 onPreviewLayout = { id ->
                     val shown = layouts.preview(id)
@@ -980,11 +990,20 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                     shown
                 },
                 onOpenVideo = { id ->
-                    assistantOpen = false
-                    assistantModel = false
-                    assistantDraft = ""
+                    closeAssistant()
                     stack.openVideo(id)
                 },
+                onOpenAt = { id, positionMs ->
+                    closeAssistant()
+                    // The page may be open at this very time already, and then opening it again moves nothing.
+                    val loaded = playback.videoId == id
+                    if (loaded) viewModel.seekTo(positionMs)
+                    if ((stack.lastOrNull() as? VideoDestination)?.videoId != id || !loaded) {
+                        stack.openVideo(id, positionMs.takeIf { !loaded })
+                    }
+                },
+                playingTitle = playback.title.takeIf { playback.videoId != null },
+                aboutVideo = assistantAbout,
                 viewModel = assistant,
             )
         }

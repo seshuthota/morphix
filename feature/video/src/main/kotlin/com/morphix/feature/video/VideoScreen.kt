@@ -118,6 +118,8 @@ fun VideoScreen(
     onAddToCollection: ((videoId: String) -> Unit)? = null,
     /** Saves the playing moment into Moments and offers Undo. */
     onSaveMoment: (() -> Unit)? = null,
+    /** Asks the Assistant about this video. */
+    onAsk: (() -> Unit)? = null,
     /** Saves one chapter, or every chapter, into a collection the user picks. */
     onSaveChapters: ((List<ChapterSave>) -> Unit)? = null,
     /** "Play next" ([Boolean] true) or "Add to queue" for a related video; null hides the menu. */
@@ -421,6 +423,7 @@ fun VideoScreen(
                                         onToggleSubscription = viewModel::toggleSubscription,
                                         onAddToCollection = onAddToCollection?.let { add -> { add(details.video.id) } },
                                         onSaveMoment = onSaveMoment,
+                                        onAsk = onAsk,
                                         onMore = if (descriptionInSheet) {
                                             { descriptionOpen = true }
                                         } else {
@@ -755,6 +758,7 @@ internal fun VideoInfoSection(
     onToggleSubscription: () -> Unit,
     onAddToCollection: (() -> Unit)? = null,
     onSaveMoment: (() -> Unit)? = null,
+    onAsk: (() -> Unit)? = null,
     /** Opens the description; null when the definition hides it, which also drops "more". */
     onMore: (() -> Unit)? = null,
     showLikeCounts: Boolean = true
@@ -823,6 +827,7 @@ internal fun VideoInfoSection(
                 videoUrl = video.url,
                 onAddToCollection = onAddToCollection,
                 onSaveMoment = onSaveMoment,
+                onAsk = onAsk,
             )
         }
     }
@@ -861,6 +866,7 @@ private fun VideoActions(
     videoUrl: String,
     onAddToCollection: (() -> Unit)?,
     onSaveMoment: (() -> Unit)?,
+    onAsk: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -887,6 +893,16 @@ private fun VideoActions(
             Icon(Icons.Filled.MoreHoriz, contentDescription = "More actions")
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (onAsk != null) {
+                DropdownMenuItem(
+                    text = { Text("Ask about this video") },
+                    onClick = {
+                        menuOpen = false
+                        onAsk()
+                    },
+                    modifier = Modifier.testTag("ask-video"),
+                )
+            }
             if (onSaveMoment != null) {
                 DropdownMenuItem(
                     text = { Text("Save this moment") },

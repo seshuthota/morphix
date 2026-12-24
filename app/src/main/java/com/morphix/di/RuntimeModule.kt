@@ -151,6 +151,11 @@ object RuntimeModule {
     @Singleton
     fun provideChatModel(store: ModelProfileStore): ChatModel = ConfiguredChatModel(store)
 
+    /** What the Assistant may read of a video: its captions, when the user asks about it. */
+    @Provides
+    @Singleton
+    fun provideVideoReader(reader: com.morphix.assistant.CaptionVideoReader): com.morphix.agent.VideoReader = reader
+
     /** Names "For you" interests with the same model; does nothing until one is configured. */
     @Provides
     @Singleton

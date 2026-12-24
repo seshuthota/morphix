@@ -143,6 +143,17 @@ class AssistantViewModelTest {
     private val layoutFile = kotlin.io.path.createTempFile("layouts", ".json").toFile().apply { delete() }
     private val layouts = com.morphix.layouts.SavedLayoutStore(layoutFile)
 
+    private val videos = object : com.morphix.agent.VideoReader {
+        override fun playing() = com.morphix.agent.PlayingVideo("rust1", 65_000)
+
+        override suspend fun read(videoId: String) = com.morphix.agent.SpokenVideo(
+            videoId,
+            "Ownership",
+            durationSec = 600,
+            lines = listOf(com.morphix.agent.SpokenVideo.Line(62_000, "a value has one owner")),
+        )
+    }
+
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -155,10 +166,24 @@ class AssistantViewModelTest {
     ): AssistantViewModel {
         engine.start()
         // The scripted model keeps unit tests off the network; the profile list is still real.
-        return AssistantViewModel(testCore, engine, model, modelStore, prober, sessionStore, memory, layouts)
+        return AssistantViewModel(testCore, engine, model, modelStore, prober, sessionStore, memory, layouts, videos)
     }
 
     private fun AssistantViewModel.change() = state.value.entries.filterIsInstance<AssistantEntry.Change>().last()
+
+    @Test
+    fun `an answer about the playing video keeps the video for its times, after a restart too`() = runTest {
+        val calls = ArrayDeque(listOf(AgentTools.READ_VIDEO, null))
+        val model = ChatModel {
+            val name = calls.removeFirst() ?: return@ChatModel ChatReply("One owner (1:02).")
+            ChatReply(null, listOf(ToolCall("c", name, JsonObject(emptyMap()))))
+        }
+        viewModel(model).send("what did that mean?")
+        val reply = viewModel(model).state.value.entries.filterIsInstance<AssistantEntry.Reply>().last()
+        assertEquals("One owner (1:02).", reply.text)
+        assertEquals(com.morphix.agent.TimedVideo("rust1", 600), reply.about)
+        assertTrue("the words are not stored", "one owner" !in sessionFile.readText())
+    }
 
     @Test
     fun `the assistant saves the layout in use and offers it later, and a deleted one is said to be gone`() = runTest {
