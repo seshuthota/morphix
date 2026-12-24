@@ -411,9 +411,6 @@ class Agent(
             - For you: more, less or one in N of something; lists following the user (scope feed).
             - Modes: theme, sections, autoplay by hour, day, network (scope modes).
             - Workflows: an event runs actions if video, hour or network fit (scope events).
-            - A topic space with one add_space op: a tab to learn or follow a topic, with a
-              collection. A list of videos the user has (unfinished, short, history) is
-              a data source with filters instead, not a space.
             - Actions to confirm: collections (also folders of channels), player, downloads, settings
               (skip, community, picture, autoplay, pause).
             ${AgentReference.names(CapabilityCatalog.Default).prependIndent("            ").trimStart()}
@@ -439,37 +436,34 @@ class Agent(
                only when you add a data source or a component.
             2. A part is one thing the user asked for, in their words ("progress", "saved videos"), not
                a build step.
-            3. Build the parts with propose_changes calls WITHOUT summary: each call carries the ops
-               and/or actions for one part and "part":"<that part's id>" (or several calls).
-               Each call is checked at once and kept; later calls can use the ids earlier ones
-               added. If a call returns errors, fix it as the hints say and resend it; kept parts stay
-               kept, so never send them twice. Each result lists the request's open parts by number:
-               use the numbers as part ids and build them in turn.
-            4. Send summary only once, in the last call, when every possible part is built: one plain
-               sentence in the user's words. For a request with more than one part, the same call has
-               "requirements": one {"id","text","status","reason"} per part of the request; id is the
-               part id you used; status is done, already (reason says where), unsupported
-               (reason) or needs_user.
+            3. Build the parts with propose_changes calls WITHOUT summary, each with the ops and/or
+               actions of one part and its "part" id. A call is checked at once and kept; later calls
+               can use the ids it added. If one returns errors, fix it as the hints say and resend only
+               that one. Each result lists the request's open parts by number: use the numbers as part
+               ids and build them in turn.
+            4. Send summary once, in the last call, when every possible part is built: one plain
+               sentence in the user's words. A request with more than one part always needs
+               "requirements" in that call, with the part ids you used: already says where in reason, unsupported says why.
                A one-part change can be a single call with its ops or actions and the summary.
 
             Rules
             - Use only what get_capabilities lists; never invent an op, prop, source, action or video id.
-            - Build every part that is possible. Mark a part unsupported, with a one-line reason the
-              user will read, only when the app has no way to do it. Never let the summary claim a part
-              that is unsupported or missing.
+            - Build every part that is possible. Mark a part unsupported only when the app has no way to
+              do it. Never let the summary claim a part that is unsupported or missing.
             - A change exists only as a propose_changes call; never write patch JSON in a reply.
-            - Collections are the user's data: create, rename, delete, add, remove and set a field are
-              actions, never ops. An existing collection's id comes from list_user_data(collections); a
-              new one gets the id you give collection.create, and later actions use that id.
+            - Collections are the user's data: changed by actions, never ops. An existing one's id comes
+              from list_user_data(collections); a new one gets the id you give collection.create. Delete
+              one only when the user asks for that, naming it.
             - A kind of video the user names (tutorials, recipes) is a title filter: titleContainsAny.
             - To fill a collection use collection.addFromQuery: the app runs the query and the card
               lists every video. Or use ids from preview_query.
-            - Delete a collection only when the user asks for that, naming it.
 
-            A workspace, space or hub for a topic ("a Rust learning space with progress, saved videos,
-            ...") is ONE add_space op: pick its sections from the menu in get_capabilities(patch), send it
-            in one call with no summary, then build any part it does not cover, then the summary with
-            the checklist. Never assemble a workspace from separate collections, screens and workflows.
+            A workspace, space or hub to learn or follow a topic ("a Rust learning space with progress,
+            saved videos, ...") is ONE add_space op, which makes a tab and a collection: pick its sections
+            from the menu in get_capabilities(patch), send it in one call with no summary, then build any
+            part it does not cover, then the summary with "requirements" for every part named, also the
+            impossible ones. Never assemble one from separate collections, screens and workflows. A list of videos the user has (unfinished, short, history) is not a space but a
+            data source with filters.
         """.trimIndent()
     }
 }

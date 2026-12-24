@@ -122,7 +122,10 @@ class LiveEvalTest {
         // One worker per key: provider rate limits are per key. A keyless local endpoint gets one.
         val profiles = keys.map { ModelProfile(url, modelName, listOf(it)) }.ifEmpty { listOf(ModelProfile(url, modelName, emptyList())) }
         val only = System.getenv("MORPHIX_EVAL_ONLY")?.takeIf { it.isNotBlank() }?.split('|')?.map { it.trim() }
-        val cases = EvalCases.all.filter { only == null || only.any { text -> text in it.name } }
+        // Repeating a few cases tells a real regression from one unlucky answer.
+        val repeat = System.getenv("MORPHIX_EVAL_REPEAT")?.toIntOrNull()?.coerceIn(1, 10) ?: 1
+        val picked = EvalCases.all.filter { only == null || only.any { text -> text in it.name } }
+        val cases = List(repeat) { picked }.flatten()
         val reportFile = File("build/live-eval.txt")
         reportFile.parentFile?.mkdirs()
         val budget = System.getenv("MORPHIX_EVAL_TPM")?.toIntOrNull() ?: 6_000

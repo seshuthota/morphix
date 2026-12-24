@@ -1,6 +1,7 @@
 package com.morphix.agent
 
 import com.morphix.core.api.Action
+import com.morphix.core.api.CapabilityCatalog
 import com.morphix.core.api.MorphixJson
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
@@ -96,7 +97,20 @@ class AgentTest {
             "back, queue.{add,skip}, item.setField",
             AgentReference.grouped(listOf("back", "queue.add", "queue.skip", "item.setField"))
         )
-        assertTrue("playNextInCollection" in Agent.SYSTEM_PROMPT && "collection.{" in Agent.SYSTEM_PROMPT)
+        assertTrue("playNextInCollection" in Agent.SYSTEM_PROMPT)
+    }
+
+    @Test
+    fun `every action is named once, in the prompt or in propose_changes`() {
+        val catalog = CapabilityCatalog.Default
+        val names = catalog.actions.map { it.name }
+        val propose = AgentTools(FakeCore(), { start }).specs.single { it.name == AgentTools.PROPOSE_CHANGES }.description
+        val line = AgentReference.names(catalog).lines().single { it.startsWith("Workflow and button actions") }
+        val others = names.filter { it !in AgentTools.PROPOSED_ACTIONS }
+        assertTrue(AgentReference.grouped(others) in line, line)
+        val runs = AgentTools.DATA_ACTIONS + AgentTools.PLAYER_ACTIONS + "collection.addFromQuery"
+        assertEquals(runs.toSet(), AgentTools.PROPOSED_ACTIONS.keys)
+        AgentTools.PROPOSED_ACTIONS.keys.forEach { assertTrue(it in propose && it !in line, it) }
     }
 
     @Test

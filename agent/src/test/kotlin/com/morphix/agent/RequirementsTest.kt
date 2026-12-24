@@ -181,4 +181,28 @@ class RequirementsTest {
         )
         assertTrue(Requirements.parse(honest, "Recent Rust videos and topics not yet covered", 2, 0, multiPart = true).problems.isEmpty())
     }
+
+    @Test
+    fun `a part that happens on an event needs a workflow`() {
+        fun flagged(text: String, status: RequirementStatus = RequirementStatus.Done) =
+            Requirements.withoutWorkflow(listOf(Requirement("1", text, status, listOf("op:0")))).isNotEmpty()
+
+        listOf(
+            "auto-remove when watched",
+            "Automatically remove watched recipes",
+            "remove it from Recipes when I finish a cooking video",
+            "When a video finishes, mark it completed",
+            "Takes a recipe out of the collection once you've watched it",
+        ).forEach { assertTrue(flagged(it), it) }
+        listOf(
+            "Remove the Library tab",
+            "Hide watched videos",
+            "auto-hide watched ones",
+            "Move Subscriptions first",
+            "A list of videos I haven't finished",
+            "Mark this video finished",
+        ).forEach { assertFalse(flagged(it), it) }
+        assertFalse(flagged("auto-remove when watched", RequirementStatus.Unsupported))
+        assertFalse(flagged("auto-remove when watched", RequirementStatus.Already))
+    }
 }

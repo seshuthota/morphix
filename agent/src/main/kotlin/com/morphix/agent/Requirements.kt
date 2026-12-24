@@ -66,6 +66,32 @@ object Requirements {
         RegexOption.IGNORE_CASE,
     )
 
+    /** "remove it when watched", "auto-remove": something that happens later, on an event. */
+    private val ON_EVENT = Regex(
+        """\b(remov|delet|tak(e|es|ing)\b.{0,20}\bout|mark|mov(e|es|ing)\b).{0,60}\b(when|whenever|once|after|every time)\b""" +
+            """.{0,30}\b(watch|finish|complet|end|play)|""" +
+            """\b(when|whenever|once|after|every time)\b.{0,30}\b(watch|finish|complet|end|play)""" +
+            """.{0,60}\b(remov|delet|mark|mov(e|es)\b)|""" +
+            """\bauto(matic(ally)?)?[- ]?(remov|delet|mark|mov(e|es)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Parts claimed done that say something will be removed, marked or moved on an event, when the
+     * change touches no workflow. Only a workflow does that, so the claim cannot be true: a live run
+     * linked "auto-remove when watched" to the op that added the tab.
+     */
+    fun withoutWorkflow(requirements: List<Requirement>): List<DefinitionError> = requirements.mapIndexedNotNull { index, part ->
+        if (part.status != RequirementStatus.Done || !ON_EVENT.containsMatchIn(part.text)) return@mapIndexedNotNull null
+        problem(
+            index,
+            "no_workflow",
+            "'${part.text}' is marked done, but this change has no workflow, so nothing would do it.",
+            "Add it with upsert_workflow (get_capabilities(events)) in a call with part \"${part.id}\", or mark it " +
+                "already (a workflow there does it) or unsupported, with a reason.",
+        )
+    }
+
     /** True when the request names several things with "and", a list, a comma list or a line break. */
     fun looksMultiPart(request: String): Boolean {
         if (request.contains('\n') || request.contains(';')) return true

@@ -70,6 +70,11 @@ switch layouts yet: its prompt is at its size limit. Unit and UI tests and a ren
 **Suggestions on the start screen.** With usage suggestions on (Settings, off by default), one is offered above the
 bottom bar with Preview and Not now; leaving the screen puts it away until the next start. Settings still lists them
 all. Unit tests only.
+- The Assistant's prompt says each thing once: the actions `propose_changes` runs are listed there only
+  (`PROPOSED_ACTIONS`, checked against the lists that run them). Limit for prompt plus tools: 9,100 characters, was 9,500.
+  20 live cases on deepseek-v4.1-flash: 20/20 before, 20/20 on the final text; two runs on the way were 19/20.
+- A part such as "auto-remove when watched" cannot be marked done when the change has no workflow
+  (`Requirements.withoutWorkflow`). One of those runs had claimed it. `MORPHIX_EVAL_REPEAT` repeats chosen live cases.
 
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 

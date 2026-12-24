@@ -211,22 +211,12 @@ class AgentTools(
         ),
         ToolSpec(
             PROPOSE_CHANGES,
-            "Add to the proposal the user will see. A call with " +
-                "summary shows everything kept so far as one card and ends your turn. " +
-                "ops: patch ops (get_capabilities(patch)). actions: changes to the user's data or player, " +
-                "each {\"type\":...}: collection.create {id,name,collectionType?}, collection.rename " +
-                "{collectionId,name}, collection.delete {collectionId}, collection.addItem {collectionId," +
-                "videoId}, collection.addFromQuery {collectionId,query,count?,fields?} (chapters: all, or the first " +
-                "count), collection.addPart {collectionId?,videoId?,startMs?,endMs?,title?}, collection.addParts " +
-                "{collectionId,parts}, part.markDone {collectionId,itemId,done}, collection.removeItem " +
-                "{collectionId,videoId}, collection.addChannels {collectionId,channels:[<name>]} (a folder), " +
-                "collection.removeChannel {collectionId,channel}, item.setField {collectionId,videoId,key,value}, player.sleep " +
-                "{minutes,mode?: pause|closeApp}, player.sleepEndOfItem, player.cancelSleep, player.audioOnly " +
-                "{enabled}, download.save {videoId?}, download.remove {videoId}, settings.set {key: " +
-                "${SETTING_LABELS.keys.joinToString("|")}, enabled}. " +
-                "part: the id of the request's part this call builds. summary: only in the last call, one plain " +
-                "sentence; it shows the card. requirements (with summary): " +
-                "one {id,text,status: done|already|unsupported|needs_user,reason?} per part.",
+            "Add to the proposal the user will see. ops: patch ops (get_capabilities(patch)). actions: changes to " +
+                "the user's data or player, each {\"type\":...}: " +
+                PROPOSED_ACTIONS.entries.joinToString { (name, args) -> if (args.isEmpty()) name else "$name {$args}" } +
+                ". part: the id of the request's part this call builds. summary: shows everything kept so far as one card " +
+                "and ends your turn. requirements (with summary): one " +
+                "{id,text,status: done|already|unsupported|needs_user,reason?} per part.",
             buildJsonObject {
                 put("type", "object")
                 put(
@@ -1112,6 +1102,10 @@ class AgentTools(
             request,
         )
         if (frozen.isNotEmpty()) return notShown(piece, preview, frozen, request)
+        if (applied.experience.workflows == current.workflows) {
+            val idle = Requirements.withoutWorkflow(requirements.requirements)
+            if (idle.isNotEmpty()) return notShown(piece, preview, idle, request)
+        }
         if (Requirements.overclaims(summary, requirements.requirements)) {
             return notShown(
                 piece,
@@ -2108,6 +2102,30 @@ class AgentTools(
             "pauseHistory" to "Pause history",
             "pauseLearning" to "Pause learning",
         )
+
+        /** What propose_changes runs besides ops, with the arguments the model needs to know. */
+        internal val PROPOSED_ACTIONS: Map<String, String> = linkedMapOf(
+            "collection.create" to "id,name,collectionType?",
+            "collection.rename" to "collectionId,name",
+            "collection.delete" to "collectionId",
+            "collection.addItem" to "collectionId,videoId",
+            "collection.addFromQuery" to "collectionId,query,count? (chapters: all, or the first count),fields?",
+            "collection.addPart" to "collectionId?,videoId?,startMs?,endMs?,title?",
+            "collection.addParts" to "collectionId,parts",
+            "part.markDone" to "collectionId,itemId,done",
+            "collection.removeItem" to "collectionId,videoId",
+            "collection.addChannels" to "collectionId,channels:[<name>] (a folder)",
+            "collection.removeChannel" to "collectionId,channel",
+            "item.setField" to "collectionId,videoId,key,value",
+            "player.sleep" to "minutes,mode?: pause|closeApp",
+            "player.sleepEndOfItem" to "",
+            "player.cancelSleep" to "",
+            "player.audioOnly" to "enabled",
+            "download.save" to "videoId?",
+            "download.remove" to "videoId",
+            "settings.set" to "key: ${SETTING_LABELS.keys.joinToString("|")}, enabled",
+        )
+
         private const val COMPONENT_PREFIX = "Component_"
         private val DEFINITION_SCOPES =
             setOf("theme", "navigation", "contentRules", "videoScreen", "workflows", "modes", "collectionTypes", "dataSources", "screens")

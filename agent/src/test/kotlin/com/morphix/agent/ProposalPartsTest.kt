@@ -1,6 +1,5 @@
 package com.morphix.agent
 
-import kotlinx.serialization.json.jsonPrimitive
 import com.morphix.core.api.Action
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
@@ -20,6 +19,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
 
@@ -413,15 +413,43 @@ class ProposalPartsTest {
     }
 
     @Test
+    fun `auto-remove cannot be claimed done by the op that added the tab`() = runTest {
+        val tools = tools()
+        tools.beginRequest()
+        val request = "A Rust space with saved videos and auto-remove when watched"
+        val kept = tools.propose(
+            """{"part":"1","ops":[{"op":"add_space","space":{"id":"rust","title":"Rust","topic":"rust","sections":["saved"]}}]}""",
+            request,
+        )
+        assertTrue(json(kept.content)["ok"].toString() == "true", kept.content)
+        val claim = """{"summary":"Adds a Rust tab with saved videos that go once watched","requirements":[
+            {"id":"1","text":"A Rust space with saved videos","status":"done"},
+            {"id":"2","text":"auto-remove when watched","status":"done","by":["op:0"]}]}"""
+        val refused = tools.propose(claim, request)
+        assertNull(refused.proposal)
+        assertTrue("no_workflow" in refused.content, refused.content)
+
+        // With the workflow built, the same claim is true and the card is shown.
+        tools.propose(
+            """{"part":"2","ops":[{"op":"upsert_workflow","workflow":{"id":"rust-out","name":"Remove watched",
+               "trigger":{"event":"playback.completed"},"actions":[{"action":"collection.removeItem",
+               "args":{"collectionId":"rust-saved","videoId":{"ref":"event.videoId"}}}]}}]}""",
+            request,
+        ).also { assertTrue(it.content.startsWith("{\"ok\":true"), it.content) }
+        val shown = tools.propose(claim.replace(""","by":["op:0"]""", ""), request)
+        assertNotNull(shown.proposal, shown.content)
+    }
+
+    @Test
     fun `the prompt and tools fit a small model's budget`() {
         val tools = tools()
         val fixed = Agent.SYSTEM_PROMPT.length + tools.specs.sumOf {
             it.name.length + it.description.length + it.parameters.toString().length + 40
         }
-        // About 2.3k tokens: room for a workspace's reads and parts under an 8k-token request. About 3k
+        // About 2.2k tokens: room for a workspace's reads and parts under an 8k-token request. About 3k
         // of it is the map of what the app can change, with the catalog's action, event and filter names;
         // without it the model called things impossible without reading (live runs 2026-11-25).
-        assertTrue(fixed < 9_500, "system prompt and tool specs are $fixed chars")
+        assertTrue(fixed < 9_100, "system prompt and tool specs are $fixed chars")
         assertEquals(
             listOf("get_definition", "get_capabilities", "list_user_data", "preview_query", "propose_changes"),
             tools.specs.map { it.name },

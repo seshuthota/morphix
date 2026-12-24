@@ -66,7 +66,7 @@ internal object AgentReference {
     /**
      * The names a model must know exist before it decides something is impossible: every core action,
      * workflow event and list filter, generated so the prompt cannot fall behind the catalog. The
-     * details stay behind get_capabilities.
+     * details stay behind get_capabilities. Actions that propose_changes spells out are not named again.
      */
     fun names(catalog: CapabilityCatalog): String = buildString {
         appendLine(
@@ -75,7 +75,8 @@ internal object AgentReference {
                 if (params.isEmpty()) source.name else "${source.name}(${params.joinToString(",")})"
             } + ".",
         )
-        appendLine("Workflow and button actions: ${grouped(catalog.actions.map { it.name })}.")
+        val others = catalog.actions.map { it.name }.filterNot { it in AgentTools.PROPOSED_ACTIONS }
+        appendLine("Workflow and button actions: the ones propose_changes lists, and ${grouped(others)}.")
         appendLine("Workflow events: ${grouped(catalog.events.map { it.name })}.")
         append("List filters: ${catalog.sources.flatMap { it.filters }.map { it.name }.distinct().joinToString()}.")
     }
