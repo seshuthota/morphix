@@ -6,6 +6,7 @@ import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.CollectionRef
 import com.morphix.core.model.LikedVideo
 import com.morphix.data.local.CollectionRepository
+import com.morphix.data.local.LessonPath
 import com.morphix.data.local.SavedPart
 import com.morphix.data.local.db.CollectionChannelEntity
 import com.morphix.data.local.db.CollectionDao
@@ -62,6 +63,20 @@ class CollectionRepositoryImpl @Inject constructor(
     override suspend fun firstForVideo(videoId: String): CollectionRef? = withContext(Dispatchers.IO) {
         dao.firstForVideo(videoId)?.let { CollectionRef(it.id, it.type) }
     }
+
+    override fun lessonPath(videoId: String): Flow<LessonPath?> = dao.lessons(videoId).map { rows ->
+        rows.firstOrNull()?.let { first ->
+            LessonPath(
+                first.collectionId,
+                first.collectionName,
+                rows.mapIndexed { at, row ->
+                    // A video just added has no title until it is looked up.
+                    val title = row.title?.takeIf { it.isNotBlank() && it != row.videoId } ?: "Lesson ${at + 1}"
+                    LessonPath.Lesson(row.videoId, title, row.topic, row.durationSec?.takeIf { it > 0 }, row.done)
+                },
+            )
+        }
+    }.distinctUntilChanged()
 
     override suspend fun containsItem(collectionId: String, videoId: String): Boolean =
         withContext(Dispatchers.IO) {

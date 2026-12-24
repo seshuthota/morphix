@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.morphix.core.model.ChannelSummary
+import com.morphix.data.local.LessonPath
 import com.morphix.data.local.db.CollectionItemEntity
 import com.morphix.data.local.db.MorphixDatabase
+import com.morphix.data.local.db.WatchHistoryEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -52,6 +54,29 @@ class CollectionNextVideoTest {
         assertEquals("a video outside the collection starts it", "v1", repository.nextVideoId(id, "other"))
         assertEquals("v1", repository.nextVideoId(id, null))
         assertNull(repository.nextVideoId("missing", "v1"))
+    }
+
+    @Test
+    fun `a lesson belongs to its course, even when it is saved elsewhere first`() = runTest {
+        repository.create(name = "Favourites", id = "fav", position = 0)
+        repository.addItem("fav", "v2", null)
+        assertNull("a plain collection is no course", repository.lessonPath("v2").first())
+        repository.create(name = "Rust", id = "rust-path", position = 1)
+        listOf("v1" to "Basics", "v2" to "Basics", "v3" to "Traits").forEach { (id, topic) ->
+            repository.addItem("rust-path", id, null)
+            repository.setField("rust-path", id, LessonPath.TOPIC, topic)
+        }
+        database.historyDao().upsert(WatchHistoryEntity("v1", "One", null, null, null, 100, 100, 1, completedAt = 1))
+
+        assertEquals("rust-path", repository.firstForVideo("v2")?.id)
+        val path = repository.lessonPath("v2").first()!!
+        assertEquals("Rust", path.title)
+        assertEquals(listOf("Basics", "Basics", "Traits"), path.lessons.map { it.topic })
+        assertEquals(listOf(true, false, false), path.lessons.map { it.done })
+        assertEquals("v3", path.after("v2")?.videoId)
+        assertNull(path.after("v3"))
+        assertNull(path.after("other"))
+        assertNull(repository.lessonPath("other").first())
     }
 
     @Test

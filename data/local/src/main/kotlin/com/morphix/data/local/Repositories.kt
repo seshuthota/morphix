@@ -311,6 +311,30 @@ interface VideoRepository {
 }
 
 /**
+ * An ordered course a video belongs to: a collection whose videos carry the topic they teach, as the
+ * Assistant's learning paths do.
+ */
+data class LessonPath(val collectionId: String, val title: String, val lessons: List<Lesson>) {
+    data class Lesson(
+        val videoId: String,
+        val title: String,
+        val topic: String?,
+        val durationSec: Long?,
+        val done: Boolean,
+    )
+
+    fun indexOf(videoId: String): Int = lessons.indexOfFirst { it.videoId == videoId }
+
+    /** The lesson after [videoId]; null after the last, and when it is not a lesson here. */
+    fun after(videoId: String): Lesson? = indexOf(videoId).takeIf { it >= 0 }?.let { lessons.getOrNull(it + 1) }
+
+    companion object {
+        /** The item field that names a lesson's topic. */
+        const val TOPIC = "topic"
+    }
+}
+
+/**
  * User collections and their typed item fields. Deleting a collection deletes its items and
  * fields, never the `videos` metadata or watch history (plan D6).
  */
@@ -319,8 +343,14 @@ interface CollectionRepository {
 
     suspend fun exists(collectionId: String): Boolean
 
-    /** The first collection (by position) that contains [videoId], or null. Liked does not count: it is no playlist. */
+    /**
+     * The collection that says what follows [videoId]: a course it is a lesson of, else the first (by
+     * position) that contains it. Liked does not count: it is no playlist.
+     */
     suspend fun firstForVideo(videoId: String): CollectionRef?
+
+    /** The course [videoId] is a lesson of, the same as [firstForVideo] picks; null when there is none. Live. */
+    fun lessonPath(videoId: String): Flow<LessonPath?> = kotlinx.coroutines.flow.flowOf(null)
 
     suspend fun containsItem(collectionId: String, videoId: String): Boolean
 

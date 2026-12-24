@@ -154,6 +154,11 @@ class VideoViewModel @Inject constructor(
     private var commentsPage: PagedResult<CommentItem>? = null
     private var subscriptionJob: Job? = null
 
+    /** The course the video shown is a lesson of, or null. */
+    val lessonPath: StateFlow<com.morphix.data.local.LessonPath?> = shownVideoId
+        .flatMapLatest { if (it.isBlank()) flowOf(null) else collectionRepository.lessonPath(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private val doneChapterStarts = shownVideoId.flatMapLatest { id ->
         if (id.isBlank()) {
             flowOf(emptySet())

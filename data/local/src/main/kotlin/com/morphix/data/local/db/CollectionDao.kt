@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import com.morphix.core.model.BuiltInCollections
+import com.morphix.data.local.LessonPath
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -19,9 +20,25 @@ interface CollectionDao {
     @Query(
         "SELECT c.* FROM collections c INNER JOIN collection_items i ON i.collectionId = c.id " +
             "WHERE i.videoId = :videoId AND i.itemId = i.videoId AND c.id != '" + BuiltInCollections.LIKED +
-            "' ORDER BY c.position ASC, c.createdAt ASC LIMIT 1",
+            "' ORDER BY EXISTS(SELECT 1 FROM item_fields f WHERE f.collectionId = c.id AND f.itemId = i.itemId " +
+            "AND f.key = '" + LessonPath.TOPIC + "') DESC, c.position ASC, c.createdAt ASC LIMIT 1",
     )
     suspend fun firstForVideo(videoId: String): CollectionEntity?
+
+    /** Every whole video, in order, of the first collection in which [videoId] has a topic. */
+    @Query(
+        "SELECT c.id AS collectionId, c.name AS collectionName, i.videoId AS videoId, v.title AS title, " +
+            "f.value AS topic, v.durationSec AS durationSec, h.completedAt IS NOT NULL AS done " +
+            "FROM collection_items i INNER JOIN collections c ON c.id = i.collectionId " +
+            "LEFT JOIN item_fields f ON f.collectionId = i.collectionId AND f.itemId = i.itemId " +
+            "AND f.key = '" + LessonPath.TOPIC + "' " +
+            "LEFT JOIN videos v ON v.id = i.videoId LEFT JOIN watch_history h ON h.videoId = i.videoId " +
+            "WHERE i.itemId = i.videoId AND i.collectionId = (" +
+            "SELECT t.collectionId FROM item_fields t INNER JOIN collections o ON o.id = t.collectionId " +
+            "WHERE t.itemId = :videoId AND t.key = '" + LessonPath.TOPIC + "' AND o.id != '" + BuiltInCollections.LIKED +
+            "' ORDER BY o.position ASC, o.createdAt ASC LIMIT 1) ORDER BY i.position ASC",
+    )
+    fun lessons(videoId: String): Flow<List<LessonRow>>
 
     /** Whole videos only. A part does not stand in for its video. */
     @Query(
@@ -134,6 +151,17 @@ interface CollectionDao {
     )
     suspend fun updatePartProgress(collectionId: String, itemId: String, watchedMs: Long, doneAt: Long?)
 }
+
+/** One lesson of a course, with the course's name. */
+data class LessonRow(
+    val collectionId: String,
+    val collectionName: String,
+    val videoId: String,
+    val title: String?,
+    val topic: String?,
+    val durationSec: Long?,
+    val done: Boolean,
+)
 
 /** A part row joined to its collection, for progress and part.finished. */
 data class PartRow(

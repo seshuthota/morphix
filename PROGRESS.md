@@ -116,6 +116,14 @@ Assistant offers such questions first while something is in the player.
   beside what is said there and fits, also in a two-hour lecture and a German video; 5 to 11 s each. A provider with a small
   request limit gets the start of a long video only. Not checked on a device.
 
+**Lessons on the video page.** A video that is a lesson of a learning path shows the path, "Lesson 4 of 18" and the next
+lesson under the channel (`LessonStrip`); a tap lists every lesson by topic, with what is done (`LessonList`). "Play next"
+at the end and the player's next button go to the next lesson instead of YouTube's first related video; the queue still
+goes first. With "Autoplay next" on it plays by itself, as in any collection; off, it waits for the tap.
+- A course is any collection whose videos have the `topic` field (`LessonPath`). `firstForVideo` prefers it, so a lesson
+  also saved in Favourites goes on with the course.
+- Database, Compose tests and a rendered picture; not checked on a device.
+
 **Tabs at the top.** The bottom bar is gone. One row under the title holds the tabs by name and scrolls sideways
 (`ShellTabRow`), up to 12 of them, so paths and feeds have room. The start screen's inner tabs (Music, Live, Gaming)
 follow in the same row (`topPlaces`); other screens show theirs as chips. Pages opened from a tab have the back arrow and

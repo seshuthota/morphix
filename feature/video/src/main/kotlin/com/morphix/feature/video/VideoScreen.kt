@@ -137,7 +137,12 @@ fun VideoScreen(
     val context = LocalContext.current
     // The queue comes before YouTube's first related video, as it does when a video ends.
     val queuedNext = queue.firstOrNull { it.id != videoId }
-    val nextVideo = queuedNext ?: state.details?.related?.firstOrNull()
+    // In a course the next lesson follows, not whatever YouTube puts beside this one.
+    val lessonPath by viewModel.lessonPath.collectAsStateWithLifecycle()
+    val course = lessonPath?.takeIf { it.indexOf(videoId) >= 0 }
+    val nextLesson = course?.after(videoId)
+    val related = state.details?.related?.firstOrNull()
+    val nextTitle = queuedNext?.title ?: nextLesson?.title ?: related?.title
     val playQueued: (com.morphix.core.model.VideoItem) -> Unit = { item ->
         viewModel.removeFromQueue(item.id)
         onVideoClick(item.id)
@@ -147,8 +152,12 @@ fun VideoScreen(
             { playQueued(queuedNext) }
         }
 
-        nextVideo != null -> {
-            { onVideoClick(nextVideo.id) }
+        nextLesson != null -> {
+            { onVideoClick(nextLesson.videoId) }
+        }
+
+        related != null -> {
+            { onVideoClick(related.id) }
         }
 
         else -> null
@@ -233,7 +242,7 @@ fun VideoScreen(
             player = player,
             modifier = modifier.fillMaxSize(),
             doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
-            nextTitle = nextVideo?.title,
+            nextTitle = nextTitle,
             onPlayNext = playNext,
             onEnterPip = enterPip,
             chapters = chapters,
@@ -381,7 +390,7 @@ fun VideoScreen(
                         player = player,
                         modifier = Modifier.fillMaxWidth().zIndex(1f).then(playerShrink),
                         doubleTapSeekSec = videoScreen.player.doubleTapSeekSec,
-                        nextTitle = nextVideo?.title,
+                        nextTitle = nextTitle,
                         onPlayNext = playNext,
                         onEnterPip = enterPip,
                         chapters = chapters,
@@ -430,6 +439,7 @@ fun VideoScreen(
                                             null
                                         }
                                     )
+                                    course?.let { LessonStrip(it, videoId, onOpen = onVideoClick) }
                                 }
 
                                 VideoSectionId.Chapters -> if (chapters.size >= 2) {
