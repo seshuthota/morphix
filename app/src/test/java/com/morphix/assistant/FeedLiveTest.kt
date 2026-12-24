@@ -27,6 +27,7 @@ import com.morphix.core.kernel.VideoLists
 import com.morphix.core.model.ChannelTab
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
+import com.morphix.core.model.TitleWords
 import com.morphix.core.model.VideoItem
 import com.morphix.core.model.VideoSearchOptions
 import com.morphix.data.youtube.NewPipeDownloader
@@ -127,7 +128,7 @@ class FeedLiveTest {
                 !(filters.isShort == false && isShort) &&
                 !(filters.isLive == false && isLive) &&
                 (filters.titleContainsAny.isEmpty() || filters.titleContainsAny.any { title.contains(it, ignoreCase = true) }) &&
-                filters.titleContainsNone.none { title.contains(it, ignoreCase = true) } &&
+                !TitleWords.mentionsAny(title, filters.titleContainsNone) &&
                 filters.uploadedWithinDays?.let { days != null && days <= it } != false
         }
 

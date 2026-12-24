@@ -3,6 +3,7 @@ package com.morphix.core.kernel
 import com.morphix.core.api.FeedRule
 import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.RuleMatch
+import com.morphix.core.model.TitleWords
 import com.morphix.core.model.VideoItem
 
 /**
@@ -57,7 +58,7 @@ internal object FeedRules {
         if (match.channels.isNotEmpty() && match.channels.none { isChannel(it, item) }) return false
         if (match.about.isEmpty()) return true
         val text = listOfNotNull(item.title, item.channelName, topic).joinToString(" \n ")
-        return pattern(match.about).containsMatchIn(text)
+        return TitleWords.mentionsAny(text, match.about)
     }
 
     private fun isChannel(wanted: String, item: VideoItem): Boolean =
@@ -69,17 +70,6 @@ internal object FeedRules {
         val full = name.trim()
         return short.isNotEmpty() && full.startsWith(short, ignoreCase = true) && full.getOrNull(short.length)?.isLetterOrDigit() != true
     }
-
-    /** "war" is in "War in space" and "wars", not in "software". */
-    fun mentions(text: String, term: String): Boolean = pattern(listOf(term)).containsMatchIn(text)
-
-    private fun pattern(terms: List<String>): Regex = patterns.getOrPut(terms) {
-        val any = terms.joinToString("|") { Regex.escape(it.trim()) }
-        Regex("(?<![\\p{L}\\p{N}])(?:$any)s?(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
-    }
-
-    /** One pattern per rule's words, not per video. */
-    private val patterns = java.util.concurrent.ConcurrentHashMap<List<String>, Regex>()
 
     const val WINDOW = 10
     const val LESS = 1

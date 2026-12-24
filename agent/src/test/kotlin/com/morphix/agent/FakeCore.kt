@@ -53,7 +53,7 @@ class FakeCore(
         val text = query.params["q"] ?: query.params["text"].takeIf { query.source == "history" }
         return (text == null || title.contains(text, true) || video.channelName.orEmpty().contains(text, true)) &&
             (filters.titleContainsAny.isEmpty() || filters.titleContainsAny.any { title.contains(it, true) }) &&
-            filters.titleContainsNone.none { title.contains(it, true) } &&
+            !com.morphix.core.model.TitleWords.mentionsAny(title, filters.titleContainsNone) &&
             (filters.watchState == null || video.watchState == null || video.watchState == filters.watchState)
     }
 

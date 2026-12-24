@@ -94,6 +94,15 @@ class LocalQueryExecutorTest {
     }
 
     @Test
+    fun `a word to leave out is a whole word, and the limit counts what is left`() = runTest {
+        val all = data(Query(Sources.FEED)).rows.ids()
+        val inside = data(Query(Sources.FEED, filters = VideoFilters(titleContainsNone = listOf("rus", "otlin")))).rows.ids()
+        assertEquals(all, inside)
+        val first = data(Query(Sources.FEED, filters = VideoFilters(titleContainsNone = listOf("rust")), limit = 1)).rows.ids()
+        assertEquals((all - "v2").take(1), first)
+    }
+
+    @Test
     fun `a video with an unknown channel is not hidden by a blocked channel`() = runTest {
         database.videoDao().upsert(video("v9", "UC1", "No channel").copy(channelId = null))
         database.historyDao().upsert(WatchHistoryEntity("v9", "No channel", null, null, null, 100_000, 50_000, now + 1))

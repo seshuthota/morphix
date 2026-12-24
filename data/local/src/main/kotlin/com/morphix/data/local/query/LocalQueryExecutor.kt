@@ -16,6 +16,7 @@ import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchPeriod
 import com.morphix.core.api.WatchState
 import com.morphix.core.model.SourceError
+import com.morphix.core.model.TitleWords
 import com.morphix.core.model.WatchDay
 import com.morphix.data.local.db.CollectionDao
 import com.morphix.data.local.db.MorphixDatabase
@@ -125,7 +126,14 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         else -> arrayOf("settings")
     }
 
-    private suspend fun execute(query: Query, keep: ((Row.Video) -> Boolean)?): QueryState {
+    private suspend fun execute(query: Query, accepts: ((Row.Video) -> Boolean)?): QueryState {
+        // SQL cannot tell a word from the middle of one, so words to leave out are looked for here.
+        val without = query.filters.titleContainsNone
+        val keep: ((Row.Video) -> Boolean)? = if (without.isEmpty()) {
+            accepts
+        } else {
+            { row -> !TitleWords.mentionsAny(row.title, without) && accepts?.invoke(row) != false }
+        }
         val limit = if (keep == null) query.limit else Int.MAX_VALUE
         val sql = when (query.source) {
             Sources.FEED -> feedSql(query, limit)
@@ -144,8 +152,8 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                 return QueryState.Data(watchTimeRows(query, sql, keep), cursor = null)
             }
             val rows = database.query(SimpleSQLiteQuery(sql.text, sql.args.toTypedArray())).use { cursor ->
-                cursor.readRows(query.source)
-            }.let { all -> if (keep == null) all else all.filter { it !is Row.Video || keep(it) }.take(query.limit) }
+                cursor.readRows(query.source, query.limit, keep)
+            }
             QueryState.Data(withFields(query, rows), cursor = null)
         } catch (error: Exception) {
             QueryState.Failed(SourceError.Unknown(error.message ?: "Local query failed"))
@@ -181,10 +189,11 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
         }
     }
 
-    private fun Cursor.readRows(source: String): List<Row> {
+    /** Stops at [limit], so a query without one in SQL does not read a whole table to show its first rows. */
+    private fun Cursor.readRows(source: String, limit: Int, keep: ((Row.Video) -> Boolean)?): List<Row> {
         val rows = mutableListOf<Row>()
-        while (moveToNext()) {
-            rows += when (source) {
+        while (rows.size < limit && moveToNext()) {
+            val row = when (source) {
                 Sources.SUBSCRIPTIONS, Sources.COLLECTION_CHANNELS -> Row.Channel(
                     id = string("id"),
                     url = string("url"),
@@ -220,6 +229,7 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
 
                 else -> readVideo()
             }
+            if (row !is Row.Video || keep == null || keep(row)) rows += row
         }
         return rows
     }
@@ -700,12 +710,6 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                 "LOWER(${columns.title}) LIKE ? ESCAPE '\\'"
             } + ")"
             filters.titleContainsAny.forEach { args += likePattern(it) }
-        }
-        if (filters.titleContainsNone.isNotEmpty()) {
-            where += "NOT (" + filters.titleContainsNone.joinToString(" OR ") {
-                "LOWER(${columns.title}) LIKE ? ESCAPE '\\'"
-            } + ")"
-            filters.titleContainsNone.forEach { args += likePattern(it) }
         }
         if (filters.channelIn.isNotEmpty()) {
             where += "${columns.channelId} IN (${placeholders(filters.channelIn.size)})"

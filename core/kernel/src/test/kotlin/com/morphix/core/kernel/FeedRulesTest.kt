@@ -160,15 +160,6 @@ class FeedRulesTest {
     }
 
     @Test
-    fun `words match whole, in any case, with a plural`() {
-        assertTrue(FeedRules.mentions("WAR in space", "war"))
-        assertTrue(FeedRules.mentions("Two elections", "election"))
-        assertTrue(FeedRules.mentions("Intro to machine learning", "machine learning"))
-        assertTrue(FeedRules.mentions("C++ in an hour", "c++"))
-        assertFalse(FeedRules.mentions("New software", "war"))
-    }
-
-    @Test
     fun `without rules a list saved by For you still opens at once, a new tuned one waits for its build`() = runTest {
         val cache = FakeRelatedCacheRepository().apply { lastFeed = listOf(video("old", "Old")) }
         val source = FakeVideoSource().offer(listOf(video("r1", "Seed new")))

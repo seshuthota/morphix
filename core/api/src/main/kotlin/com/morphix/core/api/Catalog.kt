@@ -76,7 +76,10 @@ private val videoFilters = listOf(
     FilterCapability("isShort", "Keep Shorts (true) or drop them (false)."),
     FilterCapability("isLive", "Keep live streams (true) or drop them (false)."),
     FilterCapability("titleContainsAny", "Keep rows whose title contains at least one term."),
-    FilterCapability("titleContainsNone", "Drop rows whose title contains any term."),
+    FilterCapability(
+        "titleContainsNone",
+        "Drop rows whose title has any term as a whole word or its plural (\"crypto\" leaves \"cryptocurrency\": give both)."
+    ),
     FilterCapability("titleAllCaps", "false drops titles mostly in CAPITALS, true keeps only those."),
     FilterCapability("channelIn", "Keep rows from these channel ids; unknown channel fails."),
     FilterCapability("channelNotIn", "Drop rows from these channel ids; unknown channel passes."),

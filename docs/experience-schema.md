@@ -77,7 +77,7 @@ tab.
 
 ### Content rules
 
-`hideShorts` bool · `blockedKeywords` (≤50, each ≤60 chars) · `blockedChannels` channel ids (≤100) ·
+`hideShorts` bool · `blockedKeywords` (≤50, each ≤60 chars; whole words in a title, with their plural) · `blockedChannels` channel ids (≤100) ·
 `hideAllCapsTitles` bool (titles where at least two words of four letters or more are all capitals, and
 they are at least half of such words) · `minDurationSec` (optional, ≤86400). Applied to `feed`, `search`, `channelVideos` and `related`
 queries, never to `history` or collections, and on discovery sources they win over a data source's

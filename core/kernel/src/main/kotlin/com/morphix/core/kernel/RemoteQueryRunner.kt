@@ -25,6 +25,7 @@ import com.morphix.core.model.SourceError
 import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.TitleStyle
+import com.morphix.core.model.TitleWords
 import com.morphix.core.model.VideoItem
 import com.morphix.core.model.VideoSearchOptions
 import com.morphix.data.local.CollectionRepository
@@ -508,7 +509,7 @@ internal class RemoteQueryRunner(
         ) {
             return false
         }
-        if (filters.titleContainsNone.any { title.contains(it, ignoreCase = true) }) return false
+        if (TitleWords.mentionsAny(title, filters.titleContainsNone)) return false
         if (filters.titleAllCaps != null && TitleStyle.isAllCaps(title) != filters.titleAllCaps) return false
         val channel = channelId
         if (filters.channelIn.isNotEmpty() && (channel == null || channel !in filters.channelIn)) {

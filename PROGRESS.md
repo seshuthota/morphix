@@ -113,7 +113,9 @@ followed channels only. "More Rust" was half about the game.
   changes to a feed made just before. Broad subjects still let in some headline news, and one Rust video was the game.
   Regression eval 27/28; the miss was a learning path refused because the canned core only has chess videos (6/6 on repeat,
   5/5 with real searches). Not checked on a device.
-- Known: title filters and blocked keywords match inside words, so leaving out "AI" also drops "explained".
+- Blocked keywords and "leave out" words match whole words and plurals (`TitleWords`), so blocking "AI" no longer hides
+  "explained". The other side: "crypto" no longer covers "cryptocurrency"; both have to be named. Words a list must
+  contain (`titleContainsAny`) still match inside words, so "bak" finds "baking".
 
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
