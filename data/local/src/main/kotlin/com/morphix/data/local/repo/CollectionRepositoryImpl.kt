@@ -201,6 +201,22 @@ class CollectionRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun arrange(collectionId: String, items: List<Pair<String, Map<String, String>>>): Boolean =
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val stored = dao.items(collectionId)
+                val byId = stored.associateBy { it.itemId }
+                val first = items.map { byId[it.first] ?: return@withTransaction false }.distinctBy { it.itemId }
+                (first + (stored - first.toSet())).forEachIndexed { index, item ->
+                    if (item.position != index) dao.updateItemPosition(collectionId, item.itemId, index)
+                }
+                items.forEach { (id, fields) ->
+                    fields.forEach { (key, value) -> dao.upsertField(ItemFieldEntity(collectionId, id, id, key, value)) }
+                }
+                true
+            }
+        }
+
     override suspend fun setField(
         collectionId: String,
         videoId: String,

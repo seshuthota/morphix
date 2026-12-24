@@ -258,6 +258,19 @@ internal object AgentReference {
         - {"source":"related","params":{"videoId":"user.lastFinishedVideo"}}: like the last video they finished.
     """.trimIndent()
 
+    /** Changing a learning path; the tool adds the paths there are. */
+    val PATHS: String = """
+        A new path: find_lessons, then add_path (it explains the op). To change one, send the whole path as it should be:
+        - ${PathBlock.CHANGE_EXAMPLE}
+        A topic by its title alone keeps its videos and place in this order; a topic left out goes with its videos; videoIds
+        replace a topic's videos (ids below, or from find_lessons). A topic split, joined or renamed needs its videoIds.
+        - "I know the basics": leave out the topics they know. "Shorter": leave out what the rest does not build on, and keep
+          the best video of the others. "Swap this video", "harder", "add X": find_lessons for only those topics first.
+        - All a request wants of one path is ONE change_path op, sent with the summary.
+        - Keep what they already watched unless they ask. Say in the summary what went and what came.
+        Paths, each lesson as id | title | channel | length | age | views:
+    """.trimIndent()
+
     /** Modes, apart from [PATCH] for the same reason as [FEED]. */
     val MODES: String = """
         A mode is for "after 11pm", "on weekday mornings", "on mobile data": while "when" holds, the app is different,

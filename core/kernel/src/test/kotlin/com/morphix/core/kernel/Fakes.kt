@@ -341,6 +341,17 @@ internal class FakeCollectionRepository : CollectionRepository {
         return true
     }
 
+    override suspend fun arrange(collectionId: String, items: List<Pair<String, Map<String, String>>>): Boolean {
+        val list = this.items[collectionId] ?: return false
+        val first = items.map { it.first }
+        if (!list.containsAll(first)) return false
+        val rest = list - first.toSet()
+        list.clear()
+        list += first + rest
+        items.forEach { (id, values) -> values.forEach { (key, value) -> setField(collectionId, id, key, value, id) } }
+        return true
+    }
+
     override suspend fun setField(collectionId: String, videoId: String, key: String, value: String, itemId: String?) {
         fields[Triple(collectionId, itemId ?: videoId, key)] = value
     }

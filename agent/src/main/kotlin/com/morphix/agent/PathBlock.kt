@@ -15,8 +15,10 @@ import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.QuerySpec
 import com.morphix.runtime.definition.Screen
 import com.morphix.runtime.definition.TabIcon
+import com.morphix.runtime.definition.query
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -41,7 +43,8 @@ internal object PathBlock {
 
     /** The collection field that says which topic a lesson belongs to. */
     const val TOPIC = "topic"
-    private const val WHY = "why"
+    const val WHY = "why"
+    private const val SCREEN = "_path"
 
     const val MAX_TOPICS = 12
     const val MAX_PER_TOPIC = 4
@@ -52,6 +55,11 @@ internal object PathBlock {
     private const val MAX_LABEL = 12
     private const val MAX_TITLE = 70
     private const val MAX_WHY = 160
+
+    const val CHANGE_OP = "change_path"
+    const val CHANGE_EXAMPLE =
+        "{\"op\":\"change_path\",\"path\":{\"id\":\"inference\",\"topics\":[{\"title\":\"How a GPU runs a model\"}," +
+            "{\"title\":\"KV cache\",\"why\":\"It decides how much fits.\",\"videoIds\":[\"<id>\"]}]}}"
 
     const val EXAMPLE =
         "{\"op\":\"add_path\",\"path\":{\"id\":\"inference\",\"title\":\"Inference engineering\",\"label\":\"Inference\",\"topics\":[" +
@@ -79,13 +87,7 @@ internal object PathBlock {
         val icon = path.text("icon") ?: "school"
         if (icon !in ICONS) return problem("unknown_icon", "There is no tab icon '$icon'.", "Icons: ${ICONS.joinToString()}.")
 
-        val topics = (path["topics"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map { topic ->
-            Topic(
-                title = topic.text("title").orEmpty().shortened(MAX_TITLE),
-                why = topic.text("why")?.shortened(MAX_WHY),
-                videoIds = (topic["videoIds"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.distinct(),
-            )
-        }
+        val topics = topicsOf(path)
         topicProblem(topics, shown, "ops[$index]")?.let { return null to listOf(it) }
 
         val screenId = "${id.replace('-', '_')}_path"
@@ -94,8 +96,7 @@ internal object PathBlock {
             return problem(
                 "path_exists",
                 "There is already a path '$id'.",
-                "Give this one another id. To extend the one there is: collection.addItem to '$collection' with " +
-                    "fields {\"$TOPIC\":\"<topic>\"}; a new topic name starts a new step.",
+                "Give this one another id. To change the one there is read get_capabilities(paths).",
             )
         }
         if (base.navigation.tabs.size >= MAX_TABS) {
@@ -199,16 +200,121 @@ internal object PathBlock {
         return Expansion(ops.map { DefinitionJson.encodeToJsonElement(PatchOp.serializer(), it).jsonObject } + tab, actions) to emptyList()
     }
 
+    private fun topicsOf(path: JsonObject): List<Topic> = (path["topics"] as? JsonArray).orEmpty().map { element ->
+        val topic = element as? JsonObject
+        Topic(
+            title = (topic?.text("title") ?: (element as? JsonPrimitive)?.contentOrNull).orEmpty().trim().shortened(MAX_TITLE),
+            why = topic?.text("why")?.shortened(MAX_WHY),
+            videoIds = (topic?.get("videoIds") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.distinct(),
+        )
+    }
+
+    /** A path in the layout: its id, title and the collection with its lessons. */
+    data class Existing(val id: String, val title: String, val collection: String)
+
+    /** [lessons] is the path once [actions] have run. */
+    data class Change(val collection: String, val actions: List<JsonObject>, val lessons: List<Row.Video>)
+
+    fun existing(base: Experience): List<Existing> = base.screens.filter { it.id.endsWith(SCREEN) }.mapNotNull { screen ->
+        val source = screen.id.removeSuffix(SCREEN)
+        val collection = base.query("${source}${SCREEN}_all", emptyMap())?.params?.get("collectionId") ?: return@mapNotNull null
+        Existing(source.replace('_', '-'), screen.title, collection)
+    }
+
+    /**
+     * Expands one change_path op into data actions. The model writes the whole path as it should be:
+     * a topic by its title alone keeps its videos, one left out goes. The code works out what that
+     * removes, adds and moves, so shorter, easier, reordered and swapped are all the same op.
+     * [lessons] are the path's videos now, in order, and [drafted] how an earlier part of the same
+     * request left them; the actions go from the first to the wanted, so they replace that part's.
+     */
+    fun change(
+        op: JsonObject,
+        index: Int,
+        path: Existing,
+        lessons: List<Row.Video>,
+        shown: Map<String, Row.Video>,
+        drafted: List<Row.Video> = lessons,
+    ): Pair<Change?, List<DefinitionError>> {
+        val now = drafted.groupBy { it.fields[TOPIC].orEmpty() }
+        fun of(title: String) = now.entries.firstOrNull { it.key.equals(title, ignoreCase = true) }?.value.orEmpty()
+        val topics = topicsOf((op["path"] as? JsonObject) ?: JsonObject(op - "op")).map { topic ->
+            val before = of(topic.title)
+            topic.copy(
+                why = topic.why ?: before.firstNotNullOfOrNull { it.fields[WHY]?.ifEmpty { null } },
+                videoIds = topic.videoIds.ifEmpty { before.map { it.id } },
+            )
+        }
+        val known = shown + lessons.associateBy { it.id }
+        topicProblem(topics, known, "ops[$index]", least = 1)?.let { return null to listOf(it) }
+
+        val wanted = topics.flatMap { topic ->
+            topic.videoIds.mapIndexed { at, id ->
+                id to mapOf(TOPIC to topic.title, WHY to topic.why.orEmpty().takeIf { at == 0 }.orEmpty())
+            }
+        }
+        val had = lessons.map { it.id to mapOf(TOPIC to it.fields[TOPIC].orEmpty(), WHY to it.fields[WHY].orEmpty()) }
+        if (wanted == had) {
+            return null to listOf(
+                DefinitionError(
+                    "no_change",
+                    "ops[$index]",
+                    "The path is already like that.",
+                    "Leave out a topic, or give videoIds to change one."
+                ),
+            )
+        }
+        val after = wanted.map { (id, values) -> known.getValue(id).copy(fields = values) }
+        val ids = wanted.map { it.first }.toSet()
+        val old = had.map { it.first }.toSet()
+        fun action(type: String, fields: JsonObjectBuilder.() -> Unit) = buildJsonObject {
+            put("type", type)
+            put("collectionId", path.collection)
+            fields()
+        }
+        fun JsonObjectBuilder.fields(values: Map<String, String>) =
+            put("fields", JsonObject(values.filterValues { it.isNotEmpty() }.mapValues { JsonPrimitive(it.value) }))
+        val actions = (old - ids).map { id -> action("collection.removeItem") { put("videoId", id) } } +
+            wanted.filter { it.first !in old }.map { (id, values) ->
+                action("collection.addItem") {
+                    put("videoId", id)
+                    fields(values)
+                }
+            }
+        // Leaving lessons out keeps the order of the rest, so nothing is left to arrange.
+        if (wanted == had.filter { it.first in ids }) return Change(path.collection, actions, after) to emptyList()
+        val arranged = action("collection.arrange") {
+            put(
+                "items",
+                JsonArray(
+                    wanted.map { (id, values) ->
+                        buildJsonObject {
+                            put("videoId", id)
+                            // Also the empty ones: a lesson that is no longer the first of its topic loses its "why".
+                            put("fields", JsonObject(values.mapValues { JsonPrimitive(it.value) }))
+                        }
+                    },
+                ),
+            )
+        }
+        return Change(path.collection, actions + arranged, after) to emptyList()
+    }
+
     /** What is wrong with the topics, or null: a guide needs steps, a real video for each, and none twice. */
-    private fun topicProblem(topics: List<Topic>, shown: Map<String, Row.Video>, at: String): DefinitionError? {
+    private fun topicProblem(topics: List<Topic>, shown: Map<String, Row.Video>, at: String, least: Int = 2): DefinitionError? {
         val again = topics.groupingBy { it.title.lowercase() }.eachCount().filterValues { it > 1 }.keys
         val unknown = topics.flatMap { it.videoIds }.filter { it !in shown }.distinct()
         val empty = topics.filter { it.videoIds.isEmpty() }
         val full = topics.filter { it.videoIds.size > MAX_PER_TOPIC }
         val twice = topics.flatMap { it.videoIds }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
         return when {
-            topics.size !in 2..MAX_TOPICS ->
-                DefinitionError("invalid_topics", at, "A path has 2 to $MAX_TOPICS topics, not ${topics.size}.", "For example $EXAMPLE")
+            topics.size !in least..MAX_TOPICS ->
+                DefinitionError(
+                    "invalid_topics",
+                    at,
+                    "A path has $least to $MAX_TOPICS topics, not ${topics.size}.",
+                    "For example $EXAMPLE"
+                )
 
             topics.any { it.title.isEmpty() } || again.isNotEmpty() ->
                 DefinitionError("invalid_topics", at, "Every topic needs a title of its own.", "Name each step by what it teaches.")

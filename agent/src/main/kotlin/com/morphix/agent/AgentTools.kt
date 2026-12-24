@@ -132,6 +132,8 @@ class AgentTools(
         val actions: List<JsonObject>,
         /** The query each collection.addFromQuery filled a collection from. */
         val fills: Map<String, Query> = emptyMap(),
+        /** What change_path makes of a path, by its collection. */
+        val lessons: Map<String, List<Row.Video>> = emptyMap(),
     )
 
     /** Values the model read from the user's own data (history, subscriptions...), for [ProposalGuards.frozenOps]. */
@@ -201,6 +203,16 @@ class AgentTools(
     /** The saved layouts' names as a system-prompt line, or null when there are none. */
     fun savedLayoutsPrompt(): String? = layoutsAtStart.takeIf { it.isNotEmpty() }
         ?.let { names -> "Layouts the user saved: ${names.joinToString { "\"$it\"" }}." }
+
+    /**
+     * The learning paths there are. Told up front because people name the video or the step, not the
+     * path: "the derivatives video is boring" was looked for in the watch history.
+     */
+    fun pathsPrompt(): String? = currentExperience()?.let(PathBlock::existing)?.takeIf { it.isNotEmpty() }?.let { paths ->
+        "Learning paths the user has: ${paths.joinToString { "\"${it.title}\"" }}. When they want one changed, or say something about " +
+            "a step or a video of such a subject (too hard, boring, known already), read get_capabilities(paths) first: it lists every " +
+            "lesson and how to change them."
+    }
 
     /** The notes as a system-prompt section, or null when there are none. */
     fun memoryPrompt(): String? {
@@ -326,7 +338,10 @@ class AgentTools(
         when (call.name) {
             GET_DEFINITION -> ToolOutcome(getDefinition(call.arguments.text("scope") ?: "outline"))
 
-            GET_CAPABILITIES -> ToolOutcome(getCapabilities(call.arguments.text("scope") ?: "patch"))
+            GET_CAPABILITIES -> {
+                val scope = call.arguments.text("scope") ?: "patch"
+                ToolOutcome(if (scope in PATH_SCOPES) paths() else getCapabilities(scope))
+            }
 
             LIST_USER_DATA -> ToolOutcome(listUserData(call.arguments.text("kind") ?: "collections"))
 
@@ -547,7 +562,7 @@ class AgentTools(
         if (scope !in DEFINITION_SCOPES) {
             val hint = when {
                 scope == "screen" || scope == "screen:" -> "Name the screen: screen:<screenId>, e.g. screen:home."
-                scope in CAPABILITY_SCOPES -> "That is a capability, not the definition: get_capabilities($scope)."
+                scope in CAPABILITY_SCOPES || scope in PATH_SCOPES -> "That is a capability, not the definition: get_capabilities($scope)."
                 else -> "Use outline, screen:<id> or one of: ${DEFINITION_SCOPES.joinToString()}."
             }
             return error("unknown_scope", "Unknown scope '$scope'.", hint)
@@ -593,6 +608,52 @@ class AgentTools(
                 appendLine()
             }
         }
+    }
+
+    /** How to change a learning path, and the ones there are with every lesson, so one read is enough. */
+    private suspend fun paths(): String = buildString {
+        val paths = (draftExperience ?: currentExperience())?.let(PathBlock::existing).orEmpty()
+        appendLine(AgentReference.PATHS)
+        if (paths.isEmpty()) appendLine("There is no path yet.")
+        paths.forEach { path ->
+            val lessons = lessons(path)
+            appendLine(
+                "${path.id} \"${path.title}\", ${lessons.count {
+                    it.watchState == WatchState.Completed
+                }} of ${lessons.size} watched"
+            )
+            lessons.groupBy { it.fields[PathBlock.TOPIC].orEmpty() }.entries.forEachIndexed { at, (topic, videos) ->
+                val why = videos.firstNotNullOfOrNull { it.fields[PathBlock.WHY]?.ifEmpty { null } }
+                appendLine(" ${at + 1}. $topic${why?.let { " ($it)" }.orEmpty()}")
+                videos.forEach { appendLine("   ${lessonLine(it)}${if (it.watchState == WatchState.Completed) " | watched" else ""}") }
+            }
+        }
+    }.trimEnd()
+
+    /** A path's videos in order; the model has then been shown them. */
+    private suspend fun lessons(path: PathBlock.Existing): List<Row.Video> =
+        rows(Query(Sources.COLLECTION, mapOf("collectionId" to path.collection), sort = SortSpec("position"), limit = 100))
+            .filterIsInstance<Row.Video>().filter { it.part == null }.onEach {
+                seenVideos[it.id] = it.title
+                seenRows[it.id] = it
+            }
+
+    private suspend fun changePath(op: JsonObject, index: Int, base: Experience): Pair<PathBlock.Change?, List<DefinitionError>> {
+        val paths = PathBlock.existing(base)
+        val fields = op["path"] as? JsonObject ?: op
+        val id = fields.text("id").orEmpty().replace('_', '-').removeSuffix("-path")
+        val path = paths.firstOrNull { it.id == id || it.title.equals(fields.text("id"), ignoreCase = true) }
+            ?: return null to listOf(
+                DefinitionError(
+                    "unknown_path",
+                    "ops[$index]",
+                    "There is no path '$id'.",
+                    if (paths.isEmpty()) "There are none yet; add_path makes one." else "Paths: ${paths.joinToString { it.id }}.",
+                ),
+            )
+        val stored = lessons(path)
+        val drafted = draft.lastOrNull { path.collection in it.lessons }?.lessons?.getValue(path.collection)
+        return PathBlock.change(op, index, path, stored, seenRows, drafted ?: stored)
     }
 
     private fun getCapabilities(scope: String): String = when (scope) {
@@ -856,6 +917,29 @@ class AgentTools(
      * small piece at a time instead of one large answer that fails as a whole.
      */
     private suspend fun proposeChanges(arguments: JsonObject, request: String): ToolOutcome {
+        val before = draft.toList()
+        val outcome = proposePart(arguments, request)
+        // A refused call must not have replaced anything either.
+        if (outcome.proposal == null && outcome.actions == null && draft.size == before.size) {
+            draft.clear()
+            draft += before
+        }
+        return outcome
+    }
+
+    /** A path is always described whole, so a second change to it stands in for the first. */
+    private fun replacePathChange(collection: String) = draft.replaceAll { piece ->
+        if (collection !in piece.lessons) return@replaceAll piece
+        Piece(
+            piece.parts,
+            piece.ops,
+            piece.actions.filterNot { it.text("collectionId") == collection && it.text("type") in PATH_ACTIONS },
+            piece.fills,
+            piece.lessons - collection,
+        )
+    }
+
+    private suspend fun proposePart(arguments: JsonObject, request: String): ToolOutcome {
         val current = currentExperience()
             ?: return ToolOutcome(error("not_loaded", "The definition is not loaded yet.", "Try again."))
         val summary = arguments.text("summary")?.trim()?.let { with(PathBlock) { it.shortened(MAX_SUMMARY) } }?.ifEmpty { null }
@@ -902,6 +986,12 @@ class AgentTools(
         val base = draftExperience ?: current
         val space = expandSpaces(rawOps, base)
         if (space.problems.isNotEmpty()) return rejected(errors(space.problems))
+        if (summary == null && space.lessons.isNotEmpty() &&
+            space.lessons.all { (id, lessons) -> draft.any { it.lessons[id] == lessons } }
+        ) {
+            return rejected(error("already_built", "This path change is kept already.", PATH_BUILT))
+        }
+        space.lessons.keys.forEach(::replacePathChange)
         val (ops, opProblems) = expandOps(preserveTabIcons(space.ops), base)
         if (opProblems.isNotEmpty()) return rejected(errors(opProblems))
         val preview: Experience
@@ -1025,7 +1115,7 @@ class AgentTools(
                 space.sections
             )
         }
-        val piece = Piece((parts(arguments["part"]) + spaceParts).distinct(), ops, actions, fills)
+        val piece = Piece((parts(arguments["part"]) + spaceParts).distinct(), ops, actions, fills, space.lessons)
 
         // 3. Without a summary the part is kept, and the model goes on with the next one.
         if (summary == null) {
@@ -1037,7 +1127,11 @@ class AgentTools(
                     put("kept", draftLines())
                     if (pieceWarnings.isNotEmpty()) put("warnings", encode(pieceWarnings))
                     ruleLines(ruleReports.values.flatten())?.let { put("rules", it) }
-                    progress(request, replaced, "Nothing is shown yet.")
+                    if (space.lessons.isNotEmpty() && Requirements.requestParts(request).size < 2) {
+                        put("next", PATH_BUILT)
+                    } else {
+                        progress(request, replaced, "Nothing is shown yet.")
+                    }
                 }.toString(),
             )
         }
@@ -1205,6 +1299,7 @@ class AgentTools(
         val problems: List<DefinitionError>,
         /** False when the call had none of [BLOCK_OPS]. */
         val expanded: Boolean = true,
+        val lessons: Map<String, List<Row.Video>> = emptyMap(),
     )
 
     /** Replaces each add_space op with the ops it stands for, and collects the actions it needs. */
@@ -1216,6 +1311,7 @@ class AgentTools(
         val ops = mutableListOf<JsonElement>()
         val actions = mutableListOf<JsonObject>()
         val sections = mutableListOf<SpaceBlock.Section>()
+        val lessons = mutableMapOf<String, List<Row.Video>>()
         val problems = mutableListOf<DefinitionError>()
         rawOps.forEachIndexed { index, element ->
             val op = element as? JsonObject
@@ -1225,6 +1321,15 @@ class AgentTools(
                 path?.let {
                     ops += it.ops
                     actions += it.actions
+                }
+                return@forEachIndexed
+            }
+            if (op?.text("op") == PathBlock.CHANGE_OP) {
+                val (change, errors) = changePath(op, index, base)
+                problems += errors
+                change?.let {
+                    actions += it.actions
+                    lessons[it.collection] = it.lessons
                 }
                 return@forEachIndexed
             }
@@ -1246,7 +1351,7 @@ class AgentTools(
                 sections += it.sections
             }
         }
-        return Spaces(JsonArray(ops), actions, sections, problems)
+        return Spaces(JsonArray(ops), actions, sections, problems, lessons = lessons)
     }
 
     /**
@@ -1960,7 +2065,7 @@ class AgentTools(
         raw.forEachIndexed { index, element ->
             val json = element.asObject()
             val type = json?.text("type")
-            if (json == null || (type !in DATA_ACTIONS && type !in PLAYER_ACTIONS)) {
+            if (json == null || (type !in DATA_ACTIONS && type !in PLAYER_ACTIONS && type !in BLOCK_ACTIONS)) {
                 problem(
                     index,
                     "action_not_allowed",
@@ -2093,6 +2198,16 @@ class AgentTools(
                     val channel = (followedChannels() + seenChannels.values).firstOrNull { it.id == action.channelId }
                     actions += action
                     lines += "Take ${channel?.name ?: action.channelId} out of \"$name\""
+                }
+
+                is Action.CollectionArrange -> collection(index, action.collectionId)?.let { name ->
+                    val topics = action.items.mapNotNull { it.fields[PathBlock.TOPIC] }.distinct()
+                    actions += action
+                    lines += if (topics.isEmpty()) {
+                        "Put \"$name\" in a new order"
+                    } else {
+                        "Order: ${topics.withIndex().joinToString { (at, topic) -> "${at + 1}. $topic" }}"
+                    }
                 }
 
                 is Action.ItemSetField -> {
@@ -2440,7 +2555,14 @@ class AgentTools(
         )
 
         /** Ops the app writes out as many: a whole space, learning path or feed. */
-        private val BLOCK_OPS = setOf(SpaceBlock.OP, PathBlock.OP, FeedBlock.OP)
+        private val BLOCK_OPS = setOf(SpaceBlock.OP, PathBlock.OP, PathBlock.CHANGE_OP, FeedBlock.OP)
+
+        /** Written by change_path, not offered to the model by itself. */
+        private val BLOCK_ACTIONS = setOf("collection.arrange")
+        private const val PATH_BUILT =
+            "The path change is built but not shown yet. Send ONE last call with only the summary; do not send change_path again."
+        private val PATH_ACTIONS = setOf("collection.addItem", "collection.removeItem", "collection.arrange")
+        private val PATH_SCOPES = setOf("paths", "path")
 
         /** Neither Shorts, streams nor trailers teach a topic. */
         private val LESSON_FILTERS = VideoFilters(durationMinSec = 180, isShort = false, isLive = false)

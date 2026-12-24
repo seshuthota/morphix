@@ -93,6 +93,7 @@ class JsonRoundTripTest {
             Action.CollectionAddItem("col1", "v1", position = 0),
             Action.CollectionRemoveItem("col1", "v1"),
             Action.CollectionMoveItem("col1", "v1", 2),
+            Action.CollectionArrange("col1", listOf(ArrangedItem("v1", mapOf("topic" to "Basics")))),
             Action.ItemSetField("col1", "v1", "finished", "true"),
             Action.HistoryMarkCompleted("v1"),
             Action.HistoryRemove("v1"),

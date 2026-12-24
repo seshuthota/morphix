@@ -7,6 +7,7 @@ import com.morphix.core.api.Query
 import com.morphix.core.api.QueryState
 import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
+import com.morphix.core.api.WatchState
 import com.morphix.runtime.definition.VideoListSpec
 import com.morphix.runtime.definition.components
 import com.morphix.runtime.definition.defaultExperience
@@ -112,6 +113,131 @@ class PathBlockTest {
         refused("topic_without_video", path("GPUs" to listOf("gpu1"), "KV cache" to emptyList()))
         refused("invalid_topics", path("GPUs" to listOf("gpu1")))
         refused("invalid_topics", path("GPUs" to listOf("gpu1"), "gpus" to listOf("gpu2")))
+    }
+
+    /** A path of three topics as it is once applied, asked to change. */
+    private inner class Applied {
+        val base = SearchCore(
+            FakeCore(
+                mapOf(
+                    Sources.COLLECTIONS to
+                        listOf(Row.Collection("inference-path", "Inference engineering", itemCount = 4, completedCount = 1)),
+                    Sources.COLLECTION to listOf(
+                        lesson("g1", "GPUs", "Start here."),
+                        lesson("g2", "GPUs"),
+                        lesson("k1", "KV cache", "It decides cost."),
+                        lesson("b1", "Batching"),
+                    ),
+                ),
+            ),
+        )
+        private var layout = defaultExperience()
+
+        private fun lesson(id: String, topic: String, why: String? = null) = Row.Video(
+            id,
+            "https://youtube.com/watch?v=$id",
+            "Lesson $id",
+            watchState = if (id == "g1") WatchState.Completed else WatchState.Unwatched,
+            fields = listOfNotNull("topic" to topic, why?.let { "why" to it }).toMap(),
+        )
+
+        suspend fun start() = apply {
+            find("gpu", "cache")
+            layout = propose(path("GPUs" to listOf("gpu1"), "KV cache" to listOf("cache1"))).proposal!!.preview
+        }
+
+        suspend fun change(topics: String, read: Boolean = true, search: String? = null): ToolOutcome {
+            val tools = tools()
+            suspend fun call(name: String, arguments: String) =
+                tools.execute(ToolCall("c", name, Json.parseToJsonElement(arguments).jsonObject), "Change my inference path")
+            if (read) call(AgentTools.GET_CAPABILITIES, """{"scope":"paths"}""")
+            search?.let { call(AgentTools.FIND_LESSONS, """{"topics":[{"title":"$it","search":"$it"}]}""") }
+            val op = """{"op":"change_path","path":{"id":"inference","topics":[$topics]}}"""
+            return call(AgentTools.PROPOSE_CHANGES, """{"ops":[$op],"summary":"Changed the path"}""")
+        }
+
+        fun tools() = AgentTools(base, { layout }).also { it.beginRequest() }
+
+        suspend fun read(): String = AgentTools(base, { layout })
+            .execute(ToolCall("c", AgentTools.GET_CAPABILITIES, Json.parseToJsonElement("""{"scope":"paths"}""").jsonObject)).content
+    }
+
+    private fun topics(vararg titles: String) = titles.joinToString { """{"title":"$it"}""" }
+
+    @Test
+    fun `one read shows how to change a path and every lesson in it`() = runTest {
+        val applied = Applied().start()
+        val read = applied.read()
+        assertTrue("\"Inference engineering\"" in applied.tools().pathsPrompt().orEmpty())
+        assertNull(tools.pathsPrompt(), "nothing is said of paths to someone without one")
+        assertTrue("change_path" in read && "inference \"Inference engineering\", 1 of 4 watched" in read, read)
+        assertTrue(" 2. KV cache (It decides cost.)" in read && "g1 | Lesson g1" in read, read)
+        assertEquals(1, read.lines().count { it.endsWith("| watched") }, read)
+        assertTrue(
+            "There is no path yet." in
+                tools.execute(
+                    ToolCall("c", AgentTools.GET_CAPABILITIES, Json.parseToJsonElement("""{"scope":"paths"}""").jsonObject)
+                ).content
+        )
+    }
+
+    @Test
+    fun `leaving topics out only removes their lessons`() = runTest {
+        val outcome = Applied().start().change(topics("KV cache", "Batching"), read = false)
+        val actions = assertNotNull(outcome.actions, outcome.content)
+        assertNull(outcome.proposal, "the layout stays")
+        assertEquals(listOf("g1", "g2"), actions.actions.map { (it as Action.CollectionRemoveItem).videoId })
+        assertEquals("Remove \"Lesson g1\" from \"Inference engineering\"", actions.lines.first())
+    }
+
+    @Test
+    fun `a swapped video, a new topic and a new order are one arrangement`() = runTest {
+        val outcome = Applied().start().change(
+            """{"title":"Batching"},{"title":"GPUs","videoIds":["g2","quant1"]},{"title":"KV cache"}""",
+            search = "quant",
+        )
+        val actions = assertNotNull(outcome.actions, outcome.content).actions
+        assertEquals("g1", (actions[0] as Action.CollectionRemoveItem).videoId)
+        assertEquals("quant1" to mapOf("topic" to "GPUs"), (actions[1] as Action.CollectionAddItem).let { it.videoId to it.fields })
+        val order = (actions[2] as Action.CollectionArrange).items
+        assertEquals(listOf("b1", "g2", "quant1", "k1"), order.map { it.videoId })
+        assertEquals(mapOf("topic" to "GPUs", "why" to "Start here."), order[1].fields, "the reason moves to the topic's new first lesson")
+        assertEquals(3, actions.size)
+        assertEquals("Order: 1. Batching, 2. GPUs, 3. KV cache", outcome.actions!!.lines.last())
+    }
+
+    @Test
+    fun `a second change to a path in one request replaces the first`() = runTest {
+        val applied = Applied().start()
+        val tools = applied.tools()
+        suspend fun part(topics: String, summary: String = "") = tools.execute(
+            ToolCall(
+                "c",
+                AgentTools.PROPOSE_CHANGES,
+                Json.parseToJsonElement(
+                    """{"ops":[{"op":"change_path","path":{"id":"inference","topics":[$topics]}}]$summary}""",
+                ).jsonObject,
+            ),
+            "Change my inference path",
+        )
+        val kept = part(topics("Batching", "KV cache")).content
+        assertTrue("\"ok\":true" in kept && "only the summary" in kept, kept)
+        assertTrue("already_built" in part(topics("Batching", "KV cache")).content, "the same again would go on for ever")
+        assertTrue("topic_without_video" in part(topics("Batching", "Nothing")).content)
+        val shown = part(topics("KV cache"), ""","summary":"Only the cache"""")
+        val actions = assertNotNull(shown.actions, shown.content).actions
+        assertEquals(listOf("g1", "g2", "b1"), actions.map { (it as Action.CollectionRemoveItem).videoId })
+    }
+
+    @Test
+    fun `a change to no path, to nothing, or with a made-up video is refused`() = runTest {
+        val applied = Applied().start()
+        assertTrue("no_change" in applied.change(topics("GPUs", "KV cache", "Batching")).content)
+        assertTrue("topic_without_video" in applied.change(topics("GPUs", "Quantization")).content)
+        assertTrue("unknown_video" in applied.change("""{"title":"GPUs","videoIds":["nope"]}""").content)
+        val none =
+            call(AgentTools.PROPOSE_CHANGES, """{"ops":[{"op":"change_path","path":{"id":"x","topics":[{"title":"A"}]}}],"summary":"s"}""")
+        assertTrue("unknown_path" in none.content, none.content)
     }
 
     @Test

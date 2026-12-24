@@ -628,6 +628,24 @@ class MorphixKernel @Inject constructor(
                 }
             }
 
+            is Action.CollectionArrange -> when {
+                action.items.isEmpty() -> reject(RejectCodes.INVALID_ARGUMENT, "items must not be empty")
+
+                !collectionRepository.exists(action.collectionId) ->
+                    reject(RejectCodes.NOT_FOUND, "No collection '${action.collectionId}'")
+
+                collectionRepository.arrange(
+                    action.collectionId,
+                    action.items.map { item -> item.videoId to item.fields.filterKeys { it.isNotBlank() } },
+                ) -> {
+                    val first = action.items.first().videoId
+                    emit(AppEvent.CollectionChanged(action.collectionId, CollectionChange.ItemMoved, first, first))
+                    ActionResult.Ok()
+                }
+
+                else -> reject(RejectCodes.NOT_FOUND, "Some of these videos are no longer in this collection")
+            }
+
             is Action.ItemSetField -> {
                 val itemId = action.itemId ?: action.videoId
                 when {

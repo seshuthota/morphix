@@ -97,6 +97,11 @@ why it matters and how many lessons are done. No video twice, none it was not sh
   2 to 4 model calls and 12 to 25 s each; topics, order and videos read by hand. Two faults fixed: videos with almost no
   views were picked (now candidates need 1,000 views when there are enough of those), and "inference engineering" began
   with the field's own terms. A second run of that request starts with transformers and GPUs. Not checked on a device.
+- Changing a path: "skip the basics", "only an hour", "a different video for derivatives", "add a step". `get_capabilities(paths)`
+  lists every lesson of the paths there are; the model sends the whole path as it should be (`change_path`), and the code
+  works out what goes, what comes and one `collection.arrange` for order, topics and reasons. Watched lessons stay watched.
+  The prompt names the paths, only when there are any: without that, "the derivatives video is boring" was looked for in the
+  history. A second change in one request replaces the first. Live runs read by hand; not checked on a device.
 - Not done: a path needs a free place in the bottom bar (five at most).
 
 **Feeds about a subject.** "The latest AI research" used to be one search phrase over one source. Read by hand, such feeds

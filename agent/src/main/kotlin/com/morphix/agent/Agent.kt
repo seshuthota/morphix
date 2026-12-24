@@ -240,6 +240,7 @@ class Agent(
             systemPrompt,
             tools.layoutPrompt(),
             tools.savedLayoutsPrompt(),
+            tools.pathsPrompt(),
             tools.memoryPrompt()
         ).joinToString("\n\n")
         val fixed = system.length + tools.specs.sumOf {
@@ -477,10 +478,10 @@ class Agent(
             To learn something ("I want to learn inference engineering", "a course on ...") is a path: name the
             topics someone needs, in the order to learn them (5 to 10), each building only on the ones
             before; call find_lessons once for all; pick the videos that teach each best, not news or ads; then ONE
-            add_path op. Start at the level the user names. With none named, start with what a newcomer must know
+            add_path op. Start at the level the user names. With none, start with what a newcomer must know
             first, before the field's own terms. Say the level in the summary.
-            A feed about a subject, new or changed: get_capabilities(feed), then ONE add_feed op.
-            A workspace, space or hub to follow a topic ("a Rust learning space with progress,
+            A feed about a subject, new or changed: get_capabilities(feed).
+            A workspace or hub to follow a topic ("a Rust learning space with progress,
             saved videos, ...") is ONE add_space op, which makes a tab and a collection: pick its sections
             from the menu in get_capabilities(patch), send it in one call with no summary, then build any
             part it does not cover, then the summary with "requirements" for every part named, also the

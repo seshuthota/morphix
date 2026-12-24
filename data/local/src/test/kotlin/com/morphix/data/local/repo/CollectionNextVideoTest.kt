@@ -94,6 +94,14 @@ class CollectionNextVideoTest {
         assertTrue(repository.moveItem("moments", "v1", 0))
         assertEquals(listOf("v1", "v1@15000"), database.collectionDao().items("moments").map { it.itemId })
 
+        assertTrue(repository.addItem("moments", "v2", null))
+        assertFalse("all or nothing", repository.arrange("moments", listOf("v2" to mapOf("topic" to "No"), "missing" to emptyMap())))
+        assertEquals(emptyMap<String, String>(), repository.fields("moments", "v2"))
+        assertTrue(repository.arrange("moments", listOf("v2" to mapOf("topic" to "Basics"))))
+        assertEquals(listOf("v2", "v1", "v1@15000"), database.collectionDao().items("moments").map { it.itemId })
+        assertEquals(mapOf("topic" to "Basics"), repository.fields("moments", "v2"))
+        assertTrue(repository.removeItem("moments", "v2"))
+
         assertTrue(repository.removeItem("moments", "v1"))
         assertFalse(repository.containsItem("moments", "v1"))
         assertEquals(listOf("v1@15000"), database.collectionDao().items("moments").map { it.itemId })

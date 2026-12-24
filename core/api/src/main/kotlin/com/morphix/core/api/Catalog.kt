@@ -584,6 +584,11 @@ private fun defaultActions(): List<ActionCapability> = listOf(
         "Move a collection item to a zero-based position.",
     ),
     ActionCapability(
+        "collection.arrange",
+        listOf(ParamCapability("collectionId", "string"), ParamCapability("items", "array")),
+        "Put a collection's videos in this order and set their fields, in one step.",
+    ),
+    ActionCapability(
         "item.setField",
         listOf(
             ParamCapability("collectionId", "string"),

@@ -105,6 +105,7 @@ object WorkflowActionEvents {
         "collection.removeChannel" to setOf(COLLECTION_CHANGED),
         "collection.removeItem" to setOf(COLLECTION_CHANGED),
         "collection.moveItem" to setOf(COLLECTION_CHANGED),
+        "collection.arrange" to setOf(COLLECTION_CHANGED),
         "video.like" to setOf("video.liked", "video.unliked", COLLECTION_CHANGED),
         "item.setField" to setOf("item.fieldChanged"),
         "feed.refresh" to setOf("feed.refreshed"),

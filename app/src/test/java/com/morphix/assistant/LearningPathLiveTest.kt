@@ -49,6 +49,28 @@ import org.junit.Test
 class LearningPathLiveTest {
 
     private class SearchCore(private val source: YoutubeVideoSource, private val searches: AtomicInteger) : MorphixCore {
+        private val found = java.util.concurrent.ConcurrentHashMap<String, Row.Video>()
+
+        /** The one path of this run, as applied; the first lessons count as watched. */
+        var lessons = emptyList<Row.Video>()
+        private var collection: Row.Collection? = null
+
+        fun apply(actions: List<Action>) = actions.forEach { action ->
+            when (action) {
+                is Action.CollectionCreate -> collection = Row.Collection(action.id!!, action.name)
+
+                is Action.CollectionAddItem -> lessons += found.getValue(action.videoId).copy(fields = action.fields)
+
+                is Action.CollectionRemoveItem -> lessons = lessons.filter { it.id != action.videoId }
+
+                is Action.CollectionArrange -> lessons = action.items.map { item ->
+                    lessons.first { it.id == item.videoId }.let { it.copy(fields = it.fields + item.fields) }
+                }
+
+                else -> log += "not applied: $action"
+            }
+        }
+
         val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
         override val catalog = CapabilityCatalog.Default
         override val events: SharedFlow<AppEvent> = MutableSharedFlow()
@@ -80,9 +102,14 @@ class LearningPathLiveTest {
                         )
                     }
                     .also { log += "search: $text -> ${it.size}" }
+            } else if (query.source == Sources.COLLECTION && query.params["collectionId"] == collection?.id) {
+                lessons
+            } else if (query.source == Sources.COLLECTIONS) {
+                listOfNotNull(collection?.copy(itemCount = lessons.size))
             } else {
                 emptyList()
             }
+            rows.filterIsInstance<Row.Video>().forEach { found[it.id] = it }
             emit(QueryState.Data(rows, null))
         }
     }
@@ -119,13 +146,39 @@ class LearningPathLiveTest {
             }
         }
         val started = System.currentTimeMillis()
-        val result = Agent(model, AgentTools(core, { defaultExperience() })).run(request)
+        // "first >> then": what the first builds is applied, and the second asks to change it.
+        val steps = request.split(">>").map(String::trim)
+        var layout = defaultExperience()
+        steps.dropLast(1).forEach { step ->
+            val built = Agent(model, AgentTools(core, { layout })).run(step).outcome as? AgentOutcome.Proposed
+            layout = built?.proposal?.preview ?: return "=== $request\nthe first step built nothing\n\n"
+            core.apply(built.actions?.actions.orEmpty())
+        }
+        val before = core.lessons
+        core.log.clear()
+        calls = 0
+        val result = Agent(model, AgentTools(core, { layout })).run(steps.last())
         return buildString {
             appendLine("=== $request")
             appendLine(
                 "$calls model calls, $tokens prompt tokens, ${(System.currentTimeMillis() - started) / 1000} s, steps ${result.steps}"
             )
             core.log.forEach { appendLine("  $it") }
+            // Every change call and its answer, when a run did not end in a card.
+            if (result.outcome is AgentOutcome.Failed) {
+                result.conversation.forEach { message ->
+                    if (message is ChatMessage.Assistant) {
+                        message.toolCalls.forEach {
+                            appendLine("  -> ${it.name} ${it.arguments.toString().take(700)}")
+                        }
+                    }
+                    if (message is ChatMessage.Tool &&
+                        message.name != AgentTools.FIND_LESSONS
+                    ) {
+                        appendLine("  <- ${message.content.take(700)}")
+                    }
+                }
+            }
             result.conversation.filterIsInstance<ChatMessage.Tool>().forEach { tool ->
                 if (tool.name == AgentTools.FIND_LESSONS || tool.content.startsWith("{\"ok\":false")) {
                     appendLine("  <- ${tool.name}: ${tool.content.take(9_000)}")
@@ -143,6 +196,13 @@ class LearningPathLiveTest {
                         shown.actions.zip(shown.lines).forEach { (action, line) ->
                             val why = (action as? Action.CollectionAddItem)?.fields?.get("why")
                             appendLine("  $line${why?.let { "   -- $it" }.orEmpty()}")
+                        }
+                        if (before.isNotEmpty()) {
+                            core.apply(shown.actions)
+                            appendLine("  BEFORE")
+                            before.forEach { appendLine("    ${it.fields["topic"]}: ${it.title}") }
+                            appendLine("  AFTER")
+                            core.lessons.forEach { appendLine("    ${it.fields["topic"]}: ${it.title} ${it.fields["why"].orEmpty()}") }
                         }
                     }
                 }

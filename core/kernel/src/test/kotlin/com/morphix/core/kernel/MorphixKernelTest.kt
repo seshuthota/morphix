@@ -3,6 +3,7 @@ package com.morphix.core.kernel
 import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
+import com.morphix.core.api.ArrangedItem
 import com.morphix.core.api.CapabilityCatalog
 import com.morphix.core.api.CollectionChange
 import com.morphix.core.api.LiveParams
@@ -985,6 +986,19 @@ class MorphixKernelTest {
         assertEquals("At 12:34", collections.partTitles["c1" to "v9@754000"])
         assertTrue(kernel.perform(Action.CollectionDelete(BuiltInCollections.MOMENTS)) is ActionResult.Rejected)
         collector.cancel()
+    }
+
+    @Test
+    fun `arrange orders and labels what is there, and refuses what is not`() = runTest {
+        val collections = FakeCollectionRepository()
+        collections.create("Path", null, null, "c1", null)
+        val kernel = testKernel(collections = collections)
+        listOf("a", "b", "c").forEach { kernel.perform(Action.CollectionAddItem("c1", it)) }
+        val order = listOf(ArrangedItem("c", mapOf("topic" to "First")), ArrangedItem("a"))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionArrange("c1", order)))
+        assertEquals(listOf("c", "a", "b"), collections.items.getValue("c1").toList())
+        assertTrue(kernel.perform(Action.CollectionArrange("c1", listOf(ArrangedItem("gone")))) is ActionResult.Rejected)
+        assertTrue(kernel.perform(Action.CollectionArrange("missing", order)) is ActionResult.Rejected)
     }
 
     @Test

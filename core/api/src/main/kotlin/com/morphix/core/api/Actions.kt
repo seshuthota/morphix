@@ -257,6 +257,14 @@ sealed interface Action {
         val itemId: String? = null,
     ) : Action
 
+    /**
+     * Puts videos of a collection in this order, first ones first, and sets their fields, in one step.
+     * What is not named keeps its order after them; nothing is added or removed.
+     */
+    @Serializable
+    @SerialName("collection.arrange")
+    data class CollectionArrange(val collectionId: String, val items: List<ArrangedItem>) : Action
+
     @Serializable
     @SerialName("item.setField")
     data class ItemSetField(
@@ -361,3 +369,7 @@ sealed interface UiCommand {
     @SerialName("showMessage")
     data class ShowMessage(val text: String, val actionLabel: String? = null, val action: Action? = null) : UiCommand
 }
+
+/** One video of a [Action.CollectionArrange]. An empty value clears a field's text. */
+@Serializable
+data class ArrangedItem(val videoId: String, val fields: Map<String, String> = emptyMap())

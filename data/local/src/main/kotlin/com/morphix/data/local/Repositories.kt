@@ -360,6 +360,12 @@ interface CollectionRepository {
     /** [itemId] absent moves the whole video. */
     suspend fun moveItem(collectionId: String, videoId: String, position: Int, itemId: String? = null): Boolean
 
+    /**
+     * Whole videos in this order with these fields, all or nothing: false, and no change, when the
+     * collection does not have them all. Items not named follow in the order they had.
+     */
+    suspend fun arrange(collectionId: String, items: List<Pair<String, Map<String, String>>>): Boolean
+
     /** [itemId] absent sets the field on the whole video. */
     suspend fun setField(collectionId: String, videoId: String, key: String, value: String, itemId: String? = null)
 
