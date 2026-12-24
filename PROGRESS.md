@@ -21,6 +21,18 @@ Branch: `client-first` (from `phase10`; nothing pushed)
   Keep, Undo, Not now stays away after a restart; run with a build that accepts searches of a single day).
 - Change cards say content rules, the video page and the player in words, not `blockedKeywords = [x]`.
 
+## The Assistant takes fewer model calls (2026-12-24)
+
+- The ops reference (`get_capabilities(patch)`) comes with the prompt while the provider has room; 22 of 30 changes
+  began with a call for it. A provider that refuses the size gets the short prompt, as before.
+- A part marked done without a link is linked to the ops that carry its words (`Requirements.carrying`), since one
+  automation often answers two parts. One that nothing carries is still sent back.
+- "Make a Rust workspace and a tab for my favourite team" no longer fails: "favourite" is judged only against the part
+  of the request that names the collection. A search of kind "video" is read as "videos".
+- Live, deepseek-v4.1-flash: 30 usual cases 30/30, 105 -> 89 calls; all 110 cases 108/110, 0 false completions,
+  339 -> 315 calls. "Create a Chess collection and ask me..." is a coin flip (4 of 8 before, 6 of 8 now): the model
+  sometimes fills the collection unasked. Bounced summaries for a missing link: 19 -> 6.
+
 ## Phone test of the client-first build (2026-12-24, vivo I2401, optimized build)
 
 Walked through: the top row, feeds, learning paths and lessons, questions about a video, search,

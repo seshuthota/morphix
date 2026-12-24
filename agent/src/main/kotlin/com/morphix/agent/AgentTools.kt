@@ -373,7 +373,29 @@ class AgentTools(
         readVideos.clear()
     }
 
-    suspend fun execute(call: ToolCall, request: String = ""): ToolOutcome = try {
+    suspend fun execute(call: ToolCall, request: String = ""): ToolOutcome =
+        run(call.copy(arguments = pluralKinds(call.arguments) as JsonObject), request)
+
+    /** A search of kind "video" means "videos"; refusing it cost a model call every time. */
+    private fun pluralKinds(element: JsonElement): JsonElement = when (element) {
+        is JsonObject -> JsonObject(
+            element.mapValues { (key, value) ->
+                val params = value as? JsonObject
+                val kind = params?.text("kind")
+                if (key == "params" && element.text("source") == Sources.SEARCH && kind in SINGULAR_KINDS) {
+                    JsonObject(params.orEmpty() + ("kind" to JsonPrimitive("${kind}s")))
+                } else {
+                    pluralKinds(value)
+                }
+            },
+        )
+
+        is JsonArray -> JsonArray(element.map(::pluralKinds))
+
+        else -> element
+    }
+
+    private suspend fun run(call: ToolCall, request: String): ToolOutcome = try {
         when (call.name) {
             GET_DEFINITION -> ToolOutcome(getDefinition(call.arguments.text("scope") ?: "outline"))
 
@@ -1641,6 +1663,8 @@ class AgentTools(
             allActions.size,
             Requirements.looksMultiPart(request),
             tagged(pieces),
+            allOps.withIndex().associate { (i, op) -> "op:$i" to op.toString() } +
+                allActions.withIndex().associate { (i, action) -> "action:$i" to action.toString() },
         )
         if (requirements.problems.isNotEmpty()) return notShown(piece, preview, requirements.problems, request)
         val frozen = ProposalGuards.frozenSnapshots(
@@ -2691,6 +2715,7 @@ class AgentTools(
 
         /** Written by change_path, not offered to the model by itself. */
         private val BLOCK_ACTIONS = setOf("collection.arrange")
+        private val SINGULAR_KINDS = setOf("video", "channel", "playlist")
         private const val PATH_BUILT =
             "The path change is built but not shown yet. Send ONE last call with only the summary; do not send change_path again."
         private val PATH_ACTIONS = setOf("collection.addItem", "collection.removeItem", "collection.arrange")

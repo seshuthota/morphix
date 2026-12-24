@@ -33,6 +33,26 @@ class RequirementsTest {
     }
 
     @Test
+    fun `a part without refs is linked to what carries its words, and to nothing else`() {
+        val workflow = """{"op":"upsert_workflow","workflow":{"actions":[{"action":"history.markCompleted"},""" +
+            """{"action":"playNextInCollection"}],"conditions":[{"condition":"inCollectionOfType","type":"course"}]}}"""
+        fun check(text: String) = Requirements.parse(
+            Json.parseToJsonElement("""[{"id":"9","text":"$text","status":"done"}]"""),
+            "x",
+            1,
+            0,
+            multiPart = false,
+            contents = mapOf("op:0" to workflow),
+        )
+        listOf("mark it completed", "play the next one", "When I finish a video in one of my Course collections").forEach {
+            assertEquals(listOf("op:0"), check(it).requirements.single().by, it)
+        }
+        listOf("hide the comments", "show a video list", "add a welcome message").forEach {
+            assertEquals("unlinked_requirement", check(it).problems.single().code, it)
+        }
+    }
+
+    @Test
     fun `a done requirement must point at an op or action`() {
         val ok = parse(
             """[{"id":"screen","text":"Add a screen","status":"done","by":["op:0","op:1"]},

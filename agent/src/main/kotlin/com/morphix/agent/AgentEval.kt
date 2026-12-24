@@ -225,6 +225,9 @@ object AgentEval {
 
                 is ChatMessage.Tool -> if (message.content.startsWith("{\"ok\":false")) {
                     add("<- ${message.name} ERROR ${message.content.take(400)}")
+                } else if ("\"shown\":false" in message.content) {
+                    // First, since a pass shows only the start of a line.
+                    add("<- NOT SHOWN ${message.content.substringAfter("\"checklist\":").take(400)}")
                 }
 
                 else -> Unit

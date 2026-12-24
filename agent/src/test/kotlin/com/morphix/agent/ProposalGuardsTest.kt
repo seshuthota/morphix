@@ -322,6 +322,13 @@ class ProposalGuardsTest {
             "A Music tab with my liked music",
         )
         assertEquals("invented_picks", picks?.code)
+
+        val lessons = listOf(
+            Json.parseToJsonElement("""{"type":"collection.create","id":"rust-learning","name":"Rust learning"}""").jsonObject,
+            Json.parseToJsonElement("""{"type":"collection.addFromQuery","collectionId":"rust-learning"}""").jsonObject,
+        )
+        assertNull(ProposalGuards.inventedPicks(lessons, "Make a Rust workspace and add a tab for my favourite team"))
+        assertEquals("invented_picks", ProposalGuards.inventedPicks(lessons, "A tab with my favourite Rust videos")?.code)
     }
 
     @Test

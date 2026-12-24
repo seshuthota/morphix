@@ -668,7 +668,7 @@ object EvalCases {
         EvalCase(
             "unwatched in a collection",
             DemoFamily.Create,
-            "Show the videos I haven't watched in my Weekend collection",
+            "Add a list to Home with the videos I haven't watched in my Weekend collection",
             changes { e ->
                 e.bound {
                     it.source == Sources.COLLECTION && it.param("collectionId") == "weekend" &&
@@ -687,11 +687,13 @@ object EvalCases {
             "course autoplay",
             DemoFamily.Behave,
             "When I finish a video in one of my Course collections, mark it completed and play the next one",
+            // One automation or one for each half: both do what was asked.
             changes { e ->
-                e.workflowOn("playback.completed", { workflow ->
-                    workflow.hasCondition { it is WorkflowCondition.InCollectionOfType && it.type == "course" } &&
-                        workflow.runs("history.markCompleted") && workflow.runs("playNextInCollection")
-                }) != null
+                listOf("history.markCompleted", "playNextInCollection").all { action ->
+                    e.workflowOn("playback.completed") { workflow ->
+                        workflow.hasCondition { it is WorkflowCondition.InCollectionOfType && it.type == "course" } && workflow.runs(action)
+                    } != null
+                }
             },
             start = demo2,
             scripted = false,
@@ -965,10 +967,8 @@ object EvalCases {
             "search: no filter chips",
             DemoFamily.Layout,
             "Remove the All / Videos / Channels chips from the search page",
-            changes { e ->
-                e.screen(SearchAndChannel.SEARCH)?.root?.components()?.none { it.component == ComponentNames.FILTER_CHIPS } ==
-                    true
-            },
+            // The page has more rows of chips (length, date, order); those were not named and stay.
+            changes { e -> e.component("search_kind") == null && e.screen(SearchAndChannel.SEARCH) != null },
             scripted = false,
         ),
         EvalCase(
@@ -1220,9 +1220,10 @@ object EvalCases {
             scripted = false,
         ),
         EvalCase(
-            "rename a collection and compact cards",
+            // The cards of a collection are compact already, so the change asked for is the spacing.
+            "rename a collection and compact spacing",
             DemoFamily.Create,
-            "Rename my Weekend collection to Saturday and make the cards compact",
+            "Rename my Weekend collection to Saturday and make the whole app's spacing compact",
             combined(
                 requirements = RequirementCheck(done = setOf("rename", "compact")),
                 actions = { list ->

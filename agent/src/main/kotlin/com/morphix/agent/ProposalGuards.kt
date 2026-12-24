@@ -214,7 +214,7 @@ internal object ProposalGuards {
         val wrong = when {
             BuiltInCollections.LIKED in filled -> BuiltInCollections.LIKED
             !OWN_PICKS.containsMatchIn(request) || ASKS_TO_FILL.containsMatchIn(request) -> null
-            else -> filled.firstOrNull { it in created }
+            else -> filled.firstOrNull { it in created && OWN_PICKS.containsMatchIn(aboutIt(it, request)) }
         } ?: return null
         return DefinitionError(
             "invented_picks",
@@ -222,6 +222,16 @@ internal object ProposalGuards {
             "'$wrong' is for videos the user chooses, and the request names none to put in it.",
             "Leave it empty, give its list an emptyMessage, and say in the summary how videos get there."
         )
+    }
+
+    /**
+     * The parts of the request that name this collection, or all of it when none does. "A Rust workspace
+     * and a tab for my favourite team" says nothing of whose picks the Rust lessons are.
+     */
+    private fun aboutIt(collection: String, request: String): String {
+        val words = Requirements.words(collection)
+        return Requirements.requestParts(request).filter { part -> Requirements.words(part).any { it in words } }
+            .joinToString(", ").ifEmpty { request }
     }
 
     /** A clock time in the request, `m:ss` or `h:mm:ss`, as milliseconds. */

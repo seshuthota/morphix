@@ -271,6 +271,24 @@ class PathBlockTest {
         assertEquals("That lesson is gone.", (gone.outcome as AgentOutcome.Reply).text)
     }
 
+    @Test
+    fun `a search for kind video is one for videos`() = runTest {
+        val read = call(AgentTools.PREVIEW_QUERY, """{"query":{"source":"search","params":{"text":"bread basics","kind":"video"}}}""")
+        assertTrue("\"ok\":false" !in read.content, read.content)
+        assertEquals("videos", core.searches.single().params["kind"])
+    }
+
+    @Test
+    fun `the ops reference comes with the first request, until a provider refuses that much`() = runTest {
+        val sizes = mutableListOf<Boolean>()
+        val model = ChatModel { request ->
+            sizes += AgentReference.PATCH in (request.messages.first() as ChatMessage.System).text
+            if (sizes.size == 1) throw ModelException(413, "too large") else ChatReply("Hello")
+        }
+        Agent(model, tools).run("hi")
+        assertEquals(listOf(true, false), sizes)
+    }
+
     private fun pick(id: String, why: String) =
         ToolCall("p", "pick_video", Json.parseToJsonElement("""{"videoId":"$id","why":"$why"}""").jsonObject)
 

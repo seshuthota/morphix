@@ -138,6 +138,8 @@ object Requirements {
         multiPart: Boolean,
         /** Refs per part id, from the `part` of each propose_changes call; used when `by` is empty. */
         tagged: Map<String, List<String>> = emptyMap(),
+        /** What each op and action says, by its ref; a part with no refs is linked to those that carry its words. */
+        contents: Map<String, String> = emptyMap(),
     ): CheckedRequirements {
         val list = when (raw) {
             is JsonArray -> raw
@@ -220,6 +222,7 @@ object Requirements {
             }
 
             val refs = refs(json["by"], if (opCount == 0) "action" else "op").ifEmpty { tagged[id].orEmpty() }
+                .ifEmpty { if (status == RequirementStatus.Done) carrying(text, contents) else emptyList() }
             val normalized = mutableListOf<String>()
             if (status == RequirementStatus.Done) {
                 if (refs.isEmpty()) {
@@ -293,6 +296,31 @@ object Requirements {
         }
         return CheckedRequirements(requirements, problems, warnings)
     }
+
+    /**
+     * The ops and actions that carry a word of [text]: "mark it completed" is in a workflow that runs
+     * history.markCompleted. One automation often answers several parts, while its call had one part id,
+     * and asking for the link cost a model call or two. A part nothing carries is still asked about.
+     */
+    private fun carrying(text: String, contents: Map<String, String>): List<String> {
+        val wanted = words(text)
+        return contents.filterValues { content -> words(content).any { it in wanted } }.keys.toList()
+    }
+
+    /** The telling words of [text], camelCase taken apart and endings left off. */
+    internal fun words(text: String): Set<String> = text.replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase()
+        .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 4 && it !in COMMON }
+        .map { it.removeSuffix("ing").removeSuffix("ed").removeSuffix("s").removeSuffix("e") }.toSet()
+
+    /** Words of nearly every request and of the ops' own fields: sharing one says nothing. */
+    private val COMMON = setOf(
+        "video", "videos", "with", "that", "this", "them", "they", "when", "whenever", "from", "into", "have", "make", "show", "shows",
+        "want", "add", "list", "lists", "screen", "screens", "collection", "collections", "title", "text", "name", "type", "node",
+        "children", "component", "container", "section", "sections", "props", "data", "source", "query", "params", "limit", "filters",
+        "field", "value", "items", "layout", "column", "event", "action", "actions", "conditions", "condition", "trigger", "args",
+        "workflow", "upsert", "insert", "parent", "index", "true", "false", "each", "every", "some", "only", "also", "then", "there",
+        "create", "change", "update", "remove", "morphix", "youtube", "part",
+    )
 
     /** `by` accepts an array of refs, one ref, or bare numbers (op for a patch, action otherwise). */
     private fun refs(value: JsonElement?, defaultKind: String): List<String> = when (value) {

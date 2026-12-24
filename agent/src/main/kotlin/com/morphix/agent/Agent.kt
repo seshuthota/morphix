@@ -268,10 +268,12 @@ class Agent(
             tools.playingPrompt(),
             tools.memoryPrompt()
         ).joinToString("\n\n")
-        val fixed = system.length + tools.specs.sumOf {
-            it.name.length + it.description.length + it.parameters.toString().length + 40
+        val specs = tools.specs.sumOf { it.name.length + it.description.length + it.parameters.toString().length + 40 }
+        fun request(): ChatRequest {
+            // Nearly every change began with a call for this one text. A provider with little room asks for it as before.
+            val told = if (budget == ContextBudget.ROOMY) system.replaceFirst(systemPrompt, "$systemPrompt\n\n$OPS_GIVEN") else system
+            return ChatRequest(listOf(ChatMessage.System(told)) + modelView(conversation, told.length + specs), tools.specs)
         }
-        fun request() = ChatRequest(listOf(ChatMessage.System(system)) + modelView(conversation, fixed), tools.specs)
         // A request refused as too large steps the budget down (ROOMY → TIGHT → SMALL) and is
         // retried; the agent keeps the smaller budget for the rest of its life.
         while (true) {
@@ -423,6 +425,9 @@ class Agent(
             "(Automatic note, not from the user.) Your reply was cut off before you called a tool or " +
                 "answered. Do not plan the whole request at once: make only the next tool call now (one " +
                 "read, or one part with propose_changes), or answer in one or two sentences."
+
+        /** The ops reference as part of the prompt, where providers cache it with the rest. */
+        private val OPS_GIVEN = "get_capabilities(patch), already read for you; do not call it again:\n${AgentReference.PATCH}"
 
         private const val TRUNCATED_NOTE =
             "\n…(truncated to fit the provider's limit; read a smaller scope if you need more.)"
