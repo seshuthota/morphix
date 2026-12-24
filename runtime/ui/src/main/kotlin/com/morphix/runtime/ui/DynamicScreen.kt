@@ -91,8 +91,10 @@ class DynamicScreenViewModel @Inject constructor() : ViewModel() {
         onAddToCollection: ((Row.Video) -> Unit)? = null,
         onManageCollection: ((Row.Collection, CollectionChangeKind) -> Unit)? = null,
         onQueue: ((Row.Video, Boolean) -> Unit)? = null,
-        onAddChannel: ((Row.Channel) -> Unit)? = null
+        onAddChannel: ((Row.Channel) -> Unit)? = null,
+        onArrange: ((String) -> Unit)? = null
     ) = RenderActions(
+        onArrange = onArrange,
         onItemClick = { nodeId, row -> viewModelScope.launch { controller.itemClick(nodeId, row) } },
         onItemAction = { nodeId, index, row -> viewModelScope.launch { controller.itemAction(nodeId, index, row) } },
         onEmptyAction = { nodeId -> viewModelScope.launch { controller.emptyAction(nodeId) } },
@@ -132,6 +134,8 @@ fun DynamicScreen(
     onQueue: ((Row.Video, Boolean) -> Unit)? = null,
     /** "Add to folder" in channel menus and the channel header; null hides it. */
     onAddChannel: ((Row.Channel) -> Unit)? = null,
+    /** A section's title was held; null turns that off. */
+    onArrange: ((String) -> Unit)? = null,
     viewModel: DynamicScreenViewModel = if (stateOwner != null) {
         hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:${controller.screenId}:${controller.params}")
     } else {
@@ -150,7 +154,7 @@ fun DynamicScreen(
     }
     ScreenContent(
         snapshot = snapshot,
-        actions = viewModel.actions(controller, onAddToCollection, onManageCollection, onQueue, onAddChannel),
+        actions = viewModel.actions(controller, onAddToCollection, onManageCollection, onQueue, onAddChannel, onArrange),
         onRefresh = controller::refresh,
         onLoadMore = controller::loadMore,
         modifier = modifier,

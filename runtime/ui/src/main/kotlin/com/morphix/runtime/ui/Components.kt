@@ -2,6 +2,7 @@ package com.morphix.runtime.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,12 +45,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,7 +138,9 @@ class RenderActions(
     /** Whether a list shows a collection's items. A video's chapter list has part rows too, but nothing saved. */
     val showsCollection: (nodeId: String) -> Boolean = { false },
     /** ChannelHeader's Subscribe / Subscribed button. */
-    val onToggleSubscription: (row: DataRow.Channel) -> Unit = {}
+    val onToggleSubscription: (row: DataRow.Channel) -> Unit = {},
+    /** A section's title was held: opens the sheet that moves, renames or removes it. Null turns it off. */
+    val onArrange: ((sectionId: String) -> Unit)? = null
 )
 
 /** What the user picked in a collection row's overflow menu. */
@@ -694,11 +703,35 @@ internal fun RenderedLeaf(node: Node.Component, actions: RenderActions, modifier
     }
 }
 
+/** Holding a section's title opens its arrange sheet; a tap does nothing, so it is not announced as a button. */
+@Composable
+private fun Modifier.arrangeOnHold(sectionId: String, actions: RenderActions): Modifier {
+    val open = actions.onArrange ?: return this
+    val current by rememberUpdatedState(open)
+    val haptics = LocalHapticFeedback.current
+    return pointerInput(sectionId) {
+        detectTapGestures(
+            onLongPress = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                current(sectionId)
+            }
+        )
+    }.semantics {
+        onLongClick(label = "Arrange") {
+            current(sectionId)
+            true
+        }
+    }
+}
+
 @Composable
 internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
     val spacing = LocalThemeTokens.current.itemSpacing
     when (item) {
-        is GridItem.Header -> SectionHeader(title = item.title, modifier = Modifier.padding(top = 8.dp).testTag("section:${item.nodeId}"))
+        is GridItem.Header -> SectionHeader(
+            title = item.title,
+            modifier = Modifier.padding(top = 8.dp).testTag("section:${item.nodeId}").arrangeOnHold(item.nodeId, actions)
+        )
 
         is GridItem.DateHeader -> Text(
             text = item.label,
@@ -807,7 +840,10 @@ internal fun RenderedInline(node: Node, actions: RenderActions, modifier: Modifi
             }
 
             ContainerKind.Section -> Column(modifier.fillMaxWidth()) {
-                SectionHeader(title = node.title.orEmpty(), modifier = Modifier.testTag("section:${node.id}"))
+                SectionHeader(
+                    title = node.title.orEmpty(),
+                    modifier = Modifier.testTag("section:${node.id}").arrangeOnHold(node.id, actions)
+                )
                 node.children.forEach { RenderedInline(it, actions) }
             }
 

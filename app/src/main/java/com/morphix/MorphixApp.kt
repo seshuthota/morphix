@@ -289,7 +289,9 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
         var previewStart by rememberSaveable { mutableStateOf<PreviewStart?>(null) }
         LaunchedEffect(preview?.key) {
             val start = previewStart
-            if (preview != null) {
+            if (preview?.key == ARRANGE_PREVIEW) {
+                // Drawn behind its own sheet, on the screen the user is arranging.
+            } else if (preview != null) {
                 if (start == null) previewStart = PreviewStart(tab.id, stack.size, head?.id)
                 preview.places.firstToOpen((current as? DynamicDestination)?.screenId)?.let { openScreen(it.id) }
             } else if (start != null) {
@@ -304,12 +306,21 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
             }
         }
 
+        var arranging by rememberSaveable { mutableStateOf<ArrangeTarget?>(null) }
+        var assistantDraft by rememberSaveable { mutableStateOf("") }
+
+        fun arrange(destination: DynamicDestination, sectionId: String?) {
+            val tabShown = viewModel.screenRegistry.acquire(destination.screenId, destination.params).snapshot.value.selectedTabId
+            arranging = ArrangeTarget(destination.screenId, tabShown, sectionId)
+        }
+
         // Always reachable, whatever the definition's tabs look like.
         val shellMenuFor: @Composable (Boolean) -> Unit = { withSearch ->
             ShellOverflowMenu(
                 canUndo = head?.parentId != null,
                 onAssistant = { assistantOpen = true },
                 onSearch = if (withSearch) ({ stack.add(searchKey(experience)) }) else null,
+                onArrange = (current as? DynamicDestination)?.takeIf { preview == null }?.let { { arrange(it, null) } },
                 onSettings = { stack.add(SettingsDestination) },
                 onUndo = {
                     viewModel.undoDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
@@ -541,7 +552,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
         }
 
         val bottomBar = !fullscreen && !onVideoScreen && !onShorts && !inPip && barShown
-        val previewBar = preview != null && !fullscreen && !onShorts && !inPip
+        val previewBar = preview != null && preview.key != ARRANGE_PREVIEW && !fullscreen && !onShorts && !inPip
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
@@ -653,7 +664,8 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                     onManageCollection = { row, change -> managedCollection = row to change },
                                     onQueue = { row, next ->
                                         viewModel.perform(if (next) Action.QueuePlayNext(row.id) else Action.QueueAdd(row.id))
-                                    }
+                                    },
+                                    onArrange = if (preview == null) ({ section -> arrange(destination, section) }) else null
                                 )
                             }
                             entry<SearchDestination> {
@@ -831,18 +843,33 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
             PictureInPictureVideo(player = player, modifier = Modifier.fillMaxSize())
         }
 
+        arranging?.let { target ->
+            ArrangeSheet(
+                target = target,
+                onClose = { arranging = null },
+                onAsk = { title ->
+                    arranging = null
+                    assistantDraft = "In the \"$title\" section, "
+                    assistantOpen = true
+                }
+            )
+        }
+
         if (assistantOpen) {
             AssistantSheet(
                 onDismiss = {
                     assistantOpen = false
                     assistantModel = false
+                    assistantDraft = ""
                 },
                 openModel = assistantModel,
+                draft = assistantDraft,
                 onPreview = {
                     // Noted here, where the tabs are still the ones from before the preview.
                     if (previewStart == null) previewStart = PreviewStart(tab.id, stack.size, head?.id)
                     assistantOpen = false
                     assistantModel = false
+                    assistantDraft = ""
                 },
                 viewModel = assistant,
             )

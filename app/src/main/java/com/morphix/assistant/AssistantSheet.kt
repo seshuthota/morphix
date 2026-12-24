@@ -77,6 +77,8 @@ fun AssistantSheet(
     onDismiss: () -> Unit,
     /** Opens straight into the model settings (from Settings → Assistant model). */
     openModel: Boolean = false,
+    /** Text to start the request with, such as the section it is about. */
+    draft: String = "",
     /** A proposal is now shown in the app; the sheet has to get out of the way. */
     onPreview: () -> Unit = onDismiss,
     viewModel: AssistantViewModel = hiltViewModel(),
@@ -84,7 +86,7 @@ fun AssistantSheet(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
-    var input by rememberSaveable { mutableStateOf("") }
+    var input by rememberSaveable(draft) { mutableStateOf(draft) }
     var modelDialog by rememberSaveable { mutableStateOf(openModel) }
     var memoryDialog by rememberSaveable { mutableStateOf(false) }
 

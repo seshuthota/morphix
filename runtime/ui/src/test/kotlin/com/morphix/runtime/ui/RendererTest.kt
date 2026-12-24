@@ -10,6 +10,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.morphix.core.api.Part
 import com.morphix.core.api.Row
 import com.morphix.core.api.WatchState
@@ -101,6 +103,21 @@ class RendererTest {
     fun `full-page loading and error`() {
         render(home, emptyMap())
         compose.onNodeWithTag("full-loading").assertExists()
+    }
+
+    @Test
+    fun `holding a section title opens its arrange sheet, a tap does not`() {
+        val held = mutableListOf<String>()
+        val screen = Screen(
+            "s",
+            "S",
+            container("root", ContainerKind.Column, Node.Container("sec", ContainerKind.Section, "Mine", children = listOf(list("l"))))
+        )
+        render(screen, mapOf("l" to data("a")), RenderActions(onArrange = { held += it }))
+        compose.onNodeWithTag("section:sec").performClick()
+        assertEquals(emptyList<String>(), held)
+        compose.onNodeWithTag("section:sec").performTouchInput { longClick() }
+        assertEquals(listOf("sec"), held)
     }
 
     @Test

@@ -31,6 +31,8 @@ fun ShellOverflowMenu(
     onAssistant: () -> Unit,
     /** Null where search is already on screen. */
     onSearch: (() -> Unit)? = null,
+    /** Null on screens the definition does not draw, and while a change is being previewed. */
+    onArrange: (() -> Unit)? = null,
     onSettings: () -> Unit,
     onUndo: () -> Unit,
     onReset: () -> Unit,
@@ -59,6 +61,15 @@ fun ShellOverflowMenu(
                     onAssistant()
                 },
             )
+            if (onArrange != null) {
+                DropdownMenuItem(
+                    text = { Text("Arrange this screen") },
+                    onClick = {
+                        open = false
+                        onArrange()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Settings") },
                 onClick = {
@@ -87,7 +98,11 @@ fun ShellOverflowMenu(
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset to default?") },
-            text = { Text("Your layout goes back to the built-in one. Undo last change brings your layout back. Your collections, history and subscriptions are not touched.") },
+            text = {
+                Text(
+                    "Your layout goes back to the built-in one. Undo last change brings your layout back. Your collections, history and subscriptions are not touched."
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

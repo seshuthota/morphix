@@ -56,6 +56,12 @@ it. `ChangedPlaces` says where to look, and the shell opens there and returns af
 Undo while its version is the latest. Long proposals fold after four lines. Appetize: a theme and a new screen, Go back,
 Keep, Undo. Not checked on a device: the keyboard closing on send, and a preview of the video page.
 
+**Arrange by touch.** Hold a section's title, or More, "Arrange this screen": move, rename, resize cards, remove, for
+sections and for the tabs at the top. Edits are ordinary patch ops (`Arrange`), offered only when the validator accepts
+the result, drawn at once as a preview and saved as one version, so one Undo takes them all back. "Ask the Assistant"
+opens it with the section named. Appetize: moving a tab, card size, Done, Undo. Not checked on a device: holding a title
+(unit test only), rename, remove, and the Assistant hand-over.
+
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
 
