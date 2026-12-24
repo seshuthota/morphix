@@ -294,6 +294,9 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
 
         // A preview opens on a screen it changes and, unless it is kept, ends where it began.
         var previewStart by rememberSaveable { mutableStateOf<PreviewStart?>(null) }
+
+        // Going back from a previewed layout returns to the sheet that offered it.
+        var layoutFromChat by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(preview?.key) {
             val start = previewStart
             if (preview?.key == ARRANGE_PREVIEW) {
@@ -610,7 +613,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                 onBack = {
                                     assistant.endPreview()
                                     when {
-                                        isLayout -> layoutsOpen = true
+                                        isLayout && !layoutFromChat -> layoutsOpen = true
 
                                         // Back where it was offered, with the offer still there.
                                         suggestions.isSuggestion(shown.key) -> Unit
@@ -910,6 +913,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                 onPreview = {
                     if (previewStart == null) previewStart = PreviewStart(tab.id, stack.size, head?.id)
                     layoutsOpen = false
+                    layoutFromChat = false
                 },
                 viewModel = layouts
             )
@@ -930,6 +934,13 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                     assistantOpen = false
                     assistantModel = false
                     assistantDraft = ""
+                },
+                onPreviewLayout = { id ->
+                    val shown = layouts.preview(id)
+                    layoutFromChat = shown
+                    // The chat says what went wrong, so the Layouts sheet need not.
+                    if (!shown) layouts.clearProblem()
+                    shown
                 },
                 viewModel = assistant,
             )

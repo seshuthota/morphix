@@ -78,6 +78,7 @@ data class SavedEntry(
     val requirements: List<Requirement> = emptyList(),
     val layoutApplied: Boolean = false,
     val versionId: String? = null,
+    val layoutId: String? = null,
 ) {
     fun toEntry(): AssistantEntry = when (kind) {
         USER -> AssistantEntry.User(id, text)
@@ -100,7 +101,7 @@ data class SavedEntry(
 
         REMEMBERED -> AssistantEntry.Remembered(id, failure.orEmpty(), text, forgotten = isError)
 
-        else -> AssistantEntry.Reply(id, text, isError)
+        else -> AssistantEntry.Reply(id, text, isError, layoutId)
     }
 
     companion object {
@@ -114,7 +115,7 @@ data class SavedEntry(
         fun of(entry: AssistantEntry): SavedEntry = when (entry) {
             is AssistantEntry.User -> SavedEntry(entry.id, USER, entry.text)
 
-            is AssistantEntry.Reply -> SavedEntry(entry.id, REPLY, entry.text, isError = entry.isError)
+            is AssistantEntry.Reply -> SavedEntry(entry.id, REPLY, entry.text, isError = entry.isError, layoutId = entry.layoutId)
 
             is AssistantEntry.Remembered -> SavedEntry(entry.id, REMEMBERED, entry.text, isError = entry.forgotten, failure = entry.noteId)
 

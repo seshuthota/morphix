@@ -81,6 +81,8 @@ fun AssistantSheet(
     draft: String = "",
     /** A proposal is now shown in the app; the sheet has to get out of the way. */
     onPreview: () -> Unit = onDismiss,
+    /** Starts previewing a saved layout by id; false when it cannot be opened. */
+    onPreviewLayout: (String) -> Boolean = { false },
     viewModel: AssistantViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -156,7 +158,10 @@ fun AssistantSheet(
                     when (entry) {
                         is AssistantEntry.User -> Bubble(entry.text, mine = true)
 
-                        is AssistantEntry.Reply -> Bubble(entry.text, mine = false, isError = entry.isError)
+                        is AssistantEntry.Reply -> ReplyRow(
+                            entry,
+                            onPreviewLayout = { if (onPreviewLayout(it)) onPreview() else viewModel.layoutGone(entry.id) },
+                        )
 
                         is AssistantEntry.Remembered -> RememberedLine(entry, onForget = { viewModel.forgetNote(entry.noteId) })
 
@@ -509,6 +514,16 @@ private fun ModelForm(
                 },
                 modifier = Modifier.testTag("model-save"),
             ) { Text("Save") }
+        }
+    }
+}
+
+@Composable
+internal fun ReplyRow(entry: AssistantEntry.Reply, onPreviewLayout: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Bubble(entry.text, mine = false, isError = entry.isError)
+        entry.layoutId?.let { id ->
+            OutlinedButton(onClick = { onPreviewLayout(id) }, modifier = Modifier.testTag("layout-preview")) { Text("Preview") }
         }
     }
 }

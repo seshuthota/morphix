@@ -10,6 +10,8 @@ import com.morphix.agent.ChatModel
 import com.morphix.agent.PatchDescriber
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.MorphixCore
+import com.morphix.layouts.SavedLayoutStore
+import com.morphix.layouts.StoredLayoutShelf
 import com.morphix.runtime.definition.DecodeResult
 import com.morphix.runtime.definition.PatchCodec
 import com.morphix.runtime.definition.PatchResult
@@ -34,7 +36,13 @@ sealed interface AssistantEntry {
 
     data class User(override val id: Int, val text: String) : AssistantEntry
 
-    data class Reply(override val id: Int, val text: String, val isError: Boolean = false) : AssistantEntry
+    data class Reply(
+        override val id: Int,
+        val text: String,
+        val isError: Boolean = false,
+        /** A saved layout this reply offers to preview. */
+        val layoutId: String? = null,
+    ) : AssistantEntry
 
     /** A note the Assistant kept; [forgotten] once the user deletes it. */
     data class Remembered(override val id: Int, val noteId: String, val text: String, val forgotten: Boolean = false) : AssistantEntry
@@ -94,8 +102,12 @@ class AssistantViewModel @Inject constructor(
     private val prober: CapabilityProber,
     private val sessionStore: AssistantSessionStore,
     private val memory: MemoryNoteStore,
+    layouts: SavedLayoutStore,
 ) : ViewModel() {
-    private val agent = Agent(model, AgentTools(core, { engine.current }, memory = memory))
+    private val agent = Agent(
+        model,
+        AgentTools(core, { engine.current }, memory = memory, layouts = StoredLayoutShelf(layouts) { engine.current }),
+    )
     private var conversation: List<ChatMessage> = emptyList()
 
     /** Layout changes waiting for Apply, kept as patch JSON so they survive a restart. */
@@ -247,7 +259,7 @@ class AssistantViewModel @Inject constructor(
                 add(AssistantEntry.Remembered(nextId++, note.id, note.text))
             }
             when (val outcome = result.outcome) {
-                is AgentOutcome.Reply -> add(AssistantEntry.Reply(nextId++, outcome.text))
+                is AgentOutcome.Reply -> add(AssistantEntry.Reply(nextId++, outcome.text, layoutId = outcome.layout?.id))
 
                 is AgentOutcome.Failed -> add(AssistantEntry.Reply(nextId++, outcome.reason, isError = true))
 
@@ -322,6 +334,22 @@ class AssistantViewModel @Inject constructor(
         proposals.remove(id)
         setStatus(id, ChangeStatus.Failed, failure)
         return false
+    }
+
+    /** The layout reply [id] offered was deleted or no longer opens: its button goes and it says so. */
+    fun layoutGone(id: Int) {
+        _state.update { state ->
+            state.copy(
+                entries = state.entries.map {
+                    if (it is AssistantEntry.Reply && it.id == id) {
+                        it.copy(text = "That layout was deleted or does not fit this version of Morphix.", isError = true, layoutId = null)
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
+        persist()
     }
 
     /** Leaves the preview; the change stays on its card. */

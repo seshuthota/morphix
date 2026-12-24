@@ -19,7 +19,11 @@ sealed interface AgentOutcome {
     ) : AgentOutcome
 
     /** A plain answer: a question back, an explanation, or "that is not possible here". */
-    data class Reply(val text: String) : AgentOutcome
+    data class Reply(
+        val text: String,
+        /** A saved layout the user can preview from this reply. */
+        val layout: LayoutOffer? = null,
+    ) : AgentOutcome
 
     data class Failed(val reason: String) : AgentOutcome
 }
@@ -171,7 +175,7 @@ class Agent(
                 if (!isRead && ok) kept = true
                 conversation += ChatMessage.Tool(call.id, call.name, outcome.content)
                 steps += AgentStep(call.name, ok = ok)
-                if (shown == null && (outcome.proposal != null || outcome.actions != null)) shown = outcome
+                if (shown == null && (outcome.proposal != null || outcome.actions != null || outcome.layout != null)) shown = outcome
             }
             if (failedCalls.values.any { it >= MAX_SAME_FAILURE }) {
                 val reason = "The model kept sending the same change after it was refused, so I stopped. " +
@@ -180,6 +184,11 @@ class Agent(
             }
             shown?.let { outcome ->
                 val note = reply.text?.trim()?.ifEmpty { null }
+                outcome.layout?.let { layout ->
+                    // Said by the app, not the model: nothing has switched yet.
+                    val offer = "Here is your layout \"${layout.name}\". Preview it, then keep it or go back."
+                    return AgentResult(AgentOutcome.Reply(offer, layout), steps, conversation)
+                }
                 return AgentResult(AgentOutcome.Proposed(outcome.proposal, outcome.actions, note), steps, conversation)
             }
         }
@@ -229,7 +238,12 @@ class Agent(
      * that just failed to validate is protected until last.
      */
     private suspend fun completeOnce(conversation: List<ChatMessage>): ChatReply {
-        val system = listOfNotNull(systemPrompt, tools.layoutPrompt(), tools.memoryPrompt()).joinToString("\n\n")
+        val system = listOfNotNull(
+            systemPrompt,
+            tools.layoutPrompt(),
+            tools.savedLayoutsPrompt(),
+            tools.memoryPrompt()
+        ).joinToString("\n\n")
         val fixed = system.length + tools.specs.sumOf {
             it.name.length + it.description.length + it.parameters.toString().length + 40
         }

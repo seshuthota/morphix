@@ -81,7 +81,13 @@ data class ActionProposal(
     val requirementWarnings: List<String> = emptyList(),
 )
 
-data class ToolOutcome(val content: String, val proposal: Proposal? = null, val actions: ActionProposal? = null,)
+data class ToolOutcome(
+    val content: String,
+    val proposal: Proposal? = null,
+    val actions: ActionProposal? = null,
+    /** A saved layout to offer the user; like a proposal it ends the turn. */
+    val layout: LayoutOffer? = null,
+)
 
 /**
  * Contract 3: everything the model can do. The read tools return the definition (an outline as
@@ -98,6 +104,8 @@ class AgentTools(
     private val queryTimeoutMs: Long = 10_000,
     /** The user's memory notes; null leaves out the remember and forget tools. */
     private val memory: MemoryNotes? = null,
+    /** The user's saved layouts; null leaves out the tools for them. */
+    private val layouts: LayoutShelf? = null,
 ) {
     /** Video ids the model has been shown, with their titles. Actions accept only these. */
     private val seenVideos = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -129,7 +137,7 @@ class AgentTools(
     /** The current definition with every kept part applied, or null while nothing is kept. */
     private var draftExperience: Experience? = null
 
-    val specs: List<ToolSpec> get() = baseSpecs + memorySpecs
+    val specs: List<ToolSpec> get() = baseSpecs + memorySpecs + layoutSpecs
 
     /** True while parts are kept for a proposal that has not been shown yet. */
     val hasUnshownParts: Boolean get() = draft.isNotEmpty()
@@ -155,6 +163,35 @@ class AgentTools(
             ),
         )
     }
+
+    private val layoutSpecs: List<ToolSpec> = if (layouts == null) {
+        emptyList()
+    } else {
+        listOf(
+            ToolSpec(
+                SAVE_LAYOUT,
+                "Keep the whole layout in use now under a new name, when the user asks to save it. Saved at once; " +
+                    "a change you propose in the same request is not in it.",
+                params("name" to "string"),
+            ),
+            ToolSpec(
+                SHOW_LAYOUT,
+                "Offer a saved layout by name, when the user asks to switch to it. The user previews it and keeps " +
+                    "it or goes back. Ends your turn.",
+                params("name" to "string"),
+            ),
+        )
+    }
+
+    /**
+     * The layouts there were when the request began. Read afresh for each call, the list already held
+     * the one just saved, and a model told the user it had replaced an older one.
+     */
+    private var layoutsAtStart: List<String> = emptyList()
+
+    /** The saved layouts' names as a system-prompt line, or null when there are none. */
+    fun savedLayoutsPrompt(): String? = layoutsAtStart.takeIf { it.isNotEmpty() }
+        ?.let { names -> "Layouts the user saved: ${names.joinToString { "\"$it\"" }}." }
 
     /** The notes as a system-prompt section, or null when there are none. */
     fun memoryPrompt(): String? {
@@ -238,6 +275,7 @@ class AgentTools(
      * message, so parts kept for an earlier request never leak into the next card.
      */
     fun beginRequest() {
+        layoutsAtStart = layouts?.names().orEmpty()
         draft.clear()
         toldUnmatched.clear()
         draftExperience = null
@@ -261,6 +299,10 @@ class AgentTools(
             REMEMBER -> ToolOutcome(remember(call.arguments.text("text").orEmpty()))
 
             FORGET -> ToolOutcome(forget(call.arguments.text("id").orEmpty()))
+
+            SAVE_LAYOUT -> ToolOutcome(saveLayout(call.arguments.text("name").orEmpty()))
+
+            SHOW_LAYOUT -> showLayout(call.arguments.text("name").orEmpty())
 
             else -> ToolOutcome(error("unknown_tool", "There is no tool '${call.name}'.", "Use one of: ${specs.joinToString { it.name }}."))
         }
@@ -287,6 +329,40 @@ class AgentTools(
         val notes = memory ?: return error("unknown_tool", "Memory is off.", "Answer without it.")
         if (!notes.remove(id)) return error("unknown_note", "There is no note '$id'.", "Use an id from the notes in the system prompt.")
         return buildJsonObject { put("ok", true) }.toString()
+    }
+
+    private fun saveLayout(name: String): String {
+        val shelf = layouts ?: return error("unknown_tool", "Saved layouts are not available.", "Answer without them.")
+        shelf.save(name)?.let { return error("not_saved", it, "Tell the user, or ask for another name. Do not say it was saved.") }
+        return buildJsonObject {
+            put("ok", true)
+            put(
+                "status",
+                "Saved as a new layout, \"${name.trim()}\"; the other saved ones and the app are as they were. It is under Layouts in the menu."
+            )
+        }.toString()
+    }
+
+    private fun showLayout(name: String): ToolOutcome {
+        val shelf = layouts ?: return ToolOutcome(error("unknown_tool", "Saved layouts are not available.", "Answer without them."))
+        if (hasUnshownParts) {
+            return ToolOutcome(
+                error(
+                    "unfinished_proposal",
+                    "The parts you proposed are not shown yet, and a saved layout replaces the whole layout.",
+                    "Send the summary for them, and tell the user to switch layouts first or after.",
+                ),
+            )
+        }
+        val layout = shelf.find(name) ?: return ToolOutcome(
+            error(
+                "unknown_layout",
+                "There is no layout called \"$name\" that can be opened.",
+                shelf.names().takeIf { it.isNotEmpty() }?.let { "Saved: ${it.joinToString()}." } ?: "Tell the user none are saved.",
+            ),
+        )
+        if (layout.inUse) return ToolOutcome(error("no_change", "\"${layout.name}\" is the layout in use.", "Tell the user so."))
+        return ToolOutcome("{\"ok\":true,\"status\":\"Offered to the user, who has not switched yet.\"}", layout = layout)
     }
 
     /** The definition the model reads: the current one with every kept part of the proposal applied. */
@@ -2035,6 +2111,8 @@ class AgentTools(
         const val PERFORM_ACTIONS = "perform_actions"
         const val REMEMBER = "remember"
         const val FORGET = "forget"
+        const val SAVE_LAYOUT = "save_layout"
+        const val SHOW_LAYOUT = "show_layout"
 
         const val MAX_SUMMARY = 200
 

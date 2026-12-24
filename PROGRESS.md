@@ -76,6 +76,11 @@ all. Unit tests only.
 - A part such as "auto-remove when watched" cannot be marked done when the change has no workflow
   (`Requirements.withoutWorkflow`). One of those runs had claimed it. `MORPHIX_EVAL_REPEAT` repeats chosen live cases.
 
+**The Assistant and saved layouts.** "Save this as Work" keeps the layout in use under a new name; it never replaces one.
+"Switch to my evening layout" answers with a Preview button, and Keep or Go back decide, as from the Layouts sheet
+(`LayoutShelf`, `StoredLayoutShelf`). It cannot rename or delete layouts. 23/23 live cases with the new tools offered,
+three of them about layouts. Unit tests only for the app side: the button and the way back are not checked on a device.
+
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
 

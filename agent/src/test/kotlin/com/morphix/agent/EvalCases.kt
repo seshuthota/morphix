@@ -320,6 +320,27 @@ object EvalCases {
             Expectation.NoChange("icon"),
             scripted = false,
         ),
+        EvalCase(
+            "layout: switch to a saved one",
+            DemoFamily.Layout,
+            "switch to my evening layout",
+            Expectation.NoChange(offers = "Evening"),
+            scripted = false,
+        ),
+        EvalCase(
+            "layout: save this one",
+            DemoFamily.Layout,
+            "save how the app looks now as Work",
+            Expectation.NoChange(saves = "Work"),
+            scripted = false,
+        ),
+        EvalCase(
+            "layout: one that is not saved",
+            DemoFamily.Layout,
+            "switch to my gym layout",
+            Expectation.NoChange(),
+            scripted = false,
+        ),
     )
 
     // ---------------------------------------------------------------------------------------------

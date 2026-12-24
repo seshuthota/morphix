@@ -2,9 +2,13 @@ package com.morphix.assistant
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.morphix.agent.AgentTools
+import com.morphix.agent.ChatModel
+import com.morphix.agent.ChatReply
 import com.morphix.agent.ModelProfile
 import com.morphix.agent.ProbeReport
 import com.morphix.agent.ScriptedChatModel
+import com.morphix.agent.ToolCall
 import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
@@ -18,6 +22,7 @@ import com.morphix.core.api.Row
 import com.morphix.core.api.Sources
 import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.DefinitionVersionStore
+import com.morphix.runtime.definition.DemoPatches
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchCodec
 import com.morphix.runtime.definition.PatchOp
@@ -36,6 +41,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -132,6 +139,8 @@ class AssistantViewModelTest {
     private val sessionStore = FileAssistantSessionStore(sessionFile)
     private val memoryFile = kotlin.io.path.createTempFile("assistant-memory", ".json").toFile().apply { delete() }
     private val memory = FileMemoryNoteStore(memoryFile)
+    private val layoutFile = kotlin.io.path.createTempFile("layouts", ".json").toFile().apply { delete() }
+    private val layouts = com.morphix.layouts.SavedLayoutStore(layoutFile)
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -145,10 +154,38 @@ class AssistantViewModelTest {
     ): AssistantViewModel {
         engine.start()
         // The scripted model keeps unit tests off the network; the profile list is still real.
-        return AssistantViewModel(testCore, engine, model, modelStore, prober, sessionStore, memory)
+        return AssistantViewModel(testCore, engine, model, modelStore, prober, sessionStore, memory, layouts)
     }
 
     private fun AssistantViewModel.change() = state.value.entries.filterIsInstance<AssistantEntry.Change>().last()
+
+    @Test
+    fun `the assistant saves the layout in use and offers it later, and a deleted one is said to be gone`() = runTest {
+        val calls = ArrayDeque(
+            listOf(AgentTools.SAVE_LAYOUT to "Focus", null, AgentTools.SHOW_LAYOUT to "focus", AgentTools.SHOW_LAYOUT to "Focus"),
+        )
+        val model = ChatModel {
+            val next = calls.removeFirst() ?: return@ChatModel ChatReply("Saved it.")
+            val arguments = JsonObject(mapOf("name" to JsonPrimitive(next.second)))
+            ChatReply(null, listOf(ToolCall("c", next.first, arguments)))
+        }
+        val viewModel = viewModel(model)
+        viewModel.send("save this as Focus")
+        assertEquals(listOf("Focus"), layouts.layouts.value.map { it.name })
+
+        // The layout in use changes, so Focus is worth offering.
+        engine.apply(DemoPatches.hideShorts, summary = "x")
+        val head = store.headId
+        viewModel.send("switch to focus")
+        val offer = viewModel.state.value.entries.last() as AssistantEntry.Reply
+        assertEquals(layouts.named("Focus")!!.id, offer.layoutId)
+        assertEquals("offering switches nothing", head, store.headId)
+        assertEquals(offer, SavedEntry.of(offer).toEntry())
+
+        viewModel.layoutGone(offer.id)
+        val gone = viewModel.state.value.entries.last() as AssistantEntry.Reply
+        assertTrue(gone.isError && gone.layoutId == null)
+    }
 
     @Test
     fun `a request shows a change card and commits nothing until Apply`() = runTest {

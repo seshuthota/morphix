@@ -688,6 +688,47 @@ class AgentTest {
         assertTrue(second.conversation.size > first.conversation.size)
     }
 
+    private class Shelf(private val inUse: String? = null) : LayoutShelf {
+        val saved = mutableListOf("Evening")
+        override fun names() = saved.toList()
+        override fun save(name: String) = if (name in saved) "There is already a layout called that." else null.also { saved += name }
+        override fun find(name: String) = saved.firstOrNull { it.equals(name, ignoreCase = true) }?.let { LayoutOffer(it, it, it == inUse) }
+    }
+
+    @Test
+    fun `a saved layout is offered, not switched to, and ends the turn`() = runTest {
+        var asked: ChatRequest? = null
+        val model = ChatModel { request ->
+            check(asked == null) { "the model was called again after the offer" }
+            asked = request
+            ChatReply("Switched!", listOf(ToolCall("a", AgentTools.SHOW_LAYOUT, buildJsonObject { put("name", "evening") })))
+        }
+        val result = Agent(model, AgentTools(FakeCore(), { start }, layouts = Shelf())).run("switch to my evening layout")
+        val reply = assertIs<AgentOutcome.Reply>(result.outcome)
+        assertEquals(LayoutOffer("Evening", "Evening"), reply.layout)
+        assertTrue("Switched" !in reply.text, reply.text)
+        assertTrue("Layouts the user saved: \"Evening\"" in (asked!!.messages.first() as ChatMessage.System).text)
+    }
+
+    @Test
+    fun `saving never replaces a layout, and an unknown or current one is not offered`() = runTest {
+        val shelf = Shelf(inUse = "Evening")
+        val tools = AgentTools(FakeCore(), { start }, layouts = shelf)
+        suspend fun use(tool: String, name: String) = tools.execute(call(tool, "name" to name))
+        tools.beginRequest()
+        val before = assertNotNull(tools.savedLayoutsPrompt())
+        assertTrue("\"ok\":true" in use(AgentTools.SAVE_LAYOUT, "Focus").content)
+        // The prompt keeps the list from before, or the model takes the new layout for an old one it replaced.
+        assertEquals(before, tools.savedLayoutsPrompt())
+        assertTrue("not_saved" in use(AgentTools.SAVE_LAYOUT, "Focus").content)
+        assertEquals(listOf("Evening", "Focus"), shelf.saved)
+        assertTrue("unknown_layout" in use(AgentTools.SHOW_LAYOUT, "Work").content)
+        val current = use(AgentTools.SHOW_LAYOUT, "Evening")
+        assertNull(current.layout)
+        assertTrue("no_change" in current.content)
+        assertTrue(AgentTools(FakeCore(), { start }).specs.none { it.name == AgentTools.SAVE_LAYOUT })
+    }
+
     @Test
     fun `remember keeps a note the next request sees, and forget removes it`() = runTest {
         val memory = InMemoryNotes { 1L }

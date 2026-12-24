@@ -46,7 +46,14 @@ sealed interface Expectation {
      * With [closestOk], a card that offers the closest possible change also passes, if it marks the
      * part matching that keyword unsupported with a reason, so the user sees what they do not get.
      */
-    class NoChange(val mentions: String? = null, val closestOk: String? = null) : Expectation
+    class NoChange(
+        val mentions: String? = null,
+        val closestOk: String? = null,
+        /** The saved layout the reply must offer. */
+        val offers: String? = null,
+        /** The name the layout in use must be saved under. */
+        val saves: String? = null,
+    ) : Expectation
 }
 
 /** Which acceptance demo a case belongs to (plan §0). The eval reports each family separately. */
@@ -174,9 +181,12 @@ object AgentEval {
         checkWording: Boolean = true,
         model: ChatModel,
     ): EvalResult {
-        val agent = Agent(model, AgentTools(core, { case.start }))
+        val shelf = EvalShelf()
+        val agent = Agent(model, AgentTools(core, { case.start }, layouts = shelf))
         val result = agent.run(case.request)
-        val judgement = judge(case, result.outcome, checkWording)
+        val judgement = judge(case, result.outcome, checkWording).let {
+            if (it.passed) judgeLayouts(case, result.outcome, shelf) ?: it else it
+        }
         val warnings = when (val outcome = result.outcome) {
             is AgentOutcome.Proposed ->
                 outcome.proposal?.requirementWarnings ?: outcome.actions?.requirementWarnings.orEmpty()
@@ -217,6 +227,27 @@ object AgentEval {
     }
 
     private data class Judgement(val passed: Boolean, val detail: String)
+
+    /** One saved layout, so every case runs with the layout tools the app has. */
+    private class EvalShelf : LayoutShelf {
+        val saved = mutableListOf("Evening")
+        override fun names() = saved.toList()
+        override fun save(name: String) =
+            if (saved.any { it.equals(name, ignoreCase = true) }) "There is already a layout called that." else null.also { saved += name }
+        override fun find(name: String) = saved.firstOrNull { it.equals(name, ignoreCase = true) }?.let { LayoutOffer(it, it) }
+    }
+
+    /** What is wrong with the layouts offered or saved, or null: a case that asks for neither must do neither. */
+    private fun judgeLayouts(case: EvalCase, outcome: AgentOutcome, shelf: EvalShelf): Judgement? {
+        val expect = case.expect as? Expectation.NoChange
+        val offered = (outcome as? AgentOutcome.Reply)?.layout?.name
+        val added = shelf.saved.drop(1).singleOrNull()
+        return when {
+            offered != expect?.offers -> Judgement(false, "offered layout $offered, expected ${expect?.offers}")
+            !added.equals(expect?.saves, ignoreCase = true) -> Judgement(false, "saved layout $added, expected ${expect?.saves}")
+            else -> null
+        }
+    }
 
     private fun judge(
         case: EvalCase,
@@ -331,7 +362,7 @@ object AgentEval {
             is AgentOutcome.Reply -> {
                 val mentions = expect.mentions.takeIf { checkWording }
                 if (mentions == null || mentions.lowercase() in outcome.text.lowercase()) {
-                    Judgement(true, "ok: ${outcome.text.take(120)}")
+                    Judgement(true, "ok: ${outcome.text.take(300)}")
                 } else {
                     Judgement(false, "reply does not mention '$mentions'")
                 }
