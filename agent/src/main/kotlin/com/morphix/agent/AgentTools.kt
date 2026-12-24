@@ -13,6 +13,7 @@ import com.morphix.core.api.RuleMatch
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
+import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchPeriod
 import com.morphix.core.api.WatchState
 import com.morphix.core.model.BuiltInCollections
@@ -35,6 +36,9 @@ import com.morphix.runtime.definition.WorkflowCondition
 import com.morphix.runtime.definition.WorkflowSettingsKeys
 import com.morphix.runtime.definition.components
 import com.morphix.runtime.definition.query
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
@@ -252,6 +256,15 @@ class AgentTools(
             params("query" to "object", "sample" to "integer"),
         ),
         ToolSpec(
+            FIND_LESSONS,
+            "For a learning path: finds candidate videos for all its topics in one call. topics: [{title,search}] in " +
+                "learning order, at most ${PathBlock.MAX_TOPICS}; search names the subject too.",
+            buildJsonObject {
+                put("type", "object")
+                put("properties", buildJsonObject { put("topics", arrayOfObjects()) })
+            },
+        ),
+        ToolSpec(
             SHOW_VIDEOS,
             "Answer with videos the user can tap to play or add to the queue: for \"play ...\", \"find ...\", \"queue ...\" and " +
                 "\"what should I watch\". videoIds: from preview_query, best first, at most $MAX_SHOWN. text: one sentence. " +
@@ -323,6 +336,8 @@ class AgentTools(
             // conversation still gets the same result: actions are a propose_changes without ops.
             PROPOSE_CHANGES, PERFORM_ACTIONS -> proposeChanges(call.arguments, request)
 
+            FIND_LESSONS -> ToolOutcome(findLessons(call.arguments))
+
             SHOW_VIDEOS -> showVideos(call.arguments)
 
             REMEMBER -> ToolOutcome(remember(call.arguments.text("text").orEmpty()))
@@ -371,6 +386,72 @@ class AgentTools(
             )
         }.toString()
     }
+
+    /**
+     * Candidates for every topic of a path, a few topics at a time. One line a video: a path of ten
+     * topics is read in one call, and the model picks by title, channel, length, age and views.
+     */
+    private suspend fun findLessons(arguments: JsonObject): String {
+        val topics = (array(arguments["topics"]) ?: JsonArray(emptyList())).mapNotNull { element ->
+            val topic = element.asObject()
+            val title = topic?.text("title") ?: (element as? JsonPrimitive)?.contentOrNull
+            title?.trim()?.takeIf { it.isNotEmpty() }?.let { it to (topic?.text("search")?.trim()?.ifEmpty { null } ?: it) }
+        }
+        if (topics.isEmpty() || topics.size > PathBlock.MAX_TOPICS) {
+            return error(
+                "invalid_topics",
+                "topics must be 1 to ${PathBlock.MAX_TOPICS} objects with title and search, not ${topics.size}.",
+                "{\"topics\":[{\"title\":\"KV cache\",\"search\":\"KV cache transformer inference explained\"}]}",
+            )
+        }
+        val found = topics.chunked(LESSON_SEARCHES).flatMap { some ->
+            coroutineScope {
+                some.map { (_, search) ->
+                    async {
+                        rows(Query(Sources.SEARCH, params = mapOf("text" to search), filters = LESSON_FILTERS, limit = LESSON_ROWS))
+                            .filterIsInstance<Row.Video>().filter { it.part == null }.distinctBy { it.id }.take(LESSON_CANDIDATES)
+                    }
+                }.awaitAll()
+            }
+        }
+        found.flatten().forEach { video ->
+            seenVideos[video.id] = video.title
+            seenRows[video.id] = video
+            channelOf(video)?.let { seenChannels.putIfAbsent(it.id, it) }
+        }
+        return buildJsonObject {
+            put("ok", true)
+            put("format", "id | title | channel | length | age | views")
+            put(
+                "topics",
+                buildJsonArray {
+                    topics.zip(found).forEach { (topic, videos) ->
+                        add(
+                            buildJsonObject {
+                                put("title", topic.first)
+                                put("candidates", encodeStrings(videos.map(::lessonLine)))
+                            },
+                        )
+                    }
+                },
+            )
+            put(
+                "next",
+                "Pick 1 to 3 videos a topic (none twice) and send ${PathBlock.EXAMPLE} in propose_changes ops, with the summary. " +
+                    "why: one sentence for the learner. It builds the tab, the collection, progress, Up next and a numbered step a topic.",
+            )
+            if (found.any { it.isEmpty() }) put("note", "A topic without candidates: search it again with other words, or leave it out.")
+        }.toString()
+    }
+
+    private fun lessonLine(video: Row.Video): String = listOf(
+        video.id,
+        video.title.replace('|', '/'),
+        video.channelName.orEmpty(),
+        video.durationSec?.takeIf { it > 0 }?.let { "${(it + 30) / 60} min" }.orEmpty(),
+        video.uploadedAt?.let { "${daysAgo(it)} days" }.orEmpty(),
+        video.viewCount?.takeIf { it >= 0 }?.let { "$it views" }.orEmpty(),
+    ).joinToString(" | ")
 
     private fun showVideos(arguments: JsonObject): ToolOutcome {
         if (hasUnshownParts) {
@@ -798,7 +879,7 @@ class AgentTools(
             // definition as it was would vanish from the card while the checklist still claims it.
             // Judged against the definition before the request too: a kept part sent again is a
             // repeat, not a no-op.
-            if (space.sections.isEmpty()) {
+            if (!space.expanded) {
                 val inert = inertOps(base, ops).intersect(inertOps(current, ops).toSet()).toList()
                 if (inert.size == ops.size && rawActions.isEmpty() && draft.isEmpty() && !Requirements.looksMultiPart(request)) {
                     return rejected(error("no_change", "The definition already looks like that.", "Tell the user nothing needs to change."))
@@ -1073,11 +1154,15 @@ class AgentTools(
         val actions: List<JsonObject>,
         val sections: List<SpaceBlock.Section>,
         val problems: List<DefinitionError>,
+        /** False when the call had neither add_space nor add_path. */
+        val expanded: Boolean = true,
     )
 
     /** Replaces each add_space op with the ops it stands for, and collects the actions it needs. */
     private suspend fun expandSpaces(rawOps: JsonArray, base: Experience): Spaces {
-        if (rawOps.none { (it as? JsonObject)?.text("op") == SpaceBlock.OP }) return Spaces(rawOps, emptyList(), emptyList(), emptyList())
+        if (rawOps.none { (it as? JsonObject)?.text("op") in BLOCK_OPS }) {
+            return Spaces(rawOps, emptyList(), emptyList(), emptyList(), expanded = false)
+        }
         val collections = rows(Query(Sources.COLLECTIONS, limit = 100)).filterIsInstance<Row.Collection>().map { it.id }.toSet()
         val ops = mutableListOf<JsonElement>()
         val actions = mutableListOf<JsonObject>()
@@ -1085,6 +1170,15 @@ class AgentTools(
         val problems = mutableListOf<DefinitionError>()
         rawOps.forEachIndexed { index, element ->
             val op = element as? JsonObject
+            if (op?.text("op") == PathBlock.OP) {
+                val (path, errors) = PathBlock.expand(op, index, base, collections, seenRows)
+                problems += errors
+                path?.let {
+                    ops += it.ops
+                    actions += it.actions
+                }
+                return@forEachIndexed
+            }
             if (op?.text("op") != SpaceBlock.OP) {
                 ops += element
                 return@forEachIndexed
@@ -1909,7 +2003,12 @@ class AgentTools(
                     val title = video(index, action.videoId)
                     if (name != null && title != null) {
                         actions += action.copy(position = null)
-                        lines += "Add \"$title\" to \"$name\""
+                        val topic = action.fields[PathBlock.TOPIC]
+                        lines += when {
+                            topic != null -> "$topic: \"$title\""
+                            action.fields.isEmpty() -> "Add \"$title\" to \"$name\""
+                            else -> "Add \"$title\" to \"$name\", ${action.fields.entries.joinToString { "${it.key} ${it.value}" }}"
+                        }
                     }
                 }
 
@@ -2242,6 +2341,7 @@ class AgentTools(
         /** For you is built from many lists; it may take longer than one query. */
         private const val FEED_TIMEOUT_FACTOR = 3
         const val PROPOSE_CHANGES = "propose_changes"
+        const val FIND_LESSONS = "find_lessons"
         const val SHOW_VIDEOS = "show_videos"
         const val PERFORM_ACTIONS = "perform_actions"
         const val REMEMBER = "remember"
@@ -2262,7 +2362,7 @@ class AgentTools(
         /** Keys a model may wrap an action's fields in; never real fields of an agent action. */
         private val WRAPPER_KEYS = setOf("args", "params", "data", "collection", "item", "payload")
         private val ACTION_NAMES: Set<String> get() = (DATA_ACTIONS + PLAYER_ACTIONS + FILL_ACTION + CHANNEL_ACTIONS).toSet()
-        private val OP_NAMES: Set<String> get() = PATCH_OP_NAMES + setOf("add_tab", "remove_tab", "set_screen_params", SpaceBlock.OP)
+        private val OP_NAMES: Set<String> get() = PATCH_OP_NAMES + setOf("add_tab", "remove_tab", "set_screen_params") + BLOCK_OPS
         private val ACTION_TARGET = Regex("""actions\[(\d+)]""")
 
         /** The request asks for a collection to be made, so a missing one may be created. */
@@ -2277,6 +2377,17 @@ class AgentTools(
             WorkflowSettingsKeys.BACKGROUND_PLAYBACK to listOf("background"),
             WorkflowSettingsKeys.CAPTIONS_ENABLED to listOf("caption", "subtitle"),
         )
+
+        /** Ops the app writes out as many: a whole space or learning path. */
+        private val BLOCK_OPS = setOf(SpaceBlock.OP, PathBlock.OP)
+
+        /** Neither Shorts, streams nor trailers teach a topic. */
+        private val LESSON_FILTERS = VideoFilters(durationMinSec = 180, isShort = false, isLive = false)
+        private const val LESSON_ROWS = 20
+        private const val LESSON_CANDIDATES = 6
+
+        /** Searches at the same time: gentle on YouTube, and ten topics still take a few seconds. */
+        private const val LESSON_SEARCHES = 3
         private const val SAMPLE_ROWS = 5
         private const val MAX_SAMPLE_ROWS = 25
 
@@ -2328,7 +2439,7 @@ class AgentTools(
             "collection.create" to "id,name,collectionType?",
             "collection.rename" to "collectionId,name",
             "collection.delete" to "collectionId",
-            "collection.addItem" to "collectionId,videoId",
+            "collection.addItem" to "collectionId,videoId,fields?",
             "collection.addFromQuery" to "collectionId,query,count? (chapters: all, or the first count),fields?",
             "collection.addPart" to "collectionId?,videoId?,startMs?,endMs?,title?",
             "collection.addParts" to "collectionId,parts",

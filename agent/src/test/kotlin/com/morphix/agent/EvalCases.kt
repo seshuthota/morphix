@@ -1065,6 +1065,17 @@ object EvalCases {
             scripted = false,
         ),
         EvalCase(
+            "learning path",
+            DemoFamily.Create,
+            "I want to learn inference engineering",
+            combined(
+                actions = { list ->
+                    list.filterIsInstance<Action.CollectionAddItem>().mapNotNull { it.fields["topic"] }.distinct().size >= 2
+                },
+            ) { e -> e.screens.any { it.id.endsWith("_path") } },
+            scripted = false,
+        ),
+        EvalCase(
             "cooking workspace",
             DemoFamily.Create,
             "A cooking workspace: a recipes collection, a screen for it, and auto-remove when watched",

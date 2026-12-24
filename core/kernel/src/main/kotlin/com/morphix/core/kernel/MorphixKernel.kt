@@ -529,6 +529,9 @@ class MorphixKernel @Inject constructor(
                         reject(RejectCodes.ALREADY_DONE, "The video is already in this collection")
 
                     collectionRepository.addItem(action.collectionId, action.videoId, action.position) -> {
+                        action.fields.filterKeys { it.isNotBlank() }.forEach { (key, value) ->
+                            collectionRepository.setField(action.collectionId, action.videoId, key, value, action.videoId)
+                        }
                         // Remote rows are not stored, so without this the row would show the bare id.
                         if (storedVideo(action.videoId) == null) {
                             remote.seenVideo(action.videoId)?.let { videoRepository.upsert(it) } ?: lookUp(action.videoId)

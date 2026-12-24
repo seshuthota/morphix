@@ -86,6 +86,16 @@ three of them about layouts. Unit tests only for the app side: the button and th
 video's length, age and watched state. Following and leaving channels and emptying the queue go through the usual card.
 Unit tests only: no live model run and no device check.
 
+**Learning paths.** "I want to learn inference engineering" is a guide, not one search: the Assistant names the topics in
+order, `find_lessons` brings candidates for all of them in one call (at most 12 topics, three searches at a time), it picks
+one to four videos a topic, and `add_path` (`PathBlock`) builds a tab with progress, Up next and numbered topics, each with
+why it matters and how many lessons are done. No video twice, none it was not shown, no topic without one.
+- All lessons are one collection with a `topic` field. `VideoList` has `groupByField` and `numberGroups`, for any
+  collection. One list a topic was tried first: with 30 data sources at most, a second path did not fit.
+- `collection.addItem` can set fields. A lesson or a topic added later is an item, not a layout change.
+- Unit tests only: which topics and videos a real model picks is not checked, nor the screen on a device.
+- Not done: a path needs a free place in the bottom bar (five at most).
+
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
 

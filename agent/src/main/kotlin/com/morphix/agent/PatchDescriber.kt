@@ -25,7 +25,11 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object PatchDescriber {
 
-    fun describe(patch: Patch, now: LocalDateTime = LocalDateTime.now()): List<String> = patch.ops.map { describe(it, now) }.distinct()
+    fun describe(patch: Patch, now: LocalDateTime = LocalDateTime.now()): List<String> {
+        // The lists behind a new screen come with it; "data source" lines would bury what the user asked for.
+        val addsScreen = patch.ops.any { it is PatchOp.AddScreen }
+        return patch.ops.filterNot { addsScreen && it is PatchOp.SetDataSource }.map { describe(it, now) }.distinct()
+    }
 
     fun describe(op: PatchOp, now: LocalDateTime = LocalDateTime.now()): String = when (op) {
         is PatchOp.SetProps -> "Change ${op.id}: ${pairs(op.props)}"

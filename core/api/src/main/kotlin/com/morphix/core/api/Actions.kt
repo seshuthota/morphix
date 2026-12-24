@@ -201,6 +201,8 @@ sealed interface Action {
         val videoId: String,
         /** Append when null. */
         val position: Int? = null,
+        /** Item fields set together with it, such as the topic of a lesson. */
+        val fields: Map<String, String> = emptyMap(),
     ) : Action
 
     @Serializable

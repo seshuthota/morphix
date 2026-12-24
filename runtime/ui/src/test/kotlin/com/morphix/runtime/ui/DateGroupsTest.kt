@@ -1,5 +1,6 @@
 package com.morphix.runtime.ui
 
+import com.morphix.core.api.WatchState
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.Screen
 import com.morphix.runtime.engine.SourceState
@@ -69,6 +70,24 @@ class DateGroupsTest {
         val grouped = Screen("s", "S", container("root", ContainerKind.Column, list("feed", "groupByDate" to true)))
         val feed = ScreenLayout.body(grouped, mapOf("feed" to data("x", "y"))) as ScreenBody.Grid
         assertEquals(listOf("feed/v:x", "feed/v:y"), feed.items.map { it.key })
+    }
+
+    @Test
+    fun `a list grouped by a field numbers its topics, and a later lesson joins its topic`() {
+        val rows = listOf(
+            video("a").copy(fields = mapOf("topic" to "GPUs", "why" to "Everything builds on it."), watchState = WatchState.Completed),
+            video("b").copy(fields = mapOf("topic" to "KV cache")),
+            video("c"),
+            video("d").copy(fields = mapOf("topic" to "GPUs")),
+        )
+        val node = list("path", "groupByField" to "topic", "numberGroups" to true)
+        val screen = Screen("s", "S", container("root", ContainerKind.Column, node))
+        val body = ScreenLayout.body(screen, mapOf("path" to SourceState(rows = rows, hasLoaded = true))) as ScreenBody.Grid
+        assertEquals(
+            listOf("g:path/1. GPUs", "path/v:a", "path/v:d", "g:path/2. KV cache", "path/v:b", "g:path/Other", "path/v:c"),
+            body.items.map { it.key },
+        )
+        assertEquals(GridItem.GroupHeader("path", "1. GPUs", "Everything builds on it.", done = 1, total = 2), body.items.first())
     }
 
     private companion object {

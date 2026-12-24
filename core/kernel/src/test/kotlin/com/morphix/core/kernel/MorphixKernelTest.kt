@@ -785,6 +785,15 @@ class MorphixKernelTest {
     }
 
     @Test
+    fun `an item is added together with its fields`() = runTest {
+        val collections = FakeCollectionRepository()
+        val kernel = testKernel(collections = collections)
+        kernel.perform(Action.CollectionCreate(id = "c1", name = "Path"))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.CollectionAddItem("c1", "v3", fields = mapOf("topic" to "KV cache"))))
+        assertEquals(mapOf("topic" to "KV cache"), collections.fields("c1", "v3"))
+    }
+
+    @Test
     fun `data actions update repositories and emit events`() = runTest {
         val playback = FakePlaybackController()
         val history = FakeHistoryRepository()

@@ -446,12 +446,20 @@ class ProposalPartsTest {
         val fixed = Agent.SYSTEM_PROMPT.length + tools.specs.sumOf {
             it.name.length + it.description.length + it.parameters.toString().length + 40
         }
-        // About 2.4k tokens: room for a workspace's reads and parts under an 8k-token request. About 3k
+        // About 2.6k tokens: room for a workspace's reads and parts under an 8k-token request. About 3k
         // of it is the map of what the app can change, with the catalog's action, event and filter names;
         // without it the model called things impossible without reading (live runs 2026-11-25).
-        assertTrue(fixed < 9_700, "system prompt and tool specs are $fixed chars")
+        assertTrue(fixed < 10_400, "system prompt and tool specs are $fixed chars")
         assertEquals(
-            listOf("get_definition", "get_capabilities", "list_user_data", "preview_query", "show_videos", "propose_changes"),
+            listOf(
+                "get_definition",
+                "get_capabilities",
+                "list_user_data",
+                "preview_query",
+                "find_lessons",
+                "show_videos",
+                "propose_changes"
+            ),
             tools.specs.map { it.name },
         )
     }

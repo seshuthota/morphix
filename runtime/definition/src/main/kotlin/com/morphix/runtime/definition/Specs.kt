@@ -47,6 +47,9 @@ data class VideoListSpec(
     val showProgress: Boolean,
     val showMenu: Boolean,
     val groupByDate: Boolean,
+    /** The item field whose values become headings; null when off. */
+    val groupByField: String?,
+    val numberGroups: Boolean,
     /** The text item field shown and edited under each card; null when off. */
     val noteField: String?,
     val titleMaxLines: Int,
@@ -82,6 +85,8 @@ data class VideoListSpec(
                 showProgress = p.bool("showProgress"),
                 showMenu = p.bool("showMenu"),
                 groupByDate = p.bool("groupByDate"),
+                groupByField = p.string("groupByField").trim().takeIf { it.isNotEmpty() },
+                numberGroups = p.bool("numberGroups"),
                 noteField = p.string("noteField").trim().takeIf { it.isNotEmpty() },
                 titleMaxLines = p.int("titleMaxLines"),
                 thumbnailRatio = when (p.string("thumbnailRatio")) {

@@ -474,7 +474,11 @@ class Agent(
             - To fill a collection use collection.addFromQuery: the app runs the query and the card
               lists every video. Or use ids from preview_query.
 
-            A workspace, space or hub to learn or follow a topic ("a Rust learning space with progress,
+            To learn something ("I want to learn inference engineering", "a course on ...") is a path: name the
+            topics someone needs, in the order to learn them (usually 5 to 10); call find_lessons once for all; pick
+            the videos that teach each best, not news, ads or the most popular; then ONE add_path op. Start at the
+            level the user names, or from the beginning, and say which in the summary.
+            A workspace, space or hub to follow a topic ("a Rust learning space with progress,
             saved videos, ...") is ONE add_space op, which makes a tab and a collection: pick its sections
             from the menu in get_capabilities(patch), send it in one call with no summary, then build any
             part it does not cover, then the summary with "requirements" for every part named, also the

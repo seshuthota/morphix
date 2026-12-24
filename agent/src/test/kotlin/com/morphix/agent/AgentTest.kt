@@ -133,7 +133,7 @@ class AgentTest {
         val patch = tools().execute(call("get_capabilities", "scope" to "patch")).content
         assertTrue(patch.contains("set_props") && patch.contains("add_tab") && patch.contains("upsert_workflow"))
         // The add_space section (about 0.8k) replaces the reads and calls of a hand-built workspace.
-        assertTrue(patch.length < 5_000, "patch scope is ${patch.length} chars")
+        assertTrue(patch.length < 5_200, "patch scope is ${patch.length} chars")
         com.morphix.runtime.definition.VideoSection.entries.forEach { section ->
             assertTrue("\"${section.name.lowercase()}\"" in patch, "the patch scope does not name the ${section.name} section")
         }

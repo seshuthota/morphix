@@ -55,6 +55,13 @@ sealed interface GridItem {
         override val contentType = "date-header"
     }
 
+    /** A heading inside a list grouped by an item field, with how much of the group is watched. */
+    data class GroupHeader(val nodeId: String, val label: String, val note: String?, val done: Int, val total: Int) : GridItem {
+        override val key = "g:$nodeId/$label"
+        override val span = GRID_TRACKS
+        override val contentType = "group-header"
+    }
+
     data class Video(
         val nodeId: String,
         val row: Row.Video,
@@ -378,10 +385,10 @@ object ScreenLayout {
         val items: List<GridItem> = when (spec.layout) {
             ListLayout.Carousel -> listOf(GridItem.Carousel(node.id, rows, spec, actions))
 
-            ListLayout.List -> rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS) }.dated(node.id, spec)
+            ListLayout.List -> rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS) }.headed(node.id, spec)
 
             ListLayout.Grid ->
-                rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS / spec.columns.coerceIn(1, 4)) }.dated(node.id, spec)
+                rows.map { GridItem.Video(node.id, it, spec, actions, GRID_TRACKS / spec.columns.coerceIn(1, 4)) }.headed(node.id, spec)
         }
         return if (spec.paginate && state.isLoadingMore) items + GridItem.LoadingMore(node.id) else items
     }
@@ -413,6 +420,33 @@ object ScreenLayout {
 
     /** The clock date headings are measured against; tests replace it. */
     internal var clock: () -> Long = System::currentTimeMillis
+
+    private fun List<GridItem.Video>.headed(nodeId: String, spec: VideoListSpec): List<GridItem> =
+        spec.groupByField?.let { grouped(nodeId, it, spec.numberGroups) } ?: dated(nodeId, spec)
+
+    /**
+     * One heading per value of [field], in the order the values first appear: an item added later joins
+     * its group instead of starting it again at the end. Items without the field come last. Null when no
+     * item has it.
+     */
+    private fun List<GridItem.Video>.grouped(nodeId: String, field: String, numbered: Boolean): List<GridItem>? {
+        fun GridItem.Video.group() = row.fields[field]?.trim().orEmpty()
+        if (all { it.group().isEmpty() }) return null
+        val groups = groupBy { it.group() }.entries.sortedBy { it.key.isEmpty() }
+        return groups.flatMapIndexed { index, (value, items) ->
+            val label = when {
+                value.isEmpty() -> "Other"
+                numbered -> "${index + 1}. $value"
+                else -> value
+            }
+            val note = if (value.isEmpty()) null else items.firstNotNullOfOrNull { it.row.fields[WHY]?.trim()?.ifEmpty { null } }
+            val done = items.count { it.row.watchState == WatchState.Completed }
+            listOf(GridItem.GroupHeader(nodeId, label, note, done, items.size)) + items
+        }
+    }
+
+    /** The item field shown under its group's heading. */
+    private const val WHY = "why"
 
     /** Puts a day heading before the first video of each day, when the list asks for it. */
     private fun List<GridItem.Video>.dated(nodeId: String, spec: VideoListSpec): List<GridItem> {

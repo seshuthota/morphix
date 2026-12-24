@@ -170,6 +170,7 @@ internal object AgentReference {
           only this subject: "rust" alone also finds the game. Sections, in screen order:
           ${SpaceBlock.menu()}.
           Add other ops after it in the same or a later call to change any piece.
+        - add_path  a learning path, topics in order with videos for each: call find_lessons first, it explains the op
         Layout
         - add_screen {"screen":{"id","title","root":<container>}}  a screen's root is a container
         - insert {"parentId":"<container id>","node":<node>,"index"?:0}  never under "screens"

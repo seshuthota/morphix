@@ -196,6 +196,14 @@ object ComponentRegistry {
                 "Day headings (Today, Yesterday, Monday, Nov 3) by when each video was watched. Only " +
                     "the history source has watch times; list and grid layouts only."
             ),
+            PropDescriptor(
+                "groupByField",
+                PropType.Text(MAX_FIELD_KEY),
+                JsonPrimitive(""),
+                "Key of an item field, e.g. \"topic\": one heading per value with how many are done, in the order the values " +
+                    "first appear. An item's \"why\" field shows under its heading. Collection source; list and grid layouts only."
+            ),
+            bool("numberGroups", false, "Number the groupByField headings: 1. Basics, 2. Ownership."),
             int("titleMaxLines", 1, 3, 2, "Maximum title lines."),
             enum("thumbnailRatio", listOf("16:9", "4:3", "1:1"), "16:9", "Thumbnail aspect ratio."),
             int("maxItems", 1, 50, 20, "How many rows to show when not paginating."),

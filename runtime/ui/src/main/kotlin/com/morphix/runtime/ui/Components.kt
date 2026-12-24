@@ -55,6 +55,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -740,6 +741,23 @@ internal fun RenderedGridItem(item: GridItem, actions: RenderActions) {
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
                 .testTag("date:${item.label}")
         )
+
+        is GridItem.GroupHeader -> Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp)
+                .testTag("group:${item.label}")
+        ) {
+            Text(text = item.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            item.note?.let {
+                Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                text = "${item.done} of ${item.total} done",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (item.done == item.total) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         is GridItem.Video -> {
             // The feed card runs edge to edge and carries its own insets and bottom gap; in a
