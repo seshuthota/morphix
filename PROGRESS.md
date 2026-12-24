@@ -19,7 +19,8 @@ Branch: `client-first` (from `phase10`; nothing pushed)
 - Also on the phone: preview of a video-page change (bar on the page, Go back), a blocked word (gone from
   search, back after Undo; the user's own history is not filtered) and the suggestion bar (Preview, Go back,
   Keep, Undo, Not now stays away after a restart; run with a build that accepts searches of a single day).
-- Change cards say content rules, the video page and the player in words, not `blockedKeywords = [x]`.
+- Change cards are in words throughout: `PlainWords` names every event and action (a test checks that none is missing),
+  and parts of a screen go by their heading ("Continue watching" on Home). Seen on the phone.
 
 ## The Assistant takes fewer model calls (2026-12-24)
 

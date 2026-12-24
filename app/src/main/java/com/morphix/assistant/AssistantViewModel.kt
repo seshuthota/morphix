@@ -302,7 +302,7 @@ class AssistantViewModel @Inject constructor(
                     val id = nextId++
                     val summary = proposal?.summary ?: actions?.summary.orEmpty()
                     val lines = buildList {
-                        proposal?.let { addAll(PatchDescriber.describe(it.patch)) }
+                        proposal?.let { addAll(PatchDescriber.describe(it.patch, base = engine.current)) }
                         actions?.let { addAll(it.lines) }
                     }
                     val warnings = buildList {

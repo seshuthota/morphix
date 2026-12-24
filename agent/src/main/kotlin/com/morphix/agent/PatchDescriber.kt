@@ -7,18 +7,23 @@ import com.morphix.core.api.Hold
 import com.morphix.core.api.RuleAmount
 import com.morphix.core.api.RuleMatch
 import com.morphix.runtime.definition.ActionSpec
+import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.ModeText
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.Workflow
 import com.morphix.runtime.definition.WorkflowCondition
+import com.morphix.runtime.definition.allNodes
+import com.morphix.runtime.definition.findNode
+import com.morphix.runtime.definition.walk
 import java.time.LocalDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /**
  * Plain-language lines for a change card. Written from the patch itself, not from the model's
@@ -26,37 +31,43 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object PatchDescriber {
 
-    fun describe(patch: Patch, now: LocalDateTime = LocalDateTime.now()): List<String> {
-        // The lists behind a new screen come with it; "data source" lines would bury what the user asked for.
-        val addsScreen = patch.ops.any { it is PatchOp.AddScreen }
-        return patch.ops.filterNot { addsScreen && it is PatchOp.SetDataSource }.map { describe(it, now) }.distinct()
+    /** [base] is the layout the patch changes; with it, things are called by the names the user sees. */
+    fun describe(patch: Patch, now: LocalDateTime = LocalDateTime.now(), base: Experience? = null): List<String> {
+        // Lists come and go with the screen or section that shows them; a line each would bury what the user asked for.
+        val adds = patch.ops.any { it is PatchOp.AddScreen || it is PatchOp.Insert }
+        val removes = patch.ops.any { it is PatchOp.RemoveScreen || it is PatchOp.Remove }
+        return patch.ops
+            .filterNot { (adds && it is PatchOp.SetDataSource) || (removes && it is PatchOp.RemoveDataSource) }
+            .map { describe(it, now, base) }.distinct()
     }
 
-    fun describe(op: PatchOp, now: LocalDateTime = LocalDateTime.now()): String = when (op) {
-        is PatchOp.SetProps -> "Change ${op.id}: ${pairs(op.props)}"
+    fun describe(op: PatchOp, now: LocalDateTime = LocalDateTime.now(), base: Experience? = null): String = when (op) {
+        is PatchOp.SetProps -> "Change ${place(op.id, base)}: ${pairs(op.props)}"
 
-        is PatchOp.Insert -> "Add ${nodeName(op.node)} to ${op.parentId}"
+        is PatchOp.Insert -> "Add ${nodeName(op.node)} to ${place(op.parentId, base)}"
 
-        is PatchOp.Move -> "Move ${op.id} to ${op.parentId}" + (op.index?.let { ", position ${it + 1}" } ?: "")
+        is PatchOp.Move -> "Move ${place(op.id, base)}" +
+            (if (base?.findNode(op.id)?.first == base?.findNode(op.parentId)?.first) "" else " to ${place(op.parentId, base)}") +
+            (op.index?.let { ", position ${it + 1}" } ?: "")
 
-        is PatchOp.Remove -> "Remove ${op.id} from its screen"
+        is PatchOp.Remove -> "Remove ${place(op.id, base)}"
 
         is PatchOp.AddScreen -> "Add the screen \"${op.screen.title}\""
 
-        is PatchOp.RemoveScreen -> "Remove the screen ${op.id}"
+        is PatchOp.RemoveScreen -> "Remove the screen ${base?.screen(op.id)?.let { "\"${it.title}\"" } ?: op.id}"
 
         is PatchOp.SetScreenParams ->
             "Screen ${op.screen} params: " + op.params.joinToString { it.name + if (it.default != null) " (default)" else "" }
 
         is PatchOp.SetDataSource ->
-            "Set the data source ${op.name} (from ${op.query.source}" +
+            "Change what ${shownBy(op.name, base)} shows (from ${PlainWords.apart(op.query.source)}" +
                 (if (op.query.hold == Hold.Day) ", the same ${op.query.limit} until 4 in the morning)" else ")")
 
         is PatchOp.TuneFeed ->
             "Feed ${op.name}: " +
                 (op.rules.map(::rule) + op.remove.map { "drop the rule $it" }).joinToString("; ").ifEmpty { "no change" }
 
-        is PatchOp.RemoveDataSource -> "Remove the data source ${op.name}"
+        is PatchOp.RemoveDataSource -> "Remove the list ${shownBy(op.name, base)}"
 
         is PatchOp.SetTheme -> "Theme: ${pairs(op.theme)}"
 
@@ -80,7 +91,8 @@ object PatchDescriber {
 
         is PatchOp.RemoveMode -> "Remove the mode ${op.id}"
 
-        is PatchOp.RemoveWorkflow -> "Remove the automation ${op.id}"
+        is PatchOp.RemoveWorkflow ->
+            "Remove the automation ${base?.workflows?.firstOrNull { it.id == op.id }?.let { "\"${it.name}\"" } ?: op.id}"
     }
 
     /** What a match asks for, one piece per field given. */
@@ -143,19 +155,23 @@ object PatchDescriber {
         }
         val actions = workflow.actions.joinToString(", then ", transform = ::action)
         val state = if (workflow.enabled) "" else " (switched off)"
-        return "Automation \"${workflow.name}\"$state: on ${workflow.trigger.event}" +
-            (if (conditions.isEmpty()) "" else ", if $conditions") + ", do $actions"
+        return "Automation \"${workflow.name}\"$state: when ${PlainWords.EVENTS[workflow.trigger.event] ?: workflow.trigger.event}" +
+            (if (conditions.isEmpty()) "" else ", if $conditions") + ", $actions"
     }
 
-    /** The action's name with its literal arguments, and what it depends on where that is easy to miss. */
+    /** What the action does with its literal arguments, and what it depends on where that is easy to miss. */
     private fun action(spec: ActionSpec): String {
-        val values = spec.args.mapNotNull { (key, value) -> (value as? JsonPrimitive)?.let { "$key ${it.content}" } }
+        val texts = setOf("text", "title")
+        val values = spec.args.mapNotNull { (key, value) ->
+            (value as? JsonPrimitive)?.content?.let { if (key in texts) "\"$it\"" else "${PlainWords.apart(key)}: $it" }
+        }
         val note = if (spec.action == "player.skipSegments") {
             "only where the SponsorBlock community marked it, and with Skip sponsors on in Settings"
         } else {
             null
         }
-        return spec.action + (values + listOfNotNull(note)).takeIf { it.isNotEmpty() }?.joinToString(prefix = " (", postfix = ")").orEmpty()
+        return (PlainWords.ACTIONS[spec.action] ?: spec.action) +
+            (values + listOfNotNull(note)).takeIf { it.isNotEmpty() }?.joinToString(prefix = " (", postfix = ")").orEmpty()
     }
 
     private fun navigation(navigation: JsonObject): String {
@@ -220,7 +236,7 @@ object PatchDescriber {
     /** One sentence per field; a field without words of its own is shown as it is. */
     private fun said(fields: JsonObject, empty: String, words: (String, JsonElement) -> String?): String =
         fields.entries.joinToString(". ") { (key, value) ->
-            words(key, value).takeUnless { value is JsonNull } ?: "$key = ${value.short()}"
+            words(key, value).takeUnless { value is JsonNull } ?: "${PlainWords.apart(key)}: ${value.short()}"
         }.ifEmpty { empty }
 
     private fun length(seconds: Long): String = if (seconds % 60 == 0L) "${seconds / 60} min" else "$seconds seconds"
@@ -230,15 +246,44 @@ object PatchDescriber {
     private fun JsonElement.number(): Double? = (this as? JsonPrimitive)?.content?.toDoubleOrNull()
 
     private fun nodeName(node: Node): String = when (node) {
-        is Node.Component -> "a ${node.component} (${node.id})"
-        is Node.Container -> node.title?.let { "the section \"$it\"" } ?: "a ${node.kind.name.lowercase()} (${node.id})"
+        is Node.Component -> "a ${PlainWords.apart(node.component)}"
+
+        is Node.Container -> node.title?.let { "the section \"$it\"" }
+            ?: node.allNodes().firstNotNullOfOrNull { (it as? Node.Container)?.title }?.let { "the section \"$it\"" }
+            ?: "a ${node.kind.name.lowercase()}"
     }
 
-    private fun pairs(obj: JsonObject): String = obj.entries.joinToString { (key, value) -> "$key = ${value.short()}" }
+    /** A part of a screen by the heading over it: "\"Continue watching\" on Home". */
+    private fun place(id: String, base: Experience?): String {
+        val (screen, _) = base?.findNode(id) ?: return PlainWords.apart(id)
+        // Home's own title is the app's name; its tab says where that is.
+        val where = base.navigation.tabs.firstOrNull { it.screen == screen.id }?.label ?: screen.title
+        var found: String? = null
+        screen.root.walk { node, _, ancestors ->
+            if (node.id != id) return@walk
+            val heading = (listOf(node) + ancestors.reversed()).firstNotNullOfOrNull { (it as? Node.Container)?.title }
+            val kind = (node as? Node.Component)?.let { PlainWords.apart(it.component) }
+            found = when {
+                node.id == screen.root.id -> where
+                heading != null -> "\"$heading\" on $where"
+                kind != null -> "the $kind on $where"
+                else -> where
+            }
+        }
+        return found ?: PlainWords.apart(id)
+    }
+
+    /** The place that shows a data source, or its own name when nothing does yet. */
+    private fun shownBy(source: String, base: Experience?): String =
+        base?.allNodes()?.firstOrNull { (it as? Node.Component)?.data == source }?.let { place(it.id, base) }
+            ?: "\"${PlainWords.apart(source)}\""
+
+    private fun pairs(obj: JsonObject): String = obj.entries.joinToString { (key, value) -> "${PlainWords.apart(key)}: ${value.short()}" }
 
     private fun JsonElement.short(): String = when (this) {
-        is JsonPrimitive -> content
-        is JsonArray -> joinToString(prefix = "[", postfix = "]") { it.short() }
-        is JsonObject -> pairs(this).let { "{$it}" }
+        is JsonNull -> "default"
+        is JsonPrimitive -> booleanOrNull?.let { if (it) "on" else "off" } ?: content
+        is JsonArray -> joinToString { it.short() }
+        is JsonObject -> pairs(this)
     }
 }

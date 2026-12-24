@@ -1,6 +1,11 @@
 package com.morphix.agent
 
+import com.morphix.core.api.CapabilityCatalog
+import com.morphix.runtime.definition.Node
+import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
+import com.morphix.runtime.definition.allNodes
+import com.morphix.runtime.definition.defaultExperience
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -33,7 +38,31 @@ class PatchDescriberTest {
 
     @Test
     fun `a field without words, or taken back to its default, is still shown`() {
-        assertEquals("somethingNew = 3", rules("""{"somethingNew":3}"""))
-        assertEquals("hideShorts = null", rules("""{"hideShorts":null}"""))
+        assertEquals("something new: 3", rules("""{"somethingNew":3}"""))
+        assertEquals("hide shorts: default", rules("""{"hideShorts":null}"""))
+    }
+
+    @Test
+    fun `every event and action has words of its own`() {
+        val catalog = CapabilityCatalog.Default
+        assertEquals(emptySet(), catalog.events.map { it.name }.toSet() - PlainWords.EVENTS.keys)
+        assertEquals(emptySet(), catalog.actions.map { it.name }.toSet() - PlainWords.ACTIONS.keys)
+    }
+
+    @Test
+    fun `places are called by what the user sees, and lists go unsaid with their screen`() {
+        val base = defaultExperience()
+        val section = base.screens.first().root.allNodes().filterIsInstance<Node.Container>().first { it.title == "Continue watching" }
+        val list = section.allNodes().filterIsInstance<Node.Component>().first { it.data != null }
+        val onHome = "\"${section.title}\" on Home"
+        fun said(vararg ops: PatchOp) = PatchDescriber.describe(Patch(ops.toList()), base = base)
+
+        assertEquals(listOf("Remove $onHome"), said(PatchOp.Remove(section.id), PatchOp.RemoveDataSource(list.data!!)))
+        assertEquals(
+            listOf("Change $onHome: layout: grid, max items: 4"),
+            said(PatchOp.SetProps(list.id, Json.parseToJsonElement("""{"layout":"grid","maxItems":4}""").jsonObject)),
+        )
+        val screen = base.screens.last()
+        assertEquals(listOf("Remove the screen \"${screen.title}\""), said(PatchOp.RemoveScreen(screen.id)))
     }
 }

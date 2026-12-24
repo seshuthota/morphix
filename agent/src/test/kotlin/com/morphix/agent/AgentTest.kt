@@ -1066,10 +1066,10 @@ class AgentTest {
         assertEquals(ThemeMode.Dark, proposal.preview.theme.mode)
         val lines = PatchDescriber.describe(proposal.patch)
         assertEquals(1, lines.size)
-        assertTrue(lines.single().startsWith("Theme: mode = dark"), lines.single())
+        assertTrue(lines.single().startsWith("Theme: mode: dark"), lines.single())
 
         val workflow = PatchDescriber.describe(com.morphix.runtime.definition.DemoPatches.continueLearningTrack)
-        assertTrue(workflow.last().contains("on playback.completed, if the video is in a course collection"), workflow.last())
+        assertTrue(workflow.last().contains("when a video plays to its end, if the video is in a course collection"), workflow.last())
     }
 
     @Test
@@ -1091,7 +1091,7 @@ class AgentTest {
         tools.beginRequest()
         assertTrue("matches_nothing_watched" in propose("podcast").content)
         val card = PatchDescriber.describe(propose("podcast").proposal!!.patch).single()
-        assertTrue(card.endsWith("if the video fits: podcast, do player.speed (speed 1.5)"), card)
+        assertTrue(card.endsWith("if the video fits: podcast, set the speed of this video (speed: 1.5)"), card)
         tools.beginRequest()
         assertTrue(propose("rust").proposal != null)
     }
