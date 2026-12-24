@@ -57,7 +57,7 @@ object RuntimeModule {
         engine: DefinitionEngine,
         usage: UsageStore,
         modes: ModeRuntime
-    ): ScreenStateRegistry = ScreenStateRegistry(core, engine.state.map { it.experience }, usage = usage, activeModes = modes::activeNow)
+    ): ScreenStateRegistry = ScreenStateRegistry(core, engine.state.map { it.shown }, usage = usage, activeModes = modes::activeNow)
 
     @Provides
     @Singleton
@@ -65,7 +65,7 @@ object RuntimeModule {
         @ApplicationContext context: Context,
         engine: DefinitionEngine,
         network: com.morphix.media.NetworkMonitor
-    ): ModeRuntime = ModeRuntime(engine.state.map { it.experience }.distinctUntilChanged()) {
+    ): ModeRuntime = ModeRuntime(engine.state.map { it.shown }.distinctUntilChanged()) {
         MomentContext(
             time = LocalDateTime.now(),
             network = if (network.isUnmetered()) NetworkKind.Wifi else NetworkKind.Mobile,

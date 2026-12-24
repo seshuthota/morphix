@@ -4,6 +4,9 @@ import com.morphix.runtime.definition.DefaultIds
 import com.morphix.runtime.definition.DefinitionErrorCodes
 import com.morphix.runtime.definition.DemoPatches
 import com.morphix.runtime.definition.ExperienceCodec
+import com.morphix.runtime.definition.Patch
+import com.morphix.runtime.definition.PatchOp
+import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.StoredVersion
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.ThemeSpec
@@ -75,6 +78,52 @@ class DefinitionEngineTest {
         engine.start()
         val result = assertIs<ApplyResult.Rejected>(engine.applyJson("{", summary = "x"))
         assertEquals(DefinitionErrorCodes.DECODE_FAILED, result.errors.single().code)
+    }
+
+    @Test
+    fun `a preview is shown without being saved, and ends where it began`() = runTest {
+        engine.start()
+        assertIs<PatchResult.Applied>(engine.preview("a", DemoPatches.hideShorts, "Hide Shorts"))
+        assertTrue(engine.state.value.shown!!.contentRules.hideShorts)
+        assertTrue(!engine.current!!.contentRules.hideShorts)
+        assertEquals(1, store.commits)
+
+        engine.endPreview("another")
+        assertEquals("a", engine.state.value.preview!!.key)
+        engine.endPreview("a")
+        assertNull(engine.state.value.preview)
+        assertEquals(engine.current, engine.state.value.shown)
+    }
+
+    @Test
+    fun `saving any version ends the preview, also when the patch changes nothing`() = runTest {
+        engine.start()
+        engine.preview("a", DemoPatches.hideShorts, "Hide Shorts")
+        engine.apply(DemoPatches.theme, summary = "Theme")
+        assertNull(engine.state.value.preview)
+        assertTrue(!engine.state.value.shown!!.contentRules.hideShorts)
+
+        engine.preview("b", DemoPatches.theme, "Theme")
+        engine.apply(DemoPatches.theme, summary = "Theme")
+        assertNull(engine.state.value.preview)
+    }
+
+    @Test
+    fun `a preview that does not fit leaves the app as it is`() = runTest {
+        engine.start()
+        assertIs<PatchResult.Rejected>(engine.preview("a", Patch(listOf(PatchOp.Remove("nope"))), "x"))
+        assertNull(engine.state.value.preview)
+    }
+
+    @Test
+    fun `undo of a named version leaves a later one alone`() = runTest {
+        engine.start()
+        val first = assertIs<ApplyResult.Committed>(engine.apply(DemoPatches.hideShorts, summary = "a"))
+        engine.apply(DemoPatches.theme, summary = "b")
+        assertIs<UndoResult.NothingToUndo>(engine.undoLast(first.versionId))
+        engine.undoLast()
+        assertIs<UndoResult.Undone>(engine.undoLast(first.versionId))
+        assertEquals(defaultExperience(), engine.current)
     }
 
     @Test

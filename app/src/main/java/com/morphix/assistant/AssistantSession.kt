@@ -77,6 +77,7 @@ data class SavedEntry(
     val steps: List<StepResult> = emptyList(),
     val requirements: List<Requirement> = emptyList(),
     val layoutApplied: Boolean = false,
+    val versionId: String? = null,
 ) {
     fun toEntry(): AssistantEntry = when (kind) {
         USER -> AssistantEntry.User(id, text)
@@ -94,6 +95,7 @@ data class SavedEntry(
             steps,
             requirements,
             layoutApplied,
+            versionId,
         )
 
         REMEMBERED -> AssistantEntry.Remembered(id, failure.orEmpty(), text, forgotten = isError)
@@ -130,6 +132,7 @@ data class SavedEntry(
                 steps = entry.steps,
                 requirements = entry.requirements,
                 layoutApplied = entry.layoutApplied,
+                versionId = entry.versionId,
             )
         }
     }

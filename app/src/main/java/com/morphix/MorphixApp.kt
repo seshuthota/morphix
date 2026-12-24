@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
@@ -72,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -84,6 +88,8 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.morphix.assistant.AssistantSheet
+import com.morphix.assistant.AssistantViewModel
+import com.morphix.assistant.ChangeStatus
 import com.morphix.core.api.Action
 import com.morphix.core.api.AppEvent
 import com.morphix.core.api.Row
@@ -120,8 +126,8 @@ import com.morphix.runtime.definition.NavLabels
 import com.morphix.runtime.definition.NavTab
 import com.morphix.runtime.definition.SearchAndChannel
 import com.morphix.runtime.definition.TabIcon
+import com.morphix.runtime.engine.EngineState
 import com.morphix.runtime.engine.ScreenKey
-import com.morphix.runtime.engine.VersionInfo
 import com.morphix.runtime.ui.CollectionChangeKind
 import com.morphix.runtime.ui.DynamicScreen
 import com.morphix.runtime.ui.toThemeProps
@@ -187,7 +193,8 @@ internal fun TabIcon.vector(): ImageVector = when (this) {
 @Composable
 fun MorphixApp(viewModel: AppViewModel) {
     val engine by viewModel.engineState.collectAsStateWithLifecycle()
-    val experience = engine.experience
+    // The change being previewed, or the saved definition.
+    val experience = engine.shown
     // The definition is the single source of truth for theme (review R3).
     val theme by viewModel.theme.collectAsStateWithLifecycle()
     val themeProps = remember(theme, experience?.theme) { (theme ?: experience?.theme)?.toThemeProps() ?: ThemeProps() }
@@ -206,13 +213,15 @@ fun MorphixApp(viewModel: AppViewModel) {
             // The engine loads the head from Room at process start; this is one frame or two.
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
         } else {
-            Shell(viewModel, experience, engine.head, activity)
+            Shell(viewModel, experience, engine, activity)
         }
     }
 }
 
 @Composable
-private fun Shell(viewModel: AppViewModel, experience: Experience, head: VersionInfo?, activity: Activity?) {
+private fun Shell(viewModel: AppViewModel, experience: Experience, engine: EngineState, activity: Activity?) {
+    val head = engine.head
+    val preview = engine.preview
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val likedIds by viewModel.likedIds.collectAsStateWithLifecycle()
     val likes = remember(likedIds) {
@@ -262,6 +271,38 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         var assistantOpen by rememberSaveable { mutableStateOf(false) }
         // Settings → AI model opens the Assistant straight into its model settings.
         var assistantModel by rememberSaveable { mutableStateOf(false) }
+
+        val assistant: AssistantViewModel = hiltViewModel()
+
+        /** Goes to a definition screen: its tab when that shows it, a page on this tab otherwise. */
+        fun openScreen(screenId: String) {
+            if ((current as? DynamicDestination)?.screenId == screenId) return
+            val target = tabs.firstOrNull { canonicalScreen(experience, it.screen) == screenId }
+            if (target != null && stacks.getValue(target.id).size == 1) {
+                selectTab(target)
+            } else {
+                stack.add(rootFor(experience, screenId))
+            }
+        }
+
+        // A preview opens on a screen it changes and, unless it is kept, ends where it began.
+        var previewStart by rememberSaveable { mutableStateOf<PreviewStart?>(null) }
+        LaunchedEffect(preview?.key) {
+            val start = previewStart
+            if (preview != null) {
+                if (start == null) previewStart = PreviewStart(tab.id, stack.size, head?.id)
+                preview.places.firstToOpen((current as? DynamicDestination)?.screenId)?.let { openScreen(it.id) }
+            } else if (start != null) {
+                previewStart = null
+                stacks.values.forEach { it.dropMissingScreens(experience) }
+                if (start.headId == head?.id) {
+                    tabs.firstOrNull { it.id == start.tabId }?.let { back ->
+                        selectTab(back)
+                        stacks.getValue(back.id).let { while (it.size > start.depth) it.removeAt(it.lastIndex) }
+                    }
+                }
+            }
+        }
 
         // Always reachable, whatever the definition's tabs look like.
         val shellMenuFor: @Composable (Boolean) -> Unit = { withSearch ->
@@ -478,7 +519,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         }
 
         NotificationPermissionRequest()
-        com.morphix.notify.NotificationsOffDialog(experience)
+        com.morphix.notify.NotificationsOffDialog(engine.experience ?: experience)
 
         // Like X and YouTube: scrolling down slides the bottom bar away, scrolling up brings it back.
         val hideBarsOnScroll by remember { viewModel.settings.map { it.hideBarsOnScroll } }
@@ -499,16 +540,50 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
             }
         }
 
+        val bottomBar = !fullscreen && !onVideoScreen && !onShorts && !inPip && barShown
+        val previewBar = preview != null && !fullscreen && !onShorts && !inPip
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !fullscreen && !onVideoScreen && !onShorts && !inPip && barShown,
-                    enter = androidx.compose.animation.expandVertically(expandFrom = Alignment.Top),
-                    exit = androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Top)
-                ) {
-                    Column {
+                Column {
+                    if (previewBar) {
+                        preview?.let { shown ->
+                            val here = (current as? DynamicDestination)?.screenId
+                            PreviewBar(
+                                summary = shown.summary,
+                                hint = shown.places.hint(here, onVideoScreen, assistant.previewed(shown.key)?.isData == true),
+                                screens = shown.places.screens.filter { it.opensAlone && it.id != here },
+                                onOpen = ::openScreen,
+                                onOpenVideo = playback.videoId
+                                    ?.takeIf { shown.places.videoPage && playback.hasVideo && !onVideoScreen }
+                                    ?.let { id -> { stack.openVideo(id) } },
+                                onBack = {
+                                    assistant.endPreview()
+                                    assistantOpen = true
+                                },
+                                onKeep = {
+                                    val change = assistant.previewed(shown.key)
+                                    if (change == null) {
+                                        assistant.endPreview()
+                                    } else {
+                                        assistant.apply(change.id)
+                                        scope.launch {
+                                            // The card explains a step that failed, so show it.
+                                            if (assistant.settled(change.id) == ChangeStatus.Failed) assistantOpen = true
+                                        }
+                                    }
+                                },
+                                // The bottom bar below it already keeps clear of the system's.
+                                modifier = if (bottomBar) Modifier else Modifier.navigationBarsPadding()
+                            )
+                        }
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = bottomBar,
+                        enter = androidx.compose.animation.expandVertically(expandFrom = Alignment.Top),
+                        exit = androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Top)
+                    ) {
                         ShellBottomBar(
                             tabs = tabs,
                             selectedId = tab.id,
@@ -534,6 +609,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(contentPadding)
+                    .then(if (previewBar && !bottomBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
                     .nestedScroll(barOnScroll)
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -556,7 +632,9 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                         ),
                         entryProvider = entryProvider {
                             entry<DynamicDestination> { destination ->
-                                val controller = remember(destination) {
+                                // A change can take the screen away and Undo bring it back, with a new controller.
+                                val exists = experience.screen(destination.screenId) != null
+                                val controller = remember(destination, exists) {
                                     viewModel.screenRegistry.acquire(destination.screenId, destination.params)
                                 }
                                 DynamicScreen(
@@ -760,6 +838,13 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                     assistantModel = false
                 },
                 openModel = assistantModel,
+                onPreview = {
+                    // Noted here, where the tabs are still the ones from before the preview.
+                    if (previewStart == null) previewStart = PreviewStart(tab.id, stack.size, head?.id)
+                    assistantOpen = false
+                    assistantModel = false
+                },
+                viewModel = assistant,
             )
         }
 
@@ -877,6 +962,17 @@ private fun Context.findActivity(): Activity? {
         current = current.baseContext
     }
     return null
+}
+
+/** Where the user was when a preview began, and the version it was made for. */
+private data class PreviewStart(val tabId: String, val depth: Int, val headId: String?) : java.io.Serializable
+
+/** Pages of screens that no longer exist, as after leaving a preview that added them. */
+internal fun MutableList<NavKey>.dropMissingScreens(experience: Experience) {
+    for (index in lastIndex downTo 1) {
+        val page = get(index)
+        if (page is DynamicDestination && experience.screen(page.screenId) == null) removeAt(index)
+    }
 }
 
 /** Scroll distance (px per frame) that counts as a deliberate scroll for hiding the bottom bar. */

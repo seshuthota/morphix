@@ -49,6 +49,13 @@ Fixes for what the phone baseline found, then additions. "Phone" means checked o
 - A video that plays knows whether it is a Short (upright or square, up to three minutes). A Short left halfway is in
   the history but not in Continue watching, and a headset's Play does not resume it.
 
+**Live preview of an Assistant change.** Preview on the card shows the change in the app itself, with a bar: Go back or
+Keep. `DefinitionEngine.preview` puts it in `EngineState.shown`, which screens, tabs and theme draw from; `current` stays
+the saved definition, so workflows, playback defaults and the Assistant never act on a preview. Saving any version ends
+it. `ChangedPlaces` says where to look, and the shell opens there and returns afterwards. An applied card has its own
+Undo while its version is the latest. Long proposals fold after four lines. Appetize: a theme and a new screen, Go back,
+Keep, Undo. Not checked on a device: the keyboard closing on send, and a preview of the video page.
+
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
 

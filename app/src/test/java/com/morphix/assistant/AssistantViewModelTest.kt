@@ -326,6 +326,67 @@ class AssistantViewModelTest {
     }
 
     @Test
+    fun `a preview shows the layout, runs nothing, and leaves the card to be kept or discarded`() = runTest {
+        val rowsCore = RowsCore()
+        val viewModel = viewModel(testCore = rowsCore)
+        val before = store.headId
+        viewModel.send("Make a chess screen and a collection of chess videos")
+        val card = viewModel.change()
+
+        assertTrue(viewModel.preview(card.id))
+        val preview = engine.state.value.preview!!
+        assertEquals(card.id, viewModel.previewed(preview.key)!!.id)
+        assertEquals("chess_library", preview.places.screens.first().id)
+        assertTrue(preview.places.screens.first().added)
+        assertEquals(before, store.headId)
+        assertTrue(rowsCore.performed.isEmpty())
+
+        viewModel.endPreview()
+        assertNull(engine.state.value.preview)
+        assertEquals(ChangeStatus.Pending, viewModel.change().status)
+
+        viewModel.preview(card.id)
+        viewModel.apply(card.id)
+        assertEquals(ChangeStatus.Applied, viewModel.settled(card.id))
+        assertNull(engine.state.value.preview)
+        assertTrue(engine.current!!.screens.any { it.id == "chess_library" })
+    }
+
+    @Test
+    fun `discarding a previewed change ends the preview`() = runTest {
+        val viewModel = viewModel()
+        viewModel.send("hide shorts")
+        viewModel.preview(viewModel.change().id)
+        assertTrue(engine.state.value.shown!!.contentRules.hideShorts)
+        viewModel.discard(viewModel.change().id)
+        assertFalse(engine.state.value.shown!!.contentRules.hideShorts)
+    }
+
+    @Test
+    fun `the card takes its change back while it is the latest version, also after a restart`() = runTest {
+        val viewModel = viewModel()
+        viewModel.send("hide shorts")
+        viewModel.apply(viewModel.change().id)
+        val resumed = viewModel()
+        val card = resumed.change()
+        assertEquals(resumed.state.value.headId, card.versionId)
+        resumed.undo(card.id)
+        assertEquals(ChangeStatus.Undone, resumed.change().status)
+        assertFalse(engine.current!!.contentRules.hideShorts)
+    }
+
+    @Test
+    fun `a change that made no version offers no undo`() = runTest {
+        val viewModel = viewModel()
+        viewModel.send("hide shorts")
+        viewModel.send("hide shorts")
+        val cards = viewModel.state.value.entries.filterIsInstance<AssistantEntry.Change>()
+        assertEquals(2, cards.size)
+        cards.forEach { viewModel.apply(it.id) }
+        assertNull(viewModel.change().versionId)
+    }
+
+    @Test
     fun `a double tap on Apply runs the actions once`() = runTest {
         val rowsCore = RowsCore(delayMs = 100)
         val viewModel = viewModel(testCore = rowsCore)

@@ -12,17 +12,21 @@ import com.morphix.core.api.ActionResult
 import com.morphix.core.api.MorphixCore
 import com.morphix.runtime.definition.DecodeResult
 import com.morphix.runtime.definition.PatchCodec
+import com.morphix.runtime.definition.PatchResult
 import com.morphix.runtime.definition.VersionSource
 import com.morphix.runtime.engine.ApplyResult
 import com.morphix.runtime.engine.DefinitionEngine
+import com.morphix.runtime.engine.UndoResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class ChangeStatus { Pending, Applying, Applied, Discarded, Failed }
+enum class ChangeStatus { Pending, Applying, Applied, Discarded, Failed, Undone }
 
 /** One row of the assistant conversation as the user sees it. */
 sealed interface AssistantEntry {
@@ -55,6 +59,8 @@ sealed interface AssistantEntry {
         val requirements: List<com.morphix.agent.Requirement> = emptyList(),
         /** True once the definition version is committed, even if a later action failed. */
         val layoutApplied: Boolean = false,
+        /** The version this change made; null when it made none. Undo is offered while it is the latest. */
+        val versionId: String? = null,
     ) : AssistantEntry
 }
 
@@ -66,6 +72,8 @@ data class AssistantState(
     val checkingProfile: String? = null,
     /** Everything the Assistant remembers about the user; each note can be deleted. */
     val memory: List<com.morphix.agent.MemoryNote> = emptyList(),
+    /** The latest saved layout version. */
+    val headId: String? = null,
 ) {
     /** Shown in the sheet: which model answers, or that it is the scripted stand-in. */
     val modelNote: String get() = model.modelNote
@@ -105,6 +113,9 @@ class AssistantViewModel @Inject constructor(
         restore()
         viewModelScope.launch {
             modelStore.settings.collect { settings -> _state.update { it.copy(model = settings) } }
+        }
+        viewModelScope.launch {
+            engine.state.collect { engineState -> _state.update { it.copy(headId = engineState.head?.id) } }
         }
         viewModelScope.launch {
             memory.notes.collect { notes ->
@@ -293,6 +304,47 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Shows the layout part of a pending change in the app itself, without saving it. False when it
+     * no longer fits the app, which the card then says. Its data actions run only on [apply].
+     */
+    fun preview(id: Int): Boolean {
+        if (status(id) != ChangeStatus.Pending) return false
+        val pending = proposals[id] ?: return false
+        val failure = when (val patch = PatchCodec.decode(pending.patchJson)) {
+            is DecodeResult.Failed -> "This proposal could not be read back. Ask again."
+
+            is DecodeResult.Ok -> when (val result = engine.preview(previewKey(id), patch.value, pending.summary)) {
+                is PatchResult.Applied -> return true
+                is PatchResult.Rejected -> result.errors.firstOrNull()?.message
+            }
+        }
+        proposals.remove(id)
+        setStatus(id, ChangeStatus.Failed, failure)
+        return false
+    }
+
+    /** Leaves the preview; the change stays on its card. */
+    fun endPreview() = engine.endPreview()
+
+    /** The change being previewed, found by the engine's preview key. */
+    fun previewed(key: String): AssistantEntry.Change? =
+        _state.value.entries.firstOrNull { it is AssistantEntry.Change && previewKey(it.id) == key } as? AssistantEntry.Change
+
+    /** Takes back the layout of an applied change while it is still the latest version. */
+    fun undo(id: Int) {
+        val versionId = (_state.value.entries.firstOrNull { it.id == id } as? AssistantEntry.Change)?.versionId ?: return
+        viewModelScope.launch {
+            if (engine.undoLast(versionId) is UndoResult.Undone) setStatus(id, ChangeStatus.Undone)
+        }
+    }
+
+    /** Waits until an [apply] has finished, and says how. */
+    suspend fun settled(id: Int): ChangeStatus? =
+        state.map { status(id) }.first { it != ChangeStatus.Pending && it != ChangeStatus.Applying }
+
+    private fun previewKey(id: Int) = "assistant:$id"
+
     fun apply(id: Int) {
         if (status(id) != ChangeStatus.Pending) return
         val patch = proposals[id]
@@ -318,6 +370,7 @@ class AssistantViewModel @Inject constructor(
                     setStatus(id, ChangeStatus.Failed, "This proposal could not be read back. Ask again.")
                     return@launch
                 }
+                val headBefore = engine.state.value.head?.id
                 when (val result = engine.apply(patch, VersionSource.Agent, current.summary, current.request)) {
                     is ApplyResult.Rejected -> {
                         // The definition changed since the proposal was made and the patch no longer fits.
@@ -331,7 +384,13 @@ class AssistantViewModel @Inject constructor(
                         proposals[id] = current
                         // Persist the committed version before the first action, so a restart
                         // cannot commit the same patch twice.
-                        setStatus(id, ChangeStatus.Applying, layoutApplied = true)
+                        setStatus(
+                            id,
+                            ChangeStatus.Applying,
+                            layoutApplied = true,
+                            // A patch that changed nothing made no version, so there is none to undo.
+                            versionId = result.versionId.takeIf { it != headBefore },
+                        )
                     }
                 }
             } else {
@@ -423,12 +482,14 @@ class AssistantViewModel @Inject constructor(
         if (status(id) != ChangeStatus.Pending) return
         proposals.remove(id)
         dataProposals.remove(id)
+        engine.endPreview(previewKey(id))
         setStatus(id, ChangeStatus.Discarded)
     }
 
     fun clear() {
         if (_state.value.busy) return
         conversation = emptyList()
+        engine.endPreview()
         proposals.clear()
         dataProposals.clear()
         _state.update { it.copy(entries = emptyList()) }
@@ -443,6 +504,7 @@ class AssistantViewModel @Inject constructor(
         failure: String? = null,
         steps: List<StepResult> = emptyList(),
         layoutApplied: Boolean? = null,
+        versionId: String? = null,
     ) {
         _state.update { state ->
             state.copy(
@@ -453,6 +515,7 @@ class AssistantViewModel @Inject constructor(
                             failure = failure,
                             steps = steps.ifEmpty { entry.steps },
                             layoutApplied = layoutApplied ?: entry.layoutApplied,
+                            versionId = versionId ?: entry.versionId,
                         )
                     } else {
                         entry

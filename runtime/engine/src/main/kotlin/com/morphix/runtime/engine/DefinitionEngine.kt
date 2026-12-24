@@ -1,6 +1,7 @@
 package com.morphix.runtime.engine
 
 import com.morphix.core.api.CapabilityCatalog
+import com.morphix.runtime.definition.ChangedPlaces
 import com.morphix.runtime.definition.DecodeResult
 import com.morphix.runtime.definition.DefinitionError
 import com.morphix.runtime.definition.DefinitionPipeline
@@ -19,6 +20,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -84,11 +86,27 @@ data class VersionInfo(
     val createdAt: Long,
 )
 
+/**
+ * A proposed change the user is trying out. It is drawn but not saved: screens, tabs and theme show
+ * [experience], while workflows, the Assistant and playback defaults keep to the saved definition.
+ */
+data class Preview(
+    /** Whatever the caller needs to recognise its own preview. */
+    val key: String,
+    val summary: String,
+    val experience: Experience,
+    val places: ChangedPlaces,
+)
+
 data class EngineState(
     val experience: Experience? = null,
     val head: VersionInfo? = null,
     val loadReport: LoadReport? = null,
+    val preview: Preview? = null,
 ) {
+    /** What the app should draw: the preview while there is one, the saved definition otherwise. */
+    val shown: Experience? get() = preview?.experience ?: experience
+
     val canUndo: Boolean get() = head?.parentId != null
 }
 
@@ -128,7 +146,7 @@ class DefinitionEngine(
         } else {
             loadWithFallback(head, upgrade, seed)
         }
-        _state.value = _state.value.copy(loadReport = report)
+        _state.update { it.copy(loadReport = report) }
         report
     }
 
@@ -203,6 +221,7 @@ class DefinitionEngine(
 
             is PatchResult.Applied -> {
                 if (result.experience == current) {
+                    _state.update { it.copy(preview = null) }
                     ApplyResult.Committed(_state.value.head!!.id, current, result.warnings)
                 } else {
                     val version = commitLocked(result.experience, _state.value.head?.id, source, summary, request)
@@ -229,9 +248,34 @@ class DefinitionEngine(
         return DefinitionPipeline.apply(current, patch, catalog)
     }
 
-    /** Moves the head to its parent. Never touches user data (D6). */
-    suspend fun undoLast(): UndoResult = mutex.withLock {
+    /**
+     * Shows [patch] on top of the saved definition without saving it. It ends with [endPreview], or
+     * by itself when any version is published, because it was made for the definition of that moment.
+     */
+    fun preview(key: String, patch: Patch, summary: String): PatchResult {
+        while (true) {
+            val state = _state.value
+            val current = state.experience ?: return PatchResult.Rejected(notLoaded().errors)
+            val result = DefinitionPipeline.apply(current, patch, catalog)
+            if (result !is PatchResult.Applied) return result
+            val preview = Preview(key, summary, result.experience, ChangedPlaces.between(current, result.experience))
+            // A version saved in the meantime wins; try again on top of it.
+            if (_state.compareAndSet(state, state.copy(preview = preview))) return result
+        }
+    }
+
+    /** Back to the saved definition. With a [key], only when that preview is the one shown. */
+    fun endPreview(key: String? = null) {
+        _state.update { if (key == null || it.preview?.key == key) it.copy(preview = null) else it }
+    }
+
+    /**
+     * Moves the head to its parent. Never touches user data (D6). With [versionId], only when that
+     * version is still the latest one.
+     */
+    suspend fun undoLast(versionId: String? = null): UndoResult = mutex.withLock {
         val head = _state.value.head ?: return UndoResult.NothingToUndo
+        if (versionId != null && head.id != versionId) return UndoResult.NothingToUndo
         val parentId = head.parentId ?: return UndoResult.NothingToUndo
         val parent = store.get(parentId) ?: return UndoResult.NothingToUndo
         when (val decoded = ExperienceCodec.decodeValid(parent.json, catalog)) {
@@ -277,7 +321,7 @@ class DefinitionEngine(
     }
 
     private fun publish(version: StoredVersion, experience: Experience) {
-        _state.value = _state.value.copy(experience = experience, head = version.info())
+        _state.update { it.copy(experience = experience, head = version.info(), preview = null) }
     }
 
     private fun StoredVersion.info() = VersionInfo(id, parentId, source, summary, request, createdAt)

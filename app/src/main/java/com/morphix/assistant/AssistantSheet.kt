@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SuggestionChip
@@ -48,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -75,6 +77,8 @@ fun AssistantSheet(
     onDismiss: () -> Unit,
     /** Opens straight into the model settings (from Settings → Assistant model). */
     openModel: Boolean = false,
+    /** A proposal is now shown in the app; the sheet has to get out of the way. */
+    onPreview: () -> Unit = onDismiss,
     viewModel: AssistantViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -89,12 +93,17 @@ fun AssistantSheet(
         if (last >= 0) listState.animateScrollToItem(last)
     }
 
-    fun send(text: String) {
-        viewModel.send(text)
-        input = ""
-    }
-
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        // Read inside the sheet: it is a window of its own, with its own focus and keyboard.
+        val focus = LocalFocusManager.current
+
+        fun send(text: String) {
+            viewModel.send(text)
+            input = ""
+            // Closes the keyboard: the answer needs the room, and its buttons are at the bottom.
+            focus.clearFocus()
+        }
+
         Column(
             Modifier
                 .fillMaxWidth()
@@ -151,6 +160,9 @@ fun AssistantSheet(
 
                         is AssistantEntry.Change -> ChangeCard(
                             entry,
+                            canUndo = entry.versionId != null && entry.versionId == state.headId,
+                            onPreview = { if (viewModel.preview(entry.id)) onPreview() },
+                            onUndo = { viewModel.undo(entry.id) },
                             onApply = { viewModel.apply(entry.id) },
                             onDiscard = { viewModel.discard(entry.id) },
                         )
@@ -517,7 +529,14 @@ private fun Bubble(text: String, mine: Boolean, isError: Boolean = false) {
 }
 
 @Composable
-private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDiscard: () -> Unit) {
+private fun ChangeCard(
+    entry: AssistantEntry.Change,
+    canUndo: Boolean,
+    onPreview: () -> Unit,
+    onUndo: () -> Unit,
+    onApply: () -> Unit,
+    onDiscard: () -> Unit,
+) {
     Card(
         modifier = Modifier.fillMaxWidth().testTag("change-card"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -561,7 +580,16 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                 }
             }
             if (entry.steps.isEmpty()) {
-                entry.lines.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                // A long list would push the buttons out of sight.
+                var allLines by rememberSaveable(entry.id) { mutableStateOf(entry.lines.size <= MAX_LINES + 1) }
+                (if (allLines) entry.lines else entry.lines.take(MAX_LINES)).forEach {
+                    Text("• $it", style = MaterialTheme.typography.bodySmall)
+                }
+                if (!allLines) {
+                    TextButton(onClick = { allLines = true }, modifier = Modifier.testTag("change-all-lines")) {
+                        Text("Show ${entry.lines.size - MAX_LINES} more")
+                    }
+                }
             } else {
                 entry.steps.forEach { step ->
                     Text(
@@ -583,6 +611,9 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
                     TextButton(onClick = onDiscard, modifier = Modifier.testTag("change-discard")) { Text("Discard") }
+                    if (entry.isDefinition) {
+                        OutlinedButton(onClick = onPreview, modifier = Modifier.testTag("change-preview")) { Text("Preview") }
+                    }
                     Button(onClick = onApply, modifier = Modifier.testTag("change-apply")) { Text("Apply") }
                 }
 
@@ -591,10 +622,10 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                 ChangeStatus.Applied -> Text(
                     when {
                         entry.isDefinition && entry.isData ->
-                            "Applied. Undo reverts the layout. The ${entry.steps.size} data changes stay; " +
+                            "Applied. Undo takes back the layout. The ${entry.steps.size} data changes stay; " +
                                 "a new collection can be removed in Library → Collections → Delete."
 
-                        entry.isDefinition -> "Applied. Undo is in the menu."
+                        entry.isDefinition -> "Applied."
 
                         entry.isPlayer -> "Done."
 
@@ -603,6 +634,11 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                         else -> "Applied."
                     },
                     style = MaterialTheme.typography.labelLarge
+                )
+
+                ChangeStatus.Undone -> Text(
+                    if (entry.steps.any { it.ok }) "Layout undone. The data changes stay." else "Undone.",
+                    style = MaterialTheme.typography.labelLarge,
                 )
 
                 ChangeStatus.Discarded -> Text("Discarded. Nothing changed.", style = MaterialTheme.typography.labelLarge)
@@ -623,11 +659,17 @@ private fun ChangeCard(entry: AssistantEntry.Change, onApply: () -> Unit, onDisc
                     )
                 }
             }
+            if (canUndo && (entry.status == ChangeStatus.Applied || entry.status == ChangeStatus.Failed)) {
+                TextButton(onClick = onUndo, modifier = Modifier.align(Alignment.End).testTag("change-undo")) { Text("Undo") }
+            }
         }
     }
 }
 
 private const val MAX_INPUT = 500
+
+/** Lines of a proposed change shown before "Show more". */
+private const val MAX_LINES = 4
 
 /** "Remembered: …" in the chat, with Forget; struck through once the note is deleted. */
 @Composable

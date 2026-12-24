@@ -89,7 +89,7 @@ class AppViewModel @Inject constructor(
     val theme: StateFlow<com.morphix.runtime.definition.ThemeSpec?> = modes.theme.stateIn(
         viewModelScope,
         kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(),
-        definitionEngine.current?.let { it.themeIn(modes.activeNow(it)) }
+        definitionEngine.state.value.shown?.let { it.themeIn(modes.activeNow(it)) }
     )
 
     /** Runs a core action for the shell, such as a message's Undo. */
