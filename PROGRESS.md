@@ -13,6 +13,10 @@ Branch: `client-first` (from `phase10`; nothing pushed)
   (`LearningPathLiveTest`, "first >> not understood 2"). On the phone (vivo I2401): both buttons,
   "Mark as not done", applying the easier video and going on to it all work; the easier video took
   over a minute to arrive.
+- Also on the phone: preview of a video-page change (bar on the page, Go back), a blocked word (gone from
+  search, back after Undo; the user's own history is not filtered) and the suggestion bar (Preview, Go back,
+  Keep, Undo, Not now stays away after a restart; run with a build that accepts searches of a single day).
+- Change cards say content rules, the video page and the player in words, not `blockedKeywords = [x]`.
 
 ## Phone test of the client-first build (2026-12-24, vivo I2401, optimized build)
 

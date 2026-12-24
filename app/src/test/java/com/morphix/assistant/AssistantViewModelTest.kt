@@ -243,7 +243,7 @@ class AssistantViewModelTest {
 
         val card = viewModel.change()
         assertEquals(ChangeStatus.Pending, card.status)
-        assertTrue(card.lines.single().contains("hideShorts = true"))
+        assertEquals("Shorts are hidden", card.lines.single())
         assertEquals(before, store.headId)
         assertFalse(engine.current!!.contentRules.hideShorts)
         assertTrue(viewModel.state.value.modelNote.contains("not a real AI"))

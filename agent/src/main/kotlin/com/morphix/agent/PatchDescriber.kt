@@ -16,6 +16,7 @@ import com.morphix.runtime.definition.WorkflowCondition
 import java.time.LocalDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -61,9 +62,9 @@ object PatchDescriber {
 
         is PatchOp.SetNavigation -> navigation(op.navigation)
 
-        is PatchOp.SetContentRules -> "Content rules: ${pairs(op.rules)}"
+        is PatchOp.SetContentRules -> contentRules(op.rules)
 
-        is PatchOp.SetVideoScreen -> "Video screen: ${pairs(op.videoScreen)}"
+        is PatchOp.SetVideoScreen -> videoScreen(op.videoScreen)
 
         is PatchOp.UpsertCollectionType -> "Add or update the collection type \"${op.collectionType.name}\""
 
@@ -167,6 +168,66 @@ object PatchDescriber {
             start?.let { "The app opens on $it" }
         ).joinToString(". ").ifEmpty { "Change navigation" }
     }
+
+    private fun contentRules(rules: JsonObject): String = said(rules, "Change content rules") { key, value ->
+        val list = (value as? JsonArray)?.map { it.short() }
+        when (key) {
+            "hideShorts" -> if (value.isTrue()) "Shorts are hidden" else "Shorts are shown"
+
+            "hideAllCapsTitles" -> if (value.isTrue()) "Titles in capitals are hidden" else "Titles in capitals are shown"
+
+            "blockedKeywords" -> if (list.isNullOrEmpty()) "No blocked words" else "Blocked words: ${list.joinToString()}"
+
+            // The rule holds channel ids; the summary has the names.
+            "blockedChannels" -> if (list.isNullOrEmpty()) "No blocked channels" else "Blocked channels: ${list.size}"
+
+            "minDurationSec" -> value.number()?.takeIf { it > 0 }?.let { "Videos under ${length(it.toLong())} are hidden" }
+                ?: "Any video length"
+
+            else -> null
+        }
+    }
+
+    private fun videoScreen(spec: JsonObject): String = said(spec, "Change the video page") { key, value ->
+        when (key) {
+            "sections" -> "Video page, top to bottom: ${(value as? JsonArray)?.joinToString { it.short() } ?: value.short()}"
+            "showLikeCounts" -> if (value.isTrue()) "Like counts are shown" else "Like counts are hidden"
+            "player" -> (value as? JsonObject)?.let(::player)
+            else -> null
+        }
+    }
+
+    private fun player(spec: JsonObject): String = said(spec, "Change the player") { key, value ->
+        when (key) {
+            "defaultSpeed" -> "Videos play at ${value.short()}x"
+
+            "doubleTapSeekSec" -> "A double tap skips ${value.short()} seconds"
+
+            "holdSpeed" -> if (value.number() ==
+                0.0
+            ) {
+                "Holding the video does nothing"
+            } else {
+                "Holding the video plays it at ${value.short()}x"
+            }
+
+            "shortsPlayer" -> if (value.isTrue()) "Shorts open full screen" else "Shorts open like other videos"
+
+            else -> null
+        }
+    }
+
+    /** One sentence per field; a field without words of its own is shown as it is. */
+    private fun said(fields: JsonObject, empty: String, words: (String, JsonElement) -> String?): String =
+        fields.entries.joinToString(". ") { (key, value) ->
+            words(key, value).takeUnless { value is JsonNull } ?: "$key = ${value.short()}"
+        }.ifEmpty { empty }
+
+    private fun length(seconds: Long): String = if (seconds % 60 == 0L) "${seconds / 60} min" else "$seconds seconds"
+
+    private fun JsonElement.isTrue(): Boolean = (this as? JsonPrimitive)?.content == "true"
+
+    private fun JsonElement.number(): Double? = (this as? JsonPrimitive)?.content?.toDoubleOrNull()
 
     private fun nodeName(node: Node): String = when (node) {
         is Node.Component -> "a ${node.component} (${node.id})"
