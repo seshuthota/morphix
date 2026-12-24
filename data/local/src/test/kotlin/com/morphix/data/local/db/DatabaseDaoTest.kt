@@ -188,8 +188,11 @@ class DatabaseDaoTest {
         assertEquals(100_000L, row.positionMs)
 
         assertFalse(repository.markCompleted("never-watched"))
+        assertTrue(repository.markNotCompleted("v3"))
+        assertEquals(WatchSnapshot(0, 100_000, null), repository.watchStates(listOf("v3"))["v3"])
+        assertTrue(repository.markCompleted("v3"))
         val states = repository.watchStates(listOf("v3"))
-        assertEquals(WatchSnapshot(100_000, 100_000, row.completedAt), states["v3"])
+        assertEquals(100_000L, states["v3"]!!.positionMs)
     }
 
     @Test

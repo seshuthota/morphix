@@ -264,6 +264,9 @@ interface HistoryRepository {
     /** Marks an existing history row completed. Returns false when the video was never watched. */
     suspend fun markCompleted(videoId: String): Boolean
 
+    /** Takes back a completion: the video counts as not watched and starts from the beginning. */
+    suspend fun markNotCompleted(videoId: String): Boolean
+
     suspend fun watchStates(videoIds: List<String>): Map<String, WatchSnapshot>
 
     suspend fun delete(videoId: String)
@@ -327,6 +330,11 @@ data class LessonPath(val collectionId: String, val title: String, val lessons: 
 
     /** The lesson after [videoId]; null after the last, and when it is not a lesson here. */
     fun after(videoId: String): Lesson? = indexOf(videoId).takeIf { it >= 0 }?.let { lessons.getOrNull(it + 1) }
+
+    /** The first lesson after [videoId] still to be done; null when there is none. */
+    fun nextToDo(
+        videoId: String
+    ): Lesson? = indexOf(videoId).takeIf { it >= 0 }?.let { at -> lessons.drop(at + 1).firstOrNull { !it.done } }
 
     companion object {
         /** The item field that names a lesson's topic. */

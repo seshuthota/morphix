@@ -120,6 +120,8 @@ fun VideoScreen(
     onSaveMoment: (() -> Unit)? = null,
     /** Asks the Assistant about this video. */
     onAsk: (() -> Unit)? = null,
+    /** Asks the Assistant for an easier video on what this lesson of a learning path teaches. */
+    onNotUnderstood: ((lesson: String, path: String) -> Unit)? = null,
     /** Saves one chapter, or every chapter, into a collection the user picks. */
     onSaveChapters: ((List<ChapterSave>) -> Unit)? = null,
     /** "Play next" ([Boolean] true) or "Add to queue" for a related video; null hides the menu. */
@@ -439,7 +441,20 @@ fun VideoScreen(
                                             null
                                         }
                                     )
-                                    course?.let { LessonStrip(it, videoId, onOpen = onVideoClick) }
+                                    course?.let { path ->
+                                        LessonStrip(
+                                            path,
+                                            videoId,
+                                            onOpen = onVideoClick,
+                                            onDone = { done ->
+                                                val next = path.nextToDo(videoId).takeIf { done }
+                                                viewModel.setLessonDone(done) { next?.let { onVideoClick(it.videoId) } }
+                                            },
+                                            onNotUnderstood = onNotUnderstood?.let { ask ->
+                                                { ask(path.lessons[path.indexOf(videoId)].title, path.title) }
+                                            },
+                                        )
+                                    }
                                 }
 
                                 VideoSectionId.Chapters -> if (chapters.size >= 2) {

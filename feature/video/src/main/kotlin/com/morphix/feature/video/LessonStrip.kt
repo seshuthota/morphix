@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,43 +38,68 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.morphix.data.local.LessonPath
 
-/** Where this video sits in its course and what comes next; a tap lists every lesson. */
+/**
+ * Where this video sits in its course and what comes next; a tap lists every lesson. Under it the
+ * user says how the lesson went: known already ([onDone]) or not understood ([onNotUnderstood]).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LessonStrip(path: LessonPath, videoId: String, onOpen: (videoId: String) -> Unit, modifier: Modifier = Modifier) {
+fun LessonStrip(
+    path: LessonPath,
+    videoId: String,
+    onOpen: (videoId: String) -> Unit,
+    modifier: Modifier = Modifier,
+    onDone: ((Boolean) -> Unit)? = null,
+    onNotUnderstood: (() -> Unit)? = null,
+) {
     var listOpen by rememberSaveable(videoId) { mutableStateOf(false) }
     val at = path.indexOf(videoId)
     val next = path.after(videoId)
+    val done = path.lessons.getOrNull(at)?.done == true
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.medium,
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clickable(onClickLabel = "Show all lessons") { listOpen = true }
-                .padding(start = 12.dp, top = 6.dp, bottom = 6.dp)
-                .testTag("lesson-strip"),
-        ) {
-            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                Text(
-                    "${path.title} · Lesson ${at + 1} of ${path.lessons.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    next?.let { "Next: ${it.title}" } ?: "This is the last lesson",
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clickable(onClickLabel = "Show all lessons") { listOpen = true }
+                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp)
+                    .testTag("lesson-strip"),
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                    Text(
+                        "${path.title} · Lesson ${at + 1} of ${path.lessons.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        next?.let { "Next: ${it.title}" } ?: "This is the last lesson",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (next != null) {
+                    IconButton(onClick = { onOpen(next.videoId) }, modifier = Modifier.testTag("lesson-next")) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = "Next lesson")
+                    }
+                }
             }
-            if (next != null) {
-                IconButton(onClick = { onOpen(next.videoId) }, modifier = Modifier.testTag("lesson-next")) {
-                    Icon(Icons.Filled.SkipNext, contentDescription = "Next lesson")
+            if (onDone != null || onNotUnderstood != null) {
+                Row(Modifier.padding(bottom = 4.dp)) {
+                    onDone?.let {
+                        TextButton(onClick = { it(!done) }, modifier = Modifier.testTag("lesson-known")) {
+                            Text(if (done) "Mark as not done" else "I know this")
+                        }
+                    }
+                    onNotUnderstood?.let {
+                        TextButton(onClick = it, modifier = Modifier.testTag("lesson-not-understood")) { Text("I didn't get it") }
+                    }
                 }
             }
         }

@@ -3,6 +3,15 @@
 Last updated: 2026-12-24 (a better YouTube client: playlists, live, skips, seek pictures, resume, channel tabs)
 Branch: `client-first` (from `phase10`; nothing pushed)
 
+## Lessons that adapt (2026-12-24)
+
+- Under the lesson strip on the video page: **I know this** marks the lesson done and opens the next
+  one not done; on a done lesson it is **Mark as not done** (`HistoryRepository.markNotCompleted`).
+- **I didn't get it** sends the Assistant `PathRequests.easierLesson`: an easier video goes right
+  after the lesson, as a card to approve. A changed topic may hold 6 videos (a new one 4).
+- Live: 3 of 3 paths got an easier video in the right place with the rest untouched
+  (`LearningPathLiveTest`, "first >> not understood 2"). Not yet tried on the phone.
+
 ## Phone test of the client-first build (2026-12-24, vivo I2401, optimized build)
 
 Walked through: the top row, feeds, learning paths and lessons, questions about a video, search,

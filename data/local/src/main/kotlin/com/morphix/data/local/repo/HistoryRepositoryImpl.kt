@@ -82,6 +82,10 @@ class HistoryRepositoryImpl @Inject constructor(
         dao.markCompleted(videoId, System.currentTimeMillis()) > 0
     }
 
+    override suspend fun markNotCompleted(videoId: String): Boolean = withContext(Dispatchers.IO) {
+        dao.markNotCompleted(videoId) > 0
+    }
+
     override suspend fun watchStates(videoIds: List<String>): Map<String, WatchSnapshot> =
         withContext(Dispatchers.IO) {
             if (videoIds.isEmpty()) return@withContext emptyMap()

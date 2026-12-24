@@ -7,6 +7,7 @@ import com.morphix.agent.ChatMessage
 import com.morphix.agent.ChatModel
 import com.morphix.agent.ModelProfile
 import com.morphix.agent.OpenAiCompatChatModel
+import com.morphix.agent.PathRequests
 import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
@@ -54,6 +55,7 @@ class LearningPathLiveTest {
         /** The one path of this run, as applied; the first lessons count as watched. */
         var lessons = emptyList<Row.Video>()
         private var collection: Row.Collection? = null
+        val pathTitle get() = collection?.name.orEmpty()
 
         fun apply(actions: List<Action>) = actions.forEach { action ->
             when (action) {
@@ -157,9 +159,14 @@ class LearningPathLiveTest {
         val before = core.lessons
         core.log.clear()
         calls = 0
-        val result = Agent(model, AgentTools(core, { layout })).run(steps.last())
+        // "first >> not understood 2": what the button on the path's second lesson sends.
+        val last = Regex("not understood (\\d+)").matchEntire(steps.last())?.let {
+            PathRequests.easierLesson(before[it.groupValues[1].toInt() - 1].title, core.pathTitle)
+        } ?: steps.last()
+        val result = Agent(model, AgentTools(core, { layout })).run(last)
         return buildString {
             appendLine("=== $request")
+            appendLine(last)
             appendLine(
                 "$calls model calls, $tokens prompt tokens, ${(System.currentTimeMillis() - started) / 1000} s, steps ${result.steps}"
             )

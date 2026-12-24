@@ -90,6 +90,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigation3.ui.defaultTransitionSpec
+import com.morphix.agent.PathRequests
 import com.morphix.assistant.AssistantSheet
 import com.morphix.assistant.AssistantViewModel
 import com.morphix.assistant.ChangeStatus
@@ -853,6 +854,17 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                     onAsk = {
                                         assistantAbout = true
                                         assistantOpen = true
+                                    },
+                                    onNotUnderstood = { lesson, path ->
+                                        assistantAbout = false
+                                        val request = PathRequests.easierLesson(lesson, path)
+                                        // While it answers something else, this waits in the box.
+                                        if (assistant.state.value.busy) {
+                                            askAssistant(request)
+                                        } else {
+                                            assistant.send(request)
+                                            assistantOpen = true
+                                        }
                                     },
                                     onSaveChapters = { saves ->
                                         saveChapters = saves.map {

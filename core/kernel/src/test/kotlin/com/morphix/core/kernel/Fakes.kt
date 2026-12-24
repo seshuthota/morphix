@@ -219,6 +219,8 @@ internal class FakeHistoryRepository : HistoryRepository {
         records += Record(video, positionMs, durationMs, completed)
     }
 
+    override suspend fun markNotCompleted(videoId: String): Boolean = error("not used")
+
     override suspend fun markCompleted(videoId: String): Boolean {
         if (videoId !in states) return false
         completed += videoId

@@ -49,6 +49,9 @@ internal object PathBlock {
     const val MAX_TOPICS = 12
     const val MAX_PER_TOPIC = 4
 
+    /** Room for easier videos added to a topic that is full. */
+    const val MAX_PER_CHANGED_TOPIC = 6
+
     /** As many as one list shows. */
     private const val MAX_LESSONS = 50
     private const val MAX_ID = 24
@@ -245,7 +248,7 @@ internal object PathBlock {
             )
         }
         val known = shown + lessons.associateBy { it.id }
-        topicProblem(topics, known, "ops[$index]", least = 1)?.let { return null to listOf(it) }
+        topicProblem(topics, known, "ops[$index]", least = 1, most = MAX_PER_CHANGED_TOPIC)?.let { return null to listOf(it) }
 
         val wanted = topics.flatMap { topic ->
             topic.videoIds.mapIndexed { at, id ->
@@ -300,11 +303,17 @@ internal object PathBlock {
     }
 
     /** What is wrong with the topics, or null: a guide needs steps, a real video for each, and none twice. */
-    private fun topicProblem(topics: List<Topic>, shown: Map<String, Row.Video>, at: String, least: Int = 2): DefinitionError? {
+    private fun topicProblem(
+        topics: List<Topic>,
+        shown: Map<String, Row.Video>,
+        at: String,
+        least: Int = 2,
+        most: Int = MAX_PER_TOPIC
+    ): DefinitionError? {
         val again = topics.groupingBy { it.title.lowercase() }.eachCount().filterValues { it > 1 }.keys
         val unknown = topics.flatMap { it.videoIds }.filter { it !in shown }.distinct()
         val empty = topics.filter { it.videoIds.isEmpty() }
-        val full = topics.filter { it.videoIds.size > MAX_PER_TOPIC }
+        val full = topics.filter { it.videoIds.size > most }
         val twice = topics.flatMap { it.videoIds }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
         return when {
             topics.size !in least..MAX_TOPICS ->
@@ -338,7 +347,7 @@ internal object PathBlock {
                 DefinitionError(
                     "too_many_videos",
                     at,
-                    "More than $MAX_PER_TOPIC videos for ${full.joinToString { "\"${it.title}\"" }}.",
+                    "More than $most videos for ${full.joinToString { "\"${it.title}\"" }}.",
                     "Keep the best one to three: the user wants a guide, not everything there is.",
                 )
 

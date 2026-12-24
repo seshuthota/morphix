@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -50,6 +51,28 @@ class LessonStripTest {
     }
 
     @Test
+    fun `a lesson can be known already or not understood, and a done one taken back`() {
+        val said = mutableListOf<String>()
+        compose.setContent {
+            MorphixTheme {
+                Surface {
+                    Column {
+                        listOf("v14", "v13").forEach { id ->
+                            LessonStrip(path, id, onOpen = {}, onDone = { said += "$id $it" }, onNotUnderstood = { said += "$id lost" })
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("I know this").performClick()
+        compose.onNodeWithText("Mark as not done").performClick()
+        compose.onAllNodesWithText("I didn't get it")[0].performClick()
+        assertEquals(listOf("v14 true", "v13 false", "v14 lost"), said)
+        assertEquals("v14", path.nextToDo("v2")?.videoId)
+        assertEquals(null, path.nextToDo("v30"))
+    }
+
+    @Test
     fun `the last lesson has no next`() {
         compose.setContent { MorphixTheme { Surface { LessonStrip(path, "v30", onOpen = {}) } } }
         compose.onNodeWithText("This is the last lesson").assertIsDisplayed()
@@ -63,7 +86,8 @@ class LessonStripTest {
             MorphixTheme {
                 Surface {
                     Column {
-                        LessonStrip(path, "v13", onOpen = {})
+                        LessonStrip(path, "v14", onOpen = {}, onDone = {}, onNotUnderstood = {})
+                        LessonStrip(path, "v13", onOpen = {}, onDone = {}, onNotUnderstood = {})
                         LessonList(path, "v13", onOpen = { opened += it })
                     }
                 }

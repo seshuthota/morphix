@@ -37,6 +37,9 @@ interface HistoryDao {
     )
     suspend fun markCompleted(videoId: String, at: Long): Int
 
+    @Query("UPDATE watch_history SET completedAt = NULL, positionMs = 0 WHERE videoId = :videoId")
+    suspend fun markNotCompleted(videoId: String): Int
+
     @Query(
         "SELECT videoId, positionMs, durationMs, completedAt FROM watch_history " +
             "WHERE videoId IN (:videoIds)",

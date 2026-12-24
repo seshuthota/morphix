@@ -159,6 +159,19 @@ class VideoViewModel @Inject constructor(
         .flatMapLatest { if (it.isBlank()) flowOf(null) else collectionRepository.lessonPath(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Marks the lesson shown as done without watching it to the end, or takes that back; [then] runs once it is stored. */
+    fun setLessonDone(done: Boolean, then: () -> Unit = {}) {
+        val video = detailsState.value.details?.video ?: return
+        viewModelScope.launch {
+            if (done) {
+                historyRepository.record(video, positionMs = 0, durationMs = (video.durationSec ?: 0) * 1_000L, completed = true)
+            } else {
+                historyRepository.markNotCompleted(video.id)
+            }
+            then()
+        }
+    }
+
     private val doneChapterStarts = shownVideoId.flatMapLatest { id ->
         if (id.isBlank()) {
             flowOf(emptySet())
