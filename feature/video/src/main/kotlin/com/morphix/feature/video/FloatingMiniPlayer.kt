@@ -82,7 +82,7 @@ object MiniPlayerPlacement {
  * that side, leaving only a small arrow tab, and a tap on the tab brings it back. Only the close
  * button stops playback. Audio-only playback shows the thumbnail instead of the video.
  *
- * [modifier] is the area it moves in (the content area above the bottom bar).
+ * [modifier] is the area it moves in (the content area above the system's bar).
  */
 @Composable
 fun FloatingMiniPlayer(

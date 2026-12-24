@@ -10,6 +10,7 @@ import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.DefinitionError
 import com.morphix.runtime.definition.DefinitionJson
 import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.Limits
 import com.morphix.runtime.definition.Node
 import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.QuerySpec
@@ -102,7 +103,7 @@ internal object PathBlock {
         if (base.navigation.tabs.size >= MAX_TABS) {
             return problem(
                 "tabs_full",
-                "The bottom bar already has $MAX_TABS tabs, so this path would have no place.",
+                "There are $MAX_TABS tabs already, so this path would have no place.",
                 "Ask the user which tab it may take the place of.",
             )
         }
@@ -366,5 +367,5 @@ internal object PathBlock {
 
     private val ORDER = SortSpec("position")
     val ICONS: List<String> = TabIcon.serializer().descriptor.let { d -> List(d.elementsCount, d::getElementName) }
-    const val MAX_TABS = 5
+    const val MAX_TABS = Limits.MAX_TABS
 }

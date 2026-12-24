@@ -1024,7 +1024,7 @@ object EvalCases {
                         .any { it.name.contains("recipe", ignoreCase = true) || it.name.contains("cook", ignoreCase = true) }
                 },
             ) { e ->
-                // A bottom tab, or an inner tab of a screen such as Home.
+                // A tab, or an inner tab of a screen such as Home.
                 val tab = e.navigation.tabs.any {
                     it.label.contains("cook", ignoreCase = true) || it.id.contains("cook", ignoreCase = true)
                 } || e.screens.any { screen -> screen.root.allNodes().any { it.id.contains("cook", ignoreCase = true) } }
@@ -1169,7 +1169,7 @@ object EvalCases {
                         .any { it.name.contains("chess", ignoreCase = true) }
                 },
             ) { e ->
-                // "A Library tab" is read either way: an inner tab of Library or a bottom tab.
+                // "A Library tab" is read either way: an inner tab of Library or a tab of its own.
                 val screens = e.screens.filter { screen ->
                     screen.id == DefaultIds.LIBRARY || e.navigation.tabs.any { it.screen == screen.id }
                 }

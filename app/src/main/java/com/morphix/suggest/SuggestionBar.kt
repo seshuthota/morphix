@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.morphix.runtime.definition.Suggestion
 
-/** One change the app offers from how it is used, above the bottom bar of the start screen. */
+/** One change the app offers from how it is used, at the bottom of the start screen. */
 @Composable
 internal fun SuggestionBar(suggestion: Suggestion, onPreview: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.testTag("suggestion-bar")) {

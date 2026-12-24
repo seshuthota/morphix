@@ -55,7 +55,7 @@ data class AppSettings(
     val deArrow: Boolean = false,
     /** Shrink a playing video into picture-in-picture when the app goes to the background. */
     val pictureInPicture: Boolean = true,
-    /** Slide the top and bottom bars away while scrolling down; scrolling up brings them back. */
+    /** Slide the title and tabs at the top away while scrolling down; scrolling up brings them back. */
     val hideBarsOnScroll: Boolean = true,
     /** Auto: sharp on Wi-Fi and fast mobile data, medium on slow mobile data. */
     val thumbnailQuality: ThumbnailQuality = ThumbnailQuality.Auto,

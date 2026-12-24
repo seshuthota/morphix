@@ -56,7 +56,7 @@ class ValidatorTest {
 
     @Test
     fun `tab limit`() {
-        val tabs = base.navigation.tabs + (0..2).map { NavTab("x$it", Ids.HOME, "X") }
+        val tabs = base.navigation.tabs + (0..Limits.MAX_TABS).map { NavTab("x$it", Ids.HOME, "X") }
         base.copy(navigation = base.navigation.copy(tabs = tabs)).assertError(Codes.LIMIT_EXCEEDED, "navigation.tabs")
     }
 

@@ -198,10 +198,10 @@ class ScreenController(
 
     /** Selects a section of a tabs root. The selection is screen state, keyed by section id. */
     fun selectTab(sectionId: String) {
-        val screen = plans.value?.screen ?: return
-        val root = screen.root
-        if (root !is Node.Container || root.kind != ContainerKind.Tabs) return
-        if (root.children.any { it.id == sectionId }) selectedTab.value = sectionId
+        // Not known yet when the row at the top opens a screen that was never shown: kept for when it is.
+        val screen = plans.value?.screen
+        val root = screen?.root as? Node.Container
+        if (screen == null || (root?.kind == ContainerKind.Tabs && root.children.any { it.id == sectionId })) selectedTab.value = sectionId
     }
 
     /**

@@ -80,8 +80,8 @@ class FeedBlockTest {
     }
 
     @Test
-    fun `with a full bottom bar the feed goes on Home`() = runTest {
-        val screens = listOf("one", "two").fold(defaultExperience()) { e, id ->
+    fun `with all tabs taken the feed goes on Home`() = runTest {
+        val screens = (4..12).map { "feed$it" }.fold(defaultExperience()) { e, id ->
             assertNotNull(propose(op(id, title = id), e).proposal).preview
         }
         val full = propose(op(), screens)

@@ -1,4 +1,4 @@
-# Experience Definition — schema reference (schema v5)
+# Experience Definition — schema reference (schema v6)
 
 The Experience Definition is the JSON document that describes Morphix's UI: theme, bottom tabs,
 content rules, collection types, named data sources, screens built from containers and components,
@@ -35,7 +35,7 @@ fully expanded one; defaults are filled in.
 |---|---|---|
 | `schemaVersion` | int | `4`. Older versions are migrated on load; newer ones are rejected (`schema_too_new`). |
 | `theme` | ThemeSpec | The single source of the app theme (Settings theme rows write `set_theme`). |
-| `navigation` | `{tabs, startScreen}` | 1–5 tabs. At least one tab, and `startScreen` must be one of their screens. |
+| `navigation` | `{tabs, startScreen}` | 1–12 tabs. At least one tab, and `startScreen` must be one of their screens. |
 | `contentRules` | ContentRules | Merged into discovery sources only. |
 | `collectionTypes` | CollectionType[] | Up to 20 typed collection definitions. |
 | `dataSources` | map name → Query | Up to 30. Same shape as the P2 core query, except `params` values may be refs. |
@@ -67,13 +67,17 @@ declares a `url` param), `label` (≤20
 chars), `icon` home \| search \| library \| star \| favorite \| person \| list \| settings \|
 trending \| subscriptions \| history \| explore \| bookmark \| school \| music \| game \| playlist \|
 clock (the last ten are new in v5). `startScreen` must be one of the tabs' screens. `labels` always
-\| selected \| never (v5, default always) decides when the bottom bar shows a tab's text;
+\| selected \| never (v5, default always) decides what a tab shows in the row at the top:
+its name, its icon with the name once it is open, or its icon alone;
 `set_navigation` with only `labels` keeps the tabs.
 
 `native.library` existed in schema v1 and is migrated to the default Library screen. Schema 2 and
 3 definitions cannot use it (`unknown_native_screen`). Settings, Undo, Version history and Reset are
 always reachable from the shell's overflow menu, so the definition does not have to keep a Library
 tab.
+
+The row holds the tabs in order, then the start screen's own inner tabs after its first, so that screen has no second
+row. Other screens show their inner tabs as chips below it.
 
 ### Content rules
 
@@ -485,7 +489,7 @@ collection.
 
 ```json
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "theme": {
     "dynamicColor": false,
     "seedColor": "#E8303A",
@@ -511,8 +515,7 @@ collection.
         "icon": "library"
       }
     ],
-    "startScreen": "home",
-    "labels": "never"
+    "startScreen": "home"
   },
   "workflows": [
     {
@@ -2028,7 +2031,7 @@ outlined cards, and tab labels only on the selected tab.
 ## Migrations
 
 A stored older head decodes through `ExperienceMigrations` and is **committed as a new version**
-(source `default`, summary "Upgrade to schema 5"), so the upgrade runs once and can be undone.
+(source `default`, summary "Upgrade to schema 6"), so the upgrade runs once and can be undone.
 
 - **1 → 2** adds the built-in Library screen and its data sources (with unique ids if the definition
   already used them), adds the per-collection detail screen, repoints a `native.library` tab at the
@@ -2041,3 +2044,5 @@ A stored older head decodes through `ExperienceMigrations` and is **committed as
   workflows. Everything else, including a removed `autoplayNext`, is left as the user had it.
 - **4 → 5** changes nothing in the document. v5 only adds optional fields whose defaults render as
   v4 did; a customised Home is not given the new stock For you and Trending sections.
+- **5 → 6** drops `labels: never`. It was the built-in setting for the old bar of icons at the bottom; in the row at the
+  top it would leave bare icons. `selected` stays, and `never` can be set again.

@@ -229,7 +229,7 @@ internal object AgentReference {
         - add_feed {"feed":{"id":"rust","title":"Rust programming","label":"Rust","icon":"explore",
           "searches":["rust programming language","rust language news","rust async tokio"],"channels":["<id or name>"],
           "uploaded":"month","filters"?:{...},"place"?:"tab|home"}}  makes its data source, list and place:
-          tab is the bottom bar (default), home the row at the top of Home. For a feed made this way before, the same id changes what it finds.
+          tab (default) is a tab of its own in the row at the top; home puts it on the Home screen. For a feed made this way before, the same id changes what it finds.
         - searches: 3-5 different sides of the subject, in words its own videos use ("new AI paper explained", not "AI
           research", which finds headlines). Each names the subject alone: "rust" is also a game.
         - channels: followed or not, only ones that keep to the subject. uploaded: week for news, month (default), year

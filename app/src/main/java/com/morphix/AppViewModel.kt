@@ -20,6 +20,11 @@ import com.morphix.handoff.ACTION_HANDOFF
 import com.morphix.handoff.HandoffRequests
 import com.morphix.handoff.YouTubeSessions
 import com.morphix.media.PlaybackController
+import com.morphix.runtime.definition.Experience
+import com.morphix.runtime.definition.OwnFeed
+import com.morphix.runtime.definition.OwnFeeds
+import com.morphix.runtime.definition.Patch
+import com.morphix.runtime.definition.VersionSource
 import com.morphix.runtime.definition.themeIn
 import com.morphix.runtime.engine.ApplyResult
 import com.morphix.runtime.engine.DefinitionEngine
@@ -133,6 +138,20 @@ class AppViewModel @Inject constructor(
                 .onSuccess { com.morphix.data.local.backup.AppBackup.restart(context) }
                 .onFailure { onError(it.message ?: "That backup could not be read.") }
         }
+    }
+
+    fun renameFeed(feed: OwnFeed, name: String) = changeFeed("Rename the ${feed.title} feed to ${name.trim()}") {
+        OwnFeeds.rename(it, feed, name)
+    }
+
+    fun removeFeed(feed: OwnFeed) = changeFeed("Remove the ${feed.title} feed") { OwnFeeds.remove(it, feed) }
+
+    fun canRemoveFeed(feed: OwnFeed): Boolean = definitionEngine.current?.let { OwnFeeds.remove(it, feed) } != null
+
+    /** Saved as a version like any change, so the snackbar offers Undo. */
+    private fun changeFeed(summary: String, patch: (Experience) -> Patch?) {
+        val change = definitionEngine.current?.let(patch) ?: return
+        viewModelScope.launch { definitionEngine.apply(change, VersionSource.Manual, summary) }
     }
 
     /** The snackbar's one-tap Undo. */

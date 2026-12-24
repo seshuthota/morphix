@@ -93,7 +93,8 @@ class ExperienceMigrations(
                 1 to MigrationStep(::upgradeV1ToV2),
                 2 to MigrationStep(::upgradeV2ToV3),
                 3 to MigrationStep(::upgradeV3ToV4),
-                4 to MigrationStep(::upgradeV4ToV5)
+                4 to MigrationStep(::upgradeV4ToV5),
+                5 to MigrationStep(::upgradeV5ToV6)
             )
         )
     }
@@ -200,6 +201,16 @@ private fun upgradeV3ToV4(json: JsonObject): JsonObject {
  * the new stock sections.
  */
 private fun upgradeV4ToV5(json: JsonObject): JsonObject = json
+
+/**
+ * Schema 5 → 6. The tabs moved from a bar of icons at the bottom to a row of names at the top. The
+ * built-in layout had `labels: never` for the old bar; kept, it would leave a row of bare icons.
+ */
+private fun upgradeV5ToV6(json: JsonObject): JsonObject {
+    val navigation = json["navigation"] as? JsonObject ?: return json
+    if ((navigation["labels"] as? JsonPrimitive)?.content != "never") return json
+    return JsonObject(json + ("navigation" to JsonObject(navigation - "labels")))
+}
 
 /** First suffix (`""`, `-2`, `-3`, …) that keeps every added id and source name unique. */
 private fun uniqueSuffix(ids: List<String>, names: Set<String>, taken: Set<String>): String {

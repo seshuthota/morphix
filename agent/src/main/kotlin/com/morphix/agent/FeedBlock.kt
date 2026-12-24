@@ -112,7 +112,7 @@ internal object FeedBlock {
         if (base.navigation.tabs.size >= PathBlock.MAX_TABS) {
             return problem(
                 "tabs_full",
-                "The bottom bar already has ${PathBlock.MAX_TABS} tabs.",
+                "There are ${PathBlock.MAX_TABS} tabs already.",
                 "Add \"place\":\"home\" to put the feed beside the feeds at the top of Home, and say so in the summary.",
             )
         }

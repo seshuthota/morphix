@@ -23,7 +23,9 @@ object Limits {
     const val MAX_NODES_PER_SCREEN = 40
     const val MAX_DEPTH = 4
     const val MAX_DATA_SOURCES = 30
-    const val MAX_TABS = 5
+
+    /** The row at the top scrolls, so this only keeps a definition from growing without end. */
+    const val MAX_TABS = 12
     const val MAX_TAB_LABEL = 20
     const val MAX_SCREEN_TITLE = 60
     const val MAX_KEYWORDS = 50

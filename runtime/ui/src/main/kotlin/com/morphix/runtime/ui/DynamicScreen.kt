@@ -3,6 +3,7 @@ package com.morphix.runtime.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,16 +27,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,11 +50,14 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -73,6 +77,7 @@ import com.morphix.runtime.engine.ScreenController
 import com.morphix.runtime.engine.ScreenSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -136,6 +141,12 @@ fun DynamicScreen(
     onAddChannel: ((Row.Channel) -> Unit)? = null,
     /** A section's title was held; null turns that off. */
     onArrange: ((String) -> Unit)? = null,
+    /** The shell's tabs, under the title; null on a page opened from a tab. */
+    tabRow: (@Composable () -> Unit)? = null,
+    /** False when [tabRow] already has this screen's own tabs. */
+    showInnerTabs: Boolean = true,
+    /** Drawn above the content and scrolled away with it. */
+    header: (@Composable () -> Unit)? = null,
     viewModel: DynamicScreenViewModel = if (stateOwner != null) {
         hiltViewModel(viewModelStoreOwner = stateOwner, key = "dynamic:${controller.screenId}:${controller.params}")
     } else {
@@ -161,7 +172,10 @@ fun DynamicScreen(
         gridState = viewModel.gridState,
         topBarActions = topBarActions,
         showBrand = showBrand,
-        onBack = onBack
+        onBack = onBack,
+        tabRow = tabRow,
+        showInnerTabs = showInnerTabs,
+        header = header
     )
 }
 
@@ -182,7 +196,10 @@ fun ScreenContent(
     topBarActions: @Composable RowScope.() -> Unit = {},
     /** The accent play mark before the title: for a tab's first screen, not for pushed ones. */
     showBrand: Boolean = false,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    tabRow: (@Composable () -> Unit)? = null,
+    showInnerTabs: Boolean = true,
+    header: (@Composable () -> Unit)? = null
 ) {
     val screen = snapshot.screen
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -197,42 +214,47 @@ fun ScreenContent(
             modifier = if (topBarScroll != null) modifier.nestedScroll(topBarScroll.nestedScrollConnection) else modifier,
             topBar = {
                 // Pull down to refresh; the bar keeps only the title and the shell's actions.
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (showBrand) BrandMark(Modifier.padding(end = 6.dp))
-                            Text(
-                                text = headerName ?: screen?.title ?: "Morphix",
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp,
-                                maxLines = 1
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        if (onBack != null) {
-                            androidx.compose.material3.IconButton(onClick = onBack) {
-                                androidx.compose.material3.Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back"
+                Column {
+                    TopAppBar(
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (showBrand) BrandMark(Modifier.padding(end = 6.dp))
+                                Text(
+                                    text = headerName ?: screen?.title ?: "Morphix",
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.5).sp,
+                                    maxLines = 1
                                 )
                             }
-                        }
-                    },
-                    actions = { topBarActions() },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    scrollBehavior = topBarScroll
-                )
+                        },
+                        navigationIcon = {
+                            if (onBack != null) {
+                                androidx.compose.material3.IconButton(onClick = onBack) {
+                                    androidx.compose.material3.Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back"
+                                    )
+                                }
+                            }
+                        },
+                        actions = { topBarActions() },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            scrolledContainerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        scrollBehavior = topBarScroll
+                    )
+                    tabRow?.let { row -> Box(Modifier.collapsingWith(topBarScroll)) { row() } }
+                }
             }
         ) { padding ->
             PullToRefreshBox(
                 isRefreshing = snapshot.isRefreshing,
                 onRefresh = onRefresh,
-                modifier = Modifier.fillMaxSize().padding(padding)
+                // The list runs on behind the system's bar and ends above it.
+                modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
             ) {
+                val bottomInset = padding.calculateBottomPadding()
                 when {
                     !snapshot.loaded -> LoadingState(Modifier.fillMaxSize())
 
@@ -244,56 +266,34 @@ fun ScreenContent(
 
                     else -> CompositionLocalProvider(LocalSources provides snapshot.sources) {
                         when (val body = ScreenLayout.body(screen, snapshot.sources, snapshot.selectedTabId)) {
-                            ScreenBody.FullLoading -> LoadingState(Modifier.fillMaxSize().testTag("full-loading"))
+                            ScreenBody.FullLoading -> UnderHeader(header) {
+                                LoadingState(Modifier.fillMaxSize().testTag("full-loading"))
+                            }
 
-                            is ScreenBody.FullError -> ErrorState(
-                                error = body.error,
-                                onRetry = actions.onRetry,
-                                modifier = Modifier.fillMaxSize().testTag("full-error")
-                            )
+                            is ScreenBody.FullError -> UnderHeader(header) {
+                                ErrorState(
+                                    error = body.error,
+                                    onRetry = actions.onRetry,
+                                    modifier = Modifier.fillMaxSize().testTag("full-error")
+                                )
+                            }
 
-                            is ScreenBody.FullEmpty -> EmptyState(
-                                title = "Nothing here yet",
-                                message = body.message,
-                                actionLabel = body.actionLabel,
-                                onAction = body.actionLabel?.let { { actions.onEmptyAction(body.nodeId) } },
-                                modifier = Modifier.fillMaxSize().testTag("full-empty")
-                            )
+                            is ScreenBody.FullEmpty -> UnderHeader(header) {
+                                EmptyState(
+                                    title = "Nothing here yet",
+                                    message = body.message,
+                                    actionLabel = body.actionLabel,
+                                    onAction = body.actionLabel?.let { { actions.onEmptyAction(body.nodeId) } },
+                                    modifier = Modifier.fillMaxSize().testTag("full-empty")
+                                )
+                            }
 
                             is ScreenBody.Grid -> Column(Modifier.fillMaxSize()) {
-                                if (body.tabs.isNotEmpty()) {
-                                    val selectedIndex = body.tabs.indexOfFirst { it.id == body.selectedTabId }.coerceAtLeast(0)
-                                    // Text tabs packed from the left with a short accent underline.
-                                    ScrollableTabRow(
-                                        selectedTabIndex = selectedIndex,
-                                        edgePadding = 4.dp,
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        divider = {},
-                                        indicator = { positions ->
-                                            positions.getOrNull(selectedIndex)?.let { position ->
-                                                TabRowDefaults.SecondaryIndicator(
-                                                    modifier = Modifier.tabIndicatorOffset(position).padding(horizontal = 16.dp),
-                                                    height = 3.dp,
-                                                    color = LocalThemeTokens.current.accent
-                                                )
-                                            }
-                                        }
-                                    ) {
-                                        body.tabs.forEach { tab ->
-                                            Tab(
-                                                selected = tab.id == body.selectedTabId,
-                                                onClick = { actions.onSelectTab(tab.id) },
-                                                text = { Text(tab.title, style = MaterialTheme.typography.titleSmall) },
-                                                selectedContentColor = MaterialTheme.colorScheme.onSurface,
-                                                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.testTag("tab:${tab.id}")
-                                            )
-                                        }
-                                    }
+                                if (body.tabs.isNotEmpty() && showInnerTabs) {
+                                    InnerTabs(body.tabs, body.selectedTabId, actions.onSelectTab)
                                 }
                                 Box(Modifier.weight(1f)) {
-                                    ScreenGrid(body, snapshot, actions, onLoadMore, gridState, Modifier.fillMaxSize())
+                                    ScreenGrid(body, snapshot, actions, onLoadMore, gridState, bottomInset, header, Modifier.fillMaxSize())
                                     // Below the tabs, so it never covers one.
                                     NewItemsOffer(
                                         snapshot = snapshot,
@@ -309,6 +309,44 @@ fun ScreenContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Slides away with the title bar, and comes back with it. */
+@OptIn(ExperimentalMaterial3Api::class)
+private fun Modifier.collapsingWith(bar: TopAppBarScrollBehavior?): Modifier = if (bar == null) {
+    this
+} else {
+    clipToBounds().layout { measurable, constraints ->
+        val row = measurable.measure(constraints)
+        val shown = (row.height * (1f - bar.state.collapsedFraction)).roundToInt()
+        layout(row.width, shown) { row.place(0, shown - row.height) }
+    }
+}
+
+@Composable
+private fun UnderHeader(header: (@Composable () -> Unit)?, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        header?.invoke()
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+/** A screen's own tabs, as chips: the row of names above them is the app's. */
+@Composable
+private fun InnerTabs(tabs: List<GridTab>, selectedId: String?, onSelect: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        tabs.forEach { tab ->
+            FilterChip(
+                selected = tab.id == selectedId,
+                onClick = { onSelect(tab.id) },
+                label = { Text(tab.title, style = MaterialTheme.typography.labelLarge) },
+                modifier = Modifier.testTag("tab:${tab.id}")
+            )
         }
     }
 }
@@ -423,6 +461,8 @@ private fun BrandMark(modifier: Modifier = Modifier) {
     }
 }
 
+private const val HEADER_KEY = "screen-header"
+
 @Composable
 private fun ScreenGrid(
     body: ScreenBody.Grid,
@@ -430,6 +470,8 @@ private fun ScreenGrid(
     actions: RenderActions,
     onLoadMore: (String) -> Unit,
     state: LazyGridState,
+    bottomInset: Dp,
+    header: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val paginating = body.paginatingNodeId
@@ -446,7 +488,7 @@ private fun ScreenGrid(
     // but at the very top it would hide content that loads above (a "Continue watching" section
     // arriving after "Latest"). A user at the top stays at the top. The state outlives this page
     // and knows what it showed last, so this holds too for content that came while away.
-    val firstKey = body.items.firstOrNull()?.key
+    val firstKey = if (header != null) HEADER_KEY else body.items.firstOrNull()?.key
     Snapshot.withoutReadObservation {
         val shownFirst = state.layoutInfo.visibleItemsInfo.firstOrNull()?.key
         val atTop = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
@@ -458,11 +500,12 @@ private fun ScreenGrid(
         contentPadding = PaddingValues(
             start = if (feedColumns > 1) 8.dp else 0.dp,
             end = if (feedColumns > 1) 8.dp else 0.dp,
-            bottom = 24.dp
+            bottom = 24.dp + bottomInset
         ),
         state = state,
         modifier = modifier.fillMaxSize().testTag("screen-grid")
     ) {
+        if (header != null) item(key = HEADER_KEY, span = { GridItemSpan(GRID_TRACKS) }, contentType = "header") { header() }
         snapshot.refreshError?.takeIf { paginating != null }?.let { message ->
             item(key = "refresh-error", span = { GridItemSpan(GRID_TRACKS) }, contentType = "banner") {
                 Text(

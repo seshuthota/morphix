@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.togetherWith
@@ -22,7 +23,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -46,8 +50,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -87,6 +89,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.defaultTransitionSpec
 import com.morphix.assistant.AssistantSheet
 import com.morphix.assistant.AssistantViewModel
 import com.morphix.assistant.ChangeStatus
@@ -124,8 +127,8 @@ import com.morphix.navigation.VideoDestination
 import com.morphix.navigation.WorkflowRunsDestination
 import com.morphix.runtime.definition.Experience
 import com.morphix.runtime.definition.NativeScreens
-import com.morphix.runtime.definition.NavLabels
 import com.morphix.runtime.definition.NavTab
+import com.morphix.runtime.definition.OwnFeeds
 import com.morphix.runtime.definition.SearchAndChannel
 import com.morphix.runtime.definition.TabIcon
 import com.morphix.runtime.engine.EngineState
@@ -256,6 +259,33 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
             selectedTabId = target.id
         }
         fun goStart() = selectTab(startTab)
+
+        // The start screen's inner tabs sit in the row at the top, beside the tabs.
+        val places = topPlaces(experience, startTab, canonicalScreen(experience, startTab.screen))
+        val startRoot = stacks.getValue(startTab.id).firstOrNull() as? DynamicDestination
+        val startExists = startRoot != null && experience.screen(startRoot.screenId) != null
+        val startController = remember(startRoot, startExists) {
+            startRoot?.takeIf { startExists }?.let { viewModel.screenRegistry.acquire(it.screenId, it.params) }
+        }
+        // Watched only while it is on screen: watching it keeps its lists loading.
+        val startSection = if (tab.id == startTab.id) {
+            startController?.snapshot?.collectAsStateWithLifecycle()?.value?.selectedTabId
+        } else {
+            null
+        }
+        val openPlace = places.firstOrNull { it.tab.id == tab.id && it.section == startSection }
+            ?: places.first { it.tab.id == tab.id }
+        val atFirstPlace = tab.id == startTab.id && openPlace.icon != null
+        val tabScroll = rememberScrollState()
+
+        fun goTo(place: TopPlace) {
+            val again = place.key == openPlace.key
+            stacks.getValue(place.tab.id).let { while (it.size > 1) it.removeAt(it.lastIndex) }
+            selectTab(place.tab)
+            place.section?.let { startController?.selectTab(it) }
+            // Like YouTube: the tab opens on its latest list, at the top.
+            viewModel.screenRegistry.find(canonicalScreen(experience, place.tab.screen))?.showLatest(alwaysScroll = again)
+        }
         val current = stack.lastOrNull()
         val onVideoScreen = current is VideoDestination
         val onShorts = current is ShortsDestination
@@ -346,6 +376,26 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
             )
         }
         val shellMenu: @Composable () -> Unit = { shellMenuFor(true) }
+
+        fun askAssistant(draft: String) {
+            assistantDraft = draft
+            assistantOpen = true
+        }
+
+        // On each tab's first screen; a page opened from there has a back arrow instead.
+        val tabRow: @Composable () -> Unit = {
+            ShellTabRow(
+                places = places,
+                selectedKey = openPlace.key,
+                labels = experience.navigation.labels,
+                onSelect = ::goTo,
+                onAdd = { askAssistant("Make a new feed of ") }.takeIf { preview == null },
+                scroll = tabScroll
+            )
+        }
+
+        // Back goes to the start of the row before it leaves the app.
+        BackHandler(enabled = stack.size == 1 && !atFirstPlace) { goTo(places.first { it.tab.id == startTab.id }) }
 
         LaunchedEffect(current) {
             current?.let { viewModel.onScreenOpened(it.screenId()) }
@@ -547,29 +597,13 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
         NotificationPermissionRequest()
         com.morphix.notify.NotificationsOffDialog(engine.experience ?: experience)
 
-        // Like X and YouTube: scrolling down slides the bottom bar away, scrolling up brings it back.
+        // Scrolling down slides the bars at the top away, scrolling up brings them back.
         val hideBarsOnScroll by remember { viewModel.settings.map { it.hideBarsOnScroll } }
             .collectAsStateWithLifecycle(initialValue = viewModel.settings.value.hideBarsOnScroll)
-        var barShown by remember { mutableStateOf(true) }
-        LaunchedEffect(tab.id, current, hideBarsOnScroll) { barShown = true }
-        val hideOnScroll by rememberUpdatedState(hideBarsOnScroll)
-        val barOnScroll = remember {
-            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-                override fun onPreScroll(
-                    available: androidx.compose.ui.geometry.Offset,
-                    source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
-                ): androidx.compose.ui.geometry.Offset {
-                    if (hideOnScroll && available.y < -BAR_SCROLL_SLOP) barShown = false
-                    if (available.y > BAR_SCROLL_SLOP) barShown = true
-                    return androidx.compose.ui.geometry.Offset.Zero
-                }
-            }
-        }
 
-        val bottomBar = !fullscreen && !onVideoScreen && !onShorts && !inPip && barShown
         // A suggestion waits at the root of the start tab, and is gone once the user has moved on.
         val suggestion by suggestions.offer.collectAsStateWithLifecycle()
-        val atStart = tab.id == startTab.id && stack.size == 1
+        val atStart = atFirstPlace && stack.size == 1
         val offered = suggestion?.takeIf { atStart && preview == null }
         var suggestionSeen by remember { mutableStateOf(false) }
         LaunchedEffect(offered != null, atStart, preview != null) {
@@ -580,17 +614,20 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
             }
         }
         val previewBar = preview != null && preview.key != ARRANGE_PREVIEW && !fullscreen && !onShorts && !inPip
+        val offerShown = offered != null && !fullscreen && !inPip
+        // What sits at the bottom keeps clear of the system's bar itself.
+        val bottomTaken = previewBar || offerShown
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackbar, if (bottomTaken) Modifier else Modifier.navigationBarsPadding()) },
             bottomBar = {
                 Column {
-                    offered?.takeIf { !fullscreen && !inPip }?.let { offer ->
+                    offered?.takeIf { offerShown }?.let { offer ->
                         SuggestionBar(
                             suggestion = offer,
                             onPreview = { suggestions.preview(offer) },
                             onDismiss = { suggestions.dismiss(offer) },
-                            modifier = if (bottomBar) Modifier else Modifier.navigationBarsPadding()
+                            modifier = if (previewBar) Modifier else Modifier.navigationBarsPadding()
                         )
                     }
                     if (previewBar) {
@@ -637,32 +674,9 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                         }
                                     }
                                 },
-                                // The bottom bar below it already keeps clear of the system's.
-                                modifier = if (bottomBar) Modifier else Modifier.navigationBarsPadding()
+                                modifier = Modifier.navigationBarsPadding()
                             )
                         }
-                    }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = bottomBar,
-                        enter = androidx.compose.animation.expandVertically(expandFrom = Alignment.Top),
-                        exit = androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Top)
-                    ) {
-                        ShellBottomBar(
-                            tabs = tabs,
-                            selectedId = tab.id,
-                            labels = experience.navigation.labels,
-                            onSelect = { item ->
-                                val again = tab.id == item.id
-                                if (again) {
-                                    while (stack.size > 1) stack.removeAt(stack.lastIndex)
-                                } else {
-                                    selectTab(item)
-                                }
-                                // Like YouTube: the tab opens on its latest list, at the top.
-                                viewModel.screenRegistry.find(canonicalScreen(experience, item.screen))
-                                    ?.showLatest(alwaysScroll = again)
-                            }
-                        )
                     }
                 }
             }
@@ -672,8 +686,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(contentPadding)
-                    .then(if (previewBar && !bottomBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
-                    .nestedScroll(barOnScroll)
+                    .then(if (bottomTaken) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.morphix.core.designsystem.component.LocalVideoLikes provides likes,
@@ -682,11 +695,13 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                 ) {
                     NavDisplay(
                         backStack = stack,
-                        onBack = {
-                            when {
-                                stack.size > 1 -> stack.removeAt(stack.lastIndex)
-                                tab != startTab -> goStart()
-                                else -> activity?.finish()
+                        onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) else activity?.finish() },
+                        // From tab to tab at once, so the row at the top does not blink; pages keep their fade.
+                        transitionSpec = {
+                            if (initialState.previousEntries.isEmpty() && targetState.previousEntries.isEmpty()) {
+                                androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                            } else {
+                                pageTransition(this)
                             }
                         },
                         entryDecorators = listOf(
@@ -700,13 +715,31 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                 val controller = remember(destination, exists) {
                                     viewModel.screenRegistry.acquire(destination.screenId, destination.params)
                                 }
+                                val atRoot = stack.firstOrNull() == destination
+                                val section = startSection.takeIf { atRoot }
+                                val ownFeed = remember(experience, destination, section) {
+                                    OwnFeeds.of(experience, destination.screenId, section)
+                                }
                                 DynamicScreen(
                                     controller = controller,
+                                    tabRow = tabRow.takeIf { atRoot },
+                                    // The start screen's are in the row already.
+                                    showInnerTabs = !(atRoot && tab.id == startTab.id),
+                                    header = ownFeed?.takeIf { preview == null }?.let { feed ->
+                                        {
+                                            OwnFeedActions(
+                                                feed = feed,
+                                                onChange = { askAssistant("Change the \"${feed.title}\" feed: ") },
+                                                onRename = { name -> viewModel.renameFeed(feed, name) },
+                                                onRemove = { viewModel.removeFeed(feed) }.takeIf { viewModel.canRemoveFeed(feed) }
+                                            )
+                                        }
+                                    },
                                     stateOwner = activity as? androidx.lifecycle.ViewModelStoreOwner,
                                     // Search has no search button of its own.
                                     topBarActions = { shellMenuFor(destination.screenId != SearchAndChannel.SEARCH) },
-                                    showBrand = stack.firstOrNull() == destination,
-                                    onBack = if (stack.firstOrNull() == destination) {
+                                    showBrand = atRoot,
+                                    onBack = if (atRoot) {
                                         null
                                     } else {
                                         { stack.removeAt(stack.lastIndex) }
@@ -721,51 +754,55 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                 )
                             }
                             entry<SearchDestination> {
-                                SearchScreen(
-                                    initialQuery = pendingSearch,
-                                    onInitialQueryConsumed = { pendingSearch = null },
-                                    onVideoClick = { videoId -> stack.openVideo(videoId) },
-                                    onChannelClick = { url -> stack.add(channelKey(experience, url)) },
-                                    // Search is this screen; its menu has no search button.
-                                    menu = { shellMenuFor(false) },
-                                    onBack = if (stack.size > 1) {
-                                        { stack.removeAt(stack.lastIndex) }
-                                    } else {
-                                        null
-                                    },
-                                    videoMenu = { videoId ->
-                                        com.morphix.core.designsystem.component.videoMenuEntries(
-                                            videoId = videoId,
-                                            onQueue = { id, next ->
-                                                viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
-                                            },
-                                            onAddToCollection = { id -> addToCollectionVideo = id },
-                                            likes = likes
-                                        )
-                                    }
-                                )
+                                NativeTab(tabRow.takeIf { stack.firstOrNull() == SearchDestination }) {
+                                    SearchScreen(
+                                        initialQuery = pendingSearch,
+                                        onInitialQueryConsumed = { pendingSearch = null },
+                                        onVideoClick = { videoId -> stack.openVideo(videoId) },
+                                        onChannelClick = { url -> stack.add(channelKey(experience, url)) },
+                                        // Search is this screen; its menu has no search button.
+                                        menu = { shellMenuFor(false) },
+                                        onBack = if (stack.size > 1) {
+                                            { stack.removeAt(stack.lastIndex) }
+                                        } else {
+                                            null
+                                        },
+                                        videoMenu = { videoId ->
+                                            com.morphix.core.designsystem.component.videoMenuEntries(
+                                                videoId = videoId,
+                                                onQueue = { id, next ->
+                                                    viewModel.perform(if (next) Action.QueuePlayNext(id) else Action.QueueAdd(id))
+                                                },
+                                                onAddToCollection = { id -> addToCollectionVideo = id },
+                                                likes = likes
+                                            )
+                                        }
+                                    )
+                                }
                             }
                             entry<SettingsDestination> {
-                                SettingsScreen(
-                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                    onOpenDebug = if (BuildConfig.DEBUG_SCREENS) {
-                                        { stack.add(DebugDestination) }
-                                    } else {
-                                        null
-                                    },
-                                    onOpenExperienceDebug = if (BuildConfig.DEBUG_SCREENS) {
-                                        { stack.add(ExperienceDebugDestination) }
-                                    } else {
-                                        null
-                                    },
-                                    menu = shellMenu,
-                                    onOpenWorkflowRuns = { stack.add(WorkflowRunsDestination) },
-                                    onOpenDownloads = { stack.add(DownloadsDestination) },
-                                    onOpenAssistantModel = {
-                                        assistantModel = true
-                                        assistantOpen = true
-                                    }
-                                )
+                                NativeTab(tabRow.takeIf { stack.firstOrNull() == SettingsDestination }) {
+                                    SettingsScreen(
+                                        onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                        onOpenDebug = if (BuildConfig.DEBUG_SCREENS) {
+                                            { stack.add(DebugDestination) }
+                                        } else {
+                                            null
+                                        },
+                                        onOpenExperienceDebug = if (BuildConfig.DEBUG_SCREENS) {
+                                            { stack.add(ExperienceDebugDestination) }
+                                        } else {
+                                            null
+                                        },
+                                        menu = shellMenu,
+                                        onOpenWorkflowRuns = { stack.add(WorkflowRunsDestination) },
+                                        onOpenDownloads = { stack.add(DownloadsDestination) },
+                                        onOpenAssistantModel = {
+                                            assistantModel = true
+                                            assistantOpen = true
+                                        }
+                                    )
+                                }
                             }
                             entry<WorkflowRunsDestination> {
                                 WorkflowRunsScreen(
@@ -875,7 +912,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                         }
                     )
                 }
-                // YouTube-style mini player: the video itself, floating above the bottom bar.
+                // YouTube-style mini player: the video itself, floating over the page.
                 if (playback.hasVideo && !onVideoScreen && !onShorts && !fullscreen && !inPip) {
                     FloatingMiniPlayer(
                         player = player,
@@ -883,7 +920,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                         onExpand = { playback.videoId?.let { stack.openVideo(it) } },
                         onPlayPause = viewModel::togglePlayPause,
                         onClose = viewModel::stopPlayback,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().navigationBarsPadding()
                     )
                 }
             }
@@ -1079,8 +1116,20 @@ internal fun MutableList<NavKey>.dropMissingScreens(experience: Experience) {
     }
 }
 
-/** Scroll distance (px per frame) that counts as a deliberate scroll for hiding the bottom bar. */
-private const val BAR_SCROLL_SLOP = 6f
+private val pageTransition = defaultTransitionSpec<NavKey>()
+
+/**
+ * A native screen used as a tab: the row of tabs above it, clear of the status bar. Whether there is
+ * a row must not change while the screen is on its stack, or it would start over.
+ */
+@Composable
+private fun NativeTab(tabRow: (@Composable () -> Unit)?, content: @Composable () -> Unit) {
+    if (tabRow == null) return content()
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
+        tabRow()
+        Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) { content() }
+    }
+}
 
 /**
  * Opens a video as the only video page on this tab. Any earlier video page goes, with everything

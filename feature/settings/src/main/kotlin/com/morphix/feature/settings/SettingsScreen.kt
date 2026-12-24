@@ -435,7 +435,7 @@ internal fun SettingsContent(
             )
             SwitchRow(
                 title = "Hide bars while scrolling",
-                subtitle = "Scrolling down hides the top and bottom bars; scrolling up brings them back",
+                subtitle = "Scrolling down hides the title and tabs at the top; scrolling up brings them back",
                 checked = settings.hideBarsOnScroll,
                 onCheckedChange = onHideBarsOnScroll
             )

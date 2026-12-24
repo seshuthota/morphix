@@ -756,4 +756,36 @@ class RendererTest {
         val pill = compose.onNodeWithTag("new-items").getUnclippedBoundsInRoot()
         assertTrue("pill at ${pill.top}, tabs end at ${tab.bottom}", pill.top >= tab.bottom)
     }
+
+    @Test
+    fun `under the app's row a start screen has no second row of tabs, and a header scrolls with its list`() {
+        val screen = Screen(
+            "s",
+            "S",
+            container(
+                "tabs",
+                ContainerKind.Tabs,
+                container("one", ContainerKind.Section, list("l")).copy(title = "One"),
+                container("two", ContainerKind.Section, list("m")).copy(title = "Two"),
+            ),
+        )
+        compose.setContent {
+            MorphixTheme {
+                ScreenContent(
+                    ScreenSnapshot(loaded = true, screen = screen, sources = mapOf("l" to data("a", "b"))),
+                    RenderActions(),
+                    {},
+                    {},
+                    tabRow = { androidx.compose.material3.Text("The app's tabs") },
+                    showInnerTabs = false,
+                    header = { androidx.compose.material3.Text("Change feed") },
+                )
+            }
+        }
+        compose.onNodeWithTag("tab:one").assertDoesNotExist()
+        val row = compose.onNodeWithText("The app's tabs").getUnclippedBoundsInRoot()
+        val header = compose.onNodeWithText("Change feed").getUnclippedBoundsInRoot()
+        assertTrue("row ends at ${row.bottom}, header at ${header.top}", header.top >= row.bottom)
+        compose.onNodeWithTag("screen-grid").assertIsDisplayed()
+    }
 }

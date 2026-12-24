@@ -255,7 +255,7 @@ fun VideoScreen(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val navBottomPx = androidx.compose.foundation.layout.WindowInsets.Companion.navigationBars.getBottom(density)
     val statusTopPx = androidx.compose.foundation.layout.WindowInsets.Companion.statusBars.getTop(density)
-    // Where the mini player sits: bottom-right, above the bottom bar, half the width (max 280dp).
+    // Where the mini player sits: bottom-right, above the system's bar, half the width (max 280dp).
     val atTop = MiniPlayerPlacement.atTop
     val onLeft = MiniPlayerPlacement.onLeft
     val target = remember(pageSize, navBottomPx, statusTopPx, density, atTop, onLeft) {
@@ -268,7 +268,7 @@ fun VideoScreen(
             val y = if (atTop) {
                 12.dp.toPx()
             } else {
-                pageSize.height - navBottomPx - 52.dp.toPx() - 12.dp.toPx() - miniHeight - statusTopPx
+                pageSize.height - navBottomPx - 12.dp.toPx() - miniHeight - statusTopPx
             }
             MinimizeTarget(scale, x, y.coerceAtLeast(1f))
         }

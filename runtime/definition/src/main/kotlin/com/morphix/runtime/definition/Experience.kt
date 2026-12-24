@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** The schema version this build writes. Older versions migrate (see [ExperienceMigrations]). */
-const val SCHEMA_VERSION: Int = 5
+const val SCHEMA_VERSION: Int = 6
 
 /**
  * Contract 2 (plan §4): the one document that decides what the dynamic part of the app is.
@@ -233,7 +233,7 @@ enum class TabIcon {
 @Serializable
 data class NavTab(val id: String, val screen: String, val label: String, val icon: TabIcon = TabIcon.Home)
 
-/** When the bottom bar shows a tab's text label. */
+/** What a tab in the row at the top shows: its name, its icon and the name once selected, or its icon alone. */
 @Serializable
 enum class NavLabels {
     @SerialName("always")

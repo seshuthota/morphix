@@ -20,9 +20,9 @@ undo and full version history.
  ├───────────────────────────────────────────────────────────────┤
  │ 2. Experience      (runtime/definition, runtime/engine,       │
  │    runtime         runtime/ui)              pure Kotlin/JVM*  │
- │    Schema v5 definition: screens, components, queries, theme, │
+ │    Schema v6 definition: screens, components, queries, theme, │
  │    workflows. Validate → patch → new version; undo, reset,    │
- │    migrations v1→v5; a Compose renderer draws every screen.   │
+ │    migrations v1→v6; a Compose renderer draws every screen.   │
  ├───────────────────────────────────────────────────────────────┤
  │ 1. Capabilities    (core/api, core/kernel)                    │
  │    MorphixCore: every query, action and event is a typed      │
@@ -153,7 +153,7 @@ Compose screen tests (device/emulator):
 
 | Module | Responsibility |
 |---|---|
-| `app` | Hilt application, MainActivity, Nav3 host (one back stack per definition tab, pushed screens with params), bottom nav and theme from the definition, shell overflow menu (Settings/Undo/Version history/Reset), native Version history, Workflow runs and Add-to-collection sheet (with type picker), app-scoped `WorkflowRuntime`, Undo snackbar, mini player, deep links, foreground `UiCommand`/event shell, debug-only capability and experience screens |
+| `app` | Hilt application, MainActivity, Nav3 host (one back stack per definition tab, pushed screens with params), the row of tabs at the top and theme from the definition, shell overflow menu (Settings/Undo/Version history/Reset), native Version history, Workflow runs and Add-to-collection sheet (with type picker), app-scoped `WorkflowRuntime`, Undo snackbar, mini player, deep links, foreground `UiCommand`/event shell, debug-only capability and experience screens |
 | `core/model` | Pure Kotlin domain models, paging, settings, playback state, `SourceError` |
 | `core/api` ★ | Contract 1: `MorphixCore`, typed `Query`/`Row`/`Action`/`AppEvent`, `CapabilityCatalog`, `QueryValidator`; pure Kotlin/JVM |
 | `core/kernel` | Implements `MorphixCore` over Room, `VideoSource` and `PlaybackController`; app-scoped history recording, autoplay, events and remote page cursors |

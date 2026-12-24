@@ -67,8 +67,8 @@ Keep to switch, one Undo back. A layout is the whole definition; collection type
 (`layoutOnto`). They live in `saved_layouts.json` (at most 15), which the backup includes. The Assistant cannot save or
 switch layouts yet: its prompt is at its size limit. Unit and UI tests and a rendered picture; not on a device.
 
-**Suggestions on the start screen.** With usage suggestions on (Settings, off by default), one is offered above the
-bottom bar with Preview and Not now; leaving the screen puts it away until the next start. Settings still lists them
+**Suggestions on the start screen.** With usage suggestions on (Settings, off by default), one is offered at the
+bottom with Preview and Not now; leaving the screen puts it away until the next start. Settings still lists them
 all. Unit tests only.
 - The Assistant's prompt says each thing once: the actions `propose_changes` runs are listed there only
   (`PROPOSED_ACTIONS`, checked against the lists that run them). Limit for prompt plus tools: 9,100 characters, was 9,500.
@@ -102,7 +102,15 @@ why it matters and how many lessons are done. No video twice, none it was not sh
   works out what goes, what comes and one `collection.arrange` for order, topics and reasons. Watched lessons stay watched.
   The prompt names the paths, only when there are any: without that, "the derivatives video is boring" was looked for in the
   history. A second change in one request replaces the first. Live runs read by hand; not checked on a device.
-- Not done: a path needs a free place in the bottom bar (five at most).
+
+**Tabs at the top.** The bottom bar is gone. One row under the title holds the tabs by name and scrolls sideways
+(`ShellTabRow`), up to 12 of them, so paths and feeds have room. The start screen's inner tabs (Music, Live, Gaming)
+follow in the same row (`topPlaces`); other screens show theirs as chips. Pages opened from a tab have the back arrow and
+no row. Back goes to Home before it leaves the app. The row slides away with the title ("Hide bars while scrolling").
+- "+" at the start of the row opens the Assistant on "Make a new feed of". A feed made that way has Change feed, Rename
+  and Remove at its top (`OwnFeeds`): Rename and Remove are saved as versions with Undo, Change opens the Assistant.
+- Schema 6: saved layouts had `labels: never` for the bar of icons, which would leave bare icons at the top; it is dropped.
+- Lists run on behind the system's bar. Unit and Compose tests only: not checked on a device.
 
 **Feeds about a subject.** "The latest AI research" used to be one search phrase over one source. Read by hand, such feeds
 held headlines, spam with 1 to 60 views, and for "good indie dev channels" nothing at all, because the `feed` source has

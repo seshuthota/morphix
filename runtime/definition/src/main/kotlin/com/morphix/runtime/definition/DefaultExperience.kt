@@ -92,7 +92,7 @@ fun stockTheme(): ThemeSpec = ThemeSpec(
  * "Continue watching", "For you" (related to recent history), "Trending" and the subscriptions
  * "Latest" feed, so a fresh install with no subscriptions still has something to watch; Music,
  * Live and Gaming are trending-category feeds. Library has history (each row removable), subscriptions and collections
- * (collections open a per-collection screen). Tabs are Home/Search/Library. Shorts stay visible
+ * (collections open a per-collection screen). Tabs are Home/Subscriptions/Library. Shorts stay visible
  * until the user hides them.
  */
 fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenSpec = VideoScreenSpec()): Experience = Experience(
@@ -104,8 +104,7 @@ fun defaultExperience(theme: ThemeSpec = stockTheme(), videoScreen: VideoScreenS
             NavTab(DefaultIds.TAB_SUBSCRIPTIONS, DefaultIds.SUBSCRIPTIONS, "Subscriptions", TabIcon.Subscriptions),
             NavTab(DefaultIds.TAB_LIBRARY, DefaultIds.LIBRARY, "Library", TabIcon.Library)
         ),
-        startScreen = DefaultIds.HOME,
-        labels = NavLabels.Never
+        startScreen = DefaultIds.HOME
     ),
     contentRules = ContentRules(),
     workflows = listOf(defaultAutoplayWorkflow(), defaultRelatedAutoplayWorkflow()),

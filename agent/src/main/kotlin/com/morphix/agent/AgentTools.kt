@@ -222,9 +222,9 @@ class AgentTools(
     }
 
     /**
-     * The layout in one or two lines, sent with every request: the bottom tabs and each screen's
-     * inner tabs. Without it a model read "a tab on Library" as a new bottom-bar screen, and it
-     * cannot tell a bottom tab from a tab inside a screen without a read it often skips.
+     * The layout in one or two lines, sent with every request: the tabs and each screen's
+     * inner tabs. Without it a model read "a tab on Library" as a new screen, and it
+     * cannot tell a tab from a tab inside a screen without a read it often skips.
      */
     fun layoutPrompt(): String? {
         val experience = currentExperience() ?: return null
@@ -237,9 +237,9 @@ class AgentTools(
             }
             "${screen.id} \"${screen.title}\"$inner"
         }
-        return "The layout now. Bottom tabs: " +
+        return "The layout now. Tabs, in a scrolling row at the top (Home's inner tabs follow in the same row): " +
             experience.navigation.tabs.joinToString { "${it.label} → ${it.screen}" } + ". Screens: $screens. " +
-            "\"A tab on <screen>\" means a new inner tab (a section in that tabs container); a bottom tab is add_tab."
+            "\"A tab on <screen>\" means a new inner tab (a section in that tabs container); a tab of its own is add_tab."
     }
 
     private val baseSpecs: List<ToolSpec> = listOf(

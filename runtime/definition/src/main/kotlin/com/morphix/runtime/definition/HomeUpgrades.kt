@@ -175,7 +175,7 @@ object HomeUpgrades {
 
     /**
      * Removes the demo Tutorials and Learning-tracks screens and their data sources when nothing
-     * reaches them: no bottom-bar tab and no navigation from a screen that stays. A demo screen the
+     * reaches them: no tab and no navigation from a screen that stays. A demo screen the
      * user still opens from a tab is kept, with whatever it links to. Null when there is nothing to
      * remove.
      */

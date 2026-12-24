@@ -7,6 +7,7 @@ import com.morphix.runtime.definition.ExperienceCodec
 import com.morphix.runtime.definition.Patch
 import com.morphix.runtime.definition.PatchOp
 import com.morphix.runtime.definition.PatchResult
+import com.morphix.runtime.definition.SCHEMA_VERSION
 import com.morphix.runtime.definition.StoredVersion
 import com.morphix.runtime.definition.ThemeMode
 import com.morphix.runtime.definition.ThemeSpec
@@ -166,7 +167,15 @@ class DefinitionEngineTest {
         store.commit(StoredVersion("good", null, good, VersionSource.Manual, "good", null, 1))
         store.commit(StoredVersion("bad1", "good", "{broken", VersionSource.Agent, "bad", null, 2))
         store.commit(
-            StoredVersion("bad2", "bad1", good.replace("\"schemaVersion\":5", "\"schemaVersion\":9"), VersionSource.Agent, "bad", null, 3)
+            StoredVersion(
+                "bad2",
+                "bad1",
+                good.replace("\"schemaVersion\":$SCHEMA_VERSION", "\"schemaVersion\":9"),
+                VersionSource.Agent,
+                "bad",
+                null,
+                3
+            )
         )
 
         val report = assertIs<LoadReport.FellBack>(engine.start())
@@ -180,7 +189,7 @@ class DefinitionEngineTest {
 
     @Test
     fun `a broken head over an older schema ancestor is still reported as a fallback`() = runTest {
-        val old = ExperienceCodec.encode(defaultExperience()).replace("\"schemaVersion\":5", "\"schemaVersion\":4")
+        val old = ExperienceCodec.encode(defaultExperience()).replace("\"schemaVersion\":$SCHEMA_VERSION", "\"schemaVersion\":4")
         store.commit(StoredVersion("old", null, old, VersionSource.Manual, "old", null, 7))
         store.commit(StoredVersion("bad", "old", "{broken", VersionSource.Agent, "bad", null, 8))
 
@@ -253,7 +262,7 @@ class DefinitionEngineTest {
         assertEquals(1, report.fromVersion)
         assertEquals("old", report.previousId)
         assertEquals("old", store.head()!!.parentId)
-        assertEquals("Upgrade to schema 5", store.head()!!.summary)
+        assertEquals("Upgrade to schema 6", store.head()!!.summary)
         assertEquals(1.5f, engine.current!!.videoScreen.player.defaultSpeed)
         assertEquals(2, store.commits)
 

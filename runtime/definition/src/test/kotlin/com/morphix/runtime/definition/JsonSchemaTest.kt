@@ -140,7 +140,9 @@ class JsonSchemaTest {
         )
         assertTrue(MiniSchema(schema).validate(bad).isNotEmpty())
         val extra = Json.parseToJsonElement(
-            ExperienceCodec.encode(defaultExperience()).replace("\"schemaVersion\":5", "\"schemaVersion\":5,\"agents\":[]"),
+            ExperienceCodec.encode(
+                defaultExperience()
+            ).replace("\"schemaVersion\":$SCHEMA_VERSION", "\"schemaVersion\":$SCHEMA_VERSION,\"agents\":[]"),
         )
         assertTrue(MiniSchema(schema).validate(extra).isNotEmpty())
     }
