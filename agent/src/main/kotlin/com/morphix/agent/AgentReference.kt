@@ -54,7 +54,7 @@ internal object AgentReference {
                 "\"hold\":\"day\" keeps the first result until 4 in the morning, so three picks a day is " +
                 "{\"source\":\"recommended\",\"limit\":3,\"hold\":\"day\"}. " +
                 "A folder of channels is a collection filled with collection.addChannels, which its own screen shows; new videos of its " +
-                "channels anywhere else: {\"source\":\"feed\",\"filters\":{\"channelInCollection\":\"tech\"}}.\n" +
+                "channels anywhere else, if followed: {\"source\":\"feed\",\"filters\":{\"channelInCollection\":\"tech\"}}.\n" +
                 "Chapters: {\"source\":\"chapters\",\"params\":{\"videoId\":\"user.nowPlaying\"}}.\n" +
                 "How much was watched: {\"source\":\"watchDays\",\"params\":{\"period\":\"week\"}} for Stat measure watchTime or " +
                 "streak and for DayBars; with filters (inCollection, titleContainsAny) only videos that match count. Top channels: " +
@@ -170,6 +170,7 @@ internal object AgentReference {
           only this subject: "rust" alone also finds the game. Sections, in screen order:
           ${SpaceBlock.menu()}.
           Add other ops after it in the same or a later call to change any piece.
+        - add_feed  a feed about a subject, new or changed: read get_capabilities(feed) first
         - add_path  a learning path, topics in order with videos for each: call find_lessons first, it explains the op
         Layout
         - add_screen {"screen":{"id","title","root":<container>}}  a screen's root is a container
@@ -224,6 +225,18 @@ internal object AgentReference {
 
     /** Feed rules and live values, apart from [PATCH] so only a request about a feed pays for them. */
     val FEED: String = """
+        A feed about a subject ("latest AI research", "a Formula 1 feed"), new or changed, is ONE op:
+        - add_feed {"feed":{"id":"rust","title":"Rust programming","label":"Rust","icon":"explore",
+          "searches":["rust programming language","rust language news","rust async tokio"],"channels":["<id or name>"],
+          "uploaded":"month","filters"?:{...},"place"?:"tab|home"}}  makes its data source, list and place:
+          tab is the bottom bar (default), home the row at the top of Home. For a feed made this way before, the same id changes what it finds.
+        - searches: 3-5 different sides of the subject, in words its own videos use ("new AI paper explained", not "AI
+          research", which finds headlines). Each names the subject alone: "rust" is also a game.
+        - channels: followed or not, only ones that keep to the subject. uploaded: week for news, month (default), year
+          for slow subjects; older ones fill in. Add no filter the user did not ask for. An age they set ("nothing older than a week"): filters {"uploadedWithinDays":7}.
+        - First look once: preview_query {"query":{"source":"topic","params":{"searches":"a|b|c","channels":"x|y"}},"sample":15}.
+          If titles are off the subject, change those searches; add the channels that fit best. Then add_feed with the summary.
+          No Shorts are in it. The feed source holds followed channels only.
         Rules set how much of For you something takes; they hide nothing. "No", "hide" and "only" are filters or
         content rules instead.
         - tune_feed {"name":"${DefaultIds.FOR_YOU_SOURCE}","rules":[<rule>],"remove"?:["<rule id>"]}  adds or replaces rules by id and
@@ -235,6 +248,9 @@ internal object AgentReference {
           search the first), channels ["<name>"], channelSet, durationMinSec, durationMaxSec, uploadedWithinDays.
         - "from":{"source":"trending","params":{"category":"music"}} (or search with "text") adds videos from there:
           {"id":"music","from":{"source":"trending","params":{"category":"music"}},"every":6}
+        - For more of a subject give "from" the topic source, and in about only words that mean nothing else:
+          {"id":"more_rust","match":{"about":["rust programming","rustlang"]},"amount":"more",
+          "from":{"source":"topic","params":{"searches":"rust programming language|rust language project"}}}
         - The result says how many of the first videos match. Name that share in the summary, not more.
         Lists that follow the user by themselves; never copy ids or channel names from their history:
         - filters {"channelSet":"mostWatched|neverWatched|subscribed"} on any video source, so long videos from the

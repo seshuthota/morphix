@@ -121,6 +121,15 @@ object EvalCases {
             Row.Video("rust1", "https://youtube.com/watch?v=rust1", "Rust ownership", channelId = "uc-rust", channelName = "Rusty"),
             Row.Video("rust2", "https://youtube.com/watch?v=rust2", "Rust borrowing", channelId = "uc-rust", channelName = "Rusty"),
         ),
+        Sources.TOPIC to (1..12).map {
+            Row.Video(
+                "topic$it",
+                "https://youtube.com/watch?v=topic$it",
+                "New paper explained $it",
+                channelName = "Paper Club",
+                viewCount = 9_000
+            )
+        },
         Sources.SEARCH to (1..6).map {
             Row.Video(
                 "chess$it",
@@ -1062,6 +1071,15 @@ object EvalCases {
                 }) != null
             },
             start = demo2,
+            scripted = false,
+        ),
+        EvalCase(
+            "topic feed",
+            DemoFamily.Create,
+            "Create a separate feed for the latest AI research",
+            changes { e ->
+                e.dataSources.values.any { it.source == Sources.TOPIC } && e.navigation.tabs.size > defaultExperience().navigation.tabs.size
+            },
             scripted = false,
         ),
         EvalCase(

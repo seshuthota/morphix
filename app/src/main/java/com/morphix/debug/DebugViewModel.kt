@@ -180,6 +180,9 @@ class DebugViewModel @Inject constructor(
             Sources.SEARCH ->
                 """{"source":"search","params":{"text":"kotlin","kind":"videos"},"limit":20}"""
 
+            Sources.TOPIC ->
+                """{"source":"topic","params":{"searches":"rust programming|rust language news"},"limit":20}"""
+
             Sources.CHANNEL_VIDEOS ->
                 """{"source":"channelVideos","params":{"channel":"https://www.youtube.com/@NewPipe"},"limit":20}"""
 

@@ -22,6 +22,7 @@ import com.morphix.core.model.PlaylistSummary
 import com.morphix.core.model.SearchFilter
 import com.morphix.core.model.SearchResultItem
 import com.morphix.core.model.SourceError
+import com.morphix.core.model.SourceException
 import com.morphix.core.model.StreamDetails
 import com.morphix.core.model.TitleStyle
 import com.morphix.core.model.VideoItem
@@ -72,6 +73,7 @@ internal class RemoteQueryRunner(
     capacity: Int = CURSOR_CAPACITY
 ) {
     private val cursors = CursorCache(capacity)
+    private val lists = VideoLists(videoSource) { subscriptions?.subscriptions?.first().orEmpty() }
     private val seen = object : LinkedHashMap<String, VideoItem>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VideoItem>?): Boolean = size > SEEN_CAPACITY
     }
@@ -339,6 +341,15 @@ internal class RemoteQueryRunner(
 
         Sources.TRENDING -> PagedRemotePager(videoSource.trending(query.params["category"])) { RemoteItem.Video(it) }
 
+        Sources.TOPIC -> {
+            val feedback = feedbackRepository?.feedback?.first() ?: RecommendationFeedback()
+            val found = lists.topic(query.params, query.filters.uploadedWithinDays, System.currentTimeMillis(), TOPIC_AGE_MS)
+                ?: throw SourceException(SourceError.Network)
+            SingleRemotePager(
+                found.filter { it.id !in feedback.notInterested && it.channelId !in feedback.hiddenChannels }.map { RemoteItem.Video(it) }
+            )
+        }
+
         Sources.RECOMMENDED -> recommended(query).let { list ->
             SingleRemotePager(list.videos.map { RemoteItem.Video(it.item, it.reason) }, list.rules)
         }
@@ -595,6 +606,9 @@ internal class RemoteQueryRunner(
     private companion object {
         const val CURSOR_CAPACITY = 32
         const val SEEN_CAPACITY = 500
+
+        /** How old the lists of a topic feed may be when it is opened or pulled. */
+        const val TOPIC_AGE_MS = 20 * 60 * 1000L
         const val MAX_PROVIDER_PAGES = 3
         const val DAY_MS = 24 * 60 * 60 * 1000L
         const val RECOMMENDED_SEEDS = 3

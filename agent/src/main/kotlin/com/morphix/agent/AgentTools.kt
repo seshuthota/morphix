@@ -694,7 +694,7 @@ class AgentTools(
         val sampleRows = ((sample as? JsonPrimitive)?.content?.toIntOrNull() ?: SAMPLE_ROWS).coerceIn(1, MAX_SAMPLE_ROWS)
         val element = argument.asObject()
             ?: return error("invalid_query", "query must be an object.", "Pass {\"source\": \"feed\", ...}.")
-        val query = runCatching { LenientJson.decodeFromJsonElement(Query.serializer(), element) }
+        val query = runCatching { LenientJson.decodeFromJsonElement(Query.serializer(), listsJoined(element)) }
             .getOrElse {
                 return error(
                     "invalid_query",
@@ -757,6 +757,21 @@ class AgentTools(
         }
     }
 
+    /** A topic's searches and channels are one string each; models also write them as arrays. */
+    private fun listsJoined(query: JsonObject): JsonObject {
+        val params = query["params"] as? JsonObject ?: return query
+        if (params.values.none { it is JsonArray }) return query
+        return JsonObject(
+            query + (
+                "params" to JsonObject(
+                    params.mapValues { (_, v) ->
+                        if (v is JsonArray) JsonPrimitive(FeedBlock.joined(v)) else v
+                    }
+                )
+                )
+        )
+    }
+
     /** What tells a short, new or already watched video from the others. */
     private fun describe(video: Row.Video): Map<String, JsonPrimitive> = buildMap {
         video.durationSec?.takeIf { it > 0 }?.let { put("lengthMin", JsonPrimitive((it + 30) / 60)) }
@@ -782,7 +797,7 @@ class AgentTools(
 
     /** The query's first new result: not the list kept from last time, which knows nothing of new rules. */
     private suspend fun built(query: Query): QueryState? =
-        withTimeoutOrNull(if (query.source == Sources.RECOMMENDED) queryTimeoutMs * FEED_TIMEOUT_FACTOR else queryTimeoutMs) {
+        withTimeoutOrNull(if (query.source in MIXED_SOURCES) queryTimeoutMs * FEED_TIMEOUT_FACTOR else queryTimeoutMs) {
             core.observe(query).first { (it is QueryState.Data && !it.saved) || it is QueryState.Failed }
         }
 
@@ -793,6 +808,20 @@ class AgentTools(
                 val query = after.query(name, emptyMap()) ?: return@mapNotNull null
                 (built(query) as? QueryState.Data)?.let { name to it.rules }
             }.toMap()
+
+    /** New or changed topic feeds that hardly find anything: the card would promise a feed and show an empty one. */
+    private suspend fun bareTopics(before: Experience, after: Experience): List<DefinitionError> =
+        after.dataSources.filter { (name, spec) -> spec.source == Sources.TOPIC && before.dataSources[name] != spec }.keys
+            .mapNotNull { name ->
+                val count = after.query(name, emptyMap())?.let { built(it) as? QueryState.Data }?.rows?.size ?: return@mapNotNull null
+                if (count >= MIN_TOPIC_ROWS) return@mapNotNull null
+                DefinitionError(
+                    "feed_nearly_empty",
+                    "dataSources.$name",
+                    "The feed finds only $count videos now.",
+                    "Use broader searches, drop title filters, or allow a longer \"uploaded\" unless the user set the age.",
+                )
+            }
 
     /** A rule for more of something that finds nothing would change nothing while the card promises it. */
     private fun emptyRules(name: String, after: Experience, reports: List<RuleReport>): List<DefinitionError> {
@@ -926,6 +955,8 @@ class AgentTools(
             ruleReports = tunedFeeds(base, preview)
             val empty = ruleReports.flatMap { (name, reports) -> emptyRules(name, preview, reports) }
             if (empty.isNotEmpty()) return rejected(errors(empty))
+            val bare = bareTopics(base, preview)
+            if (bare.isNotEmpty()) return rejected(errors(bare))
             val unmatched = unmatchedVideos(base, preview)
             // A card ends the turn, so the model hears of it before the card, once.
             if (unmatched.isNotEmpty() && summary != null) return rejected(errors(unmatched))
@@ -1172,7 +1203,7 @@ class AgentTools(
         val actions: List<JsonObject>,
         val sections: List<SpaceBlock.Section>,
         val problems: List<DefinitionError>,
-        /** False when the call had neither add_space nor add_path. */
+        /** False when the call had none of [BLOCK_OPS]. */
         val expanded: Boolean = true,
     )
 
@@ -1195,6 +1226,12 @@ class AgentTools(
                     ops += it.ops
                     actions += it.actions
                 }
+                return@forEachIndexed
+            }
+            if (op?.text("op") == FeedBlock.OP) {
+                val (feed, errors) = FeedBlock.expand(op, index, base)
+                problems += errors
+                ops += feed.orEmpty()
                 return@forEachIndexed
             }
             if (op?.text("op") != SpaceBlock.OP) {
@@ -2360,7 +2397,9 @@ class AgentTools(
         const val LIST_USER_DATA = "list_user_data"
         const val PREVIEW_QUERY = "preview_query"
 
-        /** For you is built from many lists; it may take longer than one query. */
+        /** Built from many lists, so they may take longer than one query. */
+        private val MIXED_SOURCES = setOf(Sources.RECOMMENDED, Sources.TOPIC)
+        private const val MIN_TOPIC_ROWS = 5
         private const val FEED_TIMEOUT_FACTOR = 3
         const val PROPOSE_CHANGES = "propose_changes"
         const val FIND_LESSONS = "find_lessons"
@@ -2400,8 +2439,8 @@ class AgentTools(
             WorkflowSettingsKeys.CAPTIONS_ENABLED to listOf("caption", "subtitle"),
         )
 
-        /** Ops the app writes out as many: a whole space or learning path. */
-        private val BLOCK_OPS = setOf(SpaceBlock.OP, PathBlock.OP)
+        /** Ops the app writes out as many: a whole space, learning path or feed. */
+        private val BLOCK_OPS = setOf(SpaceBlock.OP, PathBlock.OP, FeedBlock.OP)
 
         /** Neither Shorts, streams nor trailers teach a topic. */
         private val LESSON_FILTERS = VideoFilters(durationMinSec = 180, isShort = false, isLive = false)
@@ -2495,7 +2534,7 @@ class AgentTools(
             "set_mode", "remove_mode",
         )
 
-        private val LenientJson = Json(MorphixJson) { ignoreUnknownKeys = true }
+        val LenientJson = Json(MorphixJson) { ignoreUnknownKeys = true }
 
         private fun arrayOfObjects(): JsonObject = buildJsonObject {
             put("type", "array")

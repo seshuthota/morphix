@@ -240,6 +240,19 @@ private fun defaultSources(): List<SourceCapability> = listOf(
             "long over 20) and params.order (relevance, views). Filters apply to videos. Post-filtered page by page; up to 50 rows per page; no sort.",
     ),
     SourceCapability(
+        name = Sources.TOPIC,
+        kind = SourceKind.Remote,
+        rowTypes = listOf(RowType.Video),
+        optionalParams = listOf(TopicParams.SEARCHES, TopicParams.CHANNELS, TopicParams.UPLOADED),
+        filters = remoteVideoFilters(includeUploadedWithinDays = true),
+        maxLimit = 50,
+        description = "A feed about one subject, newest first: several searches and channels (followed or not) in one list, " +
+            "without repeats or videos hardly anyone watched. params.searches: 1-${TopicParams.MAX_SEARCHES} phrases with | between, " +
+            "params.channels: up to ${TopicParams.MAX_CHANNELS} ids or names with | between, at least one of the two. " +
+            "params.uploaded (today, week, month (default), year, any): older videos fill in only when there are few; " +
+            "filters.uploadedWithinDays is a strict limit. No sort.",
+    ),
+    SourceCapability(
         name = Sources.CHANNEL_VIDEOS,
         kind = SourceKind.Remote,
         rowTypes = listOf(RowType.Video, RowType.Playlist),

@@ -294,6 +294,17 @@ A collection can hold channels, videos or both. Its channels do not count as ite
 - `collection.changed` reports `channelAdded` and `channelRemoved`.
 - A layout from before this gets the two lists from Settings, "Channel folders".
 
+### A feed about a subject
+
+The `topic` source makes one list from several searches and channels: `searches` (1-5 phrases) and `channels`
+(up to 10 ids, URLs or names, followed or not), each one string with `|` between the entries, at least one of
+the two. Newest day first, no repeats, no videos hardly anyone watched while there are others, at most three of
+one channel before the rest. `uploaded` (today \| week \| month (default) \| year \| any) says how recent; with
+few videos the next longer period fills in. `filters.uploadedWithinDays` is a strict limit. "Not interested" and
+"Don't recommend channel" apply. A For you rule may take its videos `from` it.
+
+The `feed` source holds the channels the user follows only.
+
 ### Watch time
 
 The `watchDays` and `watchedChannels` sources and `history` take `period` today \| week \| month \| year

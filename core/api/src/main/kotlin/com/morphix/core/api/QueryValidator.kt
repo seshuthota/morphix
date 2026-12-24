@@ -152,6 +152,12 @@ object QueryValidator {
             }
         }
 
+        if (source.name == Sources.TOPIC) {
+            TopicParams.problems(query.params).forEach { (param, message, hint) ->
+                errors += error(QueryErrorCodes.INVALID_PARAM, "params.$param", message, hint)
+            }
+        }
+
         if (source.name == Sources.CHANNEL_VIDEOS && ChannelTab.of(query.params["tab"]) == null) {
             errors += error(
                 QueryErrorCodes.INVALID_PARAM,

@@ -99,6 +99,22 @@ why it matters and how many lessons are done. No video twice, none it was not sh
   with the field's own terms. A second run of that request starts with transformers and GPUs. Not checked on a device.
 - Not done: a path needs a free place in the bottom bar (five at most).
 
+**Feeds about a subject.** "The latest AI research" used to be one search phrase over one source. Read by hand, such feeds
+held headlines, spam with 1 to 60 views, and for "good indie dev channels" nothing at all, because the `feed` source has
+followed channels only. "More Rust" was half about the game.
+- New source `topic` (`VideoLists`): up to five searches and ten channels, followed or not, in one list. Newest day first,
+  no repeats, no videos hardly anyone watched while there are others, at most three of a channel before the rest. With few
+  videos the next longer period fills in; an age the user set is never passed. Lists are kept 20 minutes, four requests at
+  a time. "Not interested" and "Don't recommend channel" apply.
+- `add_feed` (`FeedBlock`) makes the source, the list and a tab, or a place at the top of Home when the bar is full. The same
+  id later changes what the feed finds and leaves its place alone. A feed that finds fewer than five videos is refused.
+- A For you rule can take its videos `from` a topic, looking back a year.
+- Live runs (`FeedLiveTest`, deepseek-v4.1-flash with real YouTube searches), videos read by hand: nine requests, two of them
+  changes to a feed made just before. Broad subjects still let in some headline news, and one Rust video was the game.
+  Regression eval 27/28; the miss was a learning path refused because the canned core only has chess videos (6/6 on repeat,
+  5/5 with real searches). Not checked on a device.
+- Known: title filters and blocked keywords match inside words, so leaving out "AI" also drops "explained".
+
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
 

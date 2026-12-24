@@ -138,7 +138,7 @@ class AgentTest {
             assertTrue("\"${section.name.lowercase()}\"" in patch, "the patch scope does not name the ${section.name} section")
         }
         val feed = tools().execute(call("get_capabilities", "scope" to "feed")).content
-        assertTrue("tune_feed" in feed && "user.lastFinishedVideo" in feed && feed.length < 2_200, "feed scope is ${feed.length} chars")
+        assertTrue("tune_feed" in feed && "user.lastFinishedVideo" in feed && feed.length < 3_200, "feed scope is ${feed.length} chars")
         val modes = tools().execute(call("get_capabilities", "scope" to "modes")).content
         assertTrue(
             "get_capabilities(modes)" in patch && "set_mode" in modes && modes.length < 2_000,

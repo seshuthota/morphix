@@ -6,6 +6,7 @@ import com.morphix.core.api.LiveParams
 import com.morphix.core.api.Query
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
+import com.morphix.core.api.TopicParams
 import com.morphix.core.api.VideoFilters
 import com.morphix.core.api.WatchPeriod
 import com.morphix.core.model.ChannelTab
@@ -95,6 +96,7 @@ data class QuerySpec(
         param == WatchPeriod.PARAM -> WatchPeriod.Default.id
         param == "tab" && source == Sources.CHANNEL_VIDEOS -> ChannelTab.Videos.id
         source == Sources.SEARCH && param in VideoSearchOptions.params -> VideoSearchOptions.params.getValue(param).first()
+        source == Sources.TOPIC && param == TopicParams.UPLOADED -> TopicParams.DEFAULT_UPLOADED.id
         ref.endsWith(".kind") -> "all"
         else -> "value"
     }

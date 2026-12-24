@@ -249,16 +249,16 @@ internal object PathBlock {
         }
     }
 
-    private fun slug(value: String): String = value.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(MAX_ID).trim('-')
+    fun slug(value: String): String = value.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(MAX_ID).trim('-')
 
     /** Text over [max] characters ends after a word, not inside one. */
     fun String.shortened(max: Int): String =
         if (length <= max) this else take(max).substringBeforeLast(' ').trimEnd(',', ';', ':', '-', '—', ' ') + "…"
 
-    private fun JsonObject.text(key: String): String? =
+    fun JsonObject.text(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
 
     private val ORDER = SortSpec("position")
-    private val ICONS: List<String> = TabIcon.serializer().descriptor.let { d -> List(d.elementsCount, d::getElementName) }
-    private const val MAX_TABS = 5
+    val ICONS: List<String> = TabIcon.serializer().descriptor.let { d -> List(d.elementsCount, d::getElementName) }
+    const val MAX_TABS = 5
 }

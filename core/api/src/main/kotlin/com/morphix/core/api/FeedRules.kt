@@ -67,7 +67,7 @@ data class FeedRule(
         const val MAX_TERMS = 15
         const val MAX_CHANNELS = 10
         val EVERY = 2..20
-        val SOURCES = setOf(Sources.SEARCH, Sources.TRENDING, Sources.CHANNEL_VIDEOS)
+        val SOURCES = setOf(Sources.SEARCH, Sources.TRENDING, Sources.CHANNEL_VIDEOS, Sources.TOPIC)
     }
 }
 

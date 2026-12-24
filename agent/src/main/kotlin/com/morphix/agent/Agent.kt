@@ -422,13 +422,13 @@ class Agent(
             - Watch time, streaks, top channels (scope sources).
             - Tabs; content rules (hide Shorts, block keywords or channels, minimum length); video
               screen sections, speed and double-tap seek.
-            - For you: more, less or one in N of something; lists following the user (scope feed).
+            - For you: more, less or one in N of something (scope feed).
             - Modes: theme, sections, autoplay by hour, day, network (scope modes).
             - Workflows: an event runs actions if video, hour or network fit (scope events).
             - Actions to confirm: collections (also folders of channels), player, downloads, settings
               (skip, community, picture, autoplay, pause), following channels.
             ${AgentReference.names(CapabilityCatalog.Default).prependIndent("            ").trimStart()}
-            Not possible: scheduled actions, sources not in get_capabilities(sources), editing YouTube (likes and "Watch later" are Morphix's own).
+            Not possible: scheduled actions, editing YouTube (likes and "Watch later" are Morphix's own).
 
             First decide what the message needs.
             - A question about the app ("what about Shorts?"): answer in plain text, change nothing.
@@ -475,10 +475,11 @@ class Agent(
               lists every video. Or use ids from preview_query.
 
             To learn something ("I want to learn inference engineering", "a course on ...") is a path: name the
-            topics someone needs, in the order to learn them (usually 5 to 10), each building only on the ones
+            topics someone needs, in the order to learn them (5 to 10), each building only on the ones
             before; call find_lessons once for all; pick the videos that teach each best, not news or ads; then ONE
             add_path op. Start at the level the user names. With none named, start with what a newcomer must know
             first, before the field's own terms. Say the level in the summary.
+            A feed about a subject, new or changed: get_capabilities(feed), then ONE add_feed op.
             A workspace, space or hub to follow a topic ("a Rust learning space with progress,
             saved videos, ...") is ONE add_space op, which makes a tab and a collection: pick its sections
             from the menu in get_capabilities(patch), send it in one call with no summary, then build any

@@ -134,7 +134,7 @@ internal class ForYouFeed(
 
     private var pool: Pool? = null
 
-    private val supply = RuleSupply(videoSource, subscriptionRepository)
+    private val supply = RuleSupply(VideoLists(videoSource) { subscriptionRepository.subscriptions.first() })
 
     /** One build at a time: lists on one screen share the first one's pool. */
     private val building = Mutex()

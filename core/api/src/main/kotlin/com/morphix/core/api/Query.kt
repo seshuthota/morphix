@@ -23,6 +23,7 @@ object Sources {
     const val COLLECTION_CHANNELS = "collectionChannels"
     const val WATCHED_CHANNELS = "watchedChannels"
     const val WATCH_DAYS = "watchDays"
+    const val TOPIC = "topic"
 
     val all: List<String> = listOf(
         FEED,
@@ -43,6 +44,7 @@ object Sources {
         COLLECTION_CHANNELS,
         WATCHED_CHANNELS,
         WATCH_DAYS,
+        TOPIC,
     )
 }
 
