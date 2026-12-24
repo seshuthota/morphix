@@ -72,7 +72,7 @@ class PathBlockTest {
             listOf("gpu2" to "GPUs", "gpu1" to "GPUs", "cache1" to "KV cache", "batching3" to "Batching"),
             actions.actions.drop(1).map { it as Action.CollectionAddItem }.map { it.videoId to it.fields["topic"] },
         )
-        assertEquals(listOf("GPUs: \"gpu lesson 2\"", "GPUs: \"gpu lesson 1\""), actions.lines.subList(1, 3))
+        assertEquals(listOf("GPUs: \"gpu lesson 2\" (10 min)", "GPUs: \"gpu lesson 1\" (10 min)"), actions.lines.subList(1, 3))
 
         assertEquals(listOf("You need it.", null), actions.actions.subList(1, 3).map { (it as Action.CollectionAddItem).fields["why"] })
 
@@ -112,5 +112,28 @@ class PathBlockTest {
         refused("topic_without_video", path("GPUs" to listOf("gpu1"), "KV cache" to emptyList()))
         refused("invalid_topics", path("GPUs" to listOf("gpu1")))
         refused("invalid_topics", path("GPUs" to listOf("gpu1"), "gpus" to listOf("gpu2")))
+    }
+
+    @Test
+    fun `videos hardly anyone watched are candidates only when there is little else`() = runTest {
+        fun video(id: String, views: Long) = Row.Video(id, "https://youtube.com/watch?v=$id", id, durationSec = 600, viewCount = views)
+        suspend fun found(
+            vararg videos: Row.Video
+        ) = AgentTools(FakeCore(mapOf(Sources.SEARCH to videos.toList())), { defaultExperience() })
+            .execute(ToolCall("c", AgentTools.FIND_LESSONS, Json.parseToJsonElement("""{"topics":["x"]}""").jsonObject)).content
+
+        val proven = found(video("fresh", 0), video("one", 5_000), video("two", 90_000), video("three", 2_000))
+        assertTrue("fresh |" !in proven && "three |" in proven, proven)
+        val narrow = found(video("fresh", 0), video("one", 5_000), video("few", 300), video("fewer", 16))
+        assertTrue("few |" in narrow && "fewer |" in narrow && "fresh |" !in narrow, narrow)
+    }
+
+    @Test
+    fun `a summary that is too long ends after a word`() = runTest {
+        find("gpu", "cache")
+        val long = "word ".repeat(60)
+        val op = path("GPUs" to listOf("gpu1"), "KV cache" to listOf("cache1"))
+        val summary = call(AgentTools.PROPOSE_CHANGES, """{"ops":[$op],"summary":"$long"}""").proposal!!.summary
+        assertTrue(summary.endsWith("word…") && summary.length <= AgentTools.MAX_SUMMARY + 1, summary)
     }
 }

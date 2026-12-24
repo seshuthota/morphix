@@ -93,7 +93,10 @@ why it matters and how many lessons are done. No video twice, none it was not sh
 - All lessons are one collection with a `topic` field. `VideoList` has `groupByField` and `numberGroups`, for any
   collection. One list a topic was tried first: with 30 data sources at most, a second path did not fit.
 - `collection.addItem` can set fields. A lesson or a topic added later is an item, not a layout change.
-- Unit tests only: which topics and videos a real model picks is not checked, nor the screen on a device.
+- Live run (`LearningPathLiveTest`, deepseek-v4.1-flash with real YouTube searches): five requests, five complete paths,
+  2 to 4 model calls and 12 to 25 s each; topics, order and videos read by hand. Two faults fixed: videos with almost no
+  views were picked (now candidates need 1,000 views when there are enough of those), and "inference engineering" began
+  with the field's own terms. A second run of that request starts with transformers and GPUs. Not checked on a device.
 - Not done: a path needs a free place in the bottom bar (five at most).
 
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).

@@ -408,8 +408,15 @@ class AgentTools(
             coroutineScope {
                 some.map { (_, search) ->
                     async {
-                        rows(Query(Sources.SEARCH, params = mapOf("text" to search), filters = LESSON_FILTERS, limit = LESSON_ROWS))
-                            .filterIsInstance<Row.Video>().filter { it.part == null }.distinctBy { it.id }.take(LESSON_CANDIDATES)
+                        rows(
+                            Query(
+                                Sources.SEARCH,
+                                params = mapOf("text" to search, "kind" to "videos"),
+                                filters = LESSON_FILTERS,
+                                limit = LESSON_ROWS
+                            )
+                        )
+                            .filterIsInstance<Row.Video>().filter { it.part == null }.distinctBy { it.id }.let(::trusted)
                     }
                 }.awaitAll()
             }
@@ -442,6 +449,17 @@ class AgentTools(
             )
             if (found.any { it.isEmpty() }) put("note", "A topic without candidates: search it again with other words, or leave it out.")
         }.toString()
+    }
+
+    /**
+     * The first results that people have watched. Search puts new uploads with a handful of views beside
+     * proven ones, and a title cannot tell a model which is which. A topic too new or narrow for that
+     * still gets its most watched ones.
+     */
+    private fun trusted(found: List<Row.Video>): List<Row.Video> {
+        val (watched, rest) = found.partition { (it.viewCount ?: MIN_LESSON_VIEWS) >= MIN_LESSON_VIEWS }
+        val short = MIN_CANDIDATES - watched.size
+        return (if (short > 0) watched + rest.sortedByDescending { it.viewCount }.take(short) else watched).take(LESSON_CANDIDATES)
     }
 
     private fun lessonLine(video: Row.Video): String = listOf(
@@ -811,7 +829,7 @@ class AgentTools(
     private suspend fun proposeChanges(arguments: JsonObject, request: String): ToolOutcome {
         val current = currentExperience()
             ?: return ToolOutcome(error("not_loaded", "The definition is not loaded yet.", "Try again."))
-        val summary = arguments.text("summary")?.trim()?.take(MAX_SUMMARY)?.ifEmpty { null }
+        val summary = arguments.text("summary")?.trim()?.let { with(PathBlock) { it.shortened(MAX_SUMMARY) } }?.ifEmpty { null }
         val givenOps = array(arguments["ops"])
             ?: return rejected(
                 error(
@@ -2005,8 +2023,12 @@ class AgentTools(
                         actions += action.copy(position = null)
                         val topic = action.fields[PathBlock.TOPIC]
                         lines += when {
-                            topic != null -> "$topic: \"$title\""
+                            topic != null ->
+                                "$topic: \"$title\"" +
+                                    seenRows[action.videoId]?.durationSec?.takeIf { it > 0 }?.let { " (${(it + 30) / 60} min)" }.orEmpty()
+
                             action.fields.isEmpty() -> "Add \"$title\" to \"$name\""
+
                             else -> "Add \"$title\" to \"$name\", ${action.fields.entries.joinToString { "${it.key} ${it.value}" }}"
                         }
                     }
@@ -2385,6 +2407,8 @@ class AgentTools(
         private val LESSON_FILTERS = VideoFilters(durationMinSec = 180, isShort = false, isLive = false)
         private const val LESSON_ROWS = 20
         private const val LESSON_CANDIDATES = 6
+        private const val MIN_CANDIDATES = 3
+        private const val MIN_LESSON_VIEWS = 1_000L
 
         /** Searches at the same time: gentle on YouTube, and ten topics still take a few seconds. */
         private const val LESSON_SEARCHES = 3

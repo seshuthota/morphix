@@ -50,7 +50,7 @@ internal object PathBlock {
     private const val MAX_LESSONS = 50
     private const val MAX_ID = 24
     private const val MAX_LABEL = 12
-    private const val MAX_TITLE = 60
+    private const val MAX_TITLE = 70
     private const val MAX_WHY = 160
 
     const val EXAMPLE =
@@ -81,8 +81,8 @@ internal object PathBlock {
 
         val topics = (path["topics"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map { topic ->
             Topic(
-                title = topic.text("title").orEmpty().take(MAX_TITLE).trim(),
-                why = topic.text("why")?.take(MAX_WHY),
+                title = topic.text("title").orEmpty().shortened(MAX_TITLE),
+                why = topic.text("why")?.shortened(MAX_WHY),
                 videoIds = (topic["videoIds"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.distinct(),
             )
         }
@@ -250,6 +250,10 @@ internal object PathBlock {
     }
 
     private fun slug(value: String): String = value.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(MAX_ID).trim('-')
+
+    /** Text over [max] characters ends after a word, not inside one. */
+    fun String.shortened(max: Int): String =
+        if (length <= max) this else take(max).substringBeforeLast(' ').trimEnd(',', ';', ':', '-', '—', ' ') + "…"
 
     private fun JsonObject.text(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)

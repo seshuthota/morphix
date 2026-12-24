@@ -1,0 +1,165 @@
+package com.morphix.assistant
+
+import com.morphix.agent.Agent
+import com.morphix.agent.AgentOutcome
+import com.morphix.agent.AgentTools
+import com.morphix.agent.ChatMessage
+import com.morphix.agent.ChatModel
+import com.morphix.agent.ModelProfile
+import com.morphix.agent.OpenAiCompatChatModel
+import com.morphix.core.api.Action
+import com.morphix.core.api.ActionResult
+import com.morphix.core.api.AppEvent
+import com.morphix.core.api.CapabilityCatalog
+import com.morphix.core.api.MorphixCore
+import com.morphix.core.api.PageResult
+import com.morphix.core.api.Query
+import com.morphix.core.api.QueryState
+import com.morphix.core.api.Row
+import com.morphix.core.api.Sources
+import com.morphix.core.model.SearchFilter
+import com.morphix.core.model.SearchResultItem
+import com.morphix.data.youtube.NewPipeDownloader
+import com.morphix.data.youtube.NewPipeInitializer
+import com.morphix.data.youtube.YoutubeVideoSource
+import com.morphix.runtime.definition.defaultExperience
+import java.io.File
+import java.util.Collections
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/**
+ * Writes the learning paths a real model builds from real YouTube searches to `build/path-live.txt`,
+ * to be read by a person: whether the topics and videos are good is not something code can judge.
+ *
+ * Off unless `MORPHIX_PATH_LIVE=1`, with the `OPENAI_COMPAT_*` settings in the environment. It sends
+ * the made-up requests below and the default layout, and stops searching after [MAX_SEARCHES].
+ */
+class LearningPathLiveTest {
+
+    private class SearchCore(private val source: YoutubeVideoSource, private val searches: AtomicInteger) : MorphixCore {
+        val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        override val catalog = CapabilityCatalog.Default
+        override val events: SharedFlow<AppEvent> = MutableSharedFlow()
+        override suspend fun loadMore(query: Query, cursor: String): PageResult = error("not paged")
+        override suspend fun perform(action: Action): ActionResult = error("nothing runs before Apply")
+
+        override fun observe(query: Query): Flow<QueryState> = flow {
+            val rows = if (query.source == Sources.SEARCH && searches.incrementAndGet() <= MAX_SEARCHES) {
+                val text = query.params.getValue("text")
+                val found = runCatching { source.search(text, SearchFilter.Videos).items }
+                    .onFailure { log += "search failed: $text: ${it.message}" }.getOrDefault(emptyList())
+                found.filterIsInstance<SearchResultItem.Video>().map { it.item }
+                    .filter {
+                        (it.durationSec ?: 0) >= (query.filters.durationMinSec ?: 0) &&
+                            !(query.filters.isShort == false && it.isShort)
+                    }
+                    .take(query.limit)
+                    .map {
+                        Row.Video(
+                            id = it.id,
+                            url = it.url,
+                            title = it.title,
+                            channelId = it.channelId,
+                            channelName = it.channelName,
+                            channelUrl = it.channelUrl,
+                            durationSec = it.durationSec,
+                            uploadedAt = it.uploadedAt,
+                            viewCount = it.viewCount,
+                        )
+                    }
+                    .also { log += "search: $text -> ${it.size}" }
+            } else {
+                emptyList()
+            }
+            emit(QueryState.Data(rows, null))
+        }
+    }
+
+    @Test
+    fun `write the paths a model builds`() = runBlocking {
+        assumeTrue(System.getenv("MORPHIX_PATH_LIVE") == "1")
+        val profile = ModelProfile(
+            System.getenv("OPENAI_COMPAT_BASE_URL"),
+            System.getenv("OPENAI_COMPAT_MODEL"),
+            ModelProfile.keys(System.getenv("OPENAI_COMPAT_API_KEY")),
+        )
+        val initializer = NewPipeInitializer(NewPipeDownloader(NewPipeDownloader.client(OkHttpClient.Builder())))
+        initializer.initializeNow(Locale.US)
+        val source = YoutubeVideoSource(initializer)
+        val searches = AtomicInteger()
+        val report = File("build/path-live.txt").apply { writeText("") }
+        val wanted = System.getenv("MORPHIX_PATH_REQUESTS")?.split('|') ?: REQUESTS
+        wanted.chunked(AT_ONCE).forEach { some ->
+            some.map { request -> async(Dispatchers.IO) { run(request, profile, source, searches) } }.awaitAll().forEach(report::appendText)
+        }
+        report.appendText("searches: ${searches.get()}\n")
+    }
+
+    private suspend fun run(request: String, profile: ModelProfile, source: YoutubeVideoSource, searches: AtomicInteger): String {
+        val core = SearchCore(source, searches)
+        var calls = 0
+        var tokens = 0
+        val real = OpenAiCompatChatModel(profile)
+        val model = ChatModel { ask ->
+            real.complete(ask).also {
+                calls++
+                tokens += it.promptTokens
+            }
+        }
+        val started = System.currentTimeMillis()
+        val result = Agent(model, AgentTools(core, { defaultExperience() })).run(request)
+        return buildString {
+            appendLine("=== $request")
+            appendLine(
+                "$calls model calls, $tokens prompt tokens, ${(System.currentTimeMillis() - started) / 1000} s, steps ${result.steps}"
+            )
+            core.log.forEach { appendLine("  $it") }
+            result.conversation.filterIsInstance<ChatMessage.Tool>().forEach { tool ->
+                if (tool.name == AgentTools.FIND_LESSONS || tool.content.startsWith("{\"ok\":false")) {
+                    appendLine("  <- ${tool.name}: ${tool.content.take(9_000)}")
+                }
+            }
+            when (val outcome = result.outcome) {
+                is AgentOutcome.Reply -> appendLine("REPLY ${outcome.text}")
+
+                is AgentOutcome.Failed -> appendLine("FAILED ${outcome.reason}")
+
+                is AgentOutcome.Proposed -> {
+                    appendLine("CARD ${outcome.proposal?.summary ?: outcome.actions?.summary}")
+                    outcome.proposal?.requirements?.forEach { appendLine("  [${it.status}] ${it.text} ${it.reason.orEmpty()}") }
+                    outcome.actions?.let { shown ->
+                        shown.actions.zip(shown.lines).forEach { (action, line) ->
+                            val why = (action as? Action.CollectionAddItem)?.fields?.get("why")
+                            appendLine("  $line${why?.let { "   -- $it" }.orEmpty()}")
+                        }
+                    }
+                }
+            }
+            appendLine()
+        }
+    }
+
+    private companion object {
+        val MAX_SEARCHES = System.getenv("MORPHIX_PATH_SEARCHES")?.toIntOrNull() ?: 60
+        const val AT_ONCE = 3
+        val REQUESTS = listOf(
+            "I want to learn inference engineering",
+            "Teach me to bake sourdough bread",
+            "I already know Python, make me a step by step guide to learning Rust",
+            "I'm in high school and want to understand calculus from scratch",
+            "Make a course on music theory for guitar players",
+        )
+    }
+}

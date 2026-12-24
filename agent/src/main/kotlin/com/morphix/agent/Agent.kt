@@ -475,9 +475,10 @@ class Agent(
               lists every video. Or use ids from preview_query.
 
             To learn something ("I want to learn inference engineering", "a course on ...") is a path: name the
-            topics someone needs, in the order to learn them (usually 5 to 10); call find_lessons once for all; pick
-            the videos that teach each best, not news, ads or the most popular; then ONE add_path op. Start at the
-            level the user names, or from the beginning, and say which in the summary.
+            topics someone needs, in the order to learn them (usually 5 to 10), each building only on the ones
+            before; call find_lessons once for all; pick the videos that teach each best, not news or ads; then ONE
+            add_path op. Start at the level the user names. With none named, start with what a newcomer must know
+            first, before the field's own terms. Say the level in the summary.
             A workspace, space or hub to follow a topic ("a Rust learning space with progress,
             saved videos, ...") is ONE add_space op, which makes a tab and a collection: pick its sections
             from the menu in get_capabilities(patch), send it in one call with no summary, then build any
