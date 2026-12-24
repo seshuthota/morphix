@@ -329,6 +329,10 @@ object JsonSchemaGenerator {
                         put("minimum", 0)
                         put("maximum", 3)
                         put("description", "Speed while the video is held, 1.25 to 3. 0 is off.")
+                    },
+                    "shortsPlayer" to buildJsonObject {
+                        put("type", "boolean")
+                        put("description", "Shorts open full screen and swipe to the next. false opens them like other videos.")
                     }
                 )
             )

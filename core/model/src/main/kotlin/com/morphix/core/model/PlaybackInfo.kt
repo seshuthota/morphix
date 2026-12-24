@@ -8,6 +8,7 @@ data class PlaybackInfo(
     val channelName: String? = null,
     val channelUrl: String? = null,
     val thumbnailUrl: String? = null,
+    val isShort: Boolean = false,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val isReady: Boolean = false,

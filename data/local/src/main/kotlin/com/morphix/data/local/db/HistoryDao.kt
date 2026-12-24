@@ -16,6 +16,7 @@ interface HistoryDao {
         "SELECT * FROM watch_history " +
             "WHERE completedAt IS NULL AND positionMs > 5000 " +
             "AND (durationMs <= 0 OR positionMs < durationMs - 30000) " +
+            "AND NOT EXISTS (SELECT 1 FROM videos v WHERE v.id = watch_history.videoId AND v.isShort = 1) " +
             "ORDER BY lastWatchedAt DESC LIMIT 20",
     )
     fun observeContinueWatching(): Flow<List<WatchHistoryEntity>>

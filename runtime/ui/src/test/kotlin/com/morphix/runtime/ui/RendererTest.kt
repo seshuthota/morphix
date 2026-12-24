@@ -221,7 +221,12 @@ class RendererTest {
     @Test
     fun `content loading above the first item keeps a top-of-list user at the top`() {
         val state = LazyGridState()
-        var sources by mutableStateOf(mapOf(DefaultIds.CONTINUE_LIST to SourceState(), DefaultIds.FOR_YOU_LIST to data("f1", "f2", "f3")))
+        var sources by mutableStateOf(
+            mapOf(
+                DefaultIds.CONTINUE_LIST to SourceState(hasLoaded = true),
+                DefaultIds.FOR_YOU_LIST to data("f1", "f2", "f3")
+            )
+        )
         compose.setContent {
             MorphixTheme { ScreenContent(snapshot(home, sources), RenderActions(), {}, {}, gridState = state) }
         }
@@ -229,6 +234,25 @@ class RendererTest {
         sources = mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.FOR_YOU_LIST to data("f1", "f2", "f3"))
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
+        assertEquals("h:continue_section", state.layoutInfo.visibleItemsInfo.first().key)
+    }
+
+    @Test
+    fun `content that came while another page was open is there on return, at the top`() {
+        val state = LazyGridState()
+        // Longer than the screen: a list that fits cannot hide its top.
+        val feed = data(*(1..30).map { "f$it" }.toTypedArray())
+        var shown by mutableStateOf(true)
+        var sources by mutableStateOf(mapOf(DefaultIds.CONTINUE_LIST to SourceState(hasLoaded = true), DefaultIds.FOR_YOU_LIST to feed))
+        compose.setContent {
+            MorphixTheme { if (shown) ScreenContent(snapshot(home, sources), RenderActions(), {}, {}, gridState = state) }
+        }
+        compose.waitForIdle()
+        shown = false
+        compose.waitForIdle()
+        sources = mapOf(DefaultIds.CONTINUE_LIST to data("c1"), DefaultIds.FOR_YOU_LIST to feed)
+        shown = true
+        compose.waitForIdle()
         assertEquals("h:continue_section", state.layoutInfo.visibleItemsInfo.first().key)
     }
 

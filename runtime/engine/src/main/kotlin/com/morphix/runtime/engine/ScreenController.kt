@@ -330,9 +330,20 @@ class ScreenController(
 
     suspend fun dispatch(spec: ActionSpec, row: Row?, nodeId: String? = null): ActionResult =
         when (val resolution = ActionResolver.resolve(spec, row, plans.value?.params ?: params, itemRefs(nodeId))) {
-            is Resolution.Resolved -> core.perform(resolution.action)
+            is Resolution.Resolved -> core.perform(resolution.action.withShorts(row, nodeId))
             is Resolution.Unresolved -> rejected(resolution.reason)
         }
+
+    /** Opening a Short takes the Shorts around it in its list along, so the player can swipe through them. */
+    private fun Action.withShorts(row: Row?, nodeId: String?): Action {
+        if (this !is Action.OpenVideo || startMs != null || row !is Row.Video || !row.isShort || row.id != videoId) return this
+        val query = nodeId?.let { plans.value?.bindings?.get(it) }
+        val listed = query?.let { runtime.handle(it).state.value.rows }.orEmpty()
+            .filterIsInstance<Row.Video>().filter { it.isShort && it.part == null }.map { it.id }.distinct()
+        val at = listed.indexOf(row.id)
+        if (at < 0) return copy(shorts = listOf(row.id))
+        return copy(shorts = listed.drop((at - SHORTS_BEFORE).coerceAtLeast(0)).take(SHORTS_CARRIED))
+    }
 
     /** Refs a row does not carry itself: the collection id of a bound `collection` source. */
     private fun itemRefs(nodeId: String?): Map<String, String> {
@@ -348,6 +359,9 @@ class ScreenController(
     private fun rejected(message: String) = ActionResult.Rejected(RejectCodes.INVALID_ARGUMENT, message)
 
     internal companion object {
+        private const val SHORTS_BEFORE = 10
+        private const val SHORTS_CARRIED = 50
+
         /**
          * [requiredParams] names a source's required params (from the catalog). A binding whose
          * required param resolves to blank text is idle rather than a query that cannot succeed.

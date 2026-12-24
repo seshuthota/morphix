@@ -291,7 +291,7 @@ class MorphixKernel @Inject constructor(
                 if (action.videoId.isBlank()) {
                     reject(RejectCodes.INVALID_ARGUMENT, "videoId must not be blank")
                 } else {
-                    publish(UiCommand.OpenVideo(action.videoId, action.startMs, action.endMs))
+                    publish(UiCommand.OpenVideo(action.videoId, action.startMs, action.endMs, action.shorts))
                 }
             }
 
@@ -1332,6 +1332,7 @@ class MorphixKernel @Inject constructor(
         channelName = channelName,
         thumbnailUrl = thumbnailUrl,
         durationSec = (durationMs / 1000).takeIf { !isLive },
+        isShort = isShort,
         isLive = isLive,
     )
 

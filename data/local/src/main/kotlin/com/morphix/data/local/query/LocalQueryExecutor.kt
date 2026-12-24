@@ -250,7 +250,8 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             isLive = intOrNull("isLive") == 1,
             watchState = watchState(
                 completedAt = longOrNull("completedAt"),
-                positionMs = longOrNull("positionMs")
+                positionMs = longOrNull("positionMs"),
+                isShort = intOrNull("isShort") == 1,
             ),
             positionMs = longOrNull("positionMs") ?: 0L,
             watchedAt = longIfPresent("watchedAt"),
@@ -724,13 +725,14 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             when (state) {
                 WatchState.Completed -> where += "${columns.completedAt} IS NOT NULL"
 
+                // A Short that was swiped past is not one to continue.
                 WatchState.InProgress ->
-                    where += "${columns.completedAt} IS NULL AND " +
+                    where += "COALESCE(${columns.isShort}, 0) = 0 AND ${columns.completedAt} IS NULL AND " +
                         "${columns.positionMs} IS NOT NULL AND ${columns.positionMs} > 5000"
 
                 WatchState.Unwatched ->
                     where += "${columns.completedAt} IS NULL AND " +
-                        "(${columns.positionMs} IS NULL OR ${columns.positionMs} <= 5000)"
+                        "(${columns.positionMs} IS NULL OR ${columns.positionMs} <= 5000 OR ${columns.isShort} = 1)"
             }
         }
         filters.inCollection?.let { collectionId ->
@@ -778,9 +780,9 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
             .replace("_", "\\_") +
         "%"
 
-    private fun watchState(completedAt: Long?, positionMs: Long?): WatchState = when {
+    private fun watchState(completedAt: Long?, positionMs: Long?, isShort: Boolean): WatchState = when {
         completedAt != null -> WatchState.Completed
-        positionMs != null && positionMs > 5_000 -> WatchState.InProgress
+        !isShort && positionMs != null && positionMs > 5_000 -> WatchState.InProgress
         else -> WatchState.Unwatched
     }
 

@@ -44,6 +44,10 @@ data class VideoDestination(
     val endMs: Long? = null,
 ) : Destination
 
+/** The Shorts player, at [startId] among the Shorts of the list it was opened from. */
+@Serializable
+data class ShortsDestination(val videoIds: List<String>, val startId: String) : Destination
+
 @Serializable
 data class ChannelDestination(val url: String) : Destination
 

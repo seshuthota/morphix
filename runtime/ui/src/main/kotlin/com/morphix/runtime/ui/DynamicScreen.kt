@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -439,14 +440,13 @@ private fun ScreenGrid(
     }
     // Lazy grids keep the first visible item by key. That is what keeps scroll across a patch,
     // but at the very top it would hide content that loads above (a "Continue watching" section
-    // arriving after "Latest"). A user at the top stays at the top.
+    // arriving after "Latest"). A user at the top stays at the top. The state outlives this page
+    // and knows what it showed last, so this holds too for content that came while away.
     val firstKey = body.items.firstOrNull()?.key
-    val lastFirstKey = remember { arrayOfNulls<Any>(1) }
-    if (lastFirstKey[0] != firstKey) {
-        if (lastFirstKey[0] != null && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
-            state.requestScrollToItem(0)
-        }
-        lastFirstKey[0] = firstKey
+    Snapshot.withoutReadObservation {
+        val shownFirst = state.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+        val atTop = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+        if (atTop && shownFirst != null && shownFirst != firstKey) state.requestScrollToItem(0)
     }
     val feedColumns = feedColumnsFor(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
     LazyVerticalGrid(

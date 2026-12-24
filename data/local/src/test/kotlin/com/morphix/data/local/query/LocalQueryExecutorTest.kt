@@ -407,6 +407,20 @@ class LocalQueryExecutorTest {
     }
 
     @Test
+    fun `a Short left halfway is history, not something to continue`() = runTest {
+        database.videoDao().upsert(video("s1", "UC2", "A Short", duration = 60).copy(isShort = true))
+        database.historyDao().upsert(WatchHistoryEntity("s1", "A Short", "Two", null, null, 60_000, 20_000, now))
+        val all = data(Query(Sources.HISTORY, limit = 50)).rows
+        assertEquals(WatchState.Unwatched, all.filterIsInstance<Row.Video>().first { it.id == "s1" }.watchState)
+        val inProgress = data(Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.InProgress)))
+        assertEquals(listOf("v1"), inProgress.rows.ids())
+        val unwatched = data(Query(Sources.HISTORY, filters = VideoFilters(watchState = WatchState.Unwatched)))
+        assertEquals(listOf("s1"), unwatched.rows.ids())
+        // Play on a headset resumes the first of these.
+        assertEquals(listOf("v1"), database.historyDao().observeContinueWatching().first().map { it.videoId })
+    }
+
+    @Test
     fun `history for a period shows what was watched in it and for how long`() = runTest {
         executor.today = { today }
         watched(today, "v1", 5)

@@ -380,6 +380,24 @@ class ScreenControllerTest {
     }
 
     @Test
+    fun `opening a Short takes the other Shorts of its list along`() = runTest(UnconfinedTestDispatcher()) {
+        val (core, flow) = setup()
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        fun short(id: String) = video(id, isShort = true)
+        val rows = listOf(short("s1"), video("v1"), short("s2"), short("s3"))
+        listOf(Sources.RECOMMENDED, Sources.FEED).forEach { core.remotePages[it] = listOf(rows) }
+        val controller = ScreenController(core, flow, DefaultIds.HOME, scope)
+        // A Short that is no longer in the list still opens in the Shorts player, alone.
+        controller.itemClick(DefaultIds.FOR_YOU_LIST, short("gone"))
+        assertEquals(Action.OpenVideo("gone", shorts = listOf("gone")), core.performed.last())
+        controller.itemClick(DefaultIds.FOR_YOU_LIST, short("s2"))
+        assertEquals(Action.OpenVideo("s2", shorts = listOf("s1", "s2", "s3")), core.performed.last())
+        controller.itemClick(DefaultIds.FOR_YOU_LIST, video("v1"))
+        assertEquals(Action.OpenVideo("v1"), core.performed.last())
+        scope.cancel()
+    }
+
+    @Test
     fun `default item click opens the video, custom click resolves refs`() = runTest(UnconfinedTestDispatcher()) {
         val (core, flow, base) = setup()
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())

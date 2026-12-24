@@ -349,7 +349,7 @@ object PatchApplier {
                 Codes.INVALID_MERGE,
                 name,
                 "player",
-                "player must be an object with defaultSpeed, doubleTapSeekSec and holdSpeed.",
+                "player must be an object with defaultSpeed, doubleTapSeekSec, holdSpeed and shortsPlayer.",
                 "Use {\"player\":{\"defaultSpeed\":1.5}}; sections is a separate list.",
             )
         }
@@ -372,7 +372,7 @@ object PatchApplier {
                         name,
                         "videoScreen",
                         "videoScreen does not decode after the merge: ${it.message?.lineSequence()?.first()}",
-                        "sections is a list, player is an object with defaultSpeed, doubleTapSeekSec and holdSpeed."
+                        "sections is a list, player is an object with defaultSpeed, doubleTapSeekSec, holdSpeed and shortsPlayer."
                     )
                 }
             )

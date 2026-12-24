@@ -22,6 +22,8 @@ Fixes for what the phone baseline found, then additions. "Phone" means checked o
 - An unavailable video shows YouTube's reason (phone).
 - Opening an unavailable video left the one before it playing behind the error page. It is paused now and waits in the
   mini player.
+- A section that first appeared while another page was open (Continue watching after the first video) was scrolled out of
+  sight above For you on return. Unit test; the older test for this could not fail and is corrected.
 - The Channels chip in search stopped at 3 channels; it shows them all and loads more (phone).
 
 **Added.**
@@ -37,8 +39,14 @@ Fixes for what the phone baseline found, then additions. "Phone" means checked o
   counts only while the source returns other rows too.
 - Layouts from before get the tabs and playlists from Settings, "Playlists, Shorts and Live".
 
-**Not done.** A Shorts player, casting, volume
-levelling (no loudness data found in the extractor).
+- Shorts player (`ShortsScreen`): full screen, swipe up for the next. It goes through the Shorts of the list the first was
+  opened from, then on with the channel of the last one. A Short repeats, comments load when opened, and nothing goes on
+  in the mini player afterwards. `player.shortsPlayer` false opens Shorts like other videos; the Assistant can set it.
+  Appetize, light theme: link and list, swiping, pause, comments, channel, picture-in-picture, Back.
+- A video that plays knows whether it is a Short (upright or square, up to three minutes). A Short left halfway is in
+  the history but not in Continue watching, and a headset's Play does not resume it.
+
+**Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
 
 ## P11 steps 6 to 8 (2026-12-23, on `phase10`)

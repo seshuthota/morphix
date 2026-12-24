@@ -27,6 +27,7 @@ object MediaItemFactory {
     internal const val KEY_AUDIO_MIME = "morphix.audio.mime"
     internal const val KEY_AUDIO_CACHE_KEY = "morphix.audio.cacheKey"
     internal const val KEY_LIVE = "morphix.live"
+    internal const val KEY_SHORT = "morphix.short"
     internal const val KEY_HLS_URL = "morphix.live.hls"
     internal const val KEY_DASH_URL = "morphix.live.dash"
     internal const val KEY_CAPTION_URL = "morphix.caption.url"
@@ -45,6 +46,7 @@ object MediaItemFactory {
         val caption = if (captionsEnabled) pickCaption(details.captions, preferredCaption) else null
         val bundle = Bundle().apply {
             putBoolean(KEY_LIVE, selection.isLive)
+            putBoolean(KEY_SHORT, details.video.isShort)
             selection.hlsUrl?.let { putString(KEY_HLS_URL, it) }
             selection.dashMpdUrl?.let { putString(KEY_DASH_URL, it) }
 

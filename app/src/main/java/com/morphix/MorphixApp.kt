@@ -111,6 +111,7 @@ import com.morphix.navigation.ExperienceDebugDestination
 import com.morphix.navigation.PlaylistDestination
 import com.morphix.navigation.SearchDestination
 import com.morphix.navigation.SettingsDestination
+import com.morphix.navigation.ShortsDestination
 import com.morphix.navigation.VideoDestination
 import com.morphix.navigation.WorkflowRunsDestination
 import com.morphix.runtime.definition.Experience
@@ -244,6 +245,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         fun goStart() = selectTab(startTab)
         val current = stack.lastOrNull()
         val onVideoScreen = current is VideoDestination
+        val onShorts = current is ShortsDestination
         val lifecycleOwner = LocalLifecycleOwner.current
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
@@ -377,8 +379,14 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
         LaunchedEffect(pendingLink, tab.id) {
             val link = pendingLink ?: return@LaunchedEffect
             when (link) {
-                is ParsedLink.Video -> stack.openVideo(link.videoId, link.startMs.takeIf { it > 0 })
+                is ParsedLink.Video -> if (link.isShort && link.startMs == 0L && experience.videoScreen.player.shortsPlayer) {
+                    stack.openShorts(listOf(link.videoId), link.videoId)
+                } else {
+                    stack.openVideo(link.videoId, link.startMs.takeIf { it > 0 })
+                }
+
                 is ParsedLink.Channel -> stack.add(channelKey(experience, link.url))
+
                 is ParsedLink.Playlist -> stack.add(PlaylistDestination(link.id))
             }
             viewModel.consumePendingLink()
@@ -421,7 +429,11 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                             if (command.screen == NativeScreens.SEARCH && !dynamicSearch && query != null) pendingSearch = query
                         }
 
-                        is UiCommand.OpenVideo -> stack.openVideo(command.videoId, command.startMs, command.endMs)
+                        is UiCommand.OpenVideo -> if (command.shorts.isNotEmpty() && experience.videoScreen.player.shortsPlayer) {
+                            stack.openShorts(command.shorts, command.videoId)
+                        } else {
+                            stack.openVideo(command.videoId, command.startMs, command.endMs)
+                        }
 
                         is UiCommand.OpenChannel -> stack.add(channelKey(experience, command.url))
 
@@ -492,7 +504,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !fullscreen && !onVideoScreen && !inPip && barShown,
+                    visible = !fullscreen && !onVideoScreen && !onShorts && !inPip && barShown,
                     enter = androidx.compose.animation.expandVertically(expandFrom = Alignment.Top),
                     exit = androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Top)
                 ) {
@@ -660,6 +672,16 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                                     }
                                 )
                             }
+                            entry<ShortsDestination> { destination ->
+                                com.morphix.feature.video.ShortsScreen(
+                                    videoIds = destination.videoIds,
+                                    startId = destination.startId,
+                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onChannelClick = { url -> stack.add(channelKey(experience, url)) },
+                                    onAddToCollection = { videoId -> addToCollectionVideo = videoId },
+                                    showLikeCounts = experience.videoScreen.showLikeCounts,
+                                )
+                            }
                             entry<PlaylistDestination> { destination ->
                                 PlaylistScreen(
                                     playlistId = destination.id,
@@ -712,7 +734,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, head: Version
                     )
                 }
                 // YouTube-style mini player: the video itself, floating above the bottom bar.
-                if (playback.hasVideo && !onVideoScreen && !fullscreen && !inPip) {
+                if (playback.hasVideo && !onVideoScreen && !onShorts && !fullscreen && !inPip) {
                     FloatingMiniPlayer(
                         player = player,
                         info = playback,
@@ -842,6 +864,7 @@ private fun NavKey.screenId(): String = when (this) {
     WorkflowRunsDestination -> "workflows"
     DebugDestination -> "debug"
     is VideoDestination -> "video"
+    is ShortsDestination -> "shorts"
     is ChannelDestination -> "channel"
     is PlaylistDestination -> "playlist"
     else -> javaClass.simpleName
@@ -870,4 +893,10 @@ private fun NavBackStack<NavKey>.openVideo(videoId: String, startMs: Long? = nul
         while (size > first) removeAt(lastIndex)
     }
     add(VideoDestination(videoId, startMs, endMs))
+}
+
+/** Opens the Shorts player; one already on top is replaced, so Back leaves Shorts in one step. */
+private fun NavBackStack<NavKey>.openShorts(videoIds: List<String>, startId: String) {
+    if (lastOrNull() is ShortsDestination) removeAt(lastIndex)
+    add(ShortsDestination(videoIds, startId))
 }

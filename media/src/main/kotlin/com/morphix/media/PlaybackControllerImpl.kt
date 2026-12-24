@@ -780,6 +780,7 @@ class PlaybackControllerImpl @Inject constructor(
             videoId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: lastVideo?.id,
             title = metadata.title?.toString() ?: lastVideo?.title,
             channelId = lastVideo?.channelId,
+            isShort = metadataExtras?.getBoolean(MediaItemFactory.KEY_SHORT, false) == true,
             channelName = metadata.artist?.toString() ?: lastVideo?.channelName,
             thumbnailUrl = metadata.artworkUri?.toString() ?: lastVideo?.thumbnailUrl,
             isPlaying = player.isPlaying,

@@ -34,9 +34,15 @@ sealed interface Action {
     @SerialName("navigate")
     data class Navigate(val screen: String, val params: Map<String, String> = emptyMap()) : Action
 
+    /** [shorts] is set for a Short opened from a list: the Shorts of that list, to swipe through. */
     @Serializable
     @SerialName("openVideo")
-    data class OpenVideo(val videoId: String, val startMs: Long? = null, val endMs: Long? = null) : Action
+    data class OpenVideo(
+        val videoId: String,
+        val startMs: Long? = null,
+        val endMs: Long? = null,
+        val shorts: List<String> = emptyList(),
+    ) : Action
 
     @Serializable
     @SerialName("openChannel")
@@ -329,7 +335,12 @@ sealed interface UiCommand {
 
     @Serializable
     @SerialName("openVideo")
-    data class OpenVideo(val videoId: String, val startMs: Long? = null, val endMs: Long? = null) : UiCommand
+    data class OpenVideo(
+        val videoId: String,
+        val startMs: Long? = null,
+        val endMs: Long? = null,
+        val shorts: List<String> = emptyList(),
+    ) : UiCommand
 
     @Serializable
     @SerialName("openChannel")

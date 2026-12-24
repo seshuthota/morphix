@@ -261,7 +261,7 @@ stack.
 
 ```json
 {"sections": ["player", "info", "description", "comments", "related"],
- "player": {"defaultSpeed": 1.0, "doubleTapSeekSec": 10},
+ "player": {"defaultSpeed": 1.0, "doubleTapSeekSec": 10, "holdSpeed": 2.0, "shortsPlayer": true},
  "showLikeCounts": true}
 ```
 
@@ -272,7 +272,8 @@ comments \| related; `player` is required. `chapters` is a list under the player
 marked, tap to seek) and is not in the default order; the screen hides it when the video has fewer
 than two chapters. A chapter that was played to 90% of its own stretch, or ticked by hand, shows a
 tick. `player.defaultSpeed` is 0.25–3 and `player.doubleTapSeekSec` is
-5–60. Settings' default-speed row writes `set_video_screen`; a patch during playback changes the
+5–60. `player.shortsPlayer` false opens Shorts like other videos instead of in the full-screen
+player that swipes from one to the next. Settings' default-speed row writes `set_video_screen`; a patch during playback changes the
 screen without interrupting playback. The 1→2 upgrade and first seed copy the old setting once.
 
 ### Folders of channels

@@ -324,7 +324,9 @@ data class PlayerSpec(
     /** Seconds skipped by a double tap, 5–60. */
     val doubleTapSeekSec: Int = 10,
     /** Speed while a finger rests on the video, 1.25–3; 0 turns the gesture off. */
-    val holdSpeed: Float = 2f
+    val holdSpeed: Float = 2f,
+    /** Shorts open full screen, one swipe apart; false opens them like any other video. */
+    val shortsPlayer: Boolean = true
 )
 
 /** Native video screen order/visibility and player defaults. Patched, never hard-coded. */

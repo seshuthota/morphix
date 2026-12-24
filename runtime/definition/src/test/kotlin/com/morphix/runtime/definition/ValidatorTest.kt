@@ -649,6 +649,7 @@ class ValidatorTest {
         base.copy(videoScreen = VideoScreenSpec(player = PlayerSpec(doubleTapSeekSec = 2))).assertError(Codes.INVALID_VALUE)
         base.copy(videoScreen = VideoScreenSpec(player = PlayerSpec(holdSpeed = 1f))).assertError(Codes.INVALID_VALUE)
         base.copy(videoScreen = VideoScreenSpec(player = PlayerSpec(holdSpeed = 0f))).assertValid()
+        base.copy(videoScreen = VideoScreenSpec(player = PlayerSpec(shortsPlayer = false))).assertValid()
         base.copy(videoScreen = VideoScreenSpec(sections = listOf(VideoSection.Player, VideoSection.Related))).assertValid()
     }
 

@@ -149,12 +149,22 @@ internal fun chaptersOf(segments: List<StreamSegment>?, description: String): Li
     description,
 )
 
+private const val SHORT_MAX_SEC = 180L
+
+/** YouTube's own definition: a square or upright video of up to three minutes. A stream without a size says nothing. */
+internal fun isShortForm(durationSec: Long, sizes: List<Pair<Int, Int>>): Boolean {
+    val (width, height) = sizes.firstOrNull { (width, height) -> width > 0 && height > 0 } ?: return false
+    return durationSec in 1..SHORT_MAX_SEC && height >= width
+}
+
 internal fun StreamInfo.toStreamDetails(): StreamDetails {
     val kind = when (streamType) {
         StreamType.LIVE_STREAM, StreamType.AUDIO_LIVE_STREAM -> StreamKind.Live
         StreamType.POST_LIVE_STREAM, StreamType.POST_LIVE_AUDIO_STREAM -> StreamKind.PostLive
         else -> StreamKind.Video
     }
+    val sizes = (videoOnlyStreams.orEmpty() + videoStreams.orEmpty()).map { it.width to it.height }
+    val isShort = originalUrl.orEmpty().contains("/shorts/") || (kind == StreamKind.Video && isShortForm(duration, sizes))
     val video = VideoItem(
         id = id,
         url = YoutubeUrls.watchUrl(id),
@@ -168,7 +178,7 @@ internal fun StreamInfo.toStreamDetails(): StreamDetails {
         uploadedAt = uploadDate?.instant?.toEpochMilli(),
         uploadDateText = textualUploadDate?.takeIf { it.isNotBlank() },
         viewCount = viewCount.takeIf { it >= 0 },
-        isShort = originalUrl.orEmpty().contains("/shorts/"),
+        isShort = isShort,
         isLive = kind == StreamKind.Live,
     )
     val descriptionText = description?.content.orEmpty().cleanDescription()

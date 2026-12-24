@@ -311,7 +311,7 @@ fun PictureInPictureVideo(player: Player?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun VideoSurface(player: Player?, modifier: Modifier = Modifier) {
+internal fun VideoSurface(player: Player?, modifier: Modifier = Modifier) {
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {

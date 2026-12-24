@@ -644,7 +644,7 @@ private fun CommentsTeaser(state: VideoUiState, onOpen: () -> Unit, onRetry: () 
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
+internal fun androidx.compose.foundation.lazy.LazyListScope.commentsSection(
     showLikeCounts: Boolean,
     state: VideoUiState,
     onRetry: () -> Unit,
@@ -830,7 +830,7 @@ internal fun VideoInfoSection(
 
 /** A filled pill in the foreground colour; once subscribed, a quiet grey one. */
 @Composable
-private fun SubscribePill(isSubscribed: Boolean, onClick: () -> Unit) {
+internal fun SubscribePill(isSubscribed: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
@@ -917,7 +917,7 @@ private fun VideoActions(
     }
 }
 
-private fun shareVideo(context: Context, videoUrl: String) {
+internal fun shareVideo(context: Context, videoUrl: String) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, videoUrl)

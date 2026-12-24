@@ -481,10 +481,12 @@ class MorphixKernelTest {
                 durationMs = 100_000,
                 positionMs = 6_000,
                 isPlaying = true,
+                isShort = true,
             ),
         )
         testScheduler.advanceUntilIdle()
         assertEquals(1, history.records.size)
+        assertTrue(history.records.last().video.isShort)
         assertEquals(6_000L, history.records.last().positionMs)
         assertFalse(history.records.last().completed)
         assertEquals("UC1", history.records.last().video.channelId)
@@ -766,6 +768,7 @@ class MorphixKernelTest {
 
         assertEquals(ActionResult.Ok(), kernel.perform(Action.Navigate("home")))
         assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenVideo("v1", 10L)))
+        assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenVideo("s1", shorts = listOf("s1", "s2"))))
         assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenChannel("https://youtube.com/@c")))
         assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenPlaylist("https://www.youtube.com/playlist?list=PL1")))
         assertEquals(ActionResult.Ok(), kernel.perform(Action.OpenPlaylist("PL2")))
@@ -774,6 +777,7 @@ class MorphixKernelTest {
 
         assertTrue(commands.any { it is UiCommand.Navigate })
         assertTrue(commands.any { it is UiCommand.OpenVideo && it.startMs == 10L })
+        assertTrue(commands.any { it is UiCommand.OpenVideo && it.shorts == listOf("s1", "s2") })
         assertTrue(commands.any { it is UiCommand.OpenChannel })
         assertEquals(listOf("PL1", "PL2"), commands.filterIsInstance<UiCommand.OpenPlaylist>().map { it.id })
         assertTrue(commands.any { it is UiCommand.Back })

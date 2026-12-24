@@ -75,7 +75,10 @@ internal class HeldLists(
 internal fun Row.Video.watched(snapshot: WatchSnapshot?): Row.Video = copy(
     watchState = when {
         snapshot?.completedAt != null -> WatchState.Completed
-        snapshot != null && snapshot.positionMs > 5_000 -> WatchState.InProgress
+
+        // A Short that was swiped past is not one to continue.
+        !isShort && snapshot != null && snapshot.positionMs > 5_000 -> WatchState.InProgress
+
         else -> WatchState.Unwatched
     },
     positionMs = snapshot?.positionMs ?: 0L,

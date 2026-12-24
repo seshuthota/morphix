@@ -212,7 +212,8 @@ class VideoViewModel @Inject constructor(
     /** The service's player, for rendering the surface. Owned by the media module. */
     val player = playbackController.player
 
-    fun load(newVideoId: String, requestedStartMs: Long? = null, endMs: Long? = null) {
+    /** [withComments] false leaves them until [showComments]: Shorts are swiped past too fast to ask for each. */
+    fun load(newVideoId: String, requestedStartMs: Long? = null, endMs: Long? = null, withComments: Boolean = true) {
         // A link's own start time is an instruction, even when this video is already playing (in
         // the mini player or on this page): go there instead of carrying on. Zero is the
         // beginning. It is acted on once per page, so a recomposition does not pull the user back.
@@ -246,7 +247,7 @@ class VideoViewModel @Inject constructor(
         replies.value = emptyMap()
         subscriptionJob?.cancel()
         // Comments are independent of stream extraction, so they start at once.
-        loadComments(newVideoId)
+        if (withComments) loadComments(newVideoId)
 
         // Reopened from the mini player: the player already holds this video's details.
         val playing = playbackController.currentDetails
@@ -259,7 +260,7 @@ class VideoViewModel @Inject constructor(
         // Until the details arrive the page shows the card's thumbnail and title, not a blank.
         detailsState.value = DetailsState(isLoading = true, preview = VideoPreviews.get(newVideoId))
 
-        viewModelScope.launch {
+        detailsJob = viewModelScope.launch {
             // A link's own start time wins, including 0. Null resumes where the video was left.
             val resumePosition = open?.startMs
             val started = android.os.SystemClock.elapsedRealtime()
@@ -319,6 +320,8 @@ class VideoViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { videoSource.comments(forVideoId) }
                 .onSuccess { page ->
+                    // Another video is shown by now; these are not its comments.
+                    if (forVideoId != videoId) return@onSuccess
                     commentsPage = page
                     commentsState.value = CommentsState(
                         items = page.items,
@@ -327,6 +330,8 @@ class VideoViewModel @Inject constructor(
                     )
                 }
                 .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    if (forVideoId != videoId) return@onFailure
                     commentsState.value = CommentsState(
                         isLoading = false,
                         hasLoaded = true,
@@ -364,6 +369,39 @@ class VideoViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    private var detailsJob: Job? = null
+
+    /** The Shorts shown on this page. */
+    private val shorts = mutableSetOf<String>()
+
+    /**
+     * Shows a Short. The one before it goes quiet at once, not when this one is ready, and it starts
+     * from its beginning each time it is swiped to.
+     */
+    fun loadShort(id: String) {
+        if (playbackController.playback.value.videoId != id) playbackController.pause()
+        // One that was swiped past before it was ready is not wanted any more.
+        if (id != videoId) detailsJob?.cancel()
+        shorts += id
+        load(id, requestedStartMs = 0, withComments = false)
+    }
+
+    fun prepareNext(id: String) = playbackController.prepareNext(id)
+
+    /**
+     * The Shorts page is gone. A Short does not go on in the mini player; a video that plays by now
+     * was opened from here and is left alone, except that it must not repeat.
+     */
+    fun leaveShorts() {
+        detailsJob?.cancel()
+        playbackController.setLooping(false)
+        if (playbackController.playback.value.videoId in shorts) playbackController.stop()
+    }
+
+    fun showComments() {
+        if (!commentsState.value.hasLoaded && !commentsState.value.isLoading) loadComments(videoId)
     }
 
     fun retryComments() = loadComments(videoId)
