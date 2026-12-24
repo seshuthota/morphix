@@ -145,7 +145,10 @@ class LiveEvalTest {
             onResult = { result ->
                 val line = "${if (result.passed) "PASS" else "FAIL"} ${result.case.name} [${result.steps} tool calls] ${result.detail}"
                 println("EVAL $line")
-                val trace = if (result.passed) "" else result.trace.joinToString("\n") { "\n     $it" }
+                // The calls behind a pass too, short: how many a request takes is what a small model feels.
+                val trace = result.trace.filter {
+                    it.isNotEmpty()
+                }.joinToString("") { "\n     ${it.take(if (result.passed) 110 else 700)}" }
                 // Append as we go, so an interrupted run still leaves a report.
                 synchronized(LOG_LOCK) { reportFile.appendText("$line$trace\n") }
             },

@@ -41,6 +41,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
@@ -185,6 +186,27 @@ class AssistantViewModelTest {
         viewModel.layoutGone(offer.id)
         val gone = viewModel.state.value.entries.last() as AssistantEntry.Reply
         assertTrue(gone.isError && gone.layoutId == null)
+    }
+
+    @Test
+    fun `videos in an answer survive a restart and are queued once`() = runTest {
+        val query = Json.parseToJsonElement("""{"query":{"source":"search","params":{"text":"chess"}}}""") as JsonObject
+        val show = Json.parseToJsonElement("""{"text":"Two on chess.","videoIds":["chess2","chess1"]}""") as JsonObject
+        val calls = ArrayDeque(listOf(ToolCall("a", AgentTools.PREVIEW_QUERY, query), ToolCall("b", AgentTools.SHOW_VIDEOS, show)))
+        val rows = RowsCore()
+        val viewModel = viewModel(ChatModel { ChatReply(null, listOf(calls.removeFirst())) }, rows)
+        viewModel.send("queue two chess videos")
+        val reply = viewModel.state.value.entries.last() as AssistantEntry.Reply
+        assertEquals(listOf("chess2", "chess1"), reply.videos.map { it.id })
+        assertTrue("nothing runs before a tap", rows.performed.isEmpty())
+
+        viewModel.queueAll(reply.id)
+        viewModel.queueAll(reply.id)
+        assertEquals(listOf<Action>(Action.QueueAdd("chess2"), Action.QueueAdd("chess1")), rows.performed)
+
+        val restored = viewModel(testCore = rows).state.value.entries.last() as AssistantEntry.Reply
+        assertEquals(reply.videos, restored.videos)
+        assertEquals("Added to the queue", restored.queued)
     }
 
     @Test

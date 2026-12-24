@@ -227,7 +227,7 @@ class AgentTest {
         fun run(vararg list: JsonObject) = kotlinx.coroutines.runBlocking {
             tools.execute(call("perform_actions", "summary" to "x", "actions" to actions(*list)))
         }
-        assertTrue("action_not_allowed" in run(action("unsubscribe", "channelId" to "UC1")).content)
+        assertTrue("unknown_channel" in run(action("unsubscribe", "channelId" to "UC1")).content)
         assertTrue("action_not_allowed" in run(action("history.remove", "videoId" to "v1")).content)
         assertTrue("unknown_collection" in run(action("collection.rename", "collectionId" to "nope", "name" to "x")).content)
         assertTrue("duplicate_collection" in run(action("collection.create", "id" to "c1", "name" to "Again")).content)
@@ -696,6 +696,76 @@ class AgentTest {
     }
 
     @Test
+    fun `a request to watch something is answered with videos to tap`() = runTest {
+        val day = 86_400_000L
+        val video = Row.Video(
+            "k1",
+            "https://youtube.com/watch?v=k1",
+            "Why bread rises",
+            channelId = "kz",
+            channelName = "Kurzgesagt",
+            channelUrl = "https://youtube.com/channel/kz",
+            durationSec = 610,
+            uploadedAt = 98 * day,
+        )
+        val core = FakeCore(mapOf(Sources.SEARCH to listOf(video)))
+        val query = json("""{"query":{"source":"search","params":{"text":"bread"}}}""")
+        val replies = ArrayDeque(
+            listOf(
+                ToolCall("a", AgentTools.PREVIEW_QUERY, query),
+                ToolCall("b", AgentTools.SHOW_VIDEOS, json("""{"text":"The latest one on bread.","videoIds":["k1"]}""")),
+            ),
+        )
+        val seen = mutableListOf<ChatRequest>()
+        val tools = AgentTools(core, { start }, now = { 100 * day })
+        // One read is allowed: showing what was found is an answer, not another read.
+        val result = Agent({
+            seen += it
+            ChatReply(null, listOf(replies.removeFirst()))
+        }, tools, maxReads = 1).run("play the one about bread")
+        val reply = assertIs<AgentOutcome.Reply>(result.outcome)
+        assertEquals("The latest one on bread.", reply.text)
+        assertEquals(listOf(video), reply.videos)
+        assertTrue(core.performed.isEmpty(), "nothing plays until the user taps")
+        val rows = (seen.last().messages.last() as ChatMessage.Tool).content
+        assertTrue("\"lengthMin\":10" in rows && "\"uploadedDaysAgo\":2" in rows, rows)
+
+        // A channel seen through its video can be followed, on a card.
+        val card = tools.execute(
+            ToolCall(
+                "c",
+                AgentTools.PROPOSE_CHANGES,
+                json("""{"actions":[{"type":"subscribe","channels":["kurzgesagt"]}],"summary":"Follow Kurzgesagt"}""")
+            ),
+            "follow them",
+        )
+        val action = assertNotNull(card.actions, card.content).actions.single()
+        assertEquals("kz", assertIs<Action.Subscribe>(action).channelId)
+        assertEquals(listOf("Follow Kurzgesagt"), card.actions!!.lines)
+    }
+
+    @Test
+    fun `videos the model was not shown cannot be answered with`() = runTest {
+        val made = tools().execute(ToolCall("a", AgentTools.SHOW_VIDEOS, json("""{"text":"Here","videoIds":["invented"]}""")))
+        assertNull(made.reply)
+        assertTrue("unknown_video" in made.content, made.content)
+    }
+
+    @Test
+    fun `following a followed channel or leaving an unknown one is refused, and the queue can be emptied`() = runTest {
+        val core = FakeCore(mapOf(Sources.SUBSCRIPTIONS to listOf(Row.Channel("tl", "https://youtube.com/channel/tl", "Tech Lab"))))
+        val tools = AgentTools(core, { start })
+        suspend fun act(action: String) = tools.execute(
+            ToolCall("a", AgentTools.PROPOSE_CHANGES, json("""{"actions":[$action],"summary":"Do it"}""")),
+            "do it",
+        )
+        assertTrue("no_change" in act("""{"type":"subscribe","channels":["Tech Lab"]}""").content)
+        assertTrue("unknown_channel" in act("""{"type":"unsubscribe","channels":["Nobody"]}""").content)
+        assertEquals(listOf("Stop following Tech Lab"), act("""{"type":"unsubscribe","channels":["Tech Lab"]}""").actions?.lines)
+        assertEquals(listOf<Action>(Action.QueueClear), act("""{"type":"queue.clear"}""").actions?.actions)
+    }
+
+    @Test
     fun `a saved layout is offered, not switched to, and ends the turn`() = runTest {
         var asked: ChatRequest? = null
         val model = ChatModel { request ->
@@ -724,7 +794,7 @@ class AgentTest {
         assertEquals(listOf("Evening", "Focus"), shelf.saved)
         assertTrue("unknown_layout" in use(AgentTools.SHOW_LAYOUT, "Work").content)
         val current = use(AgentTools.SHOW_LAYOUT, "Evening")
-        assertNull(current.layout)
+        assertNull(current.reply)
         assertTrue("no_change" in current.content)
         assertTrue(AgentTools(FakeCore(), { start }).specs.none { it.name == AgentTools.SAVE_LAYOUT })
     }

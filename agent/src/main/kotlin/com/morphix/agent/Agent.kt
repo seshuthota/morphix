@@ -23,6 +23,8 @@ sealed interface AgentOutcome {
         val text: String,
         /** A saved layout the user can preview from this reply. */
         val layout: LayoutOffer? = null,
+        /** Videos the user can play or queue from this reply. */
+        val videos: List<com.morphix.core.api.Row.Video> = emptyList(),
     ) : AgentOutcome
 
     data class Failed(val reason: String) : AgentOutcome
@@ -161,7 +163,7 @@ class Agent(
             }
             var shown: ToolOutcome? = null
             reply.toolCalls.forEach { call ->
-                val isRead = call.name !in WRITE_TOOLS
+                val isRead = call.name !in WRITE_TOOLS && call.name !in ANSWER_TOOLS
                 val outcome = when {
                     // Every call needs a result, but nothing runs after the card is shown.
                     shown != null -> ToolOutcome(AFTER_PROPOSAL)
@@ -172,10 +174,10 @@ class Agent(
                 }
                 if (isRead && shown == null) reads++
                 val ok = !outcome.content.startsWith("{\"ok\":false")
-                if (!isRead && ok) kept = true
+                if (call.name in WRITE_TOOLS && ok) kept = true
                 conversation += ChatMessage.Tool(call.id, call.name, outcome.content)
                 steps += AgentStep(call.name, ok = ok)
-                if (shown == null && (outcome.proposal != null || outcome.actions != null || outcome.layout != null)) shown = outcome
+                if (shown == null && (outcome.proposal != null || outcome.actions != null || outcome.reply != null)) shown = outcome
             }
             if (failedCalls.values.any { it >= MAX_SAME_FAILURE }) {
                 val reason = "The model kept sending the same change after it was refused, so I stopped. " +
@@ -184,11 +186,7 @@ class Agent(
             }
             shown?.let { outcome ->
                 val note = reply.text?.trim()?.ifEmpty { null }
-                outcome.layout?.let { layout ->
-                    // Said by the app, not the model: nothing has switched yet.
-                    val offer = "Here is your layout \"${layout.name}\". Preview it, then keep it or go back."
-                    return AgentResult(AgentOutcome.Reply(offer, layout), steps, conversation)
-                }
+                outcome.reply?.let { return AgentResult(it, steps, conversation) }
                 return AgentResult(AgentOutcome.Proposed(outcome.proposal, outcome.actions, note), steps, conversation)
             }
         }
@@ -368,7 +366,7 @@ class Agent(
             """{"ok":false,"errors":[{"code":"not_run","targetId":"tool","message":"Not run: the proposal was already shown to the user.","hint":"Wait for the user."}]}"""
 
         private const val READ_LIMIT =
-            """{"ok":false,"errors":[{"code":"read_limit","targetId":"tool","message":"No more reads in this request.","hint":"Build the change with what you have read, or reply in plain text."}]}"""
+            """{"ok":false,"errors":[{"code":"read_limit","targetId":"tool","message":"No more reads in this request.","hint":"Build the change or show_videos with what you have read, or reply in plain text."}]}"""
 
         private const val RATE_LIMIT_RETRIES = 3
 
@@ -400,6 +398,8 @@ class Agent(
         private const val TRUNCATED_NOTE =
             "\n…(truncated to fit the provider's limit; read a smaller scope if you need more.)"
 
+        /** Tools that answer the user rather than read: never refused for reading too much. */
+        private val ANSWER_TOOLS = setOf(AgentTools.SHOW_VIDEOS, AgentTools.SHOW_LAYOUT, AgentTools.SAVE_LAYOUT)
         private val WRITE_TOOLS = setOf(AgentTools.PROPOSE_CHANGES, AgentTools.PERFORM_ACTIONS)
 
         /**
@@ -426,12 +426,14 @@ class Agent(
             - Modes: theme, sections, autoplay by hour, day, network (scope modes).
             - Workflows: an event runs actions if video, hour or network fit (scope events).
             - Actions to confirm: collections (also folders of channels), player, downloads, settings
-              (skip, community, picture, autoplay, pause).
+              (skip, community, picture, autoplay, pause), following channels.
             ${AgentReference.names(CapabilityCatalog.Default).prependIndent("            ").trimStart()}
             Not possible: scheduled actions, sources not in get_capabilities(sources), editing YouTube (likes and "Watch later" are Morphix's own).
 
             First decide what the message needs.
             - A question about the app ("what about Shorts?"): answer in plain text, change nothing.
+            - Something to watch ("play the latest from X", "that video on bread I saw last week"): preview_query,
+              then show_videos. The app itself stays as it is.
             - The request does not say what to build: a setting without a value ("change the theme"),
               a goal with no concrete change ("make autoplay smarter"), or something only the user
               knows ("my favourite team"): ask one short question. Otherwise, when a detail is open

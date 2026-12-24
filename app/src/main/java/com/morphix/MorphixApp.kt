@@ -942,6 +942,12 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                     if (!shown) layouts.clearProblem()
                     shown
                 },
+                onOpenVideo = { id ->
+                    assistantOpen = false
+                    assistantModel = false
+                    assistantDraft = ""
+                    stack.openVideo(id)
+                },
                 viewModel = assistant,
             )
         }

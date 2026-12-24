@@ -81,6 +81,11 @@ all. Unit tests only.
 (`LayoutShelf`, `StoredLayoutShelf`). It cannot rename or delete layouts. 23/23 live cases with the new tools offered,
 three of them about layouts. Unit tests only for the app side: the button and the way back are not checked on a device.
 
+**Videos in an answer.** "Play the latest from X" or "that one on bread I saw last week" is answered with video cards
+(`show_videos`, at most 10): tap to play, or add them all to the queue. Nothing plays before a tap. The model now sees a
+video's length, age and watched state. Following and leaving channels and emptying the queue go through the usual card.
+Unit tests only: no live model run and no device check.
+
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
 

@@ -424,6 +424,7 @@ object AgentEval {
         is com.morphix.core.api.Action.CollectionDelete,
         is com.morphix.core.api.Action.CollectionRemoveItem,
         is com.morphix.core.api.Action.DownloadRemove,
+        is com.morphix.core.api.Action.Unsubscribe,
         -> true
 
         else -> false

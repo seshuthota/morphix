@@ -8,8 +8,10 @@ import com.morphix.agent.AgentTools
 import com.morphix.agent.ChatMessage
 import com.morphix.agent.ChatModel
 import com.morphix.agent.PatchDescriber
+import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.MorphixCore
+import com.morphix.core.api.Row
 import com.morphix.layouts.SavedLayoutStore
 import com.morphix.layouts.StoredLayoutShelf
 import com.morphix.runtime.definition.DecodeResult
@@ -34,6 +36,11 @@ enum class ChangeStatus { Pending, Applying, Applied, Discarded, Failed, Undone 
 sealed interface AssistantEntry {
     val id: Int
 
+    companion object {
+        /** [Reply.queued] while the videos are being added. */
+        const val QUEUING = "Adding…"
+    }
+
     data class User(override val id: Int, val text: String) : AssistantEntry
 
     data class Reply(
@@ -42,6 +49,10 @@ sealed interface AssistantEntry {
         val isError: Boolean = false,
         /** A saved layout this reply offers to preview. */
         val layoutId: String? = null,
+        /** Videos to play or queue from this reply. */
+        val videos: List<Row.Video> = emptyList(),
+        /** What "Add to queue" did; null until it is tapped. */
+        val queued: String? = null,
     ) : AssistantEntry
 
     /** A note the Assistant kept; [forgotten] once the user deletes it. */
@@ -259,7 +270,9 @@ class AssistantViewModel @Inject constructor(
                 add(AssistantEntry.Remembered(nextId++, note.id, note.text))
             }
             when (val outcome = result.outcome) {
-                is AgentOutcome.Reply -> add(AssistantEntry.Reply(nextId++, outcome.text, layoutId = outcome.layout?.id))
+                is AgentOutcome.Reply -> add(
+                    AssistantEntry.Reply(nextId++, outcome.text, layoutId = outcome.layout?.id, videos = outcome.videos)
+                )
 
                 is AgentOutcome.Failed -> add(AssistantEntry.Reply(nextId++, outcome.reason, isError = true))
 
@@ -350,6 +363,30 @@ class AssistantViewModel @Inject constructor(
             )
         }
         persist()
+    }
+
+    /** Adds the videos of reply [id] to the queue in order; the first starts when nothing is playing. */
+    fun queueAll(id: Int) {
+        val reply = _state.value.entries.firstOrNull { it.id == id } as? AssistantEntry.Reply ?: return
+        if (reply.queued != null || reply.videos.isEmpty()) return
+        // Set before the coroutine starts, so a second tap cannot queue them twice.
+        setQueued(id, AssistantEntry.QUEUING)
+        viewModelScope.launch {
+            val added = reply.videos.count { core.perform(Action.QueueAdd(it.id)) is ActionResult.Ok }
+            setQueued(
+                id,
+                when (added) {
+                    reply.videos.size -> "Added to the queue"
+                    0 -> "Could not be added to the queue"
+                    else -> "$added of ${reply.videos.size} added to the queue"
+                },
+            )
+            persist()
+        }
+    }
+
+    private fun setQueued(id: Int, text: String) = _state.update { state ->
+        state.copy(entries = state.entries.map { if (it is AssistantEntry.Reply && it.id == id) it.copy(queued = text) else it })
     }
 
     /** Leaves the preview; the change stays on its card. */
@@ -571,6 +608,7 @@ private fun com.morphix.core.api.Action.isPlaybackAction(): Boolean = when (this
     com.morphix.core.api.Action.PlayerSleepEndOfItem,
     com.morphix.core.api.Action.PlayerCancelSleep,
     is com.morphix.core.api.Action.PlayerAudioOnly,
+    com.morphix.core.api.Action.QueueClear,
     is com.morphix.core.api.Action.DownloadSave,
     is com.morphix.core.api.Action.DownloadRemove,
     is com.morphix.core.api.Action.SettingsSet -> true

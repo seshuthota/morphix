@@ -58,6 +58,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.morphix.core.api.toVideoItem
+import com.morphix.core.designsystem.component.CardStyle
+import com.morphix.core.designsystem.component.VideoCard
+import com.morphix.core.designsystem.component.VideoCardProps
 
 private val EXAMPLES = listOf(
     "Hide Shorts",
@@ -83,6 +87,8 @@ fun AssistantSheet(
     onPreview: () -> Unit = onDismiss,
     /** Starts previewing a saved layout by id; false when it cannot be opened. */
     onPreviewLayout: (String) -> Boolean = { false },
+    /** Opens a video from an answer; the sheet closes. */
+    onOpenVideo: (String) -> Unit = {},
     viewModel: AssistantViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -161,6 +167,8 @@ fun AssistantSheet(
                         is AssistantEntry.Reply -> ReplyRow(
                             entry,
                             onPreviewLayout = { if (onPreviewLayout(it)) onPreview() else viewModel.layoutGone(entry.id) },
+                            onOpenVideo = onOpenVideo,
+                            onQueue = { viewModel.queueAll(entry.id) },
                         )
 
                         is AssistantEntry.Remembered -> RememberedLine(entry, onForget = { viewModel.forgetNote(entry.noteId) })
@@ -519,11 +527,29 @@ private fun ModelForm(
 }
 
 @Composable
-internal fun ReplyRow(entry: AssistantEntry.Reply, onPreviewLayout: (String) -> Unit) {
+internal fun ReplyRow(
+    entry: AssistantEntry.Reply,
+    onPreviewLayout: (String) -> Unit,
+    onOpenVideo: (String) -> Unit,
+    onQueue: () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Bubble(entry.text, mine = false, isError = entry.isError)
         entry.layoutId?.let { id ->
             OutlinedButton(onClick = { onPreviewLayout(id) }, modifier = Modifier.testTag("layout-preview")) { Text("Preview") }
+        }
+        entry.videos.forEach { video ->
+            VideoCard(
+                props = VideoCardProps(style = CardStyle.Compact),
+                video = video.toVideoItem(),
+                onClick = { onOpenVideo(video.id) },
+                modifier = Modifier.testTag("answer-video:${video.id}"),
+            )
+        }
+        if (entry.videos.isNotEmpty()) {
+            OutlinedButton(onClick = onQueue, enabled = entry.queued == null, modifier = Modifier.testTag("answer-queue")) {
+                Text(entry.queued ?: if (entry.videos.size == 1) "Add to queue" else "Add all to queue")
+            }
         }
     }
 }
@@ -563,7 +589,7 @@ private fun ChangeCard(
                 when {
                     entry.isDefinition && entry.isData -> "Proposed layout and data change"
                     entry.isPlayer -> "Proposed playback action"
-                    entry.isData -> "Proposed change to your collections"
+                    entry.isData -> "Proposed change to your library"
                     else -> "Proposed change"
                 },
                 style = MaterialTheme.typography.labelMedium

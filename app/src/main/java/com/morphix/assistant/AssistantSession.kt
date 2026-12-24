@@ -4,6 +4,7 @@ import android.content.Context
 import com.morphix.agent.ChatMessage
 import com.morphix.agent.Requirement
 import com.morphix.core.api.Action
+import com.morphix.core.api.Row
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -79,6 +80,8 @@ data class SavedEntry(
     val layoutApplied: Boolean = false,
     val versionId: String? = null,
     val layoutId: String? = null,
+    val videos: List<Row.Video> = emptyList(),
+    val queued: String? = null,
 ) {
     fun toEntry(): AssistantEntry = when (kind) {
         USER -> AssistantEntry.User(id, text)
@@ -101,7 +104,7 @@ data class SavedEntry(
 
         REMEMBERED -> AssistantEntry.Remembered(id, failure.orEmpty(), text, forgotten = isError)
 
-        else -> AssistantEntry.Reply(id, text, isError, layoutId)
+        else -> AssistantEntry.Reply(id, text, isError, layoutId, videos, queued)
     }
 
     companion object {
@@ -115,7 +118,16 @@ data class SavedEntry(
         fun of(entry: AssistantEntry): SavedEntry = when (entry) {
             is AssistantEntry.User -> SavedEntry(entry.id, USER, entry.text)
 
-            is AssistantEntry.Reply -> SavedEntry(entry.id, REPLY, entry.text, isError = entry.isError, layoutId = entry.layoutId)
+            is AssistantEntry.Reply -> SavedEntry(
+                entry.id,
+                REPLY,
+                entry.text,
+                isError = entry.isError,
+                layoutId = entry.layoutId,
+                videos = entry.videos,
+                // Cut off while adding: the button is offered again.
+                queued = entry.queued?.takeIf { it != AssistantEntry.QUEUING },
+            )
 
             is AssistantEntry.Remembered -> SavedEntry(entry.id, REMEMBERED, entry.text, isError = entry.forgotten, failure = entry.noteId)
 

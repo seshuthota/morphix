@@ -14,6 +14,7 @@ import com.morphix.core.api.RuleReport
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
 import com.morphix.core.api.WatchPeriod
+import com.morphix.core.api.WatchState
 import com.morphix.core.model.BuiltInCollections
 import com.morphix.runtime.definition.ActionSpec
 import com.morphix.runtime.definition.ButtonSpec
@@ -85,8 +86,8 @@ data class ToolOutcome(
     val content: String,
     val proposal: Proposal? = null,
     val actions: ActionProposal? = null,
-    /** A saved layout to offer the user; like a proposal it ends the turn. */
-    val layout: LayoutOffer? = null,
+    /** An answer with something to tap (videos, a saved layout); like a proposal it ends the turn. */
+    val reply: AgentOutcome.Reply? = null,
 )
 
 /**
@@ -106,9 +107,13 @@ class AgentTools(
     private val memory: MemoryNotes? = null,
     /** The user's saved layouts; null leaves out the tools for them. */
     private val layouts: LayoutShelf? = null,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** Video ids the model has been shown, with their titles. Actions accept only these. */
     private val seenVideos = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The whole videos among them, to show the user the ones the model picks. */
+    private val seenRows = java.util.concurrent.ConcurrentHashMap<String, Row.Video>()
 
     /** Channels the model was shown, besides the followed ones: a folder may hold any of them. */
     private val seenChannels = java.util.concurrent.ConcurrentHashMap<String, Row.Channel>()
@@ -247,6 +252,28 @@ class AgentTools(
             params("query" to "object", "sample" to "integer"),
         ),
         ToolSpec(
+            SHOW_VIDEOS,
+            "Answer with videos the user can tap to play or add to the queue: for \"play ...\", \"find ...\", \"queue ...\" and " +
+                "\"what should I watch\". videoIds: from preview_query, best first, at most $MAX_SHOWN. text: one sentence. " +
+                "Nothing plays until the user taps, so never say it is playing. Ends your turn.",
+            buildJsonObject {
+                put("type", "object")
+                put(
+                    "properties",
+                    buildJsonObject {
+                        put("text", buildJsonObject { put("type", "string") })
+                        put(
+                            "videoIds",
+                            buildJsonObject {
+                                put("type", "array")
+                                put("items", buildJsonObject { put("type", "string") })
+                            }
+                        )
+                    }
+                )
+            },
+        ),
+        ToolSpec(
             PROPOSE_CHANGES,
             "Add to the proposal the user will see. ops: patch ops (get_capabilities(patch)). actions: changes to " +
                 "the user's data or player, each {\"type\":...}: " +
@@ -296,6 +323,8 @@ class AgentTools(
             // conversation still gets the same result: actions are a propose_changes without ops.
             PROPOSE_CHANGES, PERFORM_ACTIONS -> proposeChanges(call.arguments, request)
 
+            SHOW_VIDEOS -> showVideos(call.arguments)
+
             REMEMBER -> ToolOutcome(remember(call.arguments.text("text").orEmpty()))
 
             FORGET -> ToolOutcome(forget(call.arguments.text("id").orEmpty()))
@@ -343,6 +372,38 @@ class AgentTools(
         }.toString()
     }
 
+    private fun showVideos(arguments: JsonObject): ToolOutcome {
+        if (hasUnshownParts) {
+            return ToolOutcome(
+                error(
+                    "unfinished_proposal",
+                    "The parts you proposed are not shown yet.",
+                    "Send the summary for them first; the user can ask for the videos next.",
+                ),
+            )
+        }
+        val ids = (array(arguments["videoIds"]) ?: JsonArray(emptyList())).mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.distinct()
+        val unknown = ids.filter { !seenRows.containsKey(it) }
+        if (ids.isEmpty() || unknown.isNotEmpty()) {
+            return ToolOutcome(
+                error(
+                    "unknown_video",
+                    if (ids.isEmpty()) "videoIds is empty." else "Not from a preview_query result: ${unknown.joinToString()}.",
+                    "Use the ids of sample rows. If nothing fits, say so in plain text.",
+                ),
+            )
+        }
+        val videos = ids.take(MAX_SHOWN).map { seenRows.getValue(it) }
+        val text = arguments.text("text")?.trim()?.ifEmpty { null } ?: if (videos.size == 1) "Here it is." else "Here they are."
+        return ToolOutcome(
+            buildJsonObject {
+                put("ok", true)
+                put("status", "Shown to the user, who has not played anything yet.")
+            }.toString(),
+            reply = AgentOutcome.Reply(text, videos = videos),
+        )
+    }
+
     private fun showLayout(name: String): ToolOutcome {
         val shelf = layouts ?: return ToolOutcome(error("unknown_tool", "Saved layouts are not available.", "Answer without them."))
         if (hasUnshownParts) {
@@ -362,7 +423,11 @@ class AgentTools(
             ),
         )
         if (layout.inUse) return ToolOutcome(error("no_change", "\"${layout.name}\" is the layout in use.", "Tell the user so."))
-        return ToolOutcome("{\"ok\":true,\"status\":\"Offered to the user, who has not switched yet.\"}", layout = layout)
+        return ToolOutcome(
+            "{\"ok\":true,\"status\":\"Offered to the user, who has not switched yet.\"}",
+            // Said by the app, not the model: nothing has switched yet.
+            reply = AgentOutcome.Reply("Here is your layout \"${layout.name}\". Preview it, then keep it or go back.", layout),
+        )
     }
 
     /** The definition the model reads: the current one with every kept part of the proposal applied. */
@@ -563,6 +628,8 @@ class AgentTools(
                             val video = row as? Row.Video
                             if (video != null) {
                                 seenVideos[video.id] = video.title
+                                if (video.part == null) seenRows[video.id] = video
+                                channelOf(video)?.let { seenChannels.putIfAbsent(it.id, it) }
                                 video.part?.let { part ->
                                     seenSpans.add(ProposalGuards.SeenSpan(video.id, part.startMs, part.endMs))
                                 }
@@ -574,6 +641,7 @@ class AgentTools(
                                     video?.channelName?.let { put("channel", it) }
                                     row.playedMs()?.let { put("minutesWatched", it / 60_000) }
                                     val part = video?.part
+                                    if (video != null && part == null) describe(video).forEach { (key, value) -> put(key, value) }
                                     if (part != null) {
                                         put("startMs", part.startMs)
                                         part.endMs?.let { put("endMs", it) }
@@ -588,6 +656,29 @@ class AgentTools(
 
             else -> error("query_failed", "The query failed.", "Check the params and try again.")
         }
+    }
+
+    /** What tells a short, new or already watched video from the others. */
+    private fun describe(video: Row.Video): Map<String, JsonPrimitive> = buildMap {
+        video.durationSec?.takeIf { it > 0 }?.let { put("lengthMin", JsonPrimitive((it + 30) / 60)) }
+        if (video.isLive) put("live", JsonPrimitive(true))
+        video.uploadedAt?.let { put("uploadedDaysAgo", JsonPrimitive(daysAgo(it))) }
+        video.watchedAt?.let { put("watchedDaysAgo", JsonPrimitive(daysAgo(it))) }
+        when (video.watchState) {
+            WatchState.Unwatched -> Unit
+            WatchState.InProgress -> put("watched", JsonPrimitive("partly"))
+            WatchState.Completed -> put("watched", JsonPrimitive("yes"))
+        }
+    }
+
+    private fun daysAgo(at: Long): Long = ((now() - at) / DAY_MS).coerceAtLeast(0)
+
+    /** The channel a video names, so one found through its video can be followed too. */
+    private fun channelOf(video: Row.Video): Row.Channel? {
+        val id = video.channelId?.ifBlank { null } ?: return null
+        val url = video.channelUrl?.ifBlank { null } ?: return null
+        val name = video.channelName?.ifBlank { null } ?: return null
+        return Row.Channel(id = id, url = url, name = name, avatarUrl = video.channelAvatarUrl)
     }
 
     /** The query's first new result: not the list kept from last time, which knows nothing of new rules. */
@@ -1451,6 +1542,33 @@ class AgentTools(
                     )
                     return@forEachIndexed
                 }
+                if (json.text("type") in FOLLOW_ACTIONS) {
+                    val followed = followedChannels().map { it.id }.toSet()
+                    val follow = json.text("type") == "subscribe"
+                    val same = channels.filter { (it.id in followed) == follow }
+                    if (same.isNotEmpty()) {
+                        problem(
+                            index,
+                            "no_change",
+                            "${if (follow) "Already followed" else "Not followed"}: ${same.joinToString { it.name }}.",
+                            "Leave it out, and tell the user it is so already.",
+                        )
+                        return@forEachIndexed
+                    }
+                    channels.forEach { channel ->
+                        out += buildJsonObject {
+                            put("type", if (follow) "subscribe" else "unsubscribe")
+                            put("channelId", channel.id)
+                            if (follow) {
+                                put("url", channel.url)
+                                put("name", channel.name)
+                                channel.avatarUrl?.let { put("avatarUrl", it) }
+                            }
+                        }
+                        origin += index
+                    }
+                    return@forEachIndexed
+                }
                 val removing = json.text("type") == "collection.removeChannel"
                 val base = mapOf("type" to JsonPrimitive(if (removing) "collection.removeChannel" else "collection.addChannels")) +
                     json.filterKeys { it == "collectionId" }
@@ -1830,6 +1948,22 @@ class AgentTools(
                     }
                 }
 
+                is Action.Subscribe -> {
+                    actions += action
+                    lines += "Follow ${action.name}"
+                }
+
+                is Action.Unsubscribe -> {
+                    val name = (followedChannels() + seenChannels.values).firstOrNull { it.id == action.channelId }?.name
+                    actions += action
+                    lines += "Stop following ${name ?: action.channelId}"
+                }
+
+                Action.QueueClear -> {
+                    actions += action
+                    lines += "Empty the queue"
+                }
+
                 is Action.PlayerSleep -> when {
                     action.minutes !in 1..600 -> problem(
                         index,
@@ -2108,6 +2242,7 @@ class AgentTools(
         /** For you is built from many lists; it may take longer than one query. */
         private const val FEED_TIMEOUT_FACTOR = 3
         const val PROPOSE_CHANGES = "propose_changes"
+        const val SHOW_VIDEOS = "show_videos"
         const val PERFORM_ACTIONS = "perform_actions"
         const val REMEMBER = "remember"
         const val FORGET = "forget"
@@ -2119,6 +2254,8 @@ class AgentTools(
         /** Actions in one proposal, after collection.addFromQuery is expanded. */
         const val MAX_ACTIONS = 80
         const val FILL_ACTION = "collection.addFromQuery"
+        private const val MAX_SHOWN = 10
+        private const val DAY_MS = 86_400_000L
         private const val DEFAULT_FILL = 10
         private const val MAX_FILL = 25
 
@@ -2143,10 +2280,12 @@ class AgentTools(
         private const val SAMPLE_ROWS = 5
         private const val MAX_SAMPLE_ROWS = 25
 
-        /** Actions that name channels; the app turns the names into ids. */
-        private val CHANNEL_ACTIONS = setOf("collection.addChannel", "collection.addChannels", "collection.removeChannel")
+        private val FOLLOW_ACTIONS = setOf("subscribe", "unsubscribe")
 
-        /** The data actions the agent may ask for. Subscriptions, history and playback are not among them. */
+        /** Actions that name channels; the app turns the names into ids. */
+        private val CHANNEL_ACTIONS = FOLLOW_ACTIONS + setOf("collection.addChannel", "collection.addChannels", "collection.removeChannel")
+
+        /** The data actions the agent may ask for. History is not among them; what to play is [SHOW_VIDEOS]. */
         val DATA_ACTIONS = listOf(
             "collection.create",
             "collection.rename",
@@ -2159,6 +2298,8 @@ class AgentTools(
             "collection.removeChannel",
             "item.setField",
             "part.markDone",
+            "subscribe",
+            "unsubscribe",
         )
 
         /** Ephemeral player controls; they still wait for the user's confirmation. */
@@ -2167,6 +2308,7 @@ class AgentTools(
             "player.sleepEndOfItem",
             "player.cancelSleep",
             "player.audioOnly",
+            "queue.clear",
             "download.save",
             "download.remove",
             "settings.set",
@@ -2199,6 +2341,9 @@ class AgentTools(
             "player.sleepEndOfItem" to "",
             "player.cancelSleep" to "",
             "player.audioOnly" to "enabled",
+            "queue.clear" to "",
+            "subscribe" to "channels:[<name>]",
+            "unsubscribe" to "channels:[<name>]",
             "download.save" to "videoId?",
             "download.remove" to "videoId",
             "settings.set" to "key: ${SETTING_LABELS.keys.joinToString("|")}, enabled",
