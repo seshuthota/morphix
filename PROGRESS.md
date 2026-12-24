@@ -13,6 +13,9 @@ Branch: `client-first` (from `phase10`; nothing pushed)
   (`LearningPathLiveTest`, "first >> not understood 2"). On the phone (vivo I2401): both buttons,
   "Mark as not done", applying the easier video and going on to it all work; the easier video took
   over a minute to arrive.
+- Then 6 s on the phone: `EasierLesson` searches and writes the change in code and asks the model one question,
+  which video is easier (`Agent.easierLesson`; the general loop took 6 to 11 calls and is the fallback). Live:
+  12 of 12 paths got a fitting video, 2 to 3 s once DeepSeek's thinking is off for it (`ChatRequest.quick`).
 - Also on the phone: preview of a video-page change (bar on the page, Go back), a blocked word (gone from
   search, back after Undo; the user's own history is not filtered) and the suggestion bar (Preview, Go back,
   Keep, Undo, Not now stays away after a restart; run with a build that accepts searches of a single day).

@@ -230,6 +230,51 @@ class PathBlockTest {
     }
 
     @Test
+    fun `an easier lesson takes one model call and goes right after the lesson`() = runTest {
+        val asked = mutableListOf<ChatRequest>()
+        val applied = Applied().start()
+        val model = ChatModel { request ->
+            asked += request
+            ChatReply(null, listOf(pick("GPUs1", "Slower and only 10 minutes.")))
+        }
+        val result = Agent(model, applied.tools()).easierLesson("Lesson g1", "Inference engineering")
+        val actions = assertNotNull((result.outcome as AgentOutcome.Proposed).actions)
+        assertEquals("GPUs1" to "GPUs", (actions.actions[0] as Action.CollectionAddItem).let { it.videoId to it.fields["topic"] })
+        assertEquals(listOf("g1", "GPUs1", "g2", "k1", "b1"), (actions.actions[1] as Action.CollectionArrange).items.map { it.videoId })
+        assertEquals("An easier video right after this lesson: Slower and only 10 minutes.", actions.summary)
+        assertEquals(1, asked.size)
+        val question = (asked.single().messages.last() as ChatMessage.User).text
+        assertTrue("Not understood: g1 | Lesson g1" in question && "GPUs1 | GPUs lesson 1" in question, question)
+        assertEquals(
+            PathRequests.easierLesson("Lesson g1", "Inference engineering"),
+            (result.conversation.first() as ChatMessage.User).text
+        )
+        assertEquals(3, result.conversation.size, "a later message sees what was asked and shown")
+    }
+
+    @Test
+    fun `an easier lesson may search once more, and one that finds nothing goes the usual way`() = runTest {
+        val applied = Applied().start()
+        val replies = ArrayDeque(
+            listOf(
+                ChatReply(null, listOf(pick("made-up", ""))),
+                ChatReply(null, listOf(ToolCall("s", "search_videos", Json.parseToJsonElement("""{"text":"tensor basics"}""").jsonObject))),
+                ChatReply(null, listOf(pick("tensor2", ""))),
+            ),
+        )
+        val found = Agent({ replies.removeFirst() }, applied.tools()).easierLesson("Lesson k1", "Inference engineering")
+        assertEquals("tensor2", ((found.outcome as AgentOutcome.Proposed).actions!!.actions[0] as Action.CollectionAddItem).videoId)
+
+        val words = Agent({ ChatReply("Which part was unclear?") }, applied.tools()).easierLesson("Lesson k1", "Inference engineering")
+        assertEquals("Which part was unclear?", (words.outcome as AgentOutcome.Reply).text)
+        val gone = Agent({ ChatReply("That lesson is gone.") }, applied.tools()).easierLesson("Another", "Inference engineering")
+        assertEquals("That lesson is gone.", (gone.outcome as AgentOutcome.Reply).text)
+    }
+
+    private fun pick(id: String, why: String) =
+        ToolCall("p", "pick_video", Json.parseToJsonElement("""{"videoId":"$id","why":"$why"}""").jsonObject)
+
+    @Test
     fun `a change to no path, to nothing, or with a made-up video is refused`() = runTest {
         val applied = Applied().start()
         assertTrue("no_change" in applied.change(topics("GPUs", "KV cache", "Batching")).content)

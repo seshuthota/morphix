@@ -857,12 +857,11 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                     },
                                     onNotUnderstood = { lesson, path ->
                                         assistantAbout = false
-                                        val request = PathRequests.easierLesson(lesson, path)
                                         // While it answers something else, this waits in the box.
                                         if (assistant.state.value.busy) {
-                                            askAssistant(request)
+                                            askAssistant(PathRequests.easierLesson(lesson, path))
                                         } else {
-                                            assistant.send(request)
+                                            assistant.easierLesson(lesson, path)
                                             assistantOpen = true
                                         }
                                     },

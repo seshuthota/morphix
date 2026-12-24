@@ -43,6 +43,8 @@ data class ChatRequest(
      * resumed conversation still start with, so it stays the same for the whole conversation.
      */
     val session: String = sessionOf(messages),
+    /** One small choice: a model that can answer without reasoning first should. */
+    val quick: Boolean = false,
 ) {
     companion object {
         fun sessionOf(messages: List<ChatMessage>): String {

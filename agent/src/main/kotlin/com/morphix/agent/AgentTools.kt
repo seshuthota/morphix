@@ -460,28 +460,7 @@ class AgentTools(
                 "{\"topics\":[{\"title\":\"KV cache\",\"search\":\"KV cache transformer inference explained\"}]}",
             )
         }
-        val found = topics.chunked(LESSON_SEARCHES).flatMap { some ->
-            coroutineScope {
-                some.map { (_, search) ->
-                    async {
-                        rows(
-                            Query(
-                                Sources.SEARCH,
-                                params = mapOf("text" to search, "kind" to "videos"),
-                                filters = LESSON_FILTERS,
-                                limit = LESSON_ROWS
-                            )
-                        )
-                            .filterIsInstance<Row.Video>().filter { it.part == null }.distinctBy { it.id }.let(::trusted)
-                    }
-                }.awaitAll()
-            }
-        }
-        found.flatten().forEach { video ->
-            seenVideos[video.id] = video.title
-            seenRows[video.id] = video
-            channelOf(video)?.let { seenChannels.putIfAbsent(it.id, it) }
-        }
+        val found = searchLessons(topics.map { it.second })
         return buildJsonObject {
             put("ok", true)
             put("format", "id | title | channel | length | age | views")
@@ -507,6 +486,44 @@ class AgentTools(
         }.toString()
     }
 
+    /** The candidates of each search, a few searches at a time; the model may then use them. */
+    private suspend fun searchLessons(searches: List<String>): List<List<Row.Video>> {
+        val found = searches.chunked(LESSON_SEARCHES).flatMap { some ->
+            coroutineScope {
+                some.map { search ->
+                    async {
+                        rows(
+                            Query(
+                                Sources.SEARCH,
+                                params = mapOf("text" to search, "kind" to "videos"),
+                                filters = LESSON_FILTERS,
+                                limit = LESSON_ROWS
+                            )
+                        )
+                            .filterIsInstance<Row.Video>().filter { it.part == null }.distinctBy { it.id }.let(::trusted)
+                    }
+                }.awaitAll()
+            }
+        }
+        found.flatten().forEach { video ->
+            seenVideos[video.id] = video.title
+            seenRows[video.id] = video
+            channelOf(video)?.let { seenChannels.putIfAbsent(it.id, it) }
+        }
+        return found
+    }
+
+    /** What some searches for one lesson found, each video once. */
+    internal suspend fun lessonSearch(vararg searches: String): List<Row.Video> =
+        searchLessons(searches.filter { it.isNotBlank() }).flatten().distinctBy { it.id }
+
+    /** The lesson of that title in the path of that title, or null when either is gone. */
+    internal suspend fun lessonPlace(lesson: String, path: String): EasierLesson.Place? {
+        val existing = currentExperience()?.let(PathBlock::existing)?.firstOrNull { it.title == path } ?: return null
+        val lessons = lessons(existing)
+        return lessons.firstOrNull { it.title == lesson }?.let { EasierLesson.Place(existing, it, lessons) }
+    }
+
     /**
      * The first results that people have watched. Search puts new uploads with a handful of views beside
      * proven ones, and a title cannot tell a model which is which. A topic too new or narrow for that
@@ -518,7 +535,7 @@ class AgentTools(
         return (if (short > 0) watched + rest.sortedByDescending { it.viewCount }.take(short) else watched).take(LESSON_CANDIDATES)
     }
 
-    private fun lessonLine(video: Row.Video): String = listOf(
+    internal fun lessonLine(video: Row.Video): String = listOf(
         video.id,
         video.title.replace('|', '/'),
         video.channelName.orEmpty(),

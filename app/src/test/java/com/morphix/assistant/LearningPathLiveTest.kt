@@ -8,6 +8,7 @@ import com.morphix.agent.ChatModel
 import com.morphix.agent.ModelProfile
 import com.morphix.agent.OpenAiCompatChatModel
 import com.morphix.agent.PathRequests
+import com.morphix.agent.UrlConnectionPost
 import com.morphix.core.api.Action
 import com.morphix.core.api.ActionResult
 import com.morphix.core.api.AppEvent
@@ -140,14 +141,25 @@ class LearningPathLiveTest {
         val core = SearchCore(source, searches)
         var calls = 0
         var tokens = 0
-        val real = OpenAiCompatChatModel(profile)
+        // What each call cost: the time, and how much of the answer was hidden reasoning.
+        val post = UrlConnectionPost()
+        val real = OpenAiCompatChatModel(profile, { url, bearer, json, session ->
+            val sent = System.currentTimeMillis()
+            post.post(url, bearer, json, session).also { reply ->
+                val usage = Regex("\"usage\":.*").find(reply.body)?.value.orEmpty()
+                fun count(name: String) = Regex("\"$name\":\\s*(\\d+)").find(usage)?.groupValues?.get(1)
+                core.log +=
+                    "call ${reply.status}: ${(System.currentTimeMillis() - sent) / 100 / 10.0} s, out ${count("completion_tokens")}, " +
+                    "reasoning ${count("reasoning_tokens")}, cached ${count("cached_tokens")} of ${count("prompt_tokens")}"
+            }
+        })
         val model = ChatModel { ask ->
             real.complete(ask).also {
                 calls++
                 tokens += it.promptTokens
+                core.log += "  -> ${it.toolCalls.joinToString { call -> "${call.name} ${call.arguments}" }.take(500)}"
             }
         }
-        val started = System.currentTimeMillis()
         // "first >> then": what the first builds is applied, and the second asks to change it.
         val steps = request.split(">>").map(String::trim)
         var layout = defaultExperience()
@@ -160,15 +172,16 @@ class LearningPathLiveTest {
         core.log.clear()
         calls = 0
         // "first >> not understood 2": what the button on the path's second lesson sends.
-        val last = Regex("not understood (\\d+)").matchEntire(steps.last())?.let {
-            PathRequests.easierLesson(before[it.groupValues[1].toInt() - 1].title, core.pathTitle)
-        } ?: steps.last()
-        val result = Agent(model, AgentTools(core, { layout })).run(last)
+        val lesson = Regex("not understood (\\d+)").matchEntire(steps.last())?.let { before[it.groupValues[1].toInt() - 1].title }
+        val last = lesson?.let { PathRequests.easierLesson(it, core.pathTitle) } ?: steps.last()
+        val asked = System.currentTimeMillis()
+        val agent = Agent(model, AgentTools(core, { layout }))
+        val result = if (lesson != null) agent.easierLesson(lesson, core.pathTitle) else agent.run(last)
         return buildString {
             appendLine("=== $request")
             appendLine(last)
             appendLine(
-                "$calls model calls, $tokens prompt tokens, ${(System.currentTimeMillis() - started) / 1000} s, steps ${result.steps}"
+                "$calls model calls, $tokens prompt tokens, ${(System.currentTimeMillis() - asked) / 1000} s, steps ${result.steps}"
             )
             core.log.forEach { appendLine("  $it") }
             // Every change call and its answer, when a run did not end in a card.

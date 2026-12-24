@@ -221,4 +221,17 @@ class OpenAiCompatChatModelTest {
         OpenAiCompatChatModel(profile, http).complete(ChatRequest(listOf(ChatMessage.User("hi")), listOf(tool)))
         assertTrue("reasoning_effort" !in http.calls.last().third, "other models are left as they are")
     }
+
+    @Test
+    fun `a quick question turns thinking off where the model has a switch for it`() = runTest {
+        suspend fun sent(model: String, quick: Boolean): String {
+            val http = FakeHttp(mutableListOf(ok("""{"role":"assistant","content":"hi"}""")))
+            OpenAiCompatChatModel(ModelProfile("https://x/v1", model, listOf("k")), http)
+                .complete(ChatRequest(listOf(ChatMessage.User("hi")), listOf(tool), quick = quick))
+            return http.calls.single().third
+        }
+        assertTrue(""""thinking":{"type":"disabled"}""" in sent("deepseek-v4.1-flash", quick = true))
+        assertTrue("thinking" !in sent("deepseek-v4.1-flash", quick = false))
+        assertTrue("thinking" !in sent("some-other-model", quick = true))
+    }
 }

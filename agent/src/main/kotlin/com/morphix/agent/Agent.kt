@@ -105,6 +105,12 @@ class Agent(
         )
     }
 
+    /** What [PathRequests.easierLesson] asks, in one or two model calls when the path is as it says. */
+    suspend fun easierLesson(lesson: String, path: String, history: List<ChatMessage> = emptyList()): AgentResult {
+        tools.beginRequest()
+        return EasierLesson(model, tools).propose(lesson, path, history) ?: run(PathRequests.easierLesson(lesson, path), history)
+    }
+
     private suspend fun answer(request: String, history: List<ChatMessage>): AgentResult {
         tools.beginRequest()
         val conversation = history.toMutableList()

@@ -128,6 +128,10 @@ class OpenAiCompatChatModel(
         // hidden reasoning and can spend the provider's output limit before making one tool call
         // (finish_reason "length", no content). The agent builds in small parts, so low is enough.
         if (REASONING_EFFORT_MODELS.containsMatchIn(profile.model)) put("reasoning_effort", "low")
+        // Reasoning over a choice between videos took DeepSeek 30 s once, and 2 s without it.
+        if (request.quick && THINKING_SWITCH_MODELS.containsMatchIn(profile.model)) {
+            put("thinking", buildJsonObject { put("type", "disabled") })
+        }
         if (request.tools.isNotEmpty()) {
             put("tool_choice", "auto")
             put(
@@ -220,6 +224,9 @@ class OpenAiCompatChatModel(
 
         /** Models that take an OpenAI-style `reasoning_effort` (low, medium, high). */
         private val REASONING_EFFORT_MODELS = Regex("gpt-oss", RegexOption.IGNORE_CASE)
+
+        /** Models that take DeepSeek's `thinking` switch; others may refuse a field they do not know. */
+        private val THINKING_SWITCH_MODELS = Regex("deepseek", RegexOption.IGNORE_CASE)
 
         /** Reasoning models may inline their scratch work; the user should not see it. */
         fun stripThinking(text: String): String = text.replace(THINKING, "")

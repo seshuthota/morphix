@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.morphix.agent.Agent
 import com.morphix.agent.AgentOutcome
+import com.morphix.agent.AgentResult
 import com.morphix.agent.AgentTools
 import com.morphix.agent.ChatMessage
 import com.morphix.agent.ChatModel
 import com.morphix.agent.PatchDescriber
+import com.morphix.agent.PathRequests
 import com.morphix.agent.ProposalOutcomes
 import com.morphix.agent.TimedVideo
 import com.morphix.agent.VideoReader
@@ -260,15 +262,20 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
-    fun send(text: String) {
-        val request = text.trim()
+    fun send(text: String) = text.trim().let { request -> ask(request) { history -> agent.run(request, history) } }
+
+    /** "I didn't get it" on a lesson: asked in words like any request, answered faster because it says which lesson. */
+    fun easierLesson(lesson: String, path: String) =
+        ask(PathRequests.easierLesson(lesson, path)) { history -> agent.easierLesson(lesson, path, history) }
+
+    private fun ask(request: String, answer: suspend (List<ChatMessage>) -> AgentResult) {
         if (request.isEmpty() || _state.value.busy) return
         inFlight = request
         add(AssistantEntry.User(nextId++, request))
         _state.update { it.copy(busy = true) }
         val knownNotes = memory.all().map { it.id }.toSet()
         viewModelScope.launch {
-            val result = agent.run(request, ProposalOutcomes.told(conversation, changeOutcomes()))
+            val result = answer(ProposalOutcomes.told(conversation, changeOutcomes()))
             conversation = result.conversation.takeLast(MAX_HISTORY)
             inFlight = null
             // Say what was kept, so nothing is remembered without the user seeing it.
