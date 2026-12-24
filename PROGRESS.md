@@ -10,7 +10,9 @@ Branch: `client-first` (from `phase10`; nothing pushed)
 - **I didn't get it** sends the Assistant `PathRequests.easierLesson`: an easier video goes right
   after the lesson, as a card to approve. A changed topic may hold 6 videos (a new one 4).
 - Live: 3 of 3 paths got an easier video in the right place with the rest untouched
-  (`LearningPathLiveTest`, "first >> not understood 2"). Not yet tried on the phone.
+  (`LearningPathLiveTest`, "first >> not understood 2"). On the phone (vivo I2401): both buttons,
+  "Mark as not done", applying the easier video and going on to it all work; the easier video took
+  over a minute to arrive.
 
 ## Phone test of the client-first build (2026-12-24, vivo I2401, optimized build)
 
