@@ -13,6 +13,7 @@ import com.morphix.core.api.Row
 import com.morphix.core.api.RuleReport
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
+import com.morphix.core.api.WatchState
 import com.morphix.core.api.toVideoItem
 import com.morphix.core.model.ChannelSummary
 import com.morphix.core.model.ChannelTab
@@ -523,6 +524,7 @@ internal class RemoteQueryRunner(
             if (uploaded == null || uploaded < cutoff) return false
         }
         filters.watchState?.let { if (watchState != it) return false }
+        filters.completed?.let { if ((watchState == WatchState.Completed) != it) return false }
         filters.inCollection?.let { if (id !in contained) return false }
         if (filters.fieldEquals.isNotEmpty()) return false
         return true

@@ -65,7 +65,8 @@ internal object SpaceBlock {
 
     /** The op the model writes, as the reference describes it. */
     const val EXAMPLE =
-        "{\"op\":\"add_space\",\"space\":{\"id\":\"rust\",\"title\":\"Rust learning\",\"topic\":\"rust\",\"search\":\"rust programming tutorial\",\"icon\":\"school\"," +
+        "{\"op\":\"add_space\",\"space\":{\"id\":\"rust\",\"title\":\"Rust learning\",\"topic\":\"rust\"," +
+            "\"search\":\"rust programming tutorial\",\"icon\":\"school\"," +
             "\"sections\":[\"progress\",\"lessons\",\"recent\",\"saved\",\"auto\"]}}"
 
     fun menu(): String = Section.entries.joinToString("; ") { "${it.key}: ${it.describe}" }
@@ -89,7 +90,7 @@ internal object SpaceBlock {
         val id = slug(space.text("id") ?: topic)
         if (id.isEmpty()) return problem("invalid_op", "add_space needs an id of letters or digits.")
         val title = space.text("title") ?: topic.replaceFirstChar { it.uppercase() }
-        val label = space.text("label") ?: topic.replaceFirstChar { it.uppercase() }.take(MAX_LABEL)
+        val label = PathBlock.tabLabel(space.text("label") ?: topic.replaceFirstChar { it.uppercase() })
         val icon = space.text("icon") ?: "school"
         if (icon !in ICONS) return problem("unknown_icon", "There is no tab icon '$icon'.", "Icons: ${ICONS.joinToString()}.")
         val wanted = when (val raw = space["sections"]) {
@@ -279,5 +280,4 @@ internal object SpaceBlock {
     private const val DEFAULT_FILL = 8
     private const val MAX_FILL = 25
     private const val MAX_ID = 24
-    private const val MAX_LABEL = 12
 }

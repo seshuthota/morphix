@@ -103,12 +103,12 @@ class ShowLatestTest {
         controller.showLatest(alwaysScroll = false)
         assertEquals(null, forYou().pending)
         assertEquals("b", (forYou().rows.first() as Row.Video).id)
-        assertEquals(1, controller.scrollToTop.value)
+        assertEquals(1, controller.scrollToTop.value.count)
 
         controller.showLatest(alwaysScroll = false)
-        assertEquals(1, controller.scrollToTop.value, "nothing new, switching to the tab keeps the place")
+        assertEquals(1, controller.scrollToTop.value.count, "nothing new, switching to the tab keeps the place")
         controller.showLatest(alwaysScroll = true)
-        assertEquals(2, controller.scrollToTop.value)
+        assertEquals(2, controller.scrollToTop.value.count)
         scope.cancel()
     }
 }

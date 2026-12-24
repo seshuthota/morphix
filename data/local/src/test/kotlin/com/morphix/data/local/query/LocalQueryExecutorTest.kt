@@ -151,6 +151,10 @@ class LocalQueryExecutorTest {
         )
         assertEquals(listOf("v2"), completed.rows.ids())
 
+        val unfinished = data(Query(Sources.FEED, filters = VideoFilters(completed = false))).rows.ids()
+        assertTrue("a started one is not finished", "v1" in unfinished && "v2" !in unfinished)
+        assertEquals(listOf("v2"), data(Query(Sources.FEED, filters = VideoFilters(completed = true))).rows.ids())
+
         val unwatched = data(
             Query(Sources.FEED, filters = VideoFilters(watchState = WatchState.Unwatched))
         )

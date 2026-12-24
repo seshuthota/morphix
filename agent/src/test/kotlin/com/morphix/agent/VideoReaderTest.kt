@@ -37,6 +37,15 @@ class VideoReaderTest {
     }
 
     @Test
+    fun `the video in the player is named up front, and another one that is read is said to be another`() = runTest {
+        val tools = tools(PlayingVideo("short", 65_000, "Ownership"))
+        assertTrue("\"Ownership\"" in tools.playingPrompt()!!)
+        assertNull(tools(playing = null).playingPrompt())
+        assertTrue("not the video in the player, which is \"Ownership\"" in tools.execute(call("videoId" to "silent")).content)
+        assertTrue("not the video in the player" !in tools.execute(call()).content)
+    }
+
+    @Test
     fun `one part is read by its times`() = runTest {
         val content = tools().execute(call("from" to "2:00", "to" to "3:00")).content
         assertTrue("number 30 " in content && "number 44 " in content, content)

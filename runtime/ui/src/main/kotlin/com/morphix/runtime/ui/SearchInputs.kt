@@ -32,6 +32,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -90,6 +92,9 @@ val LocalHideBarsOnScroll = compositionLocalOf { true }
 /** The params of the screen being rendered, so inputs show what they last wrote. */
 val LocalScreenParams = compositionLocalOf<Map<String, String>> { emptyMap() }
 
+/** True on a screen opened on top of another one, false on a tab. */
+val LocalOpenedOnTop = compositionLocalOf { false }
+
 private const val MAX_SHOWN = 8
 
 @Composable
@@ -110,6 +115,15 @@ internal fun SearchBarField(node: Node.Component, spec: SearchBarSpec, actions: 
         focusManager.clearFocus()
         if (query.isNotEmpty() && records) assist.submitted(query)
         if (writes != null) actions.onParam(writes, query) else actions.onSearch(query)
+    }
+
+    // The search page is opened to type in it. Once: not again on the way back from a result.
+    val focus = remember { FocusRequester() }
+    val opensToType = LocalOpenedOnTop.current && spec.suggestions && writes != null
+    var opened by rememberSaveable(node.id) { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (opensToType && !opened && written.isBlank()) focus.requestFocus()
+        opened = true
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -138,6 +152,7 @@ internal fun SearchBarField(node: Node.Component, spec: SearchBarSpec, actions: 
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Gutter, vertical = 8.dp)
+                .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .testTag("search:${node.id}")
         )

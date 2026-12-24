@@ -113,6 +113,16 @@ class DatabaseDaoTest {
     }
 
     @Test
+    fun `playing a video keeps what was known about it`() = runTest {
+        val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
+        val listed = com.morphix.core.model.VideoItem(id = "v1", url = "u", title = "Old", uploadedAt = 5, viewCount = 900)
+        repository.record(listed, positionMs = 1, durationMs = 10_000)
+        repository.record(listed.copy(title = "New", uploadedAt = null, viewCount = null), positionMs = 2, durationMs = 10_000)
+        val kept = database.videoDao().find("v1")!!
+        assertEquals(listOf<Any?>("New", 5L, 900L), listOf(kept.title, kept.uploadedAt, kept.viewCount))
+    }
+
+    @Test
     fun `a video watched to the end resumes from the start`() = runTest {
         val repository = HistoryRepositoryImpl(database, database.historyDao(), database.videoDao())
         val video = com.morphix.core.model.VideoItem(id = "v1", url = "u", title = "Video")

@@ -236,10 +236,13 @@ class ScreenController(
         runtime.active().values.forEach { it.resume(staleAfterMs) }
     }
 
-    private val _scrollToTop = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** The [count]th time a list should go back to its top, and the inner tab it was asked of. */
+    data class ScrollRequest(val count: Int = 0, val tabId: String? = null)
 
-    /** Bumped when the list should go back to its top; the renderer scrolls on each change. */
-    val scrollToTop: StateFlow<Int> = _scrollToTop
+    private val _scrollToTop = kotlinx.coroutines.flow.MutableStateFlow(ScrollRequest())
+
+    /** Changes when the list should go back to its top; the renderer scrolls on each change. */
+    val scrollToTop: StateFlow<ScrollRequest> = _scrollToTop
 
     /**
      * The tab was tapped: whatever waits behind "New videos" is shown and the list goes to its top.
@@ -248,7 +251,9 @@ class ScreenController(
     fun showLatest(alwaysScroll: Boolean) {
         val waiting = runtime.active().values.any { it.state.value.pending != null }
         applyUpdates()
-        if (waiting || alwaysScroll) _scrollToTop.value++
+        if (waiting || alwaysScroll) {
+            _scrollToTop.update { ScrollRequest(it.count + 1, resolveSelectedTab(plans.value?.screen, selectedTab.value)) }
+        }
     }
 
     /** "New videos": every section on screen that holds a newer result shows it. */

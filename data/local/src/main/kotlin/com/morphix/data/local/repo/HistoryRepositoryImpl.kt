@@ -74,7 +74,7 @@ class HistoryRepositoryImpl @Inject constructor(
                     completedAt = completedAt,
                 ),
             )
-            videoDao.upsert(video.toEntity(now))
+            videoDao.merge(video.toEntity(now))
         }
     }
 

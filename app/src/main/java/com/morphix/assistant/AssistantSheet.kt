@@ -16,8 +16,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -35,6 +39,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,8 +52,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -63,6 +71,7 @@ import com.morphix.core.api.toVideoItem
 import com.morphix.core.designsystem.component.CardStyle
 import com.morphix.core.designsystem.component.VideoCard
 import com.morphix.core.designsystem.component.VideoCardProps
+import kotlinx.coroutines.flow.first
 
 private val EXAMPLES = listOf(
     "Hide Shorts",
@@ -101,23 +110,29 @@ fun AssistantSheet(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
-    var input by rememberSaveable(draft) { mutableStateOf(draft) }
+    // Starts with the cursor at the end of the draft.
+    val input = rememberSaveable(draft, saver = TextFieldState.Saver) { TextFieldState(draft) }
     val asksAboutVideo = aboutVideo && playingTitle != null
     var modelDialog by rememberSaveable { mutableStateOf(openModel) }
     var memoryDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.entries.size, state.busy) {
         val last = state.entries.size + (if (state.busy) 1 else 0) - 1
+        // While the sheet slides up the list has another height, and the last card's buttons ended up below it.
+        snapshotFlow { sheetState.currentValue }.first { it != SheetValue.Hidden }
         if (last >= 0) listState.animateScrollToItem(last)
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         // Read inside the sheet: it is a window of its own, with its own focus and keyboard.
         val focus = LocalFocusManager.current
+        val field = remember { FocusRequester() }
+        // A request that is begun waits to be finished: the keyboard is up, with the cursor at its end.
+        LaunchedEffect(draft) { if (draft.isNotEmpty()) field.requestFocus() }
 
         fun send(text: String) {
             viewModel.send(text)
-            input = ""
+            input.clearText()
             // Closes the keyboard: the answer needs the room, and its buttons are at the bottom.
             focus.clearFocus()
         }
@@ -218,17 +233,17 @@ fun AssistantSheet(
 
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it.take(MAX_INPUT) },
-                    modifier = Modifier.weight(1f).testTag("assistant-input"),
+                    state = input,
+                    modifier = Modifier.weight(1f).focusRequester(field).testTag("assistant-input"),
                     placeholder = { Text(if (asksAboutVideo) "Ask about this video" else "What should change?") },
-                    maxLines = 4,
+                    inputTransformation = InputTransformation.maxLength(MAX_INPUT),
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { send(input) }),
+                    onKeyboardAction = { send(input.text.toString()) },
                 )
                 IconButton(
-                    onClick = { send(input) },
-                    enabled = input.isNotBlank() && !state.busy,
+                    onClick = { send(input.text.toString()) },
+                    enabled = input.text.isNotBlank() && !state.busy,
                     modifier = Modifier.testTag("assistant-send"),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
@@ -688,8 +703,7 @@ private fun ChangeCard(
                 ChangeStatus.Applied -> Text(
                     when {
                         entry.isDefinition && entry.isData ->
-                            "Applied. Undo takes back the layout. The ${entry.steps.size} data changes stay; " +
-                                "a new collection can be removed in Library → Collections → Delete."
+                            "Applied. Undo takes back the layout only; what changed in your library stays."
 
                         entry.isDefinition -> "Applied."
 

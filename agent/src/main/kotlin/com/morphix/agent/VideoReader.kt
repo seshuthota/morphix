@@ -9,7 +9,7 @@ interface VideoReader {
     suspend fun read(videoId: String): SpokenVideo?
 }
 
-data class PlayingVideo(val id: String, val positionMs: Long)
+data class PlayingVideo(val id: String, val positionMs: Long, val title: String? = null)
 
 /** [lines] is empty when the video has no captions; the rest still says something about it. */
 data class SpokenVideo(

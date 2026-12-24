@@ -170,6 +170,8 @@ data class VideoFilters(
     val channelInCollection: String? = null,
     val uploadedWithinDays: Int? = null,
     val watchState: WatchState? = null,
+    /** false keeps what is not watched to the end, started or not; true keeps only what is. */
+    val completed: Boolean? = null,
     /** Only rows that belong to this collection. */
     val inCollection: String? = null,
     /** Collection item field equality (`collection` source only). */
@@ -190,6 +192,7 @@ data class VideoFilters(
             channelInCollection == null &&
             uploadedWithinDays == null &&
             watchState == null &&
+            completed == null &&
             inCollection == null &&
             fieldEquals.isEmpty()
 
@@ -208,6 +211,7 @@ data class VideoFilters(
         if (channelInCollection != null) add("channelInCollection")
         if (uploadedWithinDays != null) add("uploadedWithinDays")
         if (watchState != null) add("watchState")
+        if (completed != null) add("completed")
         if (inCollection != null) add("inCollection")
         if (fieldEquals.isNotEmpty()) add("fieldEquals")
     }

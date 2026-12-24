@@ -672,7 +672,7 @@ object EvalCases {
             changes { e ->
                 e.bound {
                     it.source == Sources.COLLECTION && it.param("collectionId") == "weekend" &&
-                        it.filters.watchState == WatchState.Unwatched
+                        (it.filters.watchState == WatchState.Unwatched || it.filters.completed == false)
                 }.isNotEmpty()
             },
             scripted = false,
@@ -1193,7 +1193,7 @@ object EvalCases {
                 // Hidden by an unwatched filter on the list, or removed by a workflow once watched.
                 lists.isNotEmpty() &&
                     (
-                        lists.any { it.filters.watchState == WatchState.Unwatched } ||
+                        lists.any { (it.filters.watchState == WatchState.Unwatched || it.filters.completed == false) } ||
                             e.workflowOn("playback.completed") { it.runs("collection.removeItem") } != null
                         )
             },

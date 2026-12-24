@@ -255,6 +255,14 @@ class PathBlockTest {
     }
 
     @Test
+    fun `a tab's name is whole words and does not end on a joining one`() {
+        assertEquals("Chess openings", PathBlock.tabLabel("Chess openings for beginners"))
+        assertEquals("Rust", PathBlock.tabLabel(" Rust "))
+        assertEquals("Inference engineers", PathBlock.tabLabel("Inference engineers and more"))
+        assertEquals("Donaudampfschifffahr", PathBlock.tabLabel("Donaudampfschifffahrtsgesellschaft"))
+    }
+
+    @Test
     fun `a summary that is too long ends after a word`() = runTest {
         find("gpu", "cache")
         val long = "word ".repeat(60)

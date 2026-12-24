@@ -205,7 +205,9 @@ internal fun partRange(part: com.morphix.core.api.Part): String {
     return if (end == null) start else "$start–$end"
 }
 
+/** How much of the bar on the thumbnail is filled: all of it for a video watched to the end. */
 internal fun DataRow.Video.progress(): Float? {
+    if (part == null && watchState == WatchState.Completed) return 1f
     val duration = durationSec?.takeIf { it > 0 } ?: return null
     if (watchState != WatchState.InProgress || positionMs <= 0) return null
     return (positionMs / 1000f / duration).coerceIn(0f, 1f)

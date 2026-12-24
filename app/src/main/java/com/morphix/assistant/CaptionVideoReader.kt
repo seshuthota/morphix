@@ -24,7 +24,8 @@ class CaptionVideoReader @Inject constructor(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SpokenVideo>) = size > KEPT
     }
 
-    override fun playing(): PlayingVideo? = playback.playback.value.let { now -> now.videoId?.let { PlayingVideo(it, now.positionMs) } }
+    override fun playing(): PlayingVideo? =
+        playback.playback.value.let { now -> now.videoId?.let { PlayingVideo(it, now.positionMs, now.title) } }
 
     override suspend fun read(videoId: String): SpokenVideo? {
         synchronized(recent) { recent[videoId] }?.let { return it }

@@ -545,7 +545,7 @@ object JsonSchemaGenerator {
                     put("minimum", 1)
                 }
 
-                "isShort", "isLive" -> type("boolean")
+                "isShort", "isLive", "completed" -> type("boolean")
 
                 "watchState" -> enumOf(listOf("unwatched", "inProgress", "completed"))
 

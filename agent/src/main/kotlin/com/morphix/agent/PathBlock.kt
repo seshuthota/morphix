@@ -4,7 +4,6 @@ import com.morphix.core.api.Row
 import com.morphix.core.api.SortSpec
 import com.morphix.core.api.Sources
 import com.morphix.core.api.VideoFilters
-import com.morphix.core.api.WatchState
 import com.morphix.runtime.definition.ComponentNames
 import com.morphix.runtime.definition.ContainerKind
 import com.morphix.runtime.definition.DefinitionError
@@ -53,7 +52,6 @@ internal object PathBlock {
     /** As many as one list shows. */
     private const val MAX_LESSONS = 50
     private const val MAX_ID = 24
-    private const val MAX_LABEL = 12
     private const val MAX_TITLE = 70
     private const val MAX_WHY = 160
 
@@ -114,7 +112,7 @@ internal object PathBlock {
 
         val ops = mutableListOf<PatchOp>(
             PatchOp.SetDataSource("${source}_path_all", lessons()),
-            PatchOp.SetDataSource("${source}_path_next", lessons(VideoFilters(watchState = WatchState.Unwatched), limit = 1)),
+            PatchOp.SetDataSource("${source}_path_next", lessons(VideoFilters(completed = false), limit = 1)),
         )
         val children = mutableListOf<Node>(
             Node.Component(
@@ -135,7 +133,7 @@ internal object PathBlock {
                             put("layout", "list")
                             put("cardStyle", "large")
                             put("whenEmpty", "message")
-                            put("emptyMessage", "You have started every lesson.")
+                            put("emptyMessage", "You have finished every lesson.")
                         },
                         data = "${source}_path_next",
                     ),
@@ -165,7 +163,7 @@ internal object PathBlock {
                 buildJsonObject {
                     put("id", id)
                     put("screen", screenId)
-                    put("label", (path.text("label") ?: title).take(MAX_LABEL).trim())
+                    put("label", tabLabel(path.text("label") ?: title))
                     put("icon", icon)
                 },
             )
@@ -361,6 +359,17 @@ internal object PathBlock {
     /** Text over [max] characters ends after a word, not inside one. */
     fun String.shortened(max: Int): String =
         if (length <= max) this else take(max).substringBeforeLast(' ').trimEnd(',', ';', ':', '-', '—', ' ') + "…"
+
+    /** A tab's name: as many whole words as fit, not ending on one that only leads to the next ("Chess openings for"). */
+    fun tabLabel(name: String): String {
+        val clean = name.trim()
+        if (clean.length <= Limits.MAX_TAB_LABEL) return clean
+        val words = clean.take(Limits.MAX_TAB_LABEL + 1).substringBeforeLast(' ', "").split(' ')
+            .dropLastWhile { it.trim(',', ';', ':', '-', '—', '&').lowercase() in JOINING_WORDS }
+        return words.joinToString(" ").trimEnd(',', ';', ':').ifEmpty { clean.take(Limits.MAX_TAB_LABEL).trim() }
+    }
+
+    private val JOINING_WORDS = setOf("", "a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with")
 
     fun JsonObject.text(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)

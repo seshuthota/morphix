@@ -400,6 +400,22 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
         // Back goes to the start of the row before it leaves the app.
         BackHandler(enabled = stack.size == 1 && !atFirstPlace) { goTo(places.first { it.tab.id == startTab.id }) }
 
+        fun leavePreview(key: String) {
+            assistant.endPreview()
+            when {
+                layouts.isLayout(key) && !layoutFromChat -> layoutsOpen = true
+
+                // Back where it was offered, with the offer still there.
+                suggestions.isSuggestion(key) -> Unit
+
+                else -> assistantOpen = true
+            }
+        }
+
+        // Back leaves a preview the way "Go back" does; it used to leave the app with the preview still on.
+        val shownPreview = preview?.key?.takeIf { it != ARRANGE_PREVIEW }
+        BackHandler(enabled = shownPreview != null && stack.size == 1) { shownPreview?.let(::leavePreview) }
+
         LaunchedEffect(current) {
             current?.let { viewModel.onScreenOpened(it.screenId()) }
         }
@@ -650,17 +666,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                 onOpenVideo = playback.videoId
                                     ?.takeIf { !isLayout && shown.places.videoPage && playback.hasVideo && !onVideoScreen }
                                     ?.let { id -> { stack.openVideo(id) } },
-                                onBack = {
-                                    assistant.endPreview()
-                                    when {
-                                        isLayout && !layoutFromChat -> layoutsOpen = true
-
-                                        // Back where it was offered, with the offer still there.
-                                        suggestions.isSuggestion(shown.key) -> Unit
-
-                                        else -> assistantOpen = true
-                                    }
-                                },
+                                onBack = { leavePreview(shown.key) },
                                 onKeep = {
                                     val change = assistant.previewed(shown.key)
                                     if (isLayout) {
@@ -745,7 +751,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                     onBack = if (atRoot) {
                                         null
                                     } else {
-                                        { stack.removeAt(stack.lastIndex) }
+                                        { stack.leave(destination) }
                                     },
                                     onAddToCollection = { row -> addToCollectionVideo = row.id },
                                     onAddChannel = { row -> addToFolder = row },
@@ -766,7 +772,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                         // Search is this screen; its menu has no search button.
                                         menu = { shellMenuFor(false) },
                                         onBack = if (stack.size > 1) {
-                                            { stack.removeAt(stack.lastIndex) }
+                                            { stack.leave(SearchDestination) }
                                         } else {
                                             null
                                         },
@@ -786,7 +792,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                             entry<SettingsDestination> {
                                 NativeTab(tabRow.takeIf { stack.firstOrNull() == SettingsDestination }) {
                                     SettingsScreen(
-                                        onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                        onBack = { stack.leave(SettingsDestination) },
                                         onOpenDebug = if (BuildConfig.DEBUG_SCREENS) {
                                             { stack.add(DebugDestination) }
                                         } else {
@@ -809,22 +815,22 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                             }
                             entry<WorkflowRunsDestination> {
                                 WorkflowRunsScreen(
-                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onBack = { stack.leave(WorkflowRunsDestination) },
                                     menu = shellMenu
                                 )
                             }
                             entry<DownloadsDestination> {
                                 DownloadsScreen(
-                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onBack = { stack.leave(DownloadsDestination) },
                                     onPlay = { videoId -> stack.openVideo(videoId) },
                                     menu = shellMenu
                                 )
                             }
                             entry<ExperienceDebugDestination> {
-                                ExperienceDebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
+                                ExperienceDebugScreen(onBack = { stack.leave(ExperienceDebugDestination) })
                             }
                             entry<DebugDestination> {
-                                DebugScreen(onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) })
+                                DebugScreen(onBack = { stack.leave(DebugDestination) })
                             }
                             // Swiped or backed into the mini player: the page fades, nothing slides.
                             entry<VideoDestination>(
@@ -837,7 +843,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                     videoId = destination.videoId,
                                     startPositionMs = destination.startMs,
                                     endPositionMs = destination.endMs,
-                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onBack = { stack.leave(destination) },
                                     onChannelClick = { url -> stack.add(channelKey(experience, url)) },
                                     onVideoClick = { videoId -> stack.openVideo(videoId) },
                                     onFullscreenChange = { fullscreen = it },
@@ -862,7 +868,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                 com.morphix.feature.video.ShortsScreen(
                                     videoIds = destination.videoIds,
                                     startId = destination.startId,
-                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onBack = { stack.leave(destination) },
                                     onChannelClick = { url -> stack.add(channelKey(experience, url)) },
                                     onAddToCollection = { videoId -> addToCollectionVideo = videoId },
                                     showLikeCounts = experience.videoScreen.showLikeCounts,
@@ -871,7 +877,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                             entry<PlaylistDestination> { destination ->
                                 PlaylistScreen(
                                     playlistId = destination.id,
-                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onBack = { stack.leave(destination) },
                                     onVideoClick = { videoId -> stack.openVideo(videoId) },
                                     onChannelClick = { url -> stack.add(channelKey(experience, url)) },
                                     onPlayAll = { videos ->
@@ -902,7 +908,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                                         )
                                     },
                                     channelUrl = destination.url,
-                                    onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                    onBack = { stack.leave(destination) },
                                     onVideoClick = { videoId -> stack.openVideo(videoId) },
                                     videoMenu = { videoId ->
                                         com.morphix.core.designsystem.component.videoMenuEntries(
@@ -1133,6 +1139,14 @@ internal fun MutableList<NavKey>.dropMissingScreens(experience: Experience) {
         val page = get(index)
         if (page is DynamicDestination && experience.screen(page.screenId) == null) removeAt(index)
     }
+}
+
+/**
+ * Leaves [page] while it is the one on top. A page that fades out still takes taps, so a second one
+ * on its back arrow took the tab's own screen away as well and the app closed.
+ */
+internal fun MutableList<NavKey>.leave(page: NavKey) {
+    if (size > 1 && last() == page) removeAt(lastIndex)
 }
 
 private val pageTransition = defaultTransitionSpec<NavKey>()

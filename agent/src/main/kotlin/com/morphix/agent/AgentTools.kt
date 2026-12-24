@@ -243,6 +243,15 @@ class AgentTools(
             "lesson and how to change them."
     }
 
+    /**
+     * The video in the player. Without it "what are the main points?" was answered from another video
+     * the conversation had named before, such as an earlier lesson of the same path.
+     */
+    fun playingPrompt(): String? = videos?.playing()?.title?.takeIf(String::isNotBlank)?.let { title ->
+        "In the player now: \"$title\". A question about a video that names no other one means this one, whatever video was talked " +
+            "about before: call $READ_VIDEO without videoId."
+    }
+
     /** The notes as a system-prompt section, or null when there are none. */
     fun memoryPrompt(): String? {
         val notes = memory?.all()?.takeIf { it.isNotEmpty() } ?: return null
@@ -572,6 +581,12 @@ class AgentTools(
             video.durationSec?.let { appendLine("Length: ${VideoWords.clock(it * 1_000)}") }
             playing?.takeIf { it.id == video.id }?.let {
                 appendLine("The user is at ${VideoWords.clock(it.positionMs)}: \"that\" or \"just now\" is what was said shortly before.")
+            }
+            playing?.takeIf { it.id != video.id }?.let {
+                appendLine(
+                    "This is not the video in the player${it.title?.let { title -> ", which is \"$title\"" }.orEmpty()}. " +
+                        "If the user meant that one, call this again without videoId."
+                )
             }
             if (video.chapters.isNotEmpty()) {
                 appendLine(

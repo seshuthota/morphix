@@ -243,7 +243,7 @@ object AgentEval {
             "the long cold rest in the fridge is what gives it the sour taste",
             "bake it in a closed pot so the steam keeps the crust soft while it rises",
         )
-        override fun playing() = PlayingVideo("bake1", 95_000)
+        override fun playing() = PlayingVideo("bake1", 95_000, "Sourdough for beginners")
         override suspend fun read(videoId: String) = SpokenVideo(
             videoId,
             "Sourdough for beginners",

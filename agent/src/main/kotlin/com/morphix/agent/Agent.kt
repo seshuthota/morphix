@@ -259,6 +259,7 @@ class Agent(
             tools.layoutPrompt(),
             tools.savedLayoutsPrompt(),
             tools.pathsPrompt(),
+            tools.playingPrompt(),
             tools.memoryPrompt()
         ).joinToString("\n\n")
         val fixed = system.length + tools.specs.sumOf {

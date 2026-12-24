@@ -8,6 +8,7 @@ import com.morphix.agent.AgentTools
 import com.morphix.agent.ChatMessage
 import com.morphix.agent.ChatModel
 import com.morphix.agent.PatchDescriber
+import com.morphix.agent.ProposalOutcomes
 import com.morphix.agent.TimedVideo
 import com.morphix.agent.VideoReader
 import com.morphix.core.api.Action
@@ -267,7 +268,7 @@ class AssistantViewModel @Inject constructor(
         _state.update { it.copy(busy = true) }
         val knownNotes = memory.all().map { it.id }.toSet()
         viewModelScope.launch {
-            val result = agent.run(request, conversation)
+            val result = agent.run(request, ProposalOutcomes.told(conversation, changeOutcomes()))
             conversation = result.conversation.takeLast(MAX_HISTORY)
             inFlight = null
             // Say what was kept, so nothing is remembered without the user seeing it.
@@ -337,6 +338,16 @@ class AssistantViewModel @Inject constructor(
             }
             _state.update { it.copy(busy = false) }
             persist()
+        }
+    }
+
+    private fun changeOutcomes(): List<String> = _state.value.entries.filterIsInstance<AssistantEntry.Change>().map { change ->
+        when (change.status) {
+            ChangeStatus.Pending, ChangeStatus.Applying -> "The user has not decided yet."
+            ChangeStatus.Applied -> "The user applied it. It is done, not a proposal any more."
+            ChangeStatus.Discarded -> "The user discarded it. Nothing was changed."
+            ChangeStatus.Undone -> "The user applied it and then undid the layout change."
+            ChangeStatus.Failed -> "It could not be applied${if (change.layoutApplied) " in full; the layout part was" else ""}."
         }
     }
 

@@ -362,7 +362,7 @@ fun PlayerSection(
             }
         }
 
-        if (playback.isBuffering || (!playback.isReady && playback.errorMessage == null)) {
+        if (playback.isBuffering || (!playback.isReady && !playback.isEnded && playback.errorMessage == null)) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center).size(40.dp),
                 color = Color.White,

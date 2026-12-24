@@ -34,7 +34,6 @@ internal object FeedBlock {
 
     const val OP = "add_feed"
     private const val LIMIT = 50
-    private const val MAX_LABEL = 12
 
     const val EXAMPLE =
         "{\"op\":\"add_feed\",\"feed\":{\"id\":\"rust\",\"title\":\"Rust programming\",\"label\":\"Rust\",\"icon\":\"explore\"," +
@@ -88,7 +87,7 @@ internal object FeedBlock {
         ) {
             return problem("unknown_icon", "There is no tab icon '$icon'.", "Icons: ${PathBlock.ICONS.joinToString()}.")
         }
-        val label = (feed.text("label") ?: title).take(MAX_LABEL).trim()
+        val label = PathBlock.tabLabel(feed.text("label") ?: title)
         val list = Node.Component(
             "${source}_list",
             ComponentNames.VIDEO_LIST,

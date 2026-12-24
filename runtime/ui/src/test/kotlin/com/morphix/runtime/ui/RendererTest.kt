@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.morphix.core.api.Part
 import com.morphix.core.api.Row
 import com.morphix.core.api.WatchState
@@ -36,6 +40,7 @@ import com.morphix.runtime.definition.RandomExperiences
 import com.morphix.runtime.definition.RustWorkspace
 import com.morphix.runtime.definition.Screen
 import com.morphix.runtime.definition.SearchAndChannel
+import com.morphix.runtime.definition.components
 import com.morphix.runtime.definition.defaultExperience
 import com.morphix.runtime.engine.ScreenSnapshot
 import com.morphix.runtime.engine.SourceState
@@ -84,6 +89,29 @@ class RendererTest {
         compose.onNodeWithText("Resume me").assertIsDisplayed()
         compose.onNodeWithText("A fresh upload").performClick()
         assertEquals(listOf(DefaultIds.FOR_YOU_LIST to "abc12345678"), clicks)
+    }
+
+    private fun searchPage(onTop: Boolean) {
+        val search = defaultExperience().screen(com.morphix.runtime.definition.SearchAndChannel.SEARCH)!!
+        compose.setContent {
+            MorphixTheme {
+                ScreenContent(snapshot(search, emptyMap()), RenderActions(), {}, {}, onBack = {}.takeIf { onTop })
+            }
+        }
+    }
+
+    private val searchField = "search:${com.morphix.runtime.definition.SearchAndChannel.SEARCH_BAR}"
+
+    @Test
+    fun `search opened on top of another page is ready to type in`() {
+        searchPage(onTop = true)
+        compose.onNodeWithTag(searchField).assertIsFocused()
+    }
+
+    @Test
+    fun `search as a tab does not bring up the keyboard`() {
+        searchPage(onTop = false)
+        compose.onNodeWithTag(searchField).assertIsNotFocused()
     }
 
     @Test
@@ -163,6 +191,13 @@ class RendererTest {
             }
         }
         compose.onAllNodesWithTag("video_progress", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a video watched to the end has a full bar, an unwatched one none`() {
+        val seen = video("p").copy(watchState = com.morphix.core.api.WatchState.Completed)
+        assertEquals(1f, seen.progress())
+        assertEquals(null, video("p").progress())
     }
 
     @Test
@@ -304,6 +339,36 @@ class RendererTest {
         shown = true
         compose.waitForIdle()
         assertEquals("h:continue_section", state.layoutInfo.visibleItemsInfo.first().key)
+    }
+
+    @Test
+    fun `each inner tab keeps its own place, and another one opens with the bars shown`() {
+        val screens = DynamicScreenViewModel()
+        val rows = data(*(1..60).map { "f$it" }.toTypedArray())
+        val tabs = (home.root as Node.Container).children.map { it.id }
+        val sources = home.root.components().associate { it.id to rows }
+        var tab by mutableStateOf(tabs[1])
+        compose.setContent {
+            MorphixTheme {
+                ScreenContent(
+                    snapshot(home, sources).copy(selectedTabId = tab),
+                    RenderActions(),
+                    {},
+                    {},
+                    gridState = screens.gridState(tab),
+                    tabRow = { androidx.compose.material3.Text("the row") },
+                    showInnerTabs = false,
+                )
+            }
+        }
+        compose.onNodeWithTag("screen-grid").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        assertTrue(screens.gridState(tabs[1]).firstVisibleItemIndex > 0)
+        compose.onNodeWithText("the row").assertIsNotDisplayed()
+        tab = tabs[0]
+        compose.waitForIdle()
+        assertEquals(0, screens.gridState(tabs[0]).firstVisibleItemIndex)
+        compose.onNodeWithText("the row").assertIsDisplayed()
     }
 
     @Test

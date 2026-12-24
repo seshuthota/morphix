@@ -38,6 +38,15 @@ class PreviewPlacesTest {
     }
 
     @Test
+    fun `a page is left once, however often back is tapped, and a tab's root stays`() {
+        val library = DynamicDestination("library")
+        val stack = mutableListOf<NavKey>(library, SettingsDestination)
+        repeat(3) { stack.leave(SettingsDestination) }
+        stack.leave(library)
+        assertEquals(listOf<NavKey>(library), stack)
+    }
+
+    @Test
     fun `the hint covers only what cannot be seen from here`() {
         assertNull(ChangedPlaces(listOf(home)).hint("home", onVideoPage = false, changesData = false))
         assertTrue(ChangedPlaces(listOf(channel)).hint("home", false, false)!!.contains("Channel"))

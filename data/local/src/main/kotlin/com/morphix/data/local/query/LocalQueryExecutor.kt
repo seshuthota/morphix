@@ -739,6 +739,7 @@ class RoomLocalQueryExecutor @Inject constructor(private val database: MorphixDa
                         "(${columns.positionMs} IS NULL OR ${columns.positionMs} <= 5000 OR ${columns.isShort} = 1)"
             }
         }
+        filters.completed?.let { where += "${columns.completedAt} IS ${if (it) "NOT NULL" else "NULL"}" }
         filters.inCollection?.let { collectionId ->
             where += "EXISTS (SELECT 1 FROM collection_items cic " +
                 "WHERE cic.videoId = ${columns.videoId} AND cic.itemId = cic.videoId AND cic.collectionId = ?)"

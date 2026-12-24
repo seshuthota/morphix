@@ -3,6 +3,25 @@
 Last updated: 2026-12-24 (a better YouTube client: playlists, live, skips, seek pictures, resume, channel tabs)
 Branch: `client-first` (from `phase10`; nothing pushed)
 
+## Phone test of the client-first build (2026-12-24, vivo I2401, optimized build)
+
+Walked through: the top row, feeds, learning paths and lessons, questions about a video, search,
+arranging, saved layouts, previews, video answers. Found there and fixed:
+
+- **Crash:** a second tap on a page's back arrow while it faded out emptied the back stack
+  ("NavDisplay backstack cannot be empty"). Pages now leave through `leave(page)`, once.
+- **Wrong video:** "What are the main points?" was answered from an earlier lesson named in the chat.
+  The model is now told what is in the player.
+- The Assistant called an applied change "still a proposal": `ProposalOutcomes` tells it what was
+  applied, discarded or undone.
+- Inner tabs shared one scroll position. "Up next" skipped a half-watched lesson (new filter
+  `completed`). Playing a video wiped its stored views and date (`VideoDao.merge`).
+- Search opens with the keyboard up; Back leaves a preview instead of the app; watched videos have a
+  full bar; tab names end at a word; avatars without a picture show their letter; no loading ring
+  behind "Play next"; the last card's buttons are in view when the sheet opens.
+
+A saved layout from before the search filters gets them from Settings, not by itself.
+
 ## A better YouTube client (2026-12-24, on `client-first`)
 
 Fixes for what the phone baseline found, then additions. "Phone" means checked on the vivo with the optimized build.

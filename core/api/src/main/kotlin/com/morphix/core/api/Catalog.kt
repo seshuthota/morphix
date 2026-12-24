@@ -90,6 +90,7 @@ private val videoFilters = listOf(
     FilterCapability("channelInCollection", "Keep rows whose channel is in this collection id (a folder of channels)."),
     FilterCapability("uploadedWithinDays", "Keep rows uploaded in the last N days; unknown dates fail."),
     FilterCapability("watchState", "unwatched, inProgress or completed."),
+    FilterCapability("completed", "false keeps what is not finished, started or not."),
     FilterCapability("inCollection", "Keep rows that belong to this collection id."),
 )
 

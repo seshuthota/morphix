@@ -3,6 +3,7 @@ package com.morphix.assistant
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.morphix.agent.AgentTools
+import com.morphix.agent.ChatMessage
 import com.morphix.agent.ChatModel
 import com.morphix.agent.ChatReply
 import com.morphix.agent.ModelProfile
@@ -261,6 +262,24 @@ class AssistantViewModelTest {
         assertEquals(head.id, store.headId)
         engine.undoLast()
         assertFalse(engine.current!!.contentRules.hideShorts)
+    }
+
+    @Test
+    fun `the model is told what became of its last change`() = runTest {
+        val scripted = ScriptedChatModel()
+        val seen = mutableListOf<String>()
+        val viewModel = viewModel(
+            ChatModel { ask ->
+                seen += ask.messages.filterIsInstance<ChatMessage.Tool>().lastOrNull()?.content.orEmpty()
+                scripted.complete(ask)
+            },
+        )
+        viewModel.send("hide shorts")
+        viewModel.send("hello")
+        assertTrue(seen.last(), "has not decided yet" in seen.last())
+        viewModel.apply(viewModel.change().id)
+        viewModel.send("hello")
+        assertTrue(seen.last(), "The user applied it" in seen.last() && "not decided" !in seen.last())
     }
 
     @Test

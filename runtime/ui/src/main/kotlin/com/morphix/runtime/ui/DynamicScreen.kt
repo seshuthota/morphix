@@ -88,8 +88,13 @@ import kotlinx.coroutines.launch
  */
 @HiltViewModel
 class DynamicScreenViewModel @Inject constructor() : ViewModel() {
-    /** Scroll position survives tab switches; lost on process death, like any scroll. */
-    val gridState: LazyGridState = LazyGridState()
+    private val gridStates = mutableMapOf<String?, LazyGridState>()
+
+    /**
+     * The scroll position of one inner tab ([tabId] null: a screen without them). Each has its own,
+     * so scrolling Gaming leaves Home where it was. Lost on process death, like any scroll.
+     */
+    fun gridState(tabId: String?): LazyGridState = gridStates.getOrPut(tabId) { LazyGridState() }
 
     fun actions(
         controller: ScreenController,
@@ -160,7 +165,7 @@ fun DynamicScreen(
     LaunchedEffect(scrollRequest) {
         if (scrollRequest != seenRequest) {
             seenRequest = scrollRequest
-            viewModel.gridState.animateScrollToItem(0)
+            viewModel.gridState(scrollRequest.tabId).animateScrollToItem(0)
         }
     }
     ScreenContent(
@@ -169,7 +174,7 @@ fun DynamicScreen(
         onRefresh = controller::refresh,
         onLoadMore = controller::loadMore,
         modifier = modifier,
-        gridState = viewModel.gridState,
+        gridState = viewModel.gridState(snapshot.selectedTabId),
         topBarActions = topBarActions,
         showBrand = showBrand,
         onBack = onBack,
@@ -209,7 +214,12 @@ fun ScreenContent(
         ?.let { node -> snapshot.sources[node.id]?.rows?.filterIsInstance<com.morphix.core.api.Row.Channel>()?.firstOrNull()?.name }
     // The top bar slides away while scrolling down and comes back on the first scroll up.
     val topBarScroll = TopAppBarDefaults.enterAlwaysScrollBehavior().takeIf { LocalHideBarsOnScroll.current }
-    androidx.compose.runtime.CompositionLocalProvider(LocalScreenParams provides snapshot.params) {
+    // Another inner tab opens at a place of its own: bars hidden by the last one's scrolling come back.
+    LaunchedEffect(snapshot.selectedTabId) { topBarScroll?.state?.heightOffset = 0f }
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalScreenParams provides snapshot.params,
+        LocalOpenedOnTop provides (onBack != null)
+    ) {
         Scaffold(
             modifier = if (topBarScroll != null) modifier.nestedScroll(topBarScroll.nestedScrollConnection) else modifier,
             topBar = {

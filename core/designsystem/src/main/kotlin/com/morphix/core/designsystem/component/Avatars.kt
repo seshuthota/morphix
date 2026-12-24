@@ -39,8 +39,11 @@ fun ChannelAvatar(
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .let { if (onClick != null) it.clickable(onClick = onClick) else it }
         .let {
-            if (borderColor != null) it.border(width = size / 24, color = borderColor, shape = CircleShape)
-            else it
+            if (borderColor != null) {
+                it.border(width = size / 24, color = borderColor, shape = CircleShape)
+            } else {
+                it
+            }
         }
     Box(modifier = base, contentAlignment = Alignment.Center) {
         val initial = name?.trim()?.firstOrNull()?.uppercaseChar()?.toString()
@@ -51,11 +54,14 @@ fun ChannelAvatar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        MorphixAsyncImage(
-            url = url,
-            contentDescription = name,
-            modifier = Modifier.size(size),
-            targetSizePx = sizePx,
-        )
+        // Without a picture the image draws its own plain box, which would cover the letter.
+        if (!url.isNullOrBlank()) {
+            MorphixAsyncImage(
+                url = url,
+                contentDescription = name,
+                modifier = Modifier.size(size),
+                targetSizePx = sizePx,
+            )
+        }
     }
 }
