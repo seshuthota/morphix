@@ -131,6 +131,12 @@ object RuntimeModule {
     fun provideAssistantSessionStore(@ApplicationContext context: Context): com.morphix.assistant.AssistantSessionStore =
         com.morphix.assistant.FileAssistantSessionStore(context)
 
+    /** Layouts the user saved by name; part of the backup like every small file of the app. */
+    @Provides
+    @Singleton
+    fun provideSavedLayoutStore(@ApplicationContext context: Context): com.morphix.layouts.SavedLayoutStore =
+        com.morphix.layouts.SavedLayoutStore(File(context.filesDir, com.morphix.layouts.SavedLayoutStore.FILE_NAME))
+
     /** The Assistant's user-visible, deletable memory notes (P7). */
     @Provides
     @Singleton

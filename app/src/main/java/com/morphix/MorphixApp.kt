@@ -109,6 +109,8 @@ import com.morphix.feature.video.FloatingMiniPlayer
 import com.morphix.feature.video.PictureInPictureVideo
 import com.morphix.feature.video.VideoScreen
 import com.morphix.feature.video.rememberInPictureInPicture
+import com.morphix.layouts.LayoutsSheet
+import com.morphix.layouts.LayoutsViewModel
 import com.morphix.navigation.ChannelDestination
 import com.morphix.navigation.DebugDestination
 import com.morphix.navigation.DownloadsDestination
@@ -273,6 +275,8 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
         var assistantModel by rememberSaveable { mutableStateOf(false) }
 
         val assistant: AssistantViewModel = hiltViewModel()
+        val layouts: LayoutsViewModel = hiltViewModel()
+        var layoutsOpen by rememberSaveable { mutableStateOf(false) }
 
         /** Goes to a definition screen: its tab when that shows it, a page on this tab otherwise. */
         fun openScreen(screenId: String) {
@@ -293,7 +297,11 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                 // Drawn behind its own sheet, on the screen the user is arranging.
             } else if (preview != null) {
                 if (start == null) previewStart = PreviewStart(tab.id, stack.size, head?.id)
-                preview.places.firstToOpen((current as? DynamicDestination)?.screenId)?.let { openScreen(it.id) }
+                if (layouts.isLayout(preview.key)) {
+                    openScreen(canonicalScreen(experience, startTab.screen))
+                } else {
+                    preview.places.firstToOpen((current as? DynamicDestination)?.screenId)?.let { openScreen(it.id) }
+                }
             } else if (start != null) {
                 previewStart = null
                 stacks.values.forEach { it.dropMissingScreens(experience) }
@@ -321,6 +329,7 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                 onAssistant = { assistantOpen = true },
                 onSearch = if (withSearch) ({ stack.add(searchKey(experience)) }) else null,
                 onArrange = (current as? DynamicDestination)?.takeIf { preview == null }?.let { { arrange(it, null) } },
+                onLayouts = { layoutsOpen = true }.takeIf { preview == null },
                 onSettings = { stack.add(SettingsDestination) },
                 onUndo = {
                     viewModel.undoDefinition { message -> scope.launch { snackbar.showSnackbar(message) } }
@@ -561,21 +570,29 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                     if (previewBar) {
                         preview?.let { shown ->
                             val here = (current as? DynamicDestination)?.screenId
+                            // A whole layout changes nearly everything: look around, there is no list of places.
+                            val isLayout = layouts.isLayout(shown.key)
                             PreviewBar(
                                 summary = shown.summary,
-                                hint = shown.places.hint(here, onVideoScreen, assistant.previewed(shown.key)?.isData == true),
-                                screens = shown.places.screens.filter { it.opensAlone && it.id != here },
+                                hint = if (isLayout) {
+                                    "Look around. Its automations start once you keep it."
+                                } else {
+                                    shown.places.hint(here, onVideoScreen, assistant.previewed(shown.key)?.isData == true)
+                                },
+                                screens = if (isLayout) emptyList() else shown.places.screens.filter { it.opensAlone && it.id != here },
                                 onOpen = ::openScreen,
                                 onOpenVideo = playback.videoId
-                                    ?.takeIf { shown.places.videoPage && playback.hasVideo && !onVideoScreen }
+                                    ?.takeIf { !isLayout && shown.places.videoPage && playback.hasVideo && !onVideoScreen }
                                     ?.let { id -> { stack.openVideo(id) } },
                                 onBack = {
                                     assistant.endPreview()
-                                    assistantOpen = true
+                                    if (isLayout) layoutsOpen = true else assistantOpen = true
                                 },
                                 onKeep = {
                                     val change = assistant.previewed(shown.key)
-                                    if (change == null) {
+                                    if (isLayout) {
+                                        layouts.use(shown.key) { problem -> scope.launch { snackbar.showSnackbar(problem) } }
+                                    } else if (change == null) {
                                         assistant.endPreview()
                                     } else {
                                         assistant.apply(change.id)
@@ -852,6 +869,17 @@ private fun Shell(viewModel: AppViewModel, experience: Experience, engine: Engin
                     assistantDraft = "In the \"$title\" section, "
                     assistantOpen = true
                 }
+            )
+        }
+
+        if (layoutsOpen) {
+            LayoutsSheet(
+                onClose = { layoutsOpen = false },
+                onPreview = {
+                    if (previewStart == null) previewStart = PreviewStart(tab.id, stack.size, head?.id)
+                    layoutsOpen = false
+                },
+                viewModel = layouts
             )
         }
 

@@ -62,6 +62,11 @@ the result, drawn at once as a preview and saved as one version, so one Undo tak
 opens it with the section named. Appetize: moving a tab, card size, Done, Undo. Not checked on a device: holding a title
 (unit test only), rename, remove, and the Assistant hand-over.
 
+**Saved layouts.** More, "Layouts": save the current layout under a name, look at a saved one through the same preview,
+Keep to switch, one Undo back. A layout is the whole definition; collection types made since it was saved are kept
+(`layoutOnto`). They live in `saved_layouts.json` (at most 15), which the backup includes. The Assistant cannot save or
+switch layouts yet: its prompt is at its size limit. Unit and UI tests and a rendered picture; not on a device.
+
 **Not done.** Casting, volume levelling (no loudness data found in the extractor).
 
 

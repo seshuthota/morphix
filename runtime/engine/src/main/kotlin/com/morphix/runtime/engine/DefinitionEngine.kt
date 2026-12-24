@@ -214,9 +214,16 @@ class DefinitionEngine(
         source: VersionSource = VersionSource.Manual,
         summary: String,
         request: String? = null,
+    ): ApplyResult = commit(source, summary, request) { DefinitionPipeline.apply(it, patch, catalog) }
+
+    private suspend fun commit(
+        source: VersionSource,
+        summary: String,
+        request: String?,
+        change: (Experience) -> PatchResult,
     ): ApplyResult = mutex.withLock {
         val current = _state.value.experience ?: return notLoaded()
-        when (val result = DefinitionPipeline.apply(current, patch, catalog)) {
+        when (val result = change(current)) {
             is PatchResult.Rejected -> ApplyResult.Rejected(result.errors)
 
             is PatchResult.Applied -> {
@@ -252,11 +259,30 @@ class DefinitionEngine(
      * Shows [patch] on top of the saved definition without saving it. It ends with [endPreview], or
      * by itself when any version is published, because it was made for the definition of that moment.
      */
-    fun preview(key: String, patch: Patch, summary: String): PatchResult {
+    fun preview(key: String, patch: Patch, summary: String): PatchResult =
+        preview(key, summary) { DefinitionPipeline.apply(it, patch, catalog) }
+
+    /** Shows a whole other definition, such as a saved layout, made from the current one by [layout]. */
+    fun previewLayout(key: String, summary: String, layout: (current: Experience) -> Experience): PatchResult =
+        preview(key, summary) { checked(layout(it)) }
+
+    /** Replaces the whole definition with [layout] of the current one, as a new, undoable version. */
+    suspend fun applyLayout(
+        summary: String,
+        source: VersionSource = VersionSource.Manual,
+        layout: (current: Experience) -> Experience,
+    ): ApplyResult = commit(source, summary, null) { checked(layout(it)) }
+
+    private fun checked(experience: Experience): PatchResult {
+        val report = ExperienceValidator.check(experience, catalog)
+        return if (report.isValid) PatchResult.Applied(experience, report.warnings) else PatchResult.Rejected(report.errors)
+    }
+
+    private fun preview(key: String, summary: String, change: (Experience) -> PatchResult): PatchResult {
         while (true) {
             val state = _state.value
             val current = state.experience ?: return PatchResult.Rejected(notLoaded().errors)
-            val result = DefinitionPipeline.apply(current, patch, catalog)
+            val result = change(current)
             if (result !is PatchResult.Applied) return result
             val preview = Preview(key, summary, result.experience, ChangedPlaces.between(current, result.experience))
             // A version saved in the meantime wins; try again on top of it.

@@ -33,6 +33,8 @@ fun ShellOverflowMenu(
     onSearch: (() -> Unit)? = null,
     /** Null on screens the definition does not draw, and while a change is being previewed. */
     onArrange: (() -> Unit)? = null,
+    /** Null while a change is being previewed. */
+    onLayouts: (() -> Unit)? = null,
     onSettings: () -> Unit,
     onUndo: () -> Unit,
     onReset: () -> Unit,
@@ -67,6 +69,15 @@ fun ShellOverflowMenu(
                     onClick = {
                         open = false
                         onArrange()
+                    },
+                )
+            }
+            if (onLayouts != null) {
+                DropdownMenuItem(
+                    text = { Text("Layouts") },
+                    onClick = {
+                        open = false
+                        onLayouts()
                     },
                 )
             }
